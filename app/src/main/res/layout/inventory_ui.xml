@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/inventory_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#D0101010"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:visibility="gone">
+
+    <!-- Gold and Header -->
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp">
+        <TextView
+            android:id="@+id/text_gold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Gold: 0"
+            android:textColor="#FFD700"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerHorizontal="true"
+            android:text="INVENTORY"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+    </RelativeLayout>
+
+    <!-- Category Tabs (Horizontal Scrollable) -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="8dp">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bags" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Torso" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Legs" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Weapons" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Arms" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jewelry" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Stones" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Head" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Shields" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Staves" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Potions" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Comp" />
+            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Metals" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Equipment Visualization -->
+    <GridLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:columnCount="3"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginBottom="16dp">
+        <View android:id="@+id/doll_shoulder_l" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
+        <View android:id="@+id/doll_head" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
+        <View android:id="@+id/doll_shoulder_r" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
+        <View android:id="@+id/doll_hand_l" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
+        <View android:id="@+id/doll_torso" android:layout_width="45dp" android:layout_height="65dp" android:background="#303030" android:layout_margin="2dp" />
+        <View android:id="@+id/doll_hand_r" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
+    </GridLayout>
+
+    <!-- Backpack Grid (Diablo-style) -->
+    <GridView
+        android:id="@+id/inventory_grid"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:numColumns="10"
+        android:verticalSpacing="2dp"
+        android:horizontalSpacing="2dp"
+        android:stretchMode="columnWidth"
+        android:background="#101010" />
+
+</LinearLayout>

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:padding="16dp">
+
+    <!-- Top Left: Level and Class info -->
+    <LinearLayout
+        android:id="@+id/player_info"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:background="#80000000"
+        android:padding="8dp">
+
+        <TextView
+            android:id="@+id/text_level"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Level: 1"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_order"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Order: None"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/text_class"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Class: None"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- Bottom Left: Stats Bars -->
+    <LinearLayout
+        android:layout_width="200dp"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:orientation="vertical"
+        android:background="#80000000"
+        android:padding="8dp">
+
+        <!-- Health Bar -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Health"
+            android:textColor="#FF4444"
+            android:textSize="12sp" />
+        <ProgressBar
+            android:id="@+id/bar_health"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:progressDrawable="@android:drawable/progress_horizontal"
+            android:progressTint="#FF4444"
+            android:max="100"
+            android:progress="100" />
+
+        <!-- Mana Bar -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Mana"
+            android:textColor="#4444FF"
+            android:textSize="12sp" />
+        <ProgressBar
+            android:id="@+id/bar_mana"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:progressTint="#4444FF"
+            android:max="100"
+            android:progress="100" />
+
+        <!-- Stamina Bar -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Stamina"
+            android:textColor="#44FF44"
+            android:textSize="12sp" />
+        <ProgressBar
+            android:id="@+id/bar_stamina"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="8dp"
+            android:progressTint="#44FF44"
+            android:max="100"
+            android:progress="100" />
+
+    </LinearLayout>
+
+    <!-- Right Side: Menu Buttons -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentRight="true"
+        android:layout_centerVertical="true"
+        android:orientation="vertical">
+
+        <Button
+            android:id="@+id/btn_open_inventory"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:text="INV"
+            android:textSize="10sp" />
+
+        <Button
+            android:id="@+id/btn_open_forge"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginTop="8dp"
+            android:text="FORGE"
+            android:textSize="10sp" />
+
+    </LinearLayout>
+
+</RelativeLayout>

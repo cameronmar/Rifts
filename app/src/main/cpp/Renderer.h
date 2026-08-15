@@ -1,0 +1,81 @@
+#ifndef ANDROIDGLINVESTIGATIONS_RENDERER_H
+#define ANDROIDGLINVESTIGATIONS_RENDERER_H
+
+#include <EGL/egl.h>
+#include <memory>
+#include <vector>
+
+#include "Model.h"
+#include "Shader.h"
+
+struct android_app;
+class Character;
+class Monster;
+
+class Renderer {
+public:
+    /*!
+     * @param pApp the android_app this Renderer belongs to, needed to configure GL
+     */
+    Renderer(android_app *pApp);
+
+    virtual ~Renderer();
+
+    /*!
+     * Handles input from the android_app.
+     *
+     * Note: this will clear the input queue
+     */
+    void handleInput();
+
+    /*!
+     * Renders all the models in the renderer
+     */
+    void render();
+
+    /**
+     * Updates the Android HUD via JNI
+     */
+    void updateUI();
+
+    void spawnMonster();
+    void handleAttack();
+    void handleForgeRequest();
+
+    void testMagicSystem();
+
+private:
+    /*!
+     * Performs necessary OpenGL initialization. Customize this if you want to change your EGL
+     * context or application-wide settings.
+     */
+    void initRenderer();
+
+    /*!
+     * @brief we have to check every frame to see if the framebuffer has changed in size. If it has,
+     * update the viewport accordingly
+     */
+    void updateRenderArea();
+
+    /*!
+     * Creates the models for this sample. You'd likely load a scene configuration from a file or
+     * use some other setup logic in your full game.
+     */
+    void createModels();
+
+    android_app *app_;
+    EGLDisplay display_;
+    EGLSurface surface_;
+    EGLContext context_;
+    EGLint width_;
+    EGLint height_;
+
+    bool shaderNeedsNewProjectionMatrix_;
+
+    std::unique_ptr<Shader> shader_;
+    std::vector<Model> models_;
+    std::unique_ptr<Character> player_;
+    std::unique_ptr<Monster> currentMonster_;
+};
+
+#endif //ANDROIDGLINVESTIGATIONS_RENDERER_H
