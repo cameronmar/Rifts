@@ -26,6 +26,8 @@ Renderer::Renderer(android_app *pApp) :
         width_(0),
         height_(0),
         shaderNeedsNewProjectionMatrix_(true),
+        state_(GameState::BASE),
+        currentWave_(0),
         player_(std::make_unique<Character>(Order::WARDEN)) {
     initRenderer();
 }
@@ -170,12 +172,22 @@ void Renderer::render() {
 }
 
 void Renderer::spawnMonster() {
-    // For testing, let's spawn an Orc Foot Soldier (Beast Men race)
-    currentMonster_ = std::make_unique<Monster>(MonsterRace::BEAST_MEN, MonsterClass::FOOT_SOLDIER, 1, *player_);
-    aout << "--- A WILD ORC APPEARED! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
+    if (state_ != GameState::COMBAT) return;
+
+    MonsterClass mc = MonsterClass::FOOT_SOLDIER;
+    if (currentWave_ % 5 == 0) mc = MonsterClass::CAPTAIN;
+    else if (currentWave_ % 3 == 0) mc = MonsterClass::ELITE;
+
+    currentMonster_ = std::make_unique<Monster>(MonsterRace::BEAST_MEN, mc, currentWave_, *player_);
+    aout << "--- WAVE " << currentWave_ << ": Orc appeared! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
 }
 
 void Renderer::handleAttack() {
+    if (state_ != GameState::COMBAT) {
+        aout << "You are in Base. Use the Portal to fight!" << std::endl;
+        return;
+    }
+
     if (!currentMonster_) {
         spawnMonster();
         return;
@@ -195,27 +207,65 @@ void Renderer::handleAttack() {
     aout << "Player hits for " << result.damage << " damage! Monster HP: " << currentMonster_->getHealth() << std::endl;
 
     if (currentMonster_->isDead()) {
-        aout << "--- MONSTER DEFEATED! ---" << std::endl;
+        aout << "--- WAVE " << currentWave_ << " CLEARED! ---" << std::endl;
 
         // Generate Loot
         auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
+        player_->addLoot(drops);
 
-        aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones, " << drops.componentCount << " Components." << std::endl;
-        if (!drops.gear.empty()) {
-            aout << "SPECIAL DROP: " << drops.gear[0]->getName() << " found!" << std::endl;
-        }
+        aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
-        player_->addOverallExperience(100.0f); // Reward XP
         currentMonster_ = nullptr;
+        currentWave_++;
+
+        if (currentWave_ > 3) {
+            aout << "--- STAGE CLEAR! Returning to Base ---" << std::endl;
+            player_->getQuestManager().completeObjective(QuestObjective::CLEAR_ORC_FOREST_WAVE_1);
+            returnToBase();
+        } else {
+            spawnMonster();
+        }
     }
 }
 
 void Renderer::handleForgeRequest() {
+    if (state_ != GameState::BASE) {
+        aout << "Cannot forge in combat!" << std::endl;
+        return;
+    }
     aout << "SMITHING: Forge request received from UI!" << std::endl;
     // Simulate creating a Steel Sword
     auto newItem = SmithingSystem::createGear("Steel Sword", Slot::HAND_R, MetalType::STEEL, 3, ManaStoneRank::UNCOMMON);
     player_->equipItem(newItem);
-    aout << "SMITHING: Equipped new forged item!" << std::endl;
+    player_->getQuestManager().completeObjective(QuestObjective::FORGE_SWORD);
+    aout << "SMITHING: Equipped new forged item! Portal Unlocked." << std::endl;
+}
+
+void Renderer::handleChoiceRequest(int choice) {
+    ResponseType type = ResponseType::NONE;
+    if (choice == 0) type = ResponseType::FRIENDLY;
+    else if (choice == 1) type = ResponseType::AGGRESSIVE;
+    else if (choice == 2) type = ResponseType::APATHETIC;
+
+    player_->getPersonality().addPoint(type);
+    aout << "PERSONALITY: " << (int)type << " point added." << std::endl;
+}
+
+std::vector<std::string> Renderer::getPlayerInventoryNames() {
+    return player_->getInventoryItemNames();
+}
+
+void Renderer::enterStage() {
+    state_ = GameState::COMBAT;
+    currentWave_ = 1;
+    spawnMonster();
+    aout << "--- ENTERING ORC FOREST ---" << std::endl;
+}
+
+void Renderer::returnToBase() {
+    state_ = GameState::BASE;
+    currentMonster_ = nullptr;
+    aout << "--- RETURNING TO BASE ---" << std::endl;
 }
 
 void Renderer::updateUI() {
@@ -223,11 +273,14 @@ void Renderer::updateUI() {
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
 
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
-    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;III)V");
+    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;)V");
 
     if (methodID) {
         jstring orderName = env->NewStringUTF(player_->getOrderName().c_str());
         jstring className = env->NewStringUTF(player_->getClassName().c_str());
+        jstring questText = env->NewStringUTF(player_->getQuestManager().getActiveObjectiveText().c_str());
+
+        bool canPortal = player_->getQuestManager().isObjectiveComplete(QuestObjective::FORGE_SWORD);
 
         env->CallVoidMethod(app_->activity->javaGameActivity, methodID,
                             player_->getLevel(),
@@ -235,10 +288,14 @@ void Renderer::updateUI() {
                             className,
                             player_->getHealthPercent(),
                             player_->getManaPercent(),
-                            player_->getStaminaPercent());
+                            player_->getStaminaPercent(),
+                            player_->getReputation().getReputation(),
+                            canPortal,
+                            questText);
 
         env->DeleteLocalRef(orderName);
         env->DeleteLocalRef(className);
+        env->DeleteLocalRef(questText);
     }
 
     app_->activity->vm->DetachCurrentThread();

@@ -5,140 +5,85 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <algorithm>
 #include <set>
+#include <sstream>
+#include "GameEnums.h"
 #include "Skill.h"
 #include "MagicSystem.h"
 #include "Item.h"
 #include "SpellSystem.h"
-#include "LootSystem.h"
-#include "Materials.h"
+#include "PersonalitySystem.h"
+#include "QuestTracker.h"
+#include "StatusEffects.h"
 
-enum class Order { SENTINEL, WARDEN, TEMPLAR, NONE };
-enum class ClassType { ADEPT, WARRIOR, TANK, HYBRID, NONE };
+struct DropResult;
 
 class Character {
 public:
-    Character(Order order = Order::NONE) : order_(order), level_(1), experience_(0.0f), skillPoints_(0),
-        gold_(0), componentCount_(0), legendaryRerollMisses_(0),
-        isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
-        ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
-        initSkillTrees();
+    Character(Order order = Order::NONE);
 
-        // Starting materials
-        addMetal(MetalType::IRON, 10);
-        addMetal(MetalType::STEEL, 5);
+    void initSkillTrees();
+    void recalculateStats();
+    void addLoot(const DropResult& loot);
+    void addMetal(MetalType type, int count) { metals_[type] += count; }
 
-        recalculateStats();
+    void investPoint(const std::string& name);
+    void checkLightUnlock();
+
+    bool canCastSpell(const Spell& spell) {
+        if (spell.tier == SpellTier::ULTIMATE && ultimateCastThisBattle_) return false;
+        return currentMana_ >= spell.getManaCost();
+    }
+    void castSpell(const Spell& spell);
+    void resetBattle() { ultimateCastThisBattle_ = false; }
+
+    void addSpell(Element e, SpellTier t, int level = 1) {
+        Spell s; s.element = e; s.tier = t; s.level = level;
+        s.name = MagicSystem::getElementName(e) + " " + getTierName(t);
+        spells_[e].push_back(s);
+    }
+    std::string getTierName(SpellTier t) {
+        switch(t) {
+            case SpellTier::BULLET: return "Bullet"; case SpellTier::BOLT: return "Bolt";
+            case SpellTier::SPIKES: return "Spikes"; case SpellTier::SPEARS: return "Spears";
+            case SpellTier::WAVE: return "Wave"; case SpellTier::NOVA: return "Nova";
+            case SpellTier::ULTIMATE: return "Ultimate"; default: return "Spell";
+        }
     }
 
-    // --- Currency & Inventory ---
-    void addLoot(const DropResult& loot) {
-        gold_ += loot.gold;
-        componentCount_ += loot.componentCount;
-        manaStones_[loot.stoneRank] += loot.stoneCount;
+    void setWard(Element e, bool active) { currentWard_ = e; isWardActive_ = active; }
+    bool isWardActive() const { return isWardActive_; }
+    Element getCurrentWard() const { return currentWard_; }
+
+    void addBladeCharge(float damage) {
+        bladeCharge_ += 0.1f; accumulatedChargeDamage_ += damage;
+        if (bladeCharge_ >= 1.0f) triggerLightWave();
+    }
+    void triggerLightWave() {
+        aout << "!!! LIGHT WAVE EXPLOSION !!! Dealing " << accumulatedChargeDamage_ << " Light Damage!" << std::endl;
+        bladeCharge_ = 0.0f; accumulatedChargeDamage_ = 0.0f;
     }
 
-    // --- Core Stats Accessors ---
     float getTotalAttack() const { return totalAttack_; }
     float getTotalInt() const { return totalInt_; }
     float getDefense() const { return defense_; }
     float getResist() const { return resistBonus_; }
-
     float getGearDamage() const {
         float gearDmg = 0;
         for (auto const& [slot, item] : equipment_) if (item) gearDmg += item->getStats().rawDamage;
         return gearDmg;
     }
+    float getGearRatingMultiplier() const;
+    float getArmorNegation() const;
+    float getBlockChance() const;
+    float getTotalPierce() const;
 
-    float getGearRatingMultiplier() const {
-        float totalRating = 0;
-        int count = 0;
-        for (auto const& [slot, item] : equipment_) {
-            if (item) {
-                totalRating += (item->getStats().uniqueness + item->getStats().lookScore) / 2.0f;
-                count++;
-            }
-        }
-        if (count == 0) return 1.0f;
-        float avgRating = totalRating / (float)count;
-        return 1.0f + (avgRating * 9.0f);
-    }
-
-    float getArmorNegation() const {
-        float totalRating = 0;
-        for (auto const& [slot, item] : equipment_) {
-            if (item) totalRating += (item->getStats().uniqueness + item->getStats().lookScore) / 2.0f;
-        }
-        return std::min(0.9f, totalRating * 0.1f);
-    }
-
-    float getBlockChance() const {
-        float baseBlock = (float)skills_.at("Shield")->getPoints() * 0.05f;
-        float gearBonus = 0;
-        for (auto const& [slot, item] : equipment_) if (item) gearBonus += item->getStats().blockChanceBonus;
-        return std::min(0.95f, baseBlock + gearBonus);
-    }
-
-    float getTotalPierce() const {
-        float p = 0;
-        for (auto const& [slot, item] : equipment_) if (item) p += item->getStats().pierce;
-        return p;
-    }
-
-    // --- Logic ---
-    void initSkillTrees() {
-        addSkill("Offensive Magic", 10); addSkill("Defensive Magic", 10);
-        addSkill("Summoning", 10); addSkill("Support", 10);
-        addSkill("Enchanting", 10); addSkill("Alteration", 10);
-        addSkill("One-Handed", 10); addSkill("Two-Handed", 10);
-        addSkill("Ranged", 10); addSkill("Shield", 10);
-        addSkill("Athleticism", 10); addSkill("Transfiguration", 10);
-        addSkill("Fire", 10); addSkill("Water", 10);
-        addSkill("Wind", 10); addSkill("Earth", 10);
-        addSkill("Smithing", 100); addSkill("Lock picking", 10);
-        addSkill("Sneak", 10);
-    }
-
-    void addSkill(std::string name, int limit) {
-        skills_[name] = std::make_shared<Skill>(name, limit);
-    }
-
-    void recalculateStats() {
-        totalAttack_ = 10.0f; totalInt_ = 10.0f; float totalCon = 10.0f;
-        float hpBonus = 0, manaBonus = 0;
-        resistBonus_ = 0.0f;
-
-        for (auto const& [slot, item] : equipment_) {
-            if (item) {
-                totalAttack_ += item->getStats().attack;
-                totalInt_ += item->getStats().intelligence;
-                totalCon += item->getStats().constitution;
-                resistBonus_ += item->getStats().resistBonus;
-
-                // --- Socket Bonuses ---
-                for (const auto& socket : item->getSockets()) {
-                    if (socket == "Legendary Stone") { hpBonus += 100.0f; manaBonus += 50.0f; }
-                    else if (socket != "Empty") { hpBonus += 20.0f; manaBonus += 10.0f; }
-                }
-            }
-        }
-
-        float intMult = 1.0f, atkMult = 1.0f, healthMult = 1.0f;
-        if (order_ == Order::SENTINEL) { intMult = 1.1f; healthMult = 1.1f; }
-        else if (order_ == Order::WARDEN) { intMult = 1.05f; atkMult = 1.05f; healthMult = 1.5f; }
-        else if (order_ == Order::TEMPLAR) { atkMult = 1.05f; healthMult = 2.0f; }
-
-        totalAttack_ *= atkMult;
-        totalInt_ *= intMult;
-        defense_ = totalCon * 0.5f;
-        maxHealth_ = (totalCon * 15.0f) * healthMult + hpBonus;
-        maxMana_ = (totalInt_ * 10.0f) + manaBonus;
-    }
-
-    // ... Other helpers (Equip, XP, Percents, etc.) ...
     bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
     void addOverallExperience(float amount) { experience_ += amount; }
+    void takeDamage(float amount);
+    void update(float deltaTime);
+
+    StatusEffectManager& getEffects() { return effects_; }
     int getLevel() const { return level_; }
     float getMaxHealth() const { return maxHealth_; }
     int getHealthPercent() const { return (int)((currentHealth_ / maxHealth_) * 100.0f); }
@@ -146,25 +91,45 @@ public:
     int getStaminaPercent() const { return 100; }
     std::string getOrderName() const { return "Warden"; }
     std::string getClassName() const { return "Hybrid"; }
-    int getLuckLevel() const { return 1; }
-    int getAppraisalLevel() const { return 1; }
+    int getLuckLevel() const { return getSkillLevel("Luck"); }
+    int getAppraisalLevel() const { return getSkillLevel("Appraisal"); }
+    int getSkillLevel(const std::string& name) const {
+        if (skills_.count(name)) return skills_.at(name)->getPoints();
+        return 0;
+    }
+
+    ReputationManager& getReputation() { return reputation_; }
+    PersonalityStats& getPersonality() { return personality_; }
+    QuestManager& getQuestManager() { return questManager_; }
+
+    std::vector<std::string> getInventoryItemNames() const;
+
+    void recordRerollMiss() { legendaryRerollMisses_++; }
+    int getRerollMisses() const { return legendaryRerollMisses_; }
+    void resetRerollMisses() { legendaryRerollMisses_ = 0; }
+
+    void addSkill(std::string name, int limit) { skills_[name] = std::make_shared<Skill>(name, limit); }
 
 private:
     Order order_;
     int level_;
     float experience_;
     int skillPoints_;
-
     int gold_;
     int componentCount_;
+    int legendaryRerollMisses_;
     std::map<ManaStoneRank, int> manaStones_;
-
+    std::map<MetalType, int> metals_;
+    std::vector<std::shared_ptr<Item>> inventory_;
+    ReputationManager reputation_;
+    PersonalityStats personality_;
+    QuestManager questManager_;
+    StatusEffectManager effects_;
     bool isWardActive_;
     Element currentWard_;
     float bladeCharge_;
     float accumulatedChargeDamage_;
     bool ultimateCastThisBattle_;
-
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
     float totalAttack_, totalInt_, defense_, resistBonus_;
     std::map<std::string, std::shared_ptr<Skill>> skills_;

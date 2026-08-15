@@ -2,15 +2,7 @@
 #define RIFTS_MATERIALS_H
 
 #include <string>
-
-enum class MetalType {
-    IRON,
-    STEEL,
-    ORICHALCUM,
-    TITANIUM,
-    ADAMANTIUM,
-    NONE
-};
+#include "GameEnums.h"
 
 struct MetalProperties {
     std::string name;

@@ -1,10 +1,7 @@
 package com.example.rifts
 
-import android.content.ClipData
-import android.content.ClipDescription
 import android.os.Bundle
 import android.view.DragEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -27,6 +24,7 @@ class MainActivity : GameActivity() {
 
     private lateinit var inventoryView: LinearLayout
     private lateinit var forgeView: FrameLayout
+    private lateinit var btnPortal: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,9 +52,15 @@ class MainActivity : GameActivity() {
         barHealth = hud.findViewById(R.id.bar_health)
         barMana = hud.findViewById(R.id.bar_mana)
         barStamina = hud.findViewById(R.id.bar_stamina)
+        btnPortal = hud.findViewById(R.id.btn_portal)
 
         hud.findViewById<Button>(R.id.btn_open_inventory).setOnClickListener {
-            inventoryView.visibility = if (inventoryView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            if (inventoryView.visibility == View.VISIBLE) {
+                inventoryView.visibility = View.GONE
+            } else {
+                inventoryView.visibility = View.VISIBLE
+                updateInventoryUI()
+            }
             forgeView.visibility = View.GONE
         }
 
@@ -65,10 +69,30 @@ class MainActivity : GameActivity() {
             inventoryView.visibility = View.GONE
         }
 
+        btnPortal.setOnClickListener {
+            onPortalClicked()
+        }
+
+        hud.findViewById<Button>(R.id.btn_choice_friendly).setOnClickListener { onChoiceClicked(0) }
+        hud.findViewById<Button>(R.id.btn_choice_aggressive).setOnClickListener { onChoiceClicked(1) }
+        hud.findViewById<Button>(R.id.btn_choice_apathetic).setOnClickListener { onChoiceClicked(2) }
+
         forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
             onForgeClicked()
         }
     }
+
+    private external fun onPortalClicked()
+    private external fun onChoiceClicked(choice: Int)
+
+    private fun updateInventoryUI() {
+        val items = getInventoryItems()
+        val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
+        grid.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+    }
+
+    private external fun onForgeClicked()
+    private external fun getInventoryItems(): Array<String>
 
     private fun setupDragAndDrop() {
         val dropListener = View.OnDragListener { v, event ->
@@ -87,8 +111,6 @@ class MainActivity : GameActivity() {
         forgeView.findViewById<View>(R.id.slot_stones).setOnDragListener(dropListener)
     }
 
-    private external fun onForgeClicked()
-
     /**
      * Called from Native C++ to update the HUD
      */
@@ -98,15 +120,20 @@ class MainActivity : GameActivity() {
         className: String,
         hpPercent: Int,
         manaPercent: Int,
-        staminaPercent: Int
+        staminaPercent: Int,
+        reputation: Int,
+        canPortal: Boolean,
+        questText: String
     ) {
         runOnUiThread {
-            textLevel.text = "Level: $level"
+            textLevel.text = "Level: $level (Rep: $reputation)"
             textOrder.text = "Order: $order"
             textClass.text = "Class: $className"
             barHealth.progress = hpPercent
             barMana.progress = manaPercent
             barStamina.progress = staminaPercent
+            btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
+            findViewById<TextView>(R.id.text_dialogue).text = questText
         }
     }
 

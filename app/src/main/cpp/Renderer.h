@@ -12,6 +12,8 @@ struct android_app;
 class Character;
 class Monster;
 
+enum class GameState { BASE, COMBAT };
+
 class Renderer {
 public:
     /*!
@@ -41,6 +43,11 @@ public:
     void spawnMonster();
     void handleAttack();
     void handleForgeRequest();
+    void handleChoiceRequest(int choice);
+    std::vector<std::string> getPlayerInventoryNames();
+
+    void enterStage();
+    void returnToBase();
 
     void testMagicSystem();
 
@@ -71,6 +78,9 @@ private:
     EGLint height_;
 
     bool shaderNeedsNewProjectionMatrix_;
+
+    GameState state_;
+    int currentWave_;
 
     std::unique_ptr<Shader> shader_;
     std::vector<Model> models_;

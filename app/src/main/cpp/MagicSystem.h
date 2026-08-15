@@ -2,23 +2,7 @@
 #define RIFTS_MAGICSYSTEM_H
 
 #include <string>
-
-enum class Element {
-    FIRE, WATER, WIND, EARTH,
-    LIGHTNING, ICE, METAL, PLANT,
-    LIGHT, // The Final Element
-    NONE
-};
-
-enum class EquipmentRank {
-    STANDARD,
-    SPECIAL_LOW,  // Rank 5-10
-    SPECIAL_HIGH, // Rank 10-20
-    UNIQUE,       // Rank 20-30
-    LEGENDARY_1,  // Rank 30-40
-    LEGENDARY_2,  // Rank 40-50
-    GODLY         // Mastery 50
-};
+#include "GameEnums.h"
 
 class MagicSystem {
 public:

@@ -4,10 +4,9 @@
 #include <string>
 #include <vector>
 #include <random>
+#include "GameEnums.h"
 #include "Monster.h"
 #include "Item.h"
-
-enum class ManaStoneRank { COMMON, UNCOMMON, RARE, LEGENDARY };
 
 struct DropResult {
     int gold;

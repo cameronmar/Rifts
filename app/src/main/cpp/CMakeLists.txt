@@ -14,15 +14,9 @@ add_library(rifts SHARED
         Shader.cpp
         TextureAsset.cpp
         Utility.cpp
-        Character.h
-        Skill.h
-        MagicSystem.h
-        Item.h
-        LegendaryItems.h
-        Monster.h
-        LootSystem.h
-        SmithingSystem.h
-        Materials.h)
+        Character.cpp
+        Monster.cpp
+        SmithingSystem.cpp)
 
 # Searches for a package provided by the game activity dependency
 find_package(game-activity REQUIRED CONFIG)
