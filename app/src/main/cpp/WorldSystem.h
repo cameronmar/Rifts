@@ -1,0 +1,60 @@
+#ifndef RIFTS_WORLDSYSTEM_H
+#define RIFTS_WORLDSYSTEM_H
+
+#include <string>
+#include <vector>
+#include <map>
+
+enum class EnvironmentType {
+    LUSH_PLAINS, GREEN_FOREST, GOLDEN_PLAINS, SANDY_DESERT,
+    RED_MUD_CANYON, DESOLATE_DARK_LANDS, FIERY_CITADEL,
+    FOREST_CITY, FROZEN_TUNDRA, BARBARIAN_CAMP, VIKING_TOWN, ETHEREAL_CITY
+};
+
+enum class SubMapType { CAVE, CELLAR, CRYPT, NONE };
+
+struct NPC {
+    enum class Role { SHOP, BLACKSMITH, HEALER, QUEST_GIVER };
+    std::string name;
+    Role role;
+    std::string questId = "";
+};
+
+struct Zone {
+    std::string name;
+    EnvironmentType env;
+    std::vector<NPC> settlementNPCs;
+    float subMapChance = 0.2f;
+    std::vector<SubMapType> possibleSubMaps;
+    Vector3 groundColor;
+};
+
+class WorldSystem {
+public:
+    static Zone getZone(EnvironmentType type) {
+        Zone z;
+        z.env = type;
+        switch (type) {
+            case EnvironmentType::LUSH_PLAINS:
+                z.name = "Lush Green Plains"; z.groundColor = {0.2f, 0.8f, 0.2f};
+                z.settlementNPCs = { {"Elena", NPC::Role::SHOP}, {"Grog", NPC::Role::BLACKSMITH}, {"Aria", NPC::Role::QUEST_GIVER, "q_plains_01"} };
+                z.possibleSubMaps = { SubMapType::CELLAR };
+                break;
+            case EnvironmentType::SANDY_DESERT:
+                z.name = "Sandy Desert"; z.groundColor = {0.9f, 0.8f, 0.4f};
+                z.settlementNPCs = { {"Zaid", NPC::Role::SHOP}, {"Kael", NPC::Role::HEALER}, {"Nura", NPC::Role::QUEST_GIVER, "q_desert_01"} };
+                z.possibleSubMaps = { SubMapType::CAVE };
+                break;
+            case EnvironmentType::FIERY_CITADEL:
+                z.name = "Fiery Mountain Citadel"; z.groundColor = {0.8f, 0.2f, 0.1f};
+                z.settlementNPCs = { {"Ignis", NPC::Role::BLACKSMITH}, {"Bane", NPC::Role::QUEST_GIVER, "q_citadel_01"} };
+                z.possibleSubMaps = { SubMapType::CRYPT };
+                break;
+            // ... other environments ...
+            default: break;
+        }
+        return z;
+    }
+};
+
+#endif //RIFTS_WORLDSYSTEM_H

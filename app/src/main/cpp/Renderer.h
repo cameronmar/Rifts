@@ -9,6 +9,7 @@
 #include "Shader.h"
 #include "Camera.h"
 #include "Transform.h"
+#include "WorldSystem.h"
 
 struct android_app;
 class Character;
@@ -46,6 +47,7 @@ public:
     void handleAttack();
     void handleForgeRequest();
     void handleChoiceRequest(int choice);
+    void handleNPCTalk(int npcIndex);
     std::vector<std::string> getPlayerInventoryNames();
     std::string getGuildName();
     std::string getGuildTitleName();
@@ -92,6 +94,7 @@ private:
     GameState state_;
     int currentWave_;
     int currentStageIndex_;
+    Zone currentZone_;
 
     std::unique_ptr<Camera> camera_;
     std::unique_ptr<Shader> shader_;

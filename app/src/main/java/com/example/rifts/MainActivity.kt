@@ -141,6 +141,7 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_choice_friendly).setOnClickListener { onChoiceClicked(0) }
         hud.findViewById<Button>(R.id.btn_choice_aggressive).setOnClickListener { onChoiceClicked(1) }
         hud.findViewById<Button>(R.id.btn_choice_apathetic).setOnClickListener { onChoiceClicked(2) }
+        hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } // Talk to 3rd NPC (Quest Giver in our demo setup)
 
         forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
             onForgeClicked()
@@ -168,6 +169,7 @@ class MainActivity : GameActivity() {
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
+    private external fun onNPCTalk(index: Int)
     private external fun getGuildName(): String
     private external fun getGuildTitle(): String
     private external fun joinTestGuild()
@@ -233,7 +235,8 @@ class MainActivity : GameActivity() {
         respect: Int,
         fear: Int,
         rank: String,
-        title: String
+        title: String,
+        questStatus: Int
     ) {
         runOnUiThread {
             textLevel.text = "Level: $level ($rank) [$title]"
@@ -244,7 +247,14 @@ class MainActivity : GameActivity() {
             barMana.progress = manaPercent
             barStamina.progress = staminaPercent
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
-            findViewById<TextView>(R.id.text_dialogue).text = questText
+            
+            val dialogue = findViewById<TextView>(R.id.text_dialogue)
+            val prefix = when(questStatus) {
+                1 -> "(!) "
+                2 -> "(?) "
+                else -> ""
+            }
+            dialogue.text = prefix + questText
         }
     }
 

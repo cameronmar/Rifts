@@ -31,6 +31,7 @@ Renderer::Renderer(android_app *pApp) :
         state_(GameState::BASE),
         currentWave_(0),
         currentStageIndex_(1),
+        currentZone_(WorldSystem::getZone(EnvironmentType::LUSH_PLAINS)),
         camera_(std::make_unique<Camera>()),
         player_(std::make_unique<Character>(Order::WARDEN)) {
     initRenderer();
@@ -140,19 +141,23 @@ void Renderer::render() {
     }
     camera_->updateViewMatrix();
 
-    glClearColor(0.1f, 0.1f, 0.15f, 1.0f); // Dark space blue background
+    glClearColor(currentZone_.groundColor.x * 0.5f, currentZone_.groundColor.y * 0.5f, currentZone_.groundColor.z * 0.5f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     if (!models_.empty()) {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-        // 1. Draw Ground (Static)
+        // 1. Draw Ground (Color based on Zone)
         renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {10, 0.1f, 10});
 
         if (state_ == GameState::BASE) {
-            // 2. Draw Anvil (Base Mode)
-            renderModel(models_[0], viewProjection, {2, 0, -2}, {0, 0, 0}, {0.5f, 0.5f, 0.5f});
+            // 2. Draw Settlement NPCs
+            float xOffset = -4.0f;
+            for (const auto& npc : currentZone_.settlementNPCs) {
+                renderModel(models_[0], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
+                xOffset += 2.0f;
+            }
         } else {
             // 3. Draw Player & Enemy (Combat Mode)
             renderModel(models_[0], viewProjection, {0, 0, 5}, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
@@ -186,8 +191,8 @@ void Renderer::spawnMonster() {
     else if (currentWave_ % 3 == 0) mc = MonsterClass::ELITE;
 
     MonsterRace race = MonsterRace::BEAST_MEN;
-    if (currentStageIndex_ == 2) race = MonsterRace::CAEL_HARAN;
-    else if (currentStageIndex_ == 3) race = MonsterRace::DEMON;
+    if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
+    else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
     else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
@@ -226,6 +231,14 @@ void Renderer::handleAttack() {
         player_->addLoot(drops);
         player_->incrementKills(); // Tracks for military rank
 
+        // Check for coincidental completion
+        if (currentWave_ % 5 == 0) {
+             player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
+        }
+        if (drops.gold > 50) { // Simulate finding a quest item
+             player_->getQuestManager().onPlayerObtainedItem("locket_01");
+        }
+
         aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
         currentMonster_ = nullptr;
@@ -233,10 +246,24 @@ void Renderer::handleAttack() {
 
         if (currentWave_ > 3) {
             aout << "--- STAGE CLEAR! Returning to Base ---" << std::endl;
-            player_->getQuestManager().completeObjective(QuestObjective::CLEAR_ORC_FOREST_WAVE_1);
             returnToBase();
         } else {
             spawnMonster();
+        }
+    }
+}
+
+void Renderer::handleNPCTalk(int npcIndex) {
+    if (npcIndex >= 0 && npcIndex < currentZone_.settlementNPCs.size()) {
+        const auto& npc = currentZone_.settlementNPCs[npcIndex];
+        if (npc.role == NPC::Role::QUEST_GIVER) {
+            std::string text = player_->getQuestManager().getNPCDialogue(npc.questId);
+            aout << "NPC DIALOGUE (" << npc.name << "): " << text << std::endl;
+            player_->getQuestManager().advanceQuest(npc.questId);
+        } else if (npc.role == NPC::Role::SHOP) {
+            aout << "NPC (" << npc.name << "): Welcome to my shop!" << std::endl;
+        } else if (npc.role == NPC::Role::HEALER) {
+            aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
         }
     }
 }
@@ -250,8 +277,7 @@ void Renderer::handleForgeRequest() {
     // Simulate creating a Steel Sword
     auto newItem = SmithingSystem::createGear("Steel Sword", Slot::HAND_R, MetalType::STEEL, 3, ManaStoneRank::UNCOMMON);
     player_->equipItem(newItem);
-    player_->getQuestManager().completeObjective(QuestObjective::FORGE_SWORD);
-    aout << "SMITHING: Equipped new forged item! Portal Unlocked." << std::endl;
+    aout << "SMITHING: Equipped new forged item!" << std::endl;
 }
 
 void Renderer::handleChoiceRequest(int choice) {
@@ -305,6 +331,15 @@ void Renderer::enterStage(int stageIndex) {
     state_ = GameState::COMBAT;
     currentStageIndex_ = stageIndex;
     currentWave_ = 1;
+
+    // Switch Environment Visuals
+    EnvironmentType env = EnvironmentType::LUSH_PLAINS;
+    if (stageIndex == 1) env = EnvironmentType::GREEN_FOREST;
+    else if (stageIndex == 2) env = EnvironmentType::SANDY_DESERT;
+    else if (stageIndex == 3) env = EnvironmentType::FIERY_CITADEL;
+
+    currentZone_ = WorldSystem::getZone(env);
+
     Stage stage = StageManager::getStage(stageIndex);
     spawnMonster();
     aout << "--- ENTERING " << stage.name << " ---" << std::endl;
@@ -328,7 +363,7 @@ void Renderer::updateUI() {
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
 
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
-    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;IILjava/lang/String;Ljava/lang/String;)V");
+    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;IILjava/lang/String;Ljava/lang/String;I)V");
 
     if (methodID) {
         jstring orderName = env->NewStringUTF(player_->getOrderName().c_str());
@@ -337,7 +372,18 @@ void Renderer::updateUI() {
         jstring rankName = env->NewStringUTF(ManagementSystem::getRankName(player_->getRank()).c_str());
         jstring titleName = env->NewStringUTF(player_->getCurrentTitleName().c_str());
 
-        bool canPortal = player_->getQuestManager().isObjectiveComplete(QuestObjective::FORGE_SWORD);
+        bool canPortal = (state_ == GameState::BASE);
+
+        // Find quest status for exclamation mark logic
+        int questStatus = 0; // 0: None, 1: New (!), 2: Complete (?)
+        for (const auto& npc : currentZone_.settlementNPCs) {
+            if (npc.role == NPC::Role::QUEST_GIVER) {
+                QuestStatus s = player_->getQuestManager().getQuestStatus(npc.questId);
+                if (s == QuestStatus::NOT_STARTED) questStatus = 1;
+                else if (s == QuestStatus::READY_TO_TURN_IN) questStatus = 2;
+                break;
+            }
+        }
 
         env->CallVoidMethod(app_->activity->javaGameActivity, methodID,
                             player_->getLevel(),
@@ -352,7 +398,8 @@ void Renderer::updateUI() {
                             player_->getPersonality().respect,
                             player_->getPersonality().fear,
                             rankName,
-                            titleName);
+                            titleName,
+                            questStatus);
 
         env->DeleteLocalRef(orderName);
         env->DeleteLocalRef(className);
