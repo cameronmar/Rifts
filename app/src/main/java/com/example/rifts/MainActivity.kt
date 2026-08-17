@@ -113,10 +113,13 @@ class MainActivity : GameActivity() {
         setupJoystick(hud.findViewById(R.id.joystick_zone))
         setupAttackButton(hud.findViewById(R.id.btn_main_attack))
         
-        hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellClicked(0) }
-        hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellClicked(1) }
-        hud.findViewById<Button>(R.id.btn_spell_3).setOnClickListener { onSpellClicked(2) }
-        hud.findViewById<Button>(R.id.btn_spell_4).setOnClickListener { onSpellClicked(3) }
+        hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellSlotClicked(0) }
+        hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellSlotClicked(1) }
+        hud.findViewById<Button>(R.id.btn_spell_3).setOnClickListener { onSpellSlotClicked(2) }
+        hud.findViewById<Button>(R.id.btn_spell_4).setOnClickListener { onSpellSlotClicked(3) }
+
+        hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
+        hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
 
         hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
             switchUI(UIState.FORTRESS_HQ)
@@ -191,6 +194,16 @@ class MainActivity : GameActivity() {
         }
     }
 
+    private fun onSpellSlotClicked(index: Int) {
+        val equipped = getEquippedSpells()
+        if (index < equipped.size) {
+            onSpellClicked(index)
+        } else {
+            switchUI(UIState.INVENTORY)
+            Toast.makeText(this, "Select a skill to equip!", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     private fun saveGame() {
         val data = getSerializedCharacterData()
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
@@ -200,6 +213,11 @@ class MainActivity : GameActivity() {
     private external fun onMove(dx: Float, dy: Float)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onSpellClicked(index: Int)
+    private external fun onDodgeClicked()
+    private external fun onRollClicked()
+    private external fun toggleSpellEquip(skillName: String)
+    private external fun getEquippedSpells(): Array<String>
+    private external fun areSpellSlotsFull(): Boolean
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
@@ -209,6 +227,8 @@ class MainActivity : GameActivity() {
     private external fun joinTestGuild()
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
+    private external fun onForgeClicked()
+    private external fun getInventoryItems(): Array<String>
 
     private fun updateInventoryUI() {
         val items = getInventoryItems()
@@ -223,15 +243,26 @@ class MainActivity : GameActivity() {
                 } else if (itemName.contains("Stone")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
                 }
+                
+                // Gold Circle for equipped spells logic
+                val equipped = getEquippedSpells()
+                if (equipped.contains(itemName)) {
+                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700")) // Gold tint
+                } else {
+                    view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                }
+
+                view.setOnClickListener {
+                    toggleSpellEquip(itemName)
+                    updateInventoryUI() // Refresh
+                }
+
                 view.textSize = 10f
                 view.setTextColor(android.graphics.Color.WHITE)
                 return view
             }
         }
     }
-
-    private external fun onForgeClicked()
-    private external fun getInventoryItems(): Array<String>
 
     private fun setupDragAndDrop() {
         val dropListener = View.OnDragListener { v, event ->
@@ -265,6 +296,18 @@ class MainActivity : GameActivity() {
             barStamina.progress = staminaPercent
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
             
+            // Update Spell Buttons Text
+            val equipped = getEquippedSpells()
+            val s1 = findViewById<Button>(R.id.btn_spell_1)
+            val s2 = findViewById<Button>(R.id.btn_spell_2)
+            val s3 = findViewById<Button>(R.id.btn_spell_3)
+            val s4 = findViewById<Button>(R.id.btn_spell_4)
+            
+            s1.text = if (equipped.size > 0) equipped[0].take(3) else "S1"
+            s2.text = if (equipped.size > 1) equipped[1].take(3) else "S2"
+            s3.text = if (equipped.size > 2) equipped[2].take(3) else "S3"
+            s4.text = if (equipped.size > 3) equipped[3].take(3) else "S4"
+
             val dialogue = findViewById<TextView>(R.id.text_dialogue)
             val prefix = when(questStatus) {
                 1 -> "(!) "

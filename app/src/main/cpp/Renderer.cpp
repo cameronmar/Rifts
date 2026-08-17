@@ -374,7 +374,44 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 }
 
 void Renderer::handleSpell(int index) {
-    aout << "COMBAT: Casting Quick Spell " << index << std::endl;
+    auto spells = player_->getEquippedSpells();
+    if (index >= 0 && index < spells.size()) {
+        aout << "COMBAT: Casting " << spells[index] << std::endl;
+        // Logic to trigger specific spell effect
+    } else {
+        aout << "INPUT: Empty spell slot " << index << ". Opening skill tree." << std::endl;
+        // In a real app, we'd trigger a UI change here via JNI or return a flag
+    }
+}
+
+void Renderer::handleDodge() {
+    aout << "INPUT: Executing Dodge!" << std::endl;
+    // Boost player speed or move transform briefly
+}
+
+void Renderer::handleRoll() {
+    aout << "INPUT: Executing Roll!" << std::endl;
+}
+
+void Renderer::toggleSpellEquip(const std::string& skillName) {
+    if (player_->isSpellEquipped(skillName)) {
+        player_->unequipSpell(skillName);
+        aout << "SKILL TREE: Unequipped " << skillName << std::endl;
+    } else {
+        if (player_->equipSpell(skillName)) {
+            aout << "SKILL TREE: Equipped " << skillName << std::endl;
+        } else {
+            aout << "SKILL TREE: Slots full! Cannot equip " << skillName << std::endl;
+        }
+    }
+}
+
+std::vector<std::string> Renderer::getEquippedSpells() {
+    return player_->getEquippedSpells();
+}
+
+bool Renderer::areSpellSlotsFull() {
+    return player_->areSpellSlotsFull();
 }
 
 void Renderer::handleForgeRequest() {

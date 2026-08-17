@@ -40,6 +40,22 @@ public:
 
         return { finalDamage, "" };
     }
+
+    static DamageResult calculateMonsterAttack(Monster& attacker, Character& defender) {
+        float baseDmg = 20.0f; // Example monster dmg
+
+        // Auto-Block Check
+        float blockChance = defender.getBlockChance();
+        if (((float)rand() / RAND_MAX) < blockChance) {
+            return { 0, "BLOCKED!" };
+        }
+
+        // Armor Negation
+        float negation = defender.getArmorNegation();
+        float finalDmg = baseDmg * (1.0f - negation);
+
+        return { finalDmg, "" };
+    }
 };
 
 #endif //RIFTS_COMBATSYSTEM_H

@@ -128,6 +128,24 @@ void Character::updateMissions(float deltaTime) {
     }
 }
 
+bool Character::equipSpell(const std::string& skillName) {
+    if (areSpellSlotsFull()) return false;
+    if (isSpellEquipped(skillName)) return false;
+    equippedSpellNames_.push_back(skillName);
+    return true;
+}
+
+void Character::unequipSpell(const std::string& skillName) {
+    auto it = std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName);
+    if (it != equippedSpellNames_.end()) {
+        equippedSpellNames_.erase(it);
+    }
+}
+
+bool Character::isSpellEquipped(const std::string& skillName) const {
+    return std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName) != equippedSpellNames_.end();
+}
+
 void Character::recalculateStats() {
     totalAttack_ = 10.0f; totalInt_ = 10.0f; float totalCon = 10.0f;
     float hpBonus = 0, manaBonus = 0;

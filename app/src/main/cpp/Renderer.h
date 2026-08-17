@@ -63,6 +63,12 @@ public:
     void handleMove(float dx, float dy);
     void handleAttack(bool isHeavy, long long durationMs);
     void handleSpell(int index);
+    void handleDodge();
+    void handleRoll();
+    void toggleSpellEquip(const std::string& skillName);
+
+    std::vector<std::string> getEquippedSpells();
+    bool areSpellSlotsFull();
 
     struct Projectile {
         Vector3 pos;

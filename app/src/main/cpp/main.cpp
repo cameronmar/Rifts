@@ -33,6 +33,55 @@ Java_com_example_rifts_MainActivity_onSpellClicked(JNIEnv *env, jobject thiz, ji
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onDodgeClicked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->handleDodge();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onRollClicked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->handleRoll();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_toggleSpellEquip(JNIEnv *env, jobject thiz, jstring skill_name) {
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeName = env->GetStringUTFChars(skill_name, 0);
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->toggleSpellEquip(nativeName);
+        env->ReleaseStringUTFChars(skill_name, nativeName);
+    }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getEquippedSpells(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> spells = pRenderer->getEquippedSpells();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(spells.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < spells.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(spells[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->areSpellSlotsFull();
+    }
+    return false;
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onPortalClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);

@@ -109,6 +109,29 @@
         android:layout_alignParentLeft="true"
         android:background="#10FFFFFF" />
 
+    <!-- Dodge & Roll Buttons (Above/Near Joystick) -->
+    <Button
+        android:id="@+id/btn_dodge"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_above="@id/joystick_zone"
+        android:layout_toRightOf="@id/joystick_zone"
+        android:layout_marginLeft="-40dp"
+        android:background="@drawable/circle_button_spell"
+        android:text="DODG"
+        android:textSize="10sp" />
+
+    <Button
+        android:id="@+id/btn_roll"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_above="@id/joystick_zone"
+        android:layout_alignParentLeft="true"
+        android:layout_marginLeft="80dp"
+        android:background="@drawable/circle_button_spell"
+        android:text="ROLL"
+        android:textSize="10sp" />
+
     <!-- Bottom Left Stats (Above Joystick) -->
     <LinearLayout
         android:layout_width="180dp"

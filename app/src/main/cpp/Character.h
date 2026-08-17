@@ -65,6 +65,13 @@ public:
     void dispatchMission(int missionIndex);
     void updateMissions(float deltaTime);
 
+    // --- Spells & Skills ---
+    bool equipSpell(const std::string& skillName);
+    void unequipSpell(const std::string& skillName);
+    bool isSpellEquipped(const std::string& skillName) const;
+    std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
+    bool areSpellSlotsFull() const { return equippedSpellNames_.size() >= 4; }
+
     // --- Guild ---
     void setGuild(std::shared_ptr<Guild> guild, GuildTitle title) { guild_ = guild; guildTitle_ = title; recalculateStats(); }
     std::shared_ptr<Guild> getGuild() const { return guild_; }
@@ -208,6 +215,8 @@ private:
     std::vector<Title> unlockedTitles_;
     std::vector<NPCUnit> squad_;
     std::vector<ActiveMission> activeMissions_;
+
+    std::vector<std::string> equippedSpellNames_;
 
     std::shared_ptr<Guild> guild_;
     GuildTitle guildTitle_;
