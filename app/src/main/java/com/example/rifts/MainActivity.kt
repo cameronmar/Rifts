@@ -26,13 +26,14 @@ class MainActivity : GameActivity() {
 
     private lateinit var inventoryView: LinearLayout
     private lateinit var forgeView: FrameLayout
+    private lateinit var shopView: LinearLayout
     private lateinit var fortressHqView: LinearLayout
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
     
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ }
+    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,10 +54,14 @@ class MainActivity : GameActivity() {
         fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
         root.addView(fortressHqView)
 
+        shopView = layoutInflater.inflate(R.layout.shop_ui, root, false) as LinearLayout
+        root.addView(shopView)
+
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
         setupUI(hud)
         setupHQ()
+        setupShop()
         setupDragAndDrop()
         
         // Start in HUD state
@@ -67,6 +72,7 @@ class MainActivity : GameActivity() {
         runOnUiThread {
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
+            shopView.visibility = if (state == UIState.SHOP) View.VISIBLE else View.GONE
             fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
         }
@@ -98,6 +104,14 @@ class MainActivity : GameActivity() {
                 content.setOnClickListener(null)
             }
         }
+    }
+
+    private fun setupShop() {
+        shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
+        
+        val items = arrayOf("Healing Potion - 50g", "Mana Stone - 200g", "Steel Ingot - 500g")
+        val list = shopView.findViewById<ListView>(R.id.shop_item_list)
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
     }
 
     private fun setupUI(hud: View) {
@@ -278,6 +292,14 @@ class MainActivity : GameActivity() {
         forgeView.findViewById<View>(R.id.slot_material).setOnDragListener(dropListener)
         forgeView.findViewById<View>(R.id.slot_component).setOnDragListener(dropListener)
         forgeView.findViewById<View>(R.id.slot_stones).setOnDragListener(dropListener)
+    }
+
+    fun openShopUI() {
+        runOnUiThread { switchUI(UIState.SHOP) }
+    }
+
+    fun openForgeUI() {
+        runOnUiThread { switchUI(UIState.FORGE) }
     }
 
     fun updateHUD(

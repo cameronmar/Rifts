@@ -34,7 +34,11 @@ Renderer::Renderer(android_app *pApp) :
         currentZone_(WorldSystem::getZone(EnvironmentType::LUSH_PLAINS)),
         camera_(std::make_unique<Camera>()),
         player_(std::make_unique<Character>(Order::WARDEN)),
+        env_(nullptr),
         monsterHitTimer_(0.0f),
+        playerLevelUpTimer_(0.0f),
+        dodgeTimer_(0.0f),
+        rollTimer_(0.0f),
         monsterAttackTimer_(0.0f),
         monsterAttackCooldown_(3.0f),
         lastMonsterAttackTimeMs_(0),
@@ -152,6 +156,9 @@ void Renderer::render() {
 
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
+    if (playerLevelUpTimer_ > 0) playerLevelUpTimer_ -= deltaTime;
+    if (dodgeTimer_ > 0) dodgeTimer_ -= deltaTime;
+    if (rollTimer_ > 0) rollTimer_ -= deltaTime;
 
     if (state_ == GameState::COMBAT && currentMonster_) {
         monsterAttackTimer_ += deltaTime;
@@ -207,7 +214,24 @@ void Renderer::render() {
             }
         } else {
             // 3. Draw Player & Enemy (Combat Mode)
-            renderModel(models_[0], viewProjection, playerPos_, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
+
+            // Player Visual Effects
+            Vector3 playerRot = {0, 0, 0};
+            Vector3 playerScale = {0.8f, 1.5f, 0.5f};
+            Vector3 playerRenderPos = playerPos_;
+
+            if (dodgeTimer_ > 0) {
+                // Dash visual: Move forward slightly and squash
+                playerRenderPos.z -= 1.0f;
+                playerScale.y = 1.0f;
+            } else if (rollTimer_ > 0) {
+                // Roll visual: Spinning
+                playerRot.x = rollTimer_ * 720.0f;
+                playerScale = {0.8f, 0.8f, 0.8f};
+            }
+
+            renderModel(models_[0], viewProjection, playerRenderPos, playerRot, playerScale); // Player
+
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse, 2.0f * pulse, 1.5f * pulse}); // Enemy Proxy
@@ -231,6 +255,12 @@ void Renderer::render() {
             if (dt.active) {
                 renderModel(models_[0], viewProjection, dt.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
             }
+        }
+
+        // 6. Level Up Burst (Diablo-style pillar of light)
+        if (playerLevelUpTimer_ > 0) {
+            float beamScale = playerLevelUpTimer_ * 5.0f;
+            renderModel(models_[0], viewProjection, playerPos_, {0,0,0}, {1.0f, 10.0f, 1.0f}); // Light beam
         }
     }
 
@@ -339,7 +369,16 @@ void Renderer::handleNPCTalk(int npcIndex) {
             aout << "NPC DIALOGUE (" << npc.name << "): " << text << std::endl;
             player_->getQuestManager().advanceQuest(npc.questId);
         } else if (npc.role == NPC::Role::SHOP) {
-            aout << "NPC (" << npc.name << "): Welcome to my shop!" << std::endl;
+            aout << "NPC (" << npc.name << "): OPENING SHOP" << std::endl;
+            // Trigger JNI call to open shop UI
+            jclass clazz = env_->GetObjectClass(app_->activity->javaGameActivity);
+            jmethodID methodID = env_->GetMethodID(clazz, "openShopUI", "()V");
+            if (methodID) env_->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+        } else if (npc.role == NPC::Role::BLACKSMITH) {
+            aout << "NPC (" << npc.name << "): OPENING FORGE" << std::endl;
+             jclass clazz = env_->GetObjectClass(app_->activity->javaGameActivity);
+             jmethodID methodID = env_->GetMethodID(clazz, "openForgeUI", "()V");
+             if (methodID) env_->CallVoidMethod(app_->activity->javaGameActivity, methodID);
         } else if (npc.role == NPC::Role::HEALER) {
             aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
         }
@@ -386,11 +425,12 @@ void Renderer::handleSpell(int index) {
 
 void Renderer::handleDodge() {
     aout << "INPUT: Executing Dodge!" << std::endl;
-    // Boost player speed or move transform briefly
+    dodgeTimer_ = 0.3f; // 0.3s dash
 }
 
 void Renderer::handleRoll() {
     aout << "INPUT: Executing Roll!" << std::endl;
+    rollTimer_ = 0.5f; // 0.5s roll
 }
 
 void Renderer::toggleSpellEquip(const std::string& skillName) {
@@ -512,6 +552,7 @@ void Renderer::returnToBase() {
 void Renderer::updateUI() {
     JNIEnv *env;
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
+    setJNIEnv(env);
 
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
     jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;IILjava/lang/String;Ljava/lang/String;I)V");

@@ -2,6 +2,7 @@
 #define ANDROIDGLINVESTIGATIONS_RENDERER_H
 
 #include <EGL/egl.h>
+#include <jni.h>
 #include <memory>
 #include <vector>
 
@@ -55,6 +56,8 @@ public:
 
     std::string getSerializedCharacterData();
     void loadSerializedCharacterData(const std::string& data);
+
+    void setJNIEnv(JNIEnv* env) { env_ = env; }
 
     void enterStage(int stageIndex = 1);
     void startHordeMode();
@@ -131,9 +134,14 @@ private:
     std::unique_ptr<Character> player_;
     std::unique_ptr<Monster> currentMonster_;
 
+    JNIEnv* env_;
+
     std::vector<Projectile> activeProjectiles_;
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
+    float playerLevelUpTimer_;
+    float dodgeTimer_;
+    float rollTimer_;
     float monsterAttackTimer_;
     float monsterAttackCooldown_;
     long long lastMonsterAttackTimeMs_;
