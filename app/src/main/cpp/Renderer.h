@@ -71,6 +71,14 @@ public:
     void testMagicSystem();
     void spawnProjectile(Vector3 start, Vector3 target, float damage);
     void processHit(float damage);
+    void handleTap(float x, float y);
+
+    struct DamageText {
+        float damage;
+        Vector3 pos;
+        float timer;
+        bool active = true;
+    };
 
 private:
     /*!
@@ -91,6 +99,7 @@ private:
      */
     void createModels();
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
+    void renderDamageText(const float* viewProj);
 
     android_app *app_;
     EGLDisplay display_;
@@ -113,6 +122,7 @@ private:
     std::unique_ptr<Monster> currentMonster_;
 
     std::vector<Projectile> activeProjectiles_;
+    std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
     Vector3 subMapPos_;
     bool subMapActive_;

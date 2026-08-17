@@ -146,8 +146,15 @@ void Renderer::render() {
     glClearColor(currentZone_.groundColor.x * 0.5f, currentZone_.groundColor.y * 0.5f, currentZone_.groundColor.z * 0.5f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    // Update Hit Timer
+    // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
+
+    for (auto& dt : activeDamageTexts_) {
+        if (!dt.active) continue;
+        dt.timer -= deltaTime;
+        dt.pos.y += 1.0f * deltaTime;
+        if (dt.timer <= 0) dt.active = false;
+    }
 
     // Update Projectiles
     for (auto& p : activeProjectiles_) {
@@ -189,7 +196,6 @@ void Renderer::render() {
             // 3. Draw Player & Enemy (Combat Mode)
             renderModel(models_[0], viewProjection, {0, 0, 5}, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
             if (currentMonster_) {
-                // Hit Flash: If hitTimer > 0, make it slightly red (simulated here by scale change or we could add a color uniform)
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse, 2.0f * pulse, 1.5f * pulse}); // Enemy Proxy
             }
@@ -204,6 +210,13 @@ void Renderer::render() {
         for (const auto& p : activeProjectiles_) {
             if (p.active) {
                 renderModel(models_[0], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
+            }
+        }
+
+        // 5. Draw Damage Texts (as small floating cubes)
+        for (const auto& dt : activeDamageTexts_) {
+            if (dt.active) {
+                renderModel(models_[0], viewProjection, dt.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
             }
         }
     }
@@ -274,6 +287,10 @@ void Renderer::processHit(float damage) {
 
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = 0.2f; // Flash red for 0.2 seconds
+
+    // Add "Damage Text" proxy (a small cube that floats up)
+    activeDamageTexts_.push_back({damage, {0.0f, 2.5f, -5.0f}, 1.0f, true});
+
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
 
     if (currentMonster_->isDead()) {
@@ -604,31 +621,67 @@ void Renderer::createModels() {
     }
 }
 
+void Renderer::handleTap(float x, float y) {
+    // Basic Raycast Approximation
+    // Map screen x,y to normalized device coordinates (-1 to 1)
+    float nx = (2.0f * x) / width_ - 1.0f;
+    float ny = 1.0f - (2.0f * y) / height_;
+
+    aout << "INPUT: Tap at " << nx << ", " << ny << std::endl;
+
+    if (state_ == GameState::BASE) {
+        // Check intersection with settlement NPCs (at z = -2)
+        // This is a rough approximation for the demo
+        float xOffset = -4.0f;
+        for (int i = 0; i < currentZone_.settlementNPCs.size(); ++i) {
+            // If tap is roughly in the NPC's screen area
+            // (Assuming fixed camera makes nx map to world x roughly)
+            float npcScreenX = (xOffset / 10.0f); // Very rough projection
+            if (fabs(nx - npcScreenX) < 0.15f) {
+                handleNPCTalk(i);
+                return;
+            }
+            xOffset += 2.0f;
+        }
+    } else {
+        // Combat: Tap anywhere to attack
+        handleAttack();
+
+        // Check for Sub-Map Entrance tap
+        if (subMapActive_) {
+             float portalScreenX = (subMapPos_.x / 10.0f);
+             if (fabs(nx - portalScreenX) < 0.2f && ny < 0.0f) {
+                 aout << "WORLD: Entered Sub-Map!" << std::endl;
+                 // Logic to enter cellar/cave
+             }
+        }
+    }
+}
+
 void Renderer::handleInput() {
     // handle all queued inputs
     auto *inputBuffer = android_app_swap_input_buffers(app_);
     if (!inputBuffer) {
-        // no inputs yet.
         return;
     }
 
-    // handle motion events (motionEventsCounts can be 0).
+    // handle motion events
     for (auto i = 0; i < inputBuffer->motionEventsCount; i++) {
         auto &motionEvent = inputBuffer->motionEvents[i];
         auto action = motionEvent.action;
-
-        // Find the pointer index, mask and bitshift to turn it into a readable value.
         auto pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
                 >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
 
-        // determine the action type and process the event accordingly.
         switch (action & AMOTION_EVENT_ACTION_MASK) {
             case AMOTION_EVENT_ACTION_DOWN:
             case AMOTION_EVENT_ACTION_POINTER_DOWN:
-                handleAttack();
+            {
+                float x = GameActivityPointerAxes_getX(&motionEvent.pointers[pointerIndex]);
+                float y = GameActivityPointerAxes_getY(&motionEvent.pointers[pointerIndex]);
+                handleTap(x, y);
                 break;
-            default:
-                break;
+            }
+            default: break;
         }
     }
     // clear the motion input count in this buffer for main thread to re-use.
