@@ -131,6 +131,7 @@ public:
     bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
     void addOverallExperience(float amount) { experience_ += amount; }
     void takeDamage(float amount);
+    void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; }
     void update(float deltaTime);
 
     StatusEffectManager& getEffects() { return effects_; }

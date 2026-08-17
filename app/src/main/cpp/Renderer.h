@@ -20,32 +20,15 @@ enum class GameState { BASE, COMBAT };
 
 class Renderer {
 public:
-    /*!
-     * @param pApp the android_app this Renderer belongs to, needed to configure GL
-     */
     Renderer(android_app *pApp);
-
     virtual ~Renderer();
 
-    /*!
-     * Handles input from the android_app.
-     *
-     * Note: this will clear the input queue
-     */
     void handleInput();
-
-    /*!
-     * Renders all the models in the renderer
-     */
     void render();
-
-    /**
-     * Updates the Android HUD via JNI
-     */
     void updateUI();
 
     void spawnMonster();
-    void handleAttack();
+    void handleAttack(bool isHeavy, long long durationMs);
     void handleForgeRequest();
     void handleChoiceRequest(int choice);
     void handleNPCTalk(int npcIndex);
@@ -64,7 +47,6 @@ public:
     void returnToBase();
 
     void handleMove(float dx, float dy);
-    void handleAttack(bool isHeavy, long long durationMs);
     void handleSpell(int index);
     void handleDodge();
     void handleRoll();
@@ -94,23 +76,10 @@ public:
     };
 
 private:
-    /*!
-     * Performs necessary OpenGL initialization. Customize this if you want to change your EGL
-     * context or application-wide settings.
-     */
     void initRenderer();
-
-    /*!
-     * @brief we have to check every frame to see if the framebuffer has changed in size. If it has,
-     * update the viewport accordingly
-     */
     void updateRenderArea();
-
-    /*!
-     * Creates the models for this sample. You'd likely load a scene configuration from a file or
-     * use some other setup logic in your full game.
-     */
     void createModels();
+
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
     void renderDamageText(const float* viewProj);
 
@@ -142,6 +111,24 @@ private:
     float playerLevelUpTimer_;
     float dodgeTimer_;
     float rollTimer_;
+    float monsterDeathTimer_;
+    bool isMonsterDying_;
+
+    struct DustParticle {
+        Vector3 pos;
+        Vector3 vel;
+        float life;
+    };
+    std::vector<DustParticle> activeDust_;
+
+    struct LootParticle {
+        Vector3 pos;
+        Vector3 vel;
+        float life;
+        bool isGold;
+    };
+    std::vector<LootParticle> activeLootParticles_;
+
     float monsterAttackTimer_;
     float monsterAttackCooldown_;
     long long lastMonsterAttackTimeMs_;

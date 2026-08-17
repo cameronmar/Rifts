@@ -39,6 +39,8 @@ Renderer::Renderer(android_app *pApp) :
         playerLevelUpTimer_(0.0f),
         dodgeTimer_(0.0f),
         rollTimer_(0.0f),
+        monsterDeathTimer_(0.0f),
+        isMonsterDying_(false),
         monsterAttackTimer_(0.0f),
         monsterAttackCooldown_(3.0f),
         lastMonsterAttackTimeMs_(0),
@@ -138,9 +140,9 @@ Renderer::~Renderer() {
 
 void Renderer::render() {
     static long long lastTime = 0;
-    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-    float deltaTime = (lastTime == 0) ? 0.016f : (float)(now - lastTime);
-    lastTime = now;
+    long long now_ts = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    float deltaTime = (lastTime == 0) ? 0.016f : (float)(now_ts - lastTime) / 1000.0f;
+    lastTime = now_ts;
 
     if (player_) player_->update(deltaTime);
     updateRenderArea();
@@ -151,7 +153,18 @@ void Renderer::render() {
     }
     camera_->updateViewMatrix();
 
-    glClearColor(currentZone_.groundColor.x * 0.5f, currentZone_.groundColor.y * 0.5f, currentZone_.groundColor.z * 0.5f, 1.0f);
+    // 1. Day/Night Background Color based on Real Time
+    time_t t = time(0);
+    struct tm * now_tm = localtime(&t);
+    int hour = now_tm->tm_hour;
+
+    Vector3 bg;
+    if (hour >= 6 && hour < 17) bg = {0.4f, 0.6f, 0.9f}; // Day
+    else if (hour >= 17 && hour < 20) bg = {0.8f, 0.4f, 0.2f}; // Dusk
+    else if (hour >= 20 || hour < 5) bg = {0.05f, 0.05f, 0.1f}; // Night
+    else bg = {0.6f, 0.5f, 0.7f}; // Dawn
+
+    glClearColor(bg.x, bg.y, bg.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // Update Timers & Logic
@@ -160,7 +173,18 @@ void Renderer::render() {
     if (dodgeTimer_ > 0) dodgeTimer_ -= deltaTime;
     if (rollTimer_ > 0) rollTimer_ -= deltaTime;
 
-    if (state_ == GameState::COMBAT && currentMonster_) {
+    if (isMonsterDying_) {
+        monsterDeathTimer_ -= deltaTime;
+        if (monsterDeathTimer_ <= 0) {
+            isMonsterDying_ = false;
+            currentMonster_ = nullptr;
+            currentWave_++;
+            if (currentWave_ > 3) returnToBase();
+            else spawnMonster();
+        }
+    }
+
+    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
         monsterAttackTimer_ += deltaTime;
         if (monsterAttackTimer_ >= monsterAttackCooldown_) {
             lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -168,6 +192,26 @@ void Renderer::render() {
             aout << "!!! MONSTER ATTACKING NOW !!!" << std::endl;
         }
     }
+
+    // Update Dust Particles
+    for (auto& d : activeDust_) {
+        d.pos.x += d.vel.x * deltaTime;
+        d.pos.y += d.vel.y * deltaTime;
+        d.pos.z += d.vel.z * deltaTime;
+        d.life -= deltaTime;
+    }
+    activeDust_.erase(std::remove_if(activeDust_.begin(), activeDust_.end(), [](const DustParticle& d){ return d.life <= 0; }), activeDust_.end());
+
+    // Update Loot Particles
+    for (auto& lp : activeLootParticles_) {
+        lp.pos.x += lp.vel.x * deltaTime;
+        lp.pos.y += lp.vel.y * deltaTime;
+        lp.pos.z += lp.vel.z * deltaTime;
+        lp.vel.y -= 9.8f * deltaTime; // Gravity
+        if (lp.pos.y < -1.0f) { lp.pos.y = -1.0f; lp.vel.x *= 0.5f; lp.vel.z *= 0.5f; lp.vel.y = 0; }
+        lp.life -= deltaTime;
+    }
+    activeLootParticles_.erase(std::remove_if(activeLootParticles_.begin(), activeLootParticles_.end(), [](const LootParticle& lp){ return lp.life <= 0; }), activeLootParticles_.end());
 
     for (auto& dt : activeDamageTexts_) {
         if (!dt.active) continue;
@@ -234,7 +278,8 @@ void Renderer::render() {
 
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
-                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse, 2.0f * pulse, 1.5f * pulse}); // Enemy Proxy
+                float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
+                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse * deathShrink, 2.0f * pulse * deathShrink, 1.5f * pulse * deathShrink}); // Enemy Proxy
             }
 
             // Draw Sub-Map Entrance if active
@@ -257,10 +302,20 @@ void Renderer::render() {
             }
         }
 
-        // 6. Level Up Burst (Diablo-style pillar of light)
+        // 6. Draw Dust (Exploding Monster)
+        for (const auto& d : activeDust_) {
+            renderModel(models_[0], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
+        }
+
+        // 6b. Draw Loot Pop
+        for (const auto& lp : activeLootParticles_) {
+            renderModel(models_[0], viewProjection, lp.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
+        }
+
+        // 7. Level Up Burst (Diablo-style pillar of light)
         if (playerLevelUpTimer_ > 0) {
             float beamScale = playerLevelUpTimer_ * 5.0f;
-            renderModel(models_[0], viewProjection, playerPos_, {0,0,0}, {1.0f, 10.0f, 1.0f}); // Light beam
+            renderModel(models_[0], viewProjection, playerPos_, {0,0,0}, {1.0f * beamScale, 10.0f, 1.0f * beamScale}); // Light beam
         }
     }
 
@@ -296,30 +351,6 @@ void Renderer::spawnMonster() {
     aout << "--- WAVE " << currentWave_ << ": " << (int)race << " appeared! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
 }
 
-void Renderer::handleAttack() {
-    if (state_ != GameState::COMBAT) {
-        aout << "You are in Base. Use the Portal to fight!" << std::endl;
-        return;
-    }
-
-    if (!currentMonster_) {
-        spawnMonster();
-        return;
-    }
-
-    // Create a simple Fire Bullet spell for the attack
-    Spell fireBullet;
-    fireBullet.name = "Fire Bullet";
-    fireBullet.element = Element::FIRE;
-    fireBullet.tier = SpellTier::BULLET;
-    fireBullet.level = 1;
-
-    // Calculate damage
-    auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, fireBullet);
-
-    // Spawn Projectile instead of instant damage
-    spawnProjectile({0.0f, 0.5f, 4.0f}, {0.0f, 0.5f, -4.5f}, result.damage);
-}
 
 void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage) {
     activeProjectiles_.push_back({start, target, 20.0f, damage, true});
@@ -338,6 +369,14 @@ void Renderer::processHit(float damage) {
 
     if (currentMonster_->isDead()) {
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
+        isMonsterDying_ = true;
+        monsterDeathTimer_ = 1.0f;
+
+        // Spawn Dust Particles
+        for (int i = 0; i < 30; ++i) {
+            Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
+            activeDust_.push_back({ {0, 1, -5}, vel, 1.0f });
+        }
 
         auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
         player_->addLoot(drops);
@@ -349,15 +388,13 @@ void Renderer::processHit(float damage) {
 
         aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
-        currentMonster_ = nullptr;
-        currentWave_++;
-
-        if (currentWave_ > 3) {
-            aout << "--- STAGE CLEAR! Returning to Base ---" << std::endl;
-            returnToBase();
-        } else {
-            spawnMonster();
+        // Spawn Loot Particles
+        for (int i = 0; i < 10; ++i) {
+            Vector3 vel = { (float)(rand()%100-50)/30.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/30.0f };
+            activeLootParticles_.push_back({ {0, 0.5f, -5}, vel, 2.0f, (i < 5) });
         }
+
+        // Note: currentMonster_ will be cleared after death animation in render()
     }
 }
 
@@ -381,6 +418,7 @@ void Renderer::handleNPCTalk(int npcIndex) {
              if (methodID) env_->CallVoidMethod(app_->activity->javaGameActivity, methodID);
         } else if (npc.role == NPC::Role::HEALER) {
             aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
+            player_->restoreAll();
         }
     }
 }
@@ -765,7 +803,7 @@ void Renderer::handleTap(float x, float y) {
         }
     } else {
         // Combat: Tap anywhere to attack
-        handleAttack();
+        handleAttack(false, 0);
 
         // Check for Sub-Map Entrance tap
         if (subMapActive_) {
