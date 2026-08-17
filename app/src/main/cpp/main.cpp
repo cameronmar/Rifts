@@ -22,7 +22,7 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onPortalClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        pRenderer->enterStage();
+        pRenderer->enterStage(1); // Default to stage 1 for demo
     }
 }
 
@@ -31,6 +31,33 @@ Java_com_example_rifts_MainActivity_onChoiceClicked(JNIEnv *env, jobject thiz, j
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
         pRenderer->handleChoiceRequest(choice);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onGauntletClicked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->startHordeMode();
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getSerializedCharacterData().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_loadSerializedCharacterData(JNIEnv *env, jobject thiz, jstring data) {
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeData = env->GetStringUTFChars(data, 0);
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->loadSerializedCharacterData(nativeData);
+        env->ReleaseStringUTFChars(data, nativeData);
     }
 }
 

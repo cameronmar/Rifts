@@ -26,7 +26,7 @@ public:
 
 protected:
     virtual int sync() override {
-        __android_log_print(ANDROID_LOG_DEBUG, logTag_, "%s", str().c_str());
+        __android_log_print(ANDROID_LOG_INFO, logTag_, "%s", str().c_str());
         str("");
         return 0;
     }

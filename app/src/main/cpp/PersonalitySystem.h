@@ -13,16 +13,23 @@ enum class ResponseType {
 };
 
 struct PersonalityStats {
-    int friendlyPoints = 0;
-    int aggressivePoints = 0;
+    int respect = 0; // Paragon
+    int fear = 0;    // Renegade
     int apatheticPoints = 0;
-    int commandingPoints = 0;
 
-    void addPoint(ResponseType type) {
-        if (type == ResponseType::FRIENDLY) friendlyPoints++;
-        else if (type == ResponseType::AGGRESSIVE) aggressivePoints++;
-        else if (type == ResponseType::APATHETIC) apatheticPoints++;
-        else if (type == ResponseType::COMMANDING) commandingPoints++;
+    void addChoice(ResponseType type) {
+        if (type == ResponseType::FRIENDLY) {
+            respect += 10;
+            fear = std::max(0, fear - 5);
+        } else if (type == ResponseType::AGGRESSIVE) {
+            fear += 10;
+            respect = std::max(0, respect - 5);
+        } else if (type == ResponseType::APATHETIC) {
+            apatheticPoints += 5;
+        } else if (type == ResponseType::COMMANDING) {
+            respect += 5;
+            fear += 5;
+        }
     }
 };
 

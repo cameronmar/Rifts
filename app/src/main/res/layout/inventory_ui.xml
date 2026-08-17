@@ -27,6 +27,13 @@
             android:text="INVENTORY"
             android:textColor="#FFFFFF"
             android:textStyle="bold" />
+        <Button
+            android:id="@+id/btn_save"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentRight="true"
+            android:text="SAVE" />
     </RelativeLayout>
 
     <!-- Category Tabs (Horizontal Scrollable) -->

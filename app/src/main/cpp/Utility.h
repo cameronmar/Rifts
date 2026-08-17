@@ -2,6 +2,7 @@
 #define ANDROIDGLINVESTIGATIONS_UTILITY_H
 
 #include <cassert>
+#include "Model.h"
 
 class Utility {
 public:
@@ -27,6 +28,23 @@ public:
             float aspect,
             float near,
             float far);
+
+    static float *buildPerspectiveMatrix(
+            float *outMatrix,
+            float fieldOfView,
+            float aspect,
+            float near,
+            float far);
+
+    static float *buildLookAtMatrix(
+            float *outMatrix,
+            const Vector3 &eye,
+            const Vector3 &target,
+            const Vector3 &up);
+
+    static void multiplyMatrices(float *outMatrix, const float *a, const float *b);
+
+    static float *buildModelMatrix(float *outMatrix, const Vector3 &position, const Vector3 &rotation, const Vector3 &scale);
 
     static float *buildIdentityMatrix(float *outMatrix);
 };

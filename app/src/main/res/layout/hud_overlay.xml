@@ -34,6 +34,14 @@
             android:layout_height="wrap_content"
             android:text="Class: None"
             android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/text_personality"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Respect: 0 | Fear: 0"
+            android:textColor="#00FF00"
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- Bottom Left: Stats Bars -->
@@ -129,6 +137,14 @@
             android:text="PORTAL"
             android:textSize="10sp"
             android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btn_gauntlet"
+            android:layout_width="60dp"
+            android:layout_height="60dp"
+            android:layout_marginTop="8dp"
+            android:text="GAUNTLET"
+            android:textSize="10sp" />
 
     </LinearLayout>
 

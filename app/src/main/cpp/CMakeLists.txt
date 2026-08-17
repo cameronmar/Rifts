@@ -16,7 +16,8 @@ add_library(rifts SHARED
         Utility.cpp
         Character.cpp
         Monster.cpp
-        SmithingSystem.cpp)
+        SmithingSystem.cpp
+        ModelLoader.cpp)
 
 # Searches for a package provided by the game activity dependency
 find_package(game-activity REQUIRED CONFIG)

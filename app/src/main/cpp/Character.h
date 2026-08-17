@@ -102,6 +102,25 @@ public:
     PersonalityStats& getPersonality() { return personality_; }
     QuestManager& getQuestManager() { return questManager_; }
 
+    std::string saveData() const {
+        std::stringstream ss;
+        ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation();
+        return ss.str();
+    }
+
+    void loadData(const std::string& data) {
+        std::stringstream ss(data);
+        std::string item;
+        if (std::getline(ss, item, '|')) level_ = std::stoi(item);
+        if (std::getline(ss, item, '|')) experience_ = std::stof(item);
+        if (std::getline(ss, item, '|')) gold_ = std::stoi(item);
+        if (std::getline(ss, item, '|')) {
+            int rep = std::stoi(item);
+            reputation_.addReputation(rep - reputation_.getReputation());
+        }
+        recalculateStats();
+    }
+
     std::vector<std::string> getInventoryItemNames() const;
 
     void recordRerollMiss() { legendaryRerollMisses_++; }

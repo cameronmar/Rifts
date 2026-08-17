@@ -7,6 +7,8 @@
 
 #include "Model.h"
 #include "Shader.h"
+#include "Camera.h"
+#include "Transform.h"
 
 struct android_app;
 class Character;
@@ -46,7 +48,11 @@ public:
     void handleChoiceRequest(int choice);
     std::vector<std::string> getPlayerInventoryNames();
 
-    void enterStage();
+    std::string getSerializedCharacterData();
+    void loadSerializedCharacterData(const std::string& data);
+
+    void enterStage(int stageIndex = 1);
+    void startHordeMode();
     void returnToBase();
 
     void testMagicSystem();
@@ -81,7 +87,9 @@ private:
 
     GameState state_;
     int currentWave_;
+    int currentStageIndex_;
 
+    std::unique_ptr<Camera> camera_;
     std::unique_ptr<Shader> shader_;
     std::vector<Model> models_;
     std::unique_ptr<Character> player_;

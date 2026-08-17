@@ -17,6 +17,8 @@
 #include "LootSystem.h"
 #include "SmithingSystem.h"
 #include "Materials.h"
+#include "ModelLoader.h"
+#include "StageManager.h"
 
 Renderer::Renderer(android_app *pApp) :
         app_(pApp),
@@ -28,6 +30,8 @@ Renderer::Renderer(android_app *pApp) :
         shaderNeedsNewProjectionMatrix_(true),
         state_(GameState::BASE),
         currentWave_(0),
+        currentStageIndex_(1),
+        camera_(std::make_unique<Camera>()),
         player_(std::make_unique<Character>(Order::WARDEN)) {
     initRenderer();
 }
@@ -64,11 +68,11 @@ in vec2 inUV;
 
 out vec2 fragUV;
 
-uniform mat4 uProjection;
+uniform mat4 uMVP;
 
 void main() {
     fragUV = inUV;
-    gl_Position = uProjection * vec4(inPosition, 1.0);
+    gl_Position = uMVP * vec4(inPosition, 1.0);
 }
 )vertex";
 
@@ -122,52 +126,37 @@ Renderer::~Renderer() {
 }
 
 void Renderer::render() {
-    // Check to see if the surface has changed size. This is _necessary_ to do every frame when
-    // using immersive mode as you'll get no other notification that your renderable area has
-    // changed.
     updateRenderArea();
 
-    // When the renderable area changes, the projection matrix has to also be updated. This is true
-    // even if you change from the sample orthographic projection matrix as your aspect ratio has
-    // likely changed.
     if (shaderNeedsNewProjectionMatrix_) {
-        // a placeholder projection matrix allocated on the stack. Column-major memory layout
-        float projectionMatrix[16] = {0};
-
-        // build an orthographic projection matrix for 2d rendering
-        Utility::buildOrthographicMatrix(
-                projectionMatrix,
-                kProjectionHalfHeight,
-                float(width_) / height_,
-                kProjectionNearPlane,
-                kProjectionFarPlane);
-
-        // send the matrix to the shader
-        // Note: the shader must be active for this to work. Since we only have one shader for this
-        // demo, we can assume that it's active.
-        shader_->setProjectionMatrix(projectionMatrix);
-
-        // make sure the matrix isn't generated every frame
+        camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.1f, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
-    // clear the color buffer
-    glClear(GL_COLOR_BUFFER_BIT);
+    camera_->updateViewMatrix();
 
-    // Render all the models. There's no depth testing in this sample so they're accepted in the
-    // order provided. But the sample EGL setup requests a 24 bit depth buffer so you could
-    // configure it at the end of initRenderer
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
     if (!models_.empty()) {
+        static float rotation = 0;
+        rotation += 1.0f;
         for (const auto &model: models_) {
+            float modelMatrix[16];
+            Utility::buildModelMatrix(modelMatrix, {0,0,0}, {0,rotation,0}, {1,1,1});
+
+            float mvp[16];
+            float viewProjection[16];
+            Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
+            Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
+
+            shader_->setProjectionMatrix(mvp); // uMVP uniform
             shader_->drawModel(model);
         }
     }
 
-    // Present the rendered image. This is an implicit glFlush.
     auto swapResult = eglSwapBuffers(display_, surface_);
     assert(swapResult == EGL_TRUE);
 
-    // Update the Android UI HUD
     updateUI();
 }
 
@@ -178,8 +167,13 @@ void Renderer::spawnMonster() {
     if (currentWave_ % 5 == 0) mc = MonsterClass::CAPTAIN;
     else if (currentWave_ % 3 == 0) mc = MonsterClass::ELITE;
 
-    currentMonster_ = std::make_unique<Monster>(MonsterRace::BEAST_MEN, mc, currentWave_, *player_);
-    aout << "--- WAVE " << currentWave_ << ": Orc appeared! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
+    MonsterRace race = MonsterRace::BEAST_MEN;
+    if (currentStageIndex_ == 2) race = MonsterRace::CAEL_HARAN;
+    else if (currentStageIndex_ == 3) race = MonsterRace::DEMON;
+    else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
+
+    currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
+    aout << "--- WAVE " << currentWave_ << ": " << (int)race << " appeared! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
 }
 
 void Renderer::handleAttack() {
@@ -247,19 +241,36 @@ void Renderer::handleChoiceRequest(int choice) {
     else if (choice == 1) type = ResponseType::AGGRESSIVE;
     else if (choice == 2) type = ResponseType::APATHETIC;
 
-    player_->getPersonality().addPoint(type);
-    aout << "PERSONALITY: " << (int)type << " point added." << std::endl;
+    player_->getPersonality().addChoice(type);
+    aout << "PERSONALITY: " << (int)type << " choice recorded. Respect: " << player_->getPersonality().respect << ", Fear: " << player_->getPersonality().fear << std::endl;
 }
 
 std::vector<std::string> Renderer::getPlayerInventoryNames() {
     return player_->getInventoryItemNames();
 }
 
-void Renderer::enterStage() {
+std::string Renderer::getSerializedCharacterData() {
+    return player_->saveData();
+}
+
+void Renderer::loadSerializedCharacterData(const std::string& data) {
+    player_->loadData(data);
+}
+
+void Renderer::enterStage(int stageIndex) {
+    state_ = GameState::COMBAT;
+    currentStageIndex_ = stageIndex;
+    currentWave_ = 1;
+    Stage stage = StageManager::getStage(stageIndex);
+    spawnMonster();
+    aout << "--- ENTERING " << stage.name << " ---" << std::endl;
+}
+
+void Renderer::startHordeMode() {
     state_ = GameState::COMBAT;
     currentWave_ = 1;
     spawnMonster();
-    aout << "--- ENTERING ORC FOREST ---" << std::endl;
+    aout << "--- THE GAUNTLET HAS BEGUN (Horde Mode) ---" << std::endl;
 }
 
 void Renderer::returnToBase() {
@@ -273,7 +284,7 @@ void Renderer::updateUI() {
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
 
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
-    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;)V");
+    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;II)V");
 
     if (methodID) {
         jstring orderName = env->NewStringUTF(player_->getOrderName().c_str());
@@ -291,7 +302,9 @@ void Renderer::updateUI() {
                             player_->getStaminaPercent(),
                             player_->getReputation().getReputation(),
                             canPortal,
-                            questText);
+                            questText,
+                            player_->getPersonality().respect,
+                            player_->getPersonality().fear);
 
         env->DeleteLocalRef(orderName);
         env->DeleteLocalRef(className);
@@ -384,7 +397,7 @@ void Renderer::initRenderer() {
     PRINT_GL_STRING_AS_LIST(GL_EXTENSIONS);
 
     shader_ = std::unique_ptr<Shader>(
-            Shader::loadShader(vertex, fragment, "inPosition", "inUV", "uProjection"));
+            Shader::loadShader(vertex, fragment, "inPosition", "inUV", "uMVP"));
     assert(shader_);
 
     // Note: there's only one shader in this demo, so I'll activate it here. For a more complex game
@@ -397,6 +410,10 @@ void Renderer::initRenderer() {
     // enable alpha globally for now, you probably don't want to do this in a game
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Enable Depth Testing for 3D
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
 
     // get some demo models into memory
     createModels();
@@ -423,33 +440,13 @@ void Renderer::updateRenderArea() {
  * @brief Create any demo models we want for this demo.
  */
 void Renderer::createModels() {
-    /*
-     * This is a square:
-     * 0 --- 1
-     * | \   |
-     * |  \  |
-     * |   \ |
-     * 3 --- 2
-     */
-    std::vector<Vertex> vertices = {
-            Vertex(Vector3{1, 1, 0}, Vector2{0, 0}), // 0
-            Vertex(Vector3{-1, 1, 0}, Vector2{1, 0}), // 1
-            Vertex(Vector3{-1, -1, 0}, Vector2{1, 1}), // 2
-            Vertex(Vector3{1, -1, 0}, Vector2{0, 1}) // 3
-    };
-    std::vector<Index> indices = {
-            0, 1, 2, 0, 2, 3
-    };
-
-    // loads an image and assigns it to the square.
-    //
-    // Note: there is no texture management in this sample, so if you reuse an image be careful not
-    // to load it repeatedly. Since you get a shared_ptr you can safely reuse it in many models.
     auto assetManager = app_->activity->assetManager;
     auto spAndroidRobotTexture = TextureAsset::loadAsset(assetManager, "android_robot.png");
 
-    // Create a model and put it in the back of the render list.
-    models_.emplace_back(vertices, indices, spAndroidRobotTexture);
+    auto cube = ModelLoader::loadOBJ(assetManager, "cube.obj", spAndroidRobotTexture);
+    if (cube) {
+        models_.push_back(*cube);
+    }
 }
 
 void Renderer::handleInput() {

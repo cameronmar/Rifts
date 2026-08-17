@@ -18,13 +18,17 @@ class MainActivity : GameActivity() {
     private lateinit var textLevel: TextView
     private lateinit var textOrder: TextView
     private lateinit var textClass: TextView
+    private lateinit var textPersonality: TextView
     private lateinit var barHealth: ProgressBar
     private lateinit var barMana: ProgressBar
     private lateinit var barStamina: ProgressBar
 
     private lateinit var inventoryView: LinearLayout
     private lateinit var forgeView: FrameLayout
+    private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
+
+    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,36 +45,55 @@ class MainActivity : GameActivity() {
         forgeView = layoutInflater.inflate(R.layout.forge_ui, root, false) as FrameLayout
         root.addView(forgeView)
 
+        dialogueView = hud.findViewById(R.id.dialogue_container)
+
         setupUI(hud)
         setupDragAndDrop()
+        
+        // Start in HUD state
+        switchUI(UIState.HUD)
+    }
+
+    private fun switchUI(state: UIState) {
+        runOnUiThread {
+            inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
+            forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
+            dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
+            // HUD elements (bars) usually stay visible unless in full-screen menus
+        }
     }
 
     private fun setupUI(hud: View) {
         textLevel = hud.findViewById(R.id.text_level)
         textOrder = hud.findViewById(R.id.text_order)
         textClass = hud.findViewById(R.id.text_class)
+        textPersonality = hud.findViewById(R.id.text_personality)
         barHealth = hud.findViewById(R.id.bar_health)
         barMana = hud.findViewById(R.id.bar_mana)
         barStamina = hud.findViewById(R.id.bar_stamina)
         btnPortal = hud.findViewById(R.id.btn_portal)
 
         hud.findViewById<Button>(R.id.btn_open_inventory).setOnClickListener {
-            if (inventoryView.visibility == View.VISIBLE) {
-                inventoryView.visibility = View.GONE
-            } else {
-                inventoryView.visibility = View.VISIBLE
+            if (inventoryView.visibility == View.VISIBLE) switchUI(UIState.HUD) 
+            else {
                 updateInventoryUI()
+                switchUI(UIState.INVENTORY)
             }
-            forgeView.visibility = View.GONE
         }
 
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
-            forgeView.visibility = if (forgeView.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            inventoryView.visibility = View.GONE
+            if (forgeView.visibility == View.VISIBLE) switchUI(UIState.HUD)
+            else switchUI(UIState.FORGE)
         }
 
         btnPortal.setOnClickListener {
             onPortalClicked()
+            switchUI(UIState.HUD)
+        }
+
+        hud.findViewById<Button>(R.id.btn_gauntlet).setOnClickListener {
+            onGauntletClicked()
+            switchUI(UIState.HUD)
         }
 
         hud.findViewById<Button>(R.id.btn_choice_friendly).setOnClickListener { onChoiceClicked(0) }
@@ -80,15 +103,53 @@ class MainActivity : GameActivity() {
         forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
             onForgeClicked()
         }
+
+        inventoryView.findViewById<Button>(R.id.btn_save).setOnClickListener {
+            saveGame()
+        }
+    }
+
+    private fun saveGame() {
+        val data = getSerializedCharacterData()
+        getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
+        Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadGame() {
+        val data = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
+        if (data != null) {
+            loadSerializedCharacterData(data)
+            Toast.makeText(this, "Game Loaded!", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private external fun onPortalClicked()
+    private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
+    private external fun getSerializedCharacterData(): String
+    private external fun loadSerializedCharacterData(data: String)
 
     private fun updateInventoryUI() {
         val items = getInventoryItems()
         val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
-        grid.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+        
+        grid.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val view = super.getView(position, convertView, parent) as TextView
+                val itemName = items[position]
+                
+                // Set placeholder icons based on name
+                if (itemName.contains("Sword")) {
+                    view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_sword, 0, 0, 0)
+                } else if (itemName.contains("Stone")) {
+                    view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
+                }
+                
+                view.textSize = 10f
+                view.setTextColor(android.graphics.Color.WHITE)
+                return view
+            }
+        }
     }
 
     private external fun onForgeClicked()
@@ -123,12 +184,15 @@ class MainActivity : GameActivity() {
         staminaPercent: Int,
         reputation: Int,
         canPortal: Boolean,
-        questText: String
+        questText: String,
+        respect: Int,
+        fear: Int
     ) {
         runOnUiThread {
             textLevel.text = "Level: $level (Rep: $reputation)"
             textOrder.text = "Order: $order"
             textClass.text = "Class: $className"
+            textPersonality.text = "Respect: $respect | Fear: $fear"
             barHealth.progress = hpPercent
             barMana.progress = manaPercent
             barStamina.progress = staminaPercent
