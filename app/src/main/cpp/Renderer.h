@@ -78,6 +78,7 @@ private:
      * use some other setup logic in your full game.
      */
     void createModels();
+    void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
 
     android_app *app_;
     EGLDisplay display_;

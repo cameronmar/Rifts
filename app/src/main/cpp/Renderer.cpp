@@ -126,46 +126,56 @@ Renderer::~Renderer() {
 }
 
 void Renderer::render() {
-    // Delta time calculation (simplified)
     static long long lastTime = 0;
     long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
     float deltaTime = (lastTime == 0) ? 0.016f : (float)(now - lastTime);
     lastTime = now;
 
     if (player_) player_->update(deltaTime);
-
     updateRenderArea();
 
     if (shaderNeedsNewProjectionMatrix_) {
         camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.1f, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
-
     camera_->updateViewMatrix();
 
+    glClearColor(0.1f, 0.1f, 0.15f, 1.0f); // Dark space blue background
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     if (!models_.empty()) {
-        static float rotation = 0;
-        rotation += 1.0f;
-        for (const auto &model: models_) {
-            float modelMatrix[16];
-            Utility::buildModelMatrix(modelMatrix, {0,0,0}, {0,rotation,0}, {1,1,1});
+        float viewProjection[16];
+        Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-            float mvp[16];
-            float viewProjection[16];
-            Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
-            Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
+        // 1. Draw Ground (Static)
+        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {10, 0.1f, 10});
 
-            shader_->setProjectionMatrix(mvp); // uMVP uniform
-            shader_->drawModel(model);
+        if (state_ == GameState::BASE) {
+            // 2. Draw Anvil (Base Mode)
+            renderModel(models_[0], viewProjection, {2, 0, -2}, {0, 0, 0}, {0.5f, 0.5f, 0.5f});
+        } else {
+            // 3. Draw Player & Enemy (Combat Mode)
+            renderModel(models_[0], viewProjection, {0, 0, 5}, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
+            if (currentMonster_) {
+                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f, 2.0f, 1.5f}); // Enemy Proxy
+            }
         }
     }
 
-    auto swapResult = eglSwapBuffers(display_, surface_);
-    assert(swapResult == EGL_TRUE);
-
+    eglSwapBuffers(display_, surface_);
     updateUI();
+}
+
+void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale) {
+    float modelMatrix[16];
+    Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+
+    float mvp[16];
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+
+    shader_->activate();
+    shader_->setProjectionMatrix(mvp);
+    shader_->drawModel(model);
 }
 
 void Renderer::spawnMonster() {
@@ -214,6 +224,7 @@ void Renderer::handleAttack() {
         // Generate Loot
         auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
         player_->addLoot(drops);
+        player_->incrementKills(); // Tracks for military rank
 
         aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
