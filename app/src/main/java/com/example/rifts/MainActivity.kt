@@ -25,10 +25,11 @@ class MainActivity : GameActivity() {
 
     private lateinit var inventoryView: LinearLayout
     private lateinit var forgeView: FrameLayout
+    private lateinit var fortressHqView: LinearLayout
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
 
-    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE }
+    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,9 +46,13 @@ class MainActivity : GameActivity() {
         forgeView = layoutInflater.inflate(R.layout.forge_ui, root, false) as FrameLayout
         root.addView(forgeView)
 
+        fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
+        root.addView(fortressHqView)
+
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
         setupUI(hud)
+        setupHQ()
         setupDragAndDrop()
         
         // Start in HUD state
@@ -58,8 +63,22 @@ class MainActivity : GameActivity() {
         runOnUiThread {
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
+            fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
-            // HUD elements (bars) usually stay visible unless in full-screen menus
+        }
+    }
+
+    private fun setupHQ() {
+        fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
+        
+        val content = fortressHqView.findViewById<TextView>(R.id.text_hq_content)
+        
+        fortressHqView.findViewById<Button>(R.id.btn_hq_mines).setOnClickListener {
+            content.text = "--- LIBERATED MINES ---\nIron Mine: Level 1 (1/hr)\nSteel Mine: Locked\n..."
+        }
+        
+        fortressHqView.findViewById<Button>(R.id.btn_hq_missions).setOnClickListener {
+            content.text = "--- ACTIVE MISSIONS ---\nScouting Forest: 00:45:12 remaining\n"
         }
     }
 
@@ -72,6 +91,10 @@ class MainActivity : GameActivity() {
         barMana = hud.findViewById(R.id.bar_mana)
         barStamina = hud.findViewById(R.id.bar_stamina)
         btnPortal = hud.findViewById(R.id.btn_portal)
+
+        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
+            switchUI(UIState.FORTRESS_HQ)
+        }
 
         hud.findViewById<Button>(R.id.btn_open_inventory).setOnClickListener {
             if (inventoryView.visibility == View.VISIBLE) switchUI(UIState.HUD) 
@@ -186,11 +209,13 @@ class MainActivity : GameActivity() {
         canPortal: Boolean,
         questText: String,
         respect: Int,
-        fear: Int
+        fear: Int,
+        rank: String,
+        title: String
     ) {
         runOnUiThread {
-            textLevel.text = "Level: $level (Rep: $reputation)"
-            textOrder.text = "Order: $order"
+            textLevel.text = "Level: $level ($rank) [$title]"
+            textOrder.text = "Order: $order (Rep: $reputation)"
             textClass.text = "Class: $className"
             textPersonality.text = "Respect: $respect | Fear: $fear"
             barHealth.progress = hpPercent

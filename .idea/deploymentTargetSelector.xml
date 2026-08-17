@@ -4,10 +4,10 @@
     <selectionStates>
       <SelectionState runConfigName="app">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-08-15T07:30:01.922240300Z">
+        <DropdownSelection timestamp="2026-08-17T08:39:24.395880600Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="LocalEmulator" identifier="path=C:\Users\camer\.android\avd\Pixel_8.avd" />
+              <DeviceId pluginId="Wireless" identifier="serviceName=adb-O7HEPV9TXW85KJJB-Xxfuaf" />
             </handle>
           </Target>
         </DropdownSelection>

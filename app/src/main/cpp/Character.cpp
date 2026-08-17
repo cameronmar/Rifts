@@ -3,12 +3,83 @@
 
 Character::Character(Order order) : order_(order), level_(1), experience_(0.0f), skillPoints_(0),
     gold_(0), componentCount_(0), legendaryRerollMisses_(0),
+    monsterKills_(0), currentRank_(MilitaryRank::CORPORAL), currentTitleIndex_(-1),
     isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
+
+    lastUpdateTimestamp_ = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+
     initSkillTrees();
+    initManagement();
+
+    addTitle({"Rift Recruit", 5, 5, 0});
+    addTitle({"Orc Slayer", 20, 0, 0});
+    equipTitle(0);
+
     addMetal(MetalType::IRON, 10);
     addMetal(MetalType::STEEL, 5);
     recalculateStats();
+}
+
+void Character::initManagement() {
+    mines_[MetalType::IRON] = {true, 1, 1.0f}; // Start with one liberated iron mine
+    mines_[MetalType::STEEL] = {false, 0, 1.0f};
+    mines_[MetalType::ORICHALCUM] = {false, 0, 1.0f};
+    mines_[MetalType::TITANIUM] = {false, 0, 1.0f};
+    mines_[MetalType::ADAMANTIUM] = {false, 0, 1.0f};
+}
+
+float Character::getEquipmentScore() const {
+    float score = 0;
+    for (auto const& [slot, item] : equipment_) {
+        if (item) {
+            score += item->getStats().rawDamage + item->getStats().defense;
+            score *= (1.0f + (int)item->getRank() * 0.2f);
+        }
+    }
+    return score;
+}
+
+void Character::checkRankUp() {
+    float eqScore = getEquipmentScore();
+
+    if (currentRank_ == MilitaryRank::CORPORAL && level_ >= 5 && monsterKills_ >= 50) currentRank_ = MilitaryRank::SERGEANT;
+    else if (currentRank_ == MilitaryRank::SERGEANT && level_ >= 10 && eqScore >= 500) currentRank_ = MilitaryRank::LIEUTENANT;
+    // ... further rank requirements ...
+}
+
+void Character::hireMiner(MetalType type) {
+    if (mines_.count(type)) {
+        int cost = (mines_[type].activeMiners + 1) * 500;
+        if (gold_ >= cost) {
+            gold_ -= cost;
+            mines_[type].activeMiners++;
+            aout << "MANAGEMENT: Hired miner for " << (int)type << ". Total: " << mines_[type].activeMiners << std::endl;
+        }
+    }
+}
+
+void Character::calculateOfflineEarnings() {
+    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    long long secondsElapsed = now - lastUpdateTimestamp_;
+    float hoursElapsed = (float)secondsElapsed / 3600.0f;
+
+    if (hoursElapsed <= 0) return;
+
+    // 1. Calculate Metal Earning from Miners
+    for (auto& [type, mine] : mines_) {
+        if (mine.liberated && mine.activeMiners > 0) {
+            int earned = (int)(mine.activeMiners * mine.productionRate * hoursElapsed);
+            addMetal(type, earned);
+        }
+    }
+
+    // 2. Calculate Gold Salary
+    int salaryEarned = (int)(ManagementSystem::getSalary(currentRank_) * hoursElapsed);
+    gold_ += salaryEarned;
+
+    lastUpdateTimestamp_ = now;
+    aout << "MANAGEMENT: Offline earnings processed for " << hoursElapsed << " hours. Gold gained: " << salaryEarned << std::endl;
 }
 
 void Character::initSkillTrees() {
@@ -22,6 +93,32 @@ void Character::initSkillTrees() {
     addSkill("Wind", 10); addSkill("Earth", 10);
     addSkill("Smithing", 100); addSkill("Lock picking", 10);
     addSkill("Sneak", 10);
+}
+
+void Character::dispatchMission(int missionIndex) {
+    auto missions = ManagementSystem::getAvailableMissions();
+    if (missionIndex >= 0 && missionIndex < missions.size()) {
+        auto m = missions[missionIndex];
+        if ((int)currentRank_ >= m.requiredRank) {
+            long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+            activeMissions_.push_back({m, now + (long long)m.durationHours * 3600});
+            aout << "MANAGEMENT: Dispatched squad to " << m.name << std::endl;
+        }
+    }
+}
+
+void Character::updateMissions(float deltaTime) {
+    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    for (auto it = activeMissions_.begin(); it != activeMissions_.end(); ) {
+        if (now >= it->endTime) {
+            // Mission Complete
+            componentCount_ += it->mission.componentReward;
+            aout << "MANAGEMENT: Mission " << it->mission.name << " complete! Gained " << it->mission.componentReward << " components." << std::endl;
+            it = activeMissions_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void Character::recalculateStats() {
@@ -50,6 +147,14 @@ void Character::recalculateStats() {
 
     totalAttack_ *= atkMult;
     totalInt_ *= intMult;
+
+    // Apply Title Boosts
+    if (currentTitleIndex_ >= 0 && currentTitleIndex_ < unlockedTitles_.size()) {
+        totalAttack_ += unlockedTitles_[currentTitleIndex_].atkBoost;
+        totalInt_ += unlockedTitles_[currentTitleIndex_].intBoost;
+        totalCon += unlockedTitles_[currentTitleIndex_].defBoost;
+    }
+
     defense_ = totalCon * 0.5f;
     maxHealth_ = (totalCon * 15.0f) * healthMult + hpBonus;
     maxMana_ = (totalInt_ * 10.0f) + manaBonus;
@@ -99,6 +204,7 @@ void Character::takeDamage(float amount) {
 
 void Character::update(float deltaTime) {
     effects_.update(deltaTime);
+    updateMissions(deltaTime);
     float dps = effects_.getTotalDPS();
     if (dps > 0) takeDamage(dps * deltaTime);
 }

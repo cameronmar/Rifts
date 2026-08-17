@@ -126,6 +126,14 @@ Renderer::~Renderer() {
 }
 
 void Renderer::render() {
+    // Delta time calculation (simplified)
+    static long long lastTime = 0;
+    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    float deltaTime = (lastTime == 0) ? 0.016f : (float)(now - lastTime);
+    lastTime = now;
+
+    if (player_) player_->update(deltaTime);
+
     updateRenderArea();
 
     if (shaderNeedsNewProjectionMatrix_) {
@@ -284,12 +292,14 @@ void Renderer::updateUI() {
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
 
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
-    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;II)V");
+    jmethodID methodID = env->GetMethodID(clazz, "updateHUD", "(ILjava/lang/String;Ljava/lang/String;IIIIZLjava/lang/String;IILjava/lang/String;Ljava/lang/String;)V");
 
     if (methodID) {
         jstring orderName = env->NewStringUTF(player_->getOrderName().c_str());
         jstring className = env->NewStringUTF(player_->getClassName().c_str());
         jstring questText = env->NewStringUTF(player_->getQuestManager().getActiveObjectiveText().c_str());
+        jstring rankName = env->NewStringUTF(ManagementSystem::getRankName(player_->getRank()).c_str());
+        jstring titleName = env->NewStringUTF(player_->getCurrentTitleName().c_str());
 
         bool canPortal = player_->getQuestManager().isObjectiveComplete(QuestObjective::FORGE_SWORD);
 
@@ -304,11 +314,15 @@ void Renderer::updateUI() {
                             canPortal,
                             questText,
                             player_->getPersonality().respect,
-                            player_->getPersonality().fear);
+                            player_->getPersonality().fear,
+                            rankName,
+                            titleName);
 
         env->DeleteLocalRef(orderName);
         env->DeleteLocalRef(className);
         env->DeleteLocalRef(questText);
+        env->DeleteLocalRef(rankName);
+        env->DeleteLocalRef(titleName);
     }
 
     app_->activity->vm->DetachCurrentThread();
@@ -417,6 +431,9 @@ void Renderer::initRenderer() {
 
     // get some demo models into memory
     createModels();
+
+    // Process Management Earnings on Start
+    if (player_) player_->calculateOfflineEarnings();
 }
 
 void Renderer::updateRenderArea() {

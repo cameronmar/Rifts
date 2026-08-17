@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#E0000000"
+    android:orientation="vertical"
+    android:padding="16dp"
+    android:visibility="gone">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="SPACE FORTRESS HQ"
+        android:textColor="#FFD700"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button android:id="@+id/btn_hq_mines" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MINES" />
+            <Button android:id="@+id/btn_hq_missions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MISSIONS" />
+            <Button android:id="@+id/btn_hq_horde" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="QUELL HORDE" />
+            <Button android:id="@+id/btn_hq_rank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RANK" />
+            <Button android:id="@+id/btn_hq_guild" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GUILD" />
+            <Button android:id="@+id/btn_hq_squad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="SQUAD" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginTop="16dp">
+
+        <TextView
+            android:id="@+id/text_hq_content"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Select a category above..."
+            android:textColor="#FFFFFF"
+            android:textSize="14sp" />
+    </ScrollView>
+
+    <Button
+        android:id="@+id/btn_close_hq"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="RETURN TO ADVENTURE" />
+
+</LinearLayout>

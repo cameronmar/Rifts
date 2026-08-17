@@ -12,20 +12,57 @@
 #include "MagicSystem.h"
 #include "Item.h"
 #include "SpellSystem.h"
+#include "Materials.h"
 #include "PersonalitySystem.h"
 #include "QuestTracker.h"
 #include "StatusEffects.h"
+#include "ManagementSystem.h"
+#include <chrono>
 
 struct DropResult;
+
+struct Title {
+    std::string name;
+    float atkBoost = 0;
+    float defBoost = 0;
+    float intBoost = 0;
+};
+
+struct ActiveMission {
+    Mission mission;
+    long long endTime;
+};
 
 class Character {
 public:
     Character(Order order = Order::NONE);
 
     void initSkillTrees();
+    void initManagement();
     void recalculateStats();
     void addLoot(const DropResult& loot);
     void addMetal(MetalType type, int count) { metals_[type] += count; }
+
+    // --- Titles ---
+    void addTitle(Title t) { unlockedTitles_.push_back(t); }
+    void equipTitle(int index) { if (index >= 0 && index < unlockedTitles_.size()) currentTitleIndex_ = index; recalculateStats(); }
+    std::string getCurrentTitleName() const {
+        if (currentTitleIndex_ >= 0) return unlockedTitles_[currentTitleIndex_].name;
+        return "";
+    }
+
+    // --- Management & Ranking ---
+    void incrementKills() { monsterKills_++; checkRankUp(); }
+    float getEquipmentScore() const;
+    void checkRankUp();
+    MilitaryRank getRank() const { return currentRank_; }
+    void hireMiner(MetalType type);
+    void calculateOfflineEarnings();
+
+    // --- NPC Squad & Missions ---
+    void addSquadMember(NPCUnit npc) { squad_.push_back(npc); }
+    void dispatchMission(int missionIndex);
+    void updateMissions(float deltaTime);
 
     void investPoint(const std::string& name);
     void checkLightUnlock();
@@ -104,7 +141,7 @@ public:
 
     std::string saveData() const {
         std::stringstream ss;
-        ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation();
+        ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation() << "|" << monsterKills_ << "|" << lastUpdateTimestamp_;
         return ss.str();
     }
 
@@ -118,7 +155,11 @@ public:
             int rep = std::stoi(item);
             reputation_.addReputation(rep - reputation_.getReputation());
         }
+        if (std::getline(ss, item, '|')) monsterKills_ = std::stoi(item);
+        if (std::getline(ss, item, '|')) lastUpdateTimestamp_ = std::stoll(item);
+
         recalculateStats();
+        calculateOfflineEarnings(); // Apply earnings after loading last known time
     }
 
     std::vector<std::string> getInventoryItemNames() const;
@@ -151,6 +192,17 @@ private:
     bool ultimateCastThisBattle_;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
     float totalAttack_, totalInt_, defense_, resistBonus_;
+
+    int monsterKills_;
+    MilitaryRank currentRank_;
+    std::map<MetalType, ManagementSystem::Mine> mines_;
+    long long lastUpdateTimestamp_;
+
+    int currentTitleIndex_;
+    std::vector<Title> unlockedTitles_;
+    std::vector<NPCUnit> squad_;
+    std::vector<ActiveMission> activeMissions_;
+
     std::map<std::string, std::shared_ptr<Skill>> skills_;
     std::map<Slot, std::shared_ptr<Item>> equipment_;
     std::map<Element, std::vector<Spell>> spells_;
