@@ -18,6 +18,7 @@
 #include "StatusEffects.h"
 #include "ManagementSystem.h"
 #include "GuildSystem.h"
+#include "MapSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -71,6 +72,10 @@ public:
     bool isSpellEquipped(const std::string& skillName) const;
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
     bool areSpellSlotsFull() const { return equippedSpellNames_.size() >= 4; }
+
+    // --- Map ---
+    MapSystem& getMap() { return map_; }
+    bool hasCartographerSkill() const { return getSkillLevel("Cartographer") > 0; }
 
     // --- Guild ---
     void setGuild(std::shared_ptr<Guild> guild, GuildTitle title) { guild_ = guild; guildTitle_ = title; recalculateStats(); }
@@ -217,6 +222,7 @@ private:
     std::vector<NPCUnit> squad_;
     std::vector<ActiveMission> activeMissions_;
 
+    MapSystem map_;
     std::vector<std::string> equippedSpellNames_;
 
     std::shared_ptr<Guild> guild_;

@@ -100,6 +100,7 @@ void Character::initSkillTrees() {
     addSkill("Wind", 10); addSkill("Earth", 10);
     addSkill("Smithing", 100); addSkill("Lock picking", 10);
     addSkill("Sneak", 10);
+    addSkill("Cartographer", 10);
 }
 
 void Character::dispatchMission(int missionIndex) {

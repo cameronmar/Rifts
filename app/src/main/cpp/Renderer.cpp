@@ -144,7 +144,10 @@ void Renderer::render() {
     float deltaTime = (lastTime == 0) ? 0.016f : (float)(now_ts - lastTime) / 1000.0f;
     lastTime = now_ts;
 
-    if (player_) player_->update(deltaTime);
+    if (player_) {
+        player_->update(deltaTime);
+        player_->getMap().updateFog(playerPos_);
+    }
     updateRenderArea();
 
     if (shaderNeedsNewProjectionMatrix_) {
@@ -490,6 +493,45 @@ std::vector<std::string> Renderer::getEquippedSpells() {
 
 bool Renderer::areSpellSlotsFull() {
     return player_->areSpellSlotsFull();
+}
+
+void Renderer::buyMap() {
+    if (player_) {
+        player_->getMap().revealAll();
+        aout << "SHOP: Map purchased! Zone revealed." << std::endl;
+    }
+}
+
+jbooleanArray Renderer::getFogOfWar() {
+    jbooleanArray result = env_->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
+    jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
+    for (int i = 0; i < MapSystem::GRID_SIZE; ++i) {
+        for (int j = 0; j < MapSystem::GRID_SIZE; ++j) {
+            temp[i * MapSystem::GRID_SIZE + j] = player_->getMap().fogOfWar[i][j];
+        }
+    }
+    env_->SetBooleanArrayRegion(result, 0, MapSystem::GRID_SIZE * MapSystem::GRID_SIZE, temp);
+    return result;
+}
+
+jobjectArray Renderer::getMapEntities() {
+    // Return player pos and monster pos
+    std::vector<std::string> entities;
+    entities.push_back("PLAYER|" + std::to_string(playerPos_.x) + "|" + std::to_string(playerPos_.z));
+    if (currentMonster_) {
+        entities.push_back("ENEMY|0|-5");
+    }
+
+    // If cartographer, add secrets
+    if (player_->hasCartographerSkill()) {
+        entities.push_back("SECRET|10|-10");
+    }
+
+    jobjectArray ret = (jobjectArray)env_->NewObjectArray(entities.size(), env_->FindClass("java/lang/String"), env_->NewStringUTF(""));
+    for (int i = 0; i < entities.size(); i++) {
+        env_->SetObjectArrayElement(ret, i, env_->NewStringUTF(entities[i].c_str()));
+    }
+    return ret;
 }
 
 void Renderer::handleForgeRequest() {

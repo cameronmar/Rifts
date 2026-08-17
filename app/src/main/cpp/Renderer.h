@@ -51,6 +51,10 @@ public:
     void handleDodge();
     void handleRoll();
     void toggleSpellEquip(const std::string& skillName);
+    void buyMap();
+
+    jbooleanArray getFogOfWar();
+    jobjectArray getMapEntities();
 
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();

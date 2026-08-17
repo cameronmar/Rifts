@@ -20,6 +20,7 @@ public:
         std::vector<ShopItem> stock = {
             {"Healing Potion", 50, EquipmentRank::STANDARD},
             {"Mana Stone (Common)", 200, EquipmentRank::STANDARD},
+            {"Zone Map (Reveal)", 1000, EquipmentRank::STANDARD},
             {"Steel Ingot", 500, EquipmentRank::SPECIAL_LOW}
         };
 

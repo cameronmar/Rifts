@@ -31,6 +31,10 @@ class MainActivity : GameActivity() {
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
     
+    private lateinit var minimapView: ImageView
+    private var isMapFullscreen = false
+    private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    
     private var attackPressStartTime: Long = 0
 
     enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP }
@@ -109,10 +113,18 @@ class MainActivity : GameActivity() {
     private fun setupShop() {
         shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
         
-        val items = arrayOf("Healing Potion - 50g", "Mana Stone - 200g", "Steel Ingot - 500g")
+        val items = arrayOf("Healing Potion - 50g", "Mana Stone - 200g", "Zone Map - 1000g", "Steel Ingot - 500g")
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+
+        shopView.findViewById<Button>(R.id.btn_buy_item).setOnClickListener {
+            val selected = list.checkedItemPosition // Simplified for demo
+            if (selected == 2) onBuyMapClicked()
+            Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+        }
     }
+
+    private external fun onBuyMapClicked()
 
     private fun setupUI(hud: View) {
         textLevel = hud.findViewById(R.id.text_level)
@@ -123,6 +135,13 @@ class MainActivity : GameActivity() {
         barMana = hud.findViewById(R.id.bar_mana)
         barStamina = hud.findViewById(R.id.bar_stamina)
         btnPortal = hud.findViewById(R.id.btn_portal)
+        minimapView = hud.findViewById(R.id.minimap_view)
+
+        minimapView.setOnClickListener {
+            toggleFullscreenMap()
+        }
+
+        startMapUpdates()
 
         setupJoystick(hud.findViewById(R.id.joystick_zone))
         setupAttackButton(hud.findViewById(R.id.btn_main_attack))
@@ -218,6 +237,70 @@ class MainActivity : GameActivity() {
         }
     }
 
+    private fun toggleFullscreenMap() {
+        isMapFullscreen = !isMapFullscreen
+        val container = findViewById<View>(R.id.minimap_container)
+        val params = container.layoutParams as LinearLayout.LayoutParams
+        if (isMapFullscreen) {
+            params.width = FrameLayout.LayoutParams.MATCH_PARENT
+            params.height = FrameLayout.LayoutParams.MATCH_PARENT
+        } else {
+            params.width = (80 * resources.displayMetrics.density).toInt()
+            params.height = (80 * resources.displayMetrics.density).toInt()
+        }
+        container.layoutParams = params
+    }
+
+    private fun startMapUpdates() {
+        mapUpdateHandler.post(object : Runnable {
+            override fun run() {
+                updateMinimap()
+                mapUpdateHandler.postDelayed(this, 500)
+            }
+        })
+    }
+
+    private fun updateMinimap() {
+        val fog = getFogOfWar() ?: return
+        val entities = getMapEntities() ?: emptyArray()
+        
+        val size = 50
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        
+        for (x in 0 until size) {
+            for (z in 0 until size) {
+                val color = if (fog[x * size + z]) android.graphics.Color.DKGRAY else android.graphics.Color.BLACK
+                bitmap.setPixel(x, z, color)
+            }
+        }
+        
+        // Draw Entities
+        val canvas = android.graphics.Canvas(bitmap)
+        val paint = android.graphics.Paint()
+        
+        for (e in entities) {
+            val parts = e.split("|")
+            val type = parts[0]
+            val ex = (parts[1].toFloat() + 25).toInt().coerceIn(0, 49)
+            val ez = (parts[2].toFloat() + 25).toInt().coerceIn(0, 49)
+            
+            if (fog[ex * size + ez]) {
+                paint.color = when(type) {
+                    "PLAYER" -> android.graphics.Color.WHITE
+                    "ENEMY" -> android.graphics.Color.RED
+                    "SECRET" -> android.graphics.Color.YELLOW
+                    else -> android.graphics.Color.BLUE
+                }
+                canvas.drawPoint(ex.toFloat(), ez.toFloat(), paint)
+            }
+        }
+        
+        minimapView.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, 200, 200, false))
+    }
+
+    private external fun getFogOfWar(): BooleanArray?
+    private external fun getMapEntities(): Array<String>?
+    
     private fun saveGame() {
         val data = getSerializedCharacterData()
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()

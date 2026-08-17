@@ -4,14 +4,33 @@
     android:layout_height="match_parent"
     android:padding="16dp">
 
-    <!-- Top Left: Level and Class info -->
+    <!-- Top Left: Minimap and Stats -->
     <LinearLayout
-        android:id="@+id/player_info"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:background="#80000000"
-        android:padding="8dp">
+        android:orientation="horizontal">
+
+        <FrameLayout
+            android:id="@+id/minimap_container"
+            android:layout_width="80dp"
+            android:layout_height="80dp"
+            android:background="#80000000"
+            android:padding="2dp">
+
+            <ImageView
+                android:id="@+id/minimap_view"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/player_info"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:background="#80000000"
+            android:padding="8dp">
 
         <ImageButton
             android:id="@+id/btn_open_hq"
@@ -58,6 +77,7 @@
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
+</LinearLayout>
 
     <!-- Top Right: Menu Buttons -->
     <LinearLayout
