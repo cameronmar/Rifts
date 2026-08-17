@@ -60,7 +60,17 @@ public:
     void startHordeMode();
     void returnToBase();
 
+    struct Projectile {
+        Vector3 pos;
+        Vector3 target;
+        float speed;
+        float damage;
+        bool active = true;
+    };
+
     void testMagicSystem();
+    void spawnProjectile(Vector3 start, Vector3 target, float damage);
+    void processHit(float damage);
 
 private:
     /*!
@@ -101,6 +111,11 @@ private:
     std::vector<Model> models_;
     std::unique_ptr<Character> player_;
     std::unique_ptr<Monster> currentMonster_;
+
+    std::vector<Projectile> activeProjectiles_;
+    float monsterHitTimer_;
+    Vector3 subMapPos_;
+    bool subMapActive_;
 };
 
 #endif //ANDROIDGLINVESTIGATIONS_RENDERER_H

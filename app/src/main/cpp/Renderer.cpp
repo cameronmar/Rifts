@@ -33,7 +33,9 @@ Renderer::Renderer(android_app *pApp) :
         currentStageIndex_(1),
         currentZone_(WorldSystem::getZone(EnvironmentType::LUSH_PLAINS)),
         camera_(std::make_unique<Camera>()),
-        player_(std::make_unique<Character>(Order::WARDEN)) {
+        player_(std::make_unique<Character>(Order::WARDEN)),
+        monsterHitTimer_(0.0f),
+        subMapActive_(false) {
     initRenderer();
 }
 
@@ -144,12 +146,37 @@ void Renderer::render() {
     glClearColor(currentZone_.groundColor.x * 0.5f, currentZone_.groundColor.y * 0.5f, currentZone_.groundColor.z * 0.5f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    // Update Hit Timer
+    if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
+
+    // Update Projectiles
+    for (auto& p : activeProjectiles_) {
+        if (!p.active) continue;
+
+        Vector3 dir = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
+        float dist = sqrtf(dir.x*dir.x + dir.y*dir.y + dir.z*dir.z);
+
+        if (dist < 0.5f) {
+            p.active = false;
+            processHit(p.damage);
+        } else {
+            p.pos.x += (dir.x / dist) * p.speed * deltaTime;
+            p.pos.y += (dir.y / dist) * p.speed * deltaTime;
+            p.pos.z += (dir.z / dist) * p.speed * deltaTime;
+        }
+    }
+
     if (!models_.empty()) {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
         // 1. Draw Ground (Color based on Zone)
-        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {10, 0.1f, 10});
+        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {20, 0.1f, 20});
+
+        // 1b. Draw Props
+        for (const auto& prop : currentZone_.props) {
+            renderModel(models_[0], viewProjection, prop.pos, {0,0,0}, prop.scale);
+        }
 
         if (state_ == GameState::BASE) {
             // 2. Draw Settlement NPCs
@@ -162,7 +189,21 @@ void Renderer::render() {
             // 3. Draw Player & Enemy (Combat Mode)
             renderModel(models_[0], viewProjection, {0, 0, 5}, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
             if (currentMonster_) {
-                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f, 2.0f, 1.5f}); // Enemy Proxy
+                // Hit Flash: If hitTimer > 0, make it slightly red (simulated here by scale change or we could add a color uniform)
+                float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
+                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse, 2.0f * pulse, 1.5f * pulse}); // Enemy Proxy
+            }
+
+            // Draw Sub-Map Entrance if active
+            if (subMapActive_) {
+                renderModel(models_[0], viewProjection, subMapPos_, {0,0,0}, {2.0f, 0.1f, 2.0f}); // Trapdoor look
+            }
+        }
+
+        // 4. Draw Projectiles
+        for (const auto& p : activeProjectiles_) {
+            if (p.active) {
+                renderModel(models_[0], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
             }
         }
     }
@@ -220,24 +261,31 @@ void Renderer::handleAttack() {
     // Calculate damage
     auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, fireBullet);
 
-    currentMonster_->takeDamage(result.damage);
-    aout << "Player hits for " << result.damage << " damage! Monster HP: " << currentMonster_->getHealth() << std::endl;
+    // Spawn Projectile instead of instant damage
+    spawnProjectile({0.0f, 0.5f, 4.0f}, {0.0f, 0.5f, -4.5f}, result.damage);
+}
+
+void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage) {
+    activeProjectiles_.push_back({start, target, 20.0f, damage, true});
+}
+
+void Renderer::processHit(float damage) {
+    if (!currentMonster_) return;
+
+    currentMonster_->takeDamage(damage);
+    monsterHitTimer_ = 0.2f; // Flash red for 0.2 seconds
+    aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
 
     if (currentMonster_->isDead()) {
-        aout << "--- WAVE " << currentWave_ << " CLEARED! ---" << std::endl;
+        aout << "--- MONSTER DEFEATED! ---" << std::endl;
 
-        // Generate Loot
         auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
         player_->addLoot(drops);
-        player_->incrementKills(); // Tracks for military rank
+        player_->incrementKills();
 
         // Check for coincidental completion
-        if (currentWave_ % 5 == 0) {
-             player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
-        }
-        if (drops.gold > 50) { // Simulate finding a quest item
-             player_->getQuestManager().onPlayerObtainedItem("locket_01");
-        }
+        if (currentWave_ % 5 == 0) player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
+        if (drops.gold > 50) player_->getQuestManager().onPlayerObtainedItem("locket_01");
 
         aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
@@ -339,6 +387,13 @@ void Renderer::enterStage(int stageIndex) {
     else if (stageIndex == 3) env = EnvironmentType::FIERY_CITADEL;
 
     currentZone_ = WorldSystem::getZone(env);
+
+    // Sub-Map Entrance Chance
+    subMapActive_ = ((float)rand() / RAND_MAX < currentZone_.subMapChance);
+    if (subMapActive_) {
+        subMapPos_ = { (float)(rand()%10 - 5), 0, (float)(rand()%5 - 8) };
+        aout << "WORLD: A sub-map entrance (Cave/Cellar) has appeared in the distance!" << std::endl;
+    }
 
     Stage stage = StageManager::getStage(stageIndex);
     spawnMonster();

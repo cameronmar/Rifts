@@ -20,10 +20,16 @@ struct NPC {
     std::string questId = "";
 };
 
+struct Prop {
+    Vector3 pos;
+    Vector3 scale;
+};
+
 struct Zone {
     std::string name;
     EnvironmentType env;
     std::vector<NPC> settlementNPCs;
+    std::vector<Prop> props;
     float subMapChance = 0.2f;
     std::vector<SubMapType> possibleSubMaps;
     Vector3 groundColor;
@@ -38,11 +44,13 @@ public:
             case EnvironmentType::LUSH_PLAINS:
                 z.name = "Lush Green Plains"; z.groundColor = {0.2f, 0.8f, 0.2f};
                 z.settlementNPCs = { {"Elena", NPC::Role::SHOP}, {"Grog", NPC::Role::BLACKSMITH}, {"Aria", NPC::Role::QUEST_GIVER, "q_plains_01"} };
+                z.props = { {{5,0,-5}, {1,3,1}}, {{-5,0,-8}, {1,2,1}}, {{8,0,0}, {1,4,1}} };
                 z.possibleSubMaps = { SubMapType::CELLAR };
                 break;
             case EnvironmentType::SANDY_DESERT:
                 z.name = "Sandy Desert"; z.groundColor = {0.9f, 0.8f, 0.4f};
                 z.settlementNPCs = { {"Zaid", NPC::Role::SHOP}, {"Kael", NPC::Role::HEALER}, {"Nura", NPC::Role::QUEST_GIVER, "q_desert_01"} };
+                z.props = { {{6,0,-2}, {2,1,2}}, {{-4,0,-6}, {1,1,1}} };
                 z.possibleSubMaps = { SubMapType::CAVE };
                 break;
             case EnvironmentType::FIERY_CITADEL:
