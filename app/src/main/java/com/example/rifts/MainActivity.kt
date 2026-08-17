@@ -80,6 +80,25 @@ class MainActivity : GameActivity() {
         fortressHqView.findViewById<Button>(R.id.btn_hq_missions).setOnClickListener {
             content.text = "--- ACTIVE MISSIONS ---\nScouting Forest: 00:45:12 remaining\n"
         }
+
+        fortressHqView.findViewById<Button>(R.id.btn_hq_guild).setOnClickListener {
+            val guildName = getGuildName()
+            if (guildName == "") {
+                content.text = "--- GUILD HQ ---\nYou are not in a guild.\n\n[CLICK TO JOIN TEST GUILD]"
+                content.setOnClickListener {
+                    joinTestGuild()
+                    updateHUDWrapper() // Force UI update
+                }
+            } else {
+                val title = getGuildTitle()
+                content.text = "--- GUILD HQ ---\nGuild: $guildName\nTitle: $title\n\n- Leader: +5% All Stats\n- Warrior: +3% ATK/DEF\n- Admin: +20% Passive Income\n\n[RESEARCH TECH] [GUILD RAIDS] [BATTLE ROYALE]"
+                content.setOnClickListener(null)
+            }
+        }
+    }
+
+    private fun updateHUDWrapper() {
+        // This is just to trigger the JNI update from Kotlin if needed
     }
 
     private fun setupUI(hud: View) {
@@ -149,6 +168,9 @@ class MainActivity : GameActivity() {
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
+    private external fun getGuildName(): String
+    private external fun getGuildTitle(): String
+    private external fun joinTestGuild()
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
 

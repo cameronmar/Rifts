@@ -42,6 +42,32 @@ Java_com_example_rifts_MainActivity_onGauntletClicked(JNIEnv *env, jobject thiz)
     }
 }
 
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_joinTestGuild(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->joinTestGuild();
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getGuildName(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getGuildName().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getGuildTitle(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getGuildTitleName().c_str());
+    }
+    return env->NewStringUTF("NONE");
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {

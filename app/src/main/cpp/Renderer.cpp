@@ -257,6 +257,31 @@ std::vector<std::string> Renderer::getPlayerInventoryNames() {
     return player_->getInventoryItemNames();
 }
 
+std::string Renderer::getGuildName() {
+    if (player_ && player_->getGuild()) return player_->getGuild()->name;
+    return "";
+}
+
+std::string Renderer::getGuildTitleName() {
+    if (!player_) return "NONE";
+    switch (player_->getGuildTitle()) {
+        case GuildTitle::LEADER: return "Leader";
+        case GuildTitle::VICE: return "Vice";
+        case GuildTitle::RECRUITER: return "Recruiter";
+        case GuildTitle::WARRIOR: return "Warrior";
+        case GuildTitle::ADMINISTRATOR: return "Administrator";
+        default: return "NONE";
+    }
+}
+
+void Renderer::joinTestGuild() {
+    if (player_) {
+        auto testGuild = std::make_shared<Guild>("The Rift Walkers");
+        player_->setGuild(testGuild, GuildTitle::LEADER);
+        aout << "GUILD: Joined 'The Rift Walkers' as Leader!" << std::endl;
+    }
+}
+
 std::string Renderer::getSerializedCharacterData() {
     return player_->saveData();
 }

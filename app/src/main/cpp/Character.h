@@ -17,6 +17,7 @@
 #include "QuestTracker.h"
 #include "StatusEffects.h"
 #include "ManagementSystem.h"
+#include "GuildSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -63,6 +64,11 @@ public:
     void addSquadMember(NPCUnit npc) { squad_.push_back(npc); }
     void dispatchMission(int missionIndex);
     void updateMissions(float deltaTime);
+
+    // --- Guild ---
+    void setGuild(std::shared_ptr<Guild> guild, GuildTitle title) { guild_ = guild; guildTitle_ = title; recalculateStats(); }
+    std::shared_ptr<Guild> getGuild() const { return guild_; }
+    GuildTitle getGuildTitle() const { return guildTitle_; }
 
     void investPoint(const std::string& name);
     void checkLightUnlock();
@@ -202,6 +208,9 @@ private:
     std::vector<Title> unlockedTitles_;
     std::vector<NPCUnit> squad_;
     std::vector<ActiveMission> activeMissions_;
+
+    std::shared_ptr<Guild> guild_;
+    GuildTitle guildTitle_;
 
     std::map<std::string, std::shared_ptr<Skill>> skills_;
     std::map<Slot, std::shared_ptr<Item>> equipment_;

@@ -4,6 +4,7 @@
 Character::Character(Order order) : order_(order), level_(1), experience_(0.0f), skillPoints_(0),
     gold_(0), componentCount_(0), legendaryRerollMisses_(0),
     monsterKills_(0), currentRank_(MilitaryRank::CORPORAL), currentTitleIndex_(-1),
+    guildTitle_(GuildTitle::NONE),
     isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
@@ -66,16 +67,22 @@ void Character::calculateOfflineEarnings() {
 
     if (hoursElapsed <= 0) return;
 
+    float passiveMult = 1.0f;
+    if (guild_) {
+        if (guildTitle_ == GuildTitle::ADMINISTRATOR) passiveMult *= 1.20f;
+        passiveMult *= guild_->getPassiveIncomeMultiplier();
+    }
+
     // 1. Calculate Metal Earning from Miners
     for (auto& [type, mine] : mines_) {
         if (mine.liberated && mine.activeMiners > 0) {
-            int earned = (int)(mine.activeMiners * mine.productionRate * hoursElapsed);
+            int earned = (int)(mine.activeMiners * mine.productionRate * hoursElapsed * passiveMult);
             addMetal(type, earned);
         }
     }
 
     // 2. Calculate Gold Salary
-    int salaryEarned = (int)(ManagementSystem::getSalary(currentRank_) * hoursElapsed);
+    int salaryEarned = (int)(ManagementSystem::getSalary(currentRank_) * hoursElapsed * passiveMult);
     gold_ += salaryEarned;
 
     lastUpdateTimestamp_ = now;
@@ -147,6 +154,23 @@ void Character::recalculateStats() {
 
     totalAttack_ *= atkMult;
     totalInt_ *= intMult;
+
+    // Apply Guild Buffs
+    if (guild_) {
+        auto buffs = GuildSystem::getTitleBuffs(guildTitle_);
+        totalAttack_ *= buffs.atkMult;
+        totalInt_ *= buffs.intMult;
+        totalCon *= (buffs.defMult + buffs.conMult) / 2.0f; // Simplified
+
+        // Battle Royale Weekly Bonus
+        totalAttack_ *= guild_->weeklyRankBonus;
+        totalInt_ *= guild_->weeklyRankBonus;
+        totalCon *= guild_->weeklyRankBonus;
+
+        // Guild Technology
+        totalAttack_ *= (1.0f + guild_->getTechStatBonus("Offensive Magic"));
+        totalInt_ *= (1.0f + guild_->getTechStatBonus("Defensive Magic"));
+    }
 
     // Apply Title Boosts
     if (currentTitleIndex_ >= 0 && currentTitleIndex_ < unlockedTitles_.size()) {

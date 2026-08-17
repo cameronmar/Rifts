@@ -47,6 +47,9 @@ public:
     void handleForgeRequest();
     void handleChoiceRequest(int choice);
     std::vector<std::string> getPlayerInventoryNames();
+    std::string getGuildName();
+    std::string getGuildTitleName();
+    void joinTestGuild();
 
     std::string getSerializedCharacterData();
     void loadSerializedCharacterData(const std::string& data);
