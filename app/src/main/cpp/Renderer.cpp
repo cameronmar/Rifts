@@ -35,6 +35,10 @@ Renderer::Renderer(android_app *pApp) :
         camera_(std::make_unique<Camera>()),
         player_(std::make_unique<Character>(Order::WARDEN)),
         monsterHitTimer_(0.0f),
+        monsterAttackTimer_(0.0f),
+        monsterAttackCooldown_(3.0f),
+        lastMonsterAttackTimeMs_(0),
+        playerPos_({0, 0, 5}),
         subMapActive_(false) {
     initRenderer();
 }
@@ -149,6 +153,15 @@ void Renderer::render() {
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
 
+    if (state_ == GameState::COMBAT && currentMonster_) {
+        monsterAttackTimer_ += deltaTime;
+        if (monsterAttackTimer_ >= monsterAttackCooldown_) {
+            lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            monsterAttackTimer_ = 0;
+            aout << "!!! MONSTER ATTACKING NOW !!!" << std::endl;
+        }
+    }
+
     for (auto& dt : activeDamageTexts_) {
         if (!dt.active) continue;
         dt.timer -= deltaTime;
@@ -194,7 +207,7 @@ void Renderer::render() {
             }
         } else {
             // 3. Draw Player & Enemy (Combat Mode)
-            renderModel(models_[0], viewProjection, {0, 0, 5}, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
+            renderModel(models_[0], viewProjection, playerPos_, {0, 0, 0}, {0.8f, 1.5f, 0.5f}); // Player Proxy
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse, 2.0f * pulse, 1.5f * pulse}); // Enemy Proxy
@@ -333,13 +346,42 @@ void Renderer::handleNPCTalk(int npcIndex) {
     }
 }
 
+void Renderer::handleMove(float dx, float dy) {
+    if (state_ == GameState::BASE || state_ == GameState::COMBAT) {
+        playerPos_.x += dx * 0.1f;
+        playerPos_.z += dy * 0.1f;
+    }
+}
+
+void Renderer::handleAttack(bool isHeavy, long long durationMs) {
+    if (state_ != GameState::COMBAT || !currentMonster_) return;
+
+    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+
+    // Parry Logic: 5ms window around monster attack
+    long long diff = std::abs(now - lastMonsterAttackTimeMs_);
+    if (diff <= 5) {
+        aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
+        monsterHitTimer_ = 1.0f; // Stagger effect
+        return;
+    }
+
+    float baseDmg = player_->getTotalAttack();
+    float finalDmg = isHeavy ? baseDmg * 2.5f : baseDmg;
+
+    spawnProjectile(playerPos_, {0, 0, -5}, finalDmg);
+    aout << "COMBAT: " << (isHeavy ? "Heavy" : "Fast") << " Attack! Damage: " << finalDmg << std::endl;
+}
+
+void Renderer::handleSpell(int index) {
+    aout << "COMBAT: Casting Quick Spell " << index << std::endl;
+}
+
 void Renderer::handleForgeRequest() {
     if (state_ != GameState::BASE) {
         aout << "Cannot forge in combat!" << std::endl;
         return;
     }
-    aout << "SMITHING: Forge request received from UI!" << std::endl;
-    // Simulate creating a Steel Sword
     auto newItem = SmithingSystem::createGear("Steel Sword", Slot::HAND_R, MetalType::STEEL, 3, ManaStoneRank::UNCOMMON);
     player_->equipItem(newItem);
     aout << "SMITHING: Equipped new forged item!" << std::endl;

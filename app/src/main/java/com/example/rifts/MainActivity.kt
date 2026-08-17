@@ -2,6 +2,7 @@ package com.example.rifts
 
 import android.os.Bundle
 import android.view.DragEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -28,11 +29,14 @@ class MainActivity : GameActivity() {
     private lateinit var fortressHqView: LinearLayout
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
+    
+    private var attackPressStartTime: Long = 0
 
     enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         
         val root = FrameLayout(this)
         setContentView(root)
@@ -87,7 +91,6 @@ class MainActivity : GameActivity() {
                 content.text = "--- GUILD HQ ---\nYou are not in a guild.\n\n[CLICK TO JOIN TEST GUILD]"
                 content.setOnClickListener {
                     joinTestGuild()
-                    updateHUDWrapper() // Force UI update
                 }
             } else {
                 val title = getGuildTitle()
@@ -95,10 +98,6 @@ class MainActivity : GameActivity() {
                 content.setOnClickListener(null)
             }
         }
-    }
-
-    private fun updateHUDWrapper() {
-        // This is just to trigger the JNI update from Kotlin if needed
     }
 
     private fun setupUI(hud: View) {
@@ -110,6 +109,14 @@ class MainActivity : GameActivity() {
         barMana = hud.findViewById(R.id.bar_mana)
         barStamina = hud.findViewById(R.id.bar_stamina)
         btnPortal = hud.findViewById(R.id.btn_portal)
+
+        setupJoystick(hud.findViewById(R.id.joystick_zone))
+        setupAttackButton(hud.findViewById(R.id.btn_main_attack))
+        
+        hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellClicked(0) }
+        hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellClicked(1) }
+        hud.findViewById<Button>(R.id.btn_spell_3).setOnClickListener { onSpellClicked(2) }
+        hud.findViewById<Button>(R.id.btn_spell_4).setOnClickListener { onSpellClicked(3) }
 
         hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
             switchUI(UIState.FORTRESS_HQ)
@@ -141,7 +148,7 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_choice_friendly).setOnClickListener { onChoiceClicked(0) }
         hud.findViewById<Button>(R.id.btn_choice_aggressive).setOnClickListener { onChoiceClicked(1) }
         hud.findViewById<Button>(R.id.btn_choice_apathetic).setOnClickListener { onChoiceClicked(2) }
-        hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } // Talk to 3rd NPC (Quest Giver in our demo setup)
+        hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } 
 
         forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
             onForgeClicked()
@@ -152,20 +159,47 @@ class MainActivity : GameActivity() {
         }
     }
 
+    private fun setupJoystick(zone: View) {
+        zone.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN -> {
+                    val centerX = v.width / 2f
+                    val centerY = v.height / 2f
+                    val dx = (event.x - centerX) / centerX
+                    val dy = (event.y - centerY) / centerY
+                    onMove(dx.coerceIn(-1f, 1f), dy.coerceIn(-1f, 1f))
+                }
+                MotionEvent.ACTION_UP -> onMove(0f, 0f)
+            }
+            true
+        }
+    }
+
+    private fun setupAttackButton(btn: Button) {
+        btn.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    attackPressStartTime = System.currentTimeMillis()
+                }
+                MotionEvent.ACTION_UP -> {
+                    val duration = System.currentTimeMillis() - attackPressStartTime
+                    val isHeavy = duration > 500
+                    onAttack(isHeavy, duration)
+                }
+            }
+            true
+        }
+    }
+
     private fun saveGame() {
         val data = getSerializedCharacterData()
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
         Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
     }
 
-    private fun loadGame() {
-        val data = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
-        if (data != null) {
-            loadSerializedCharacterData(data)
-            Toast.makeText(this, "Game Loaded!", Toast.LENGTH_SHORT).show()
-        }
-    }
-
+    private external fun onMove(dx: Float, dy: Float)
+    private external fun onAttack(isHeavy: Boolean, durationMs: Long)
+    private external fun onSpellClicked(index: Int)
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
@@ -184,14 +218,11 @@ class MainActivity : GameActivity() {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
                 val itemName = items[position]
-                
-                // Set placeholder icons based on name
                 if (itemName.contains("Sword")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_sword, 0, 0, 0)
                 } else if (itemName.contains("Stone")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
                 }
-                
                 view.textSize = 10f
                 view.setTextColor(android.graphics.Color.WHITE)
                 return view
@@ -213,30 +244,16 @@ class MainActivity : GameActivity() {
                 else -> true
             }
         }
-
         forgeView.findViewById<View>(R.id.slot_material).setOnDragListener(dropListener)
         forgeView.findViewById<View>(R.id.slot_component).setOnDragListener(dropListener)
         forgeView.findViewById<View>(R.id.slot_stones).setOnDragListener(dropListener)
     }
 
-    /**
-     * Called from Native C++ to update the HUD
-     */
     fun updateHUD(
-        level: Int,
-        order: String,
-        className: String,
-        hpPercent: Int,
-        manaPercent: Int,
-        staminaPercent: Int,
-        reputation: Int,
-        canPortal: Boolean,
-        questText: String,
-        respect: Int,
-        fear: Int,
-        rank: String,
-        title: String,
-        questStatus: Int
+        level: Int, order: String, className: String,
+        hpPercent: Int, manaPercent: Int, staminaPercent: Int,
+        reputation: Int, canPortal: Boolean, questText: String,
+        respect: Int, fear: Int, rank: String, title: String, questStatus: Int
     ) {
         runOnUiThread {
             textLevel.text = "Level: $level ($rank) [$title]"
@@ -260,9 +277,7 @@ class MainActivity : GameActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
-            hideSystemUi()
-        }
+        if (hasFocus) hideSystemUi()
     }
 
     private fun hideSystemUi() {

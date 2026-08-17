@@ -60,6 +60,10 @@ public:
     void startHordeMode();
     void returnToBase();
 
+    void handleMove(float dx, float dy);
+    void handleAttack(bool isHeavy, long long durationMs);
+    void handleSpell(int index);
+
     struct Projectile {
         Vector3 pos;
         Vector3 target;
@@ -124,6 +128,11 @@ private:
     std::vector<Projectile> activeProjectiles_;
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
+    float monsterAttackTimer_;
+    float monsterAttackCooldown_;
+    long long lastMonsterAttackTimeMs_;
+
+    Vector3 playerPos_;
     Vector3 subMapPos_;
     bool subMapActive_;
 };

@@ -9,6 +9,30 @@ extern "C" {
 struct android_app *g_pApp = nullptr;
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onMove(JNIEnv *env, jobject thiz, jfloat dx, jfloat dy) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->handleMove(dx, dy);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onAttack(JNIEnv *env, jobject thiz, jboolean is_heavy, jlong duration_ms) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->handleAttack(is_heavy, duration_ms);
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onSpellClicked(JNIEnv *env, jobject thiz, jint index) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->handleSpell(index);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onPortalClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
