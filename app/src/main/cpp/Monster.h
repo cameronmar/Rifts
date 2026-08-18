@@ -19,6 +19,7 @@ public:
     float getHealth() const { return currentHealth_; }
     float getMaxHealth() const { return maxHealth_; }
     MonsterClass getMonsterClass() const { return class_; }
+    float getXPReward() const;
 
 private:
     MonsterRace race_;

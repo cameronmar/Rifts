@@ -62,3 +62,17 @@ void Monster::takeDamage(float amount) {
     currentHealth_ -= amount;
     if (currentHealth_ < 0) currentHealth_ = 0;
 }
+
+float Monster::getXPReward() const {
+    float base = 20.0f;
+    switch (class_) {
+        case MonsterClass::FOOT_SOLDIER: base = 20.0f; break;
+        case MonsterClass::ELITE:        base = 60.0f; break;
+        case MonsterClass::CAPTAIN:      base = 150.0f; break;
+        case MonsterClass::COMMANDER:    base = 400.0f; break;
+        case MonsterClass::GENERAL:      base = 1000.0f; break;
+    }
+    if (race_ == MonsterRace::FALLEN) base *= 2.0f;
+    // level_ tracks the wave the monster spawned on, so later waves pay out more.
+    return base * (1.0f + level_ * 0.1f);
+}

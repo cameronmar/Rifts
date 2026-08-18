@@ -7,6 +7,7 @@
 #include <string>
 #include <set>
 #include <sstream>
+#include <cmath>
 #include "GameEnums.h"
 #include "Skill.h"
 #include "MagicSystem.h"
@@ -151,7 +152,24 @@ public:
     float getTotalPierce() const;
 
     bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
-    void addOverallExperience(float amount) { experience_ += amount; }
+
+    // Diablo/Mass-Effect style curve: each level costs more XP than the last,
+    // and levelling grants a small, steady trickle of skill points to spend.
+    static constexpr int kSkillPointsPerLevel = 2;
+    static float getXPRequiredForLevel(int level) { return 100.0f * std::pow((float)level, 1.5f); }
+    void addOverallExperience(float amount) {
+        experience_ += amount;
+        while (experience_ >= getXPRequiredForLevel(level_)) {
+            experience_ -= getXPRequiredForLevel(level_);
+            level_++;
+            skillPoints_ += kSkillPointsPerLevel;
+        }
+    }
+    float getExperience() const { return experience_; }
+    float getXPToNextLevel() const { return getXPRequiredForLevel(level_); }
+    int getSkillPoints() const { return skillPoints_; }
+    const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
+
     void takeDamage(float amount);
     void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; }
     void update(float deltaTime);
@@ -199,7 +217,15 @@ public:
 
     std::string saveData() const {
         std::stringstream ss;
-        ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation() << "|" << monsterKills_ << "|" << lastUpdateTimestamp_;
+        ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation() << "|" << monsterKills_ << "|" << lastUpdateTimestamp_
+           << "|" << skillPoints_ << "|";
+        bool first = true;
+        for (const auto& [name, skill] : skills_) {
+            if (skill->getPoints() <= 0) continue;
+            if (!first) ss << ",";
+            ss << name << ":" << skill->getPoints();
+            first = false;
+        }
         return ss.str();
     }
 
@@ -215,6 +241,22 @@ public:
         }
         if (std::getline(ss, item, '|')) monsterKills_ = std::stoi(item);
         if (std::getline(ss, item, '|')) lastUpdateTimestamp_ = std::stoll(item);
+        // Older saves (pre-skill-tree) simply won't have these fields; getline fails
+        // gracefully and skillPoints_/skills_ stay at their fresh-character defaults.
+        if (std::getline(ss, item, '|')) skillPoints_ = std::stoi(item);
+        if (std::getline(ss, item, '|')) {
+            std::stringstream skillsStream(item);
+            std::string pair;
+            while (std::getline(skillsStream, pair, ',')) {
+                auto colonPos = pair.find(':');
+                if (colonPos == std::string::npos) continue;
+                std::string skillName = pair.substr(0, colonPos);
+                int points = std::stoi(pair.substr(colonPos + 1));
+                if (skills_.count(skillName)) {
+                    for (int i = 0; i < points; ++i) skills_[skillName]->spendPoint();
+                }
+            }
+        }
 
         recalculateStats();
         calculateOfflineEarnings(); // Apply earnings after loading last known time

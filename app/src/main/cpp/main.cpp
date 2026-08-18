@@ -324,6 +324,39 @@ Java_com_example_rifts_MainActivity_recruitTestSquadMember(JNIEnv *env, jobject 
     }
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSkillTreeHeaderText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getSkillTreeHeaderText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getSkillsInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getSkillsInfo();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_investSkillPoint(JNIEnv *env, jobject thiz, jstring skill_name) {
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeName = env->GetStringUTFChars(skill_name, 0);
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->investSkillPoint(nativeName);
+        env->ReleaseStringUTFChars(skill_name, nativeName);
+    }
+}
+
 void handle_cmd(android_app *pApp, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:

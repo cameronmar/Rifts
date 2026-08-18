@@ -108,6 +108,10 @@ void Character::initSkillTrees() {
     addSkill("Smithing", 100); addSkill("Lock picking", 10);
     addSkill("Sneak", 10);
     addSkill("Cartographer", 10);
+    // getLuckLevel()/getAppraisalLevel() read these by name for loot rolls (see LootSystem),
+    // so they need real entries here or investing in them would be a permanent no-op.
+    addSkill("Luck", 10);
+    addSkill("Appraisal", 10);
 }
 
 void Character::dispatchMission(int missionIndex) {

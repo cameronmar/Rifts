@@ -40,6 +40,7 @@ Renderer::Renderer(android_app *pApp) :
         env_(nullptr),
         monsterHitTimer_(0.0f),
         playerLevelUpTimer_(0.0f),
+        lastKnownPlayerLevel_(1),
         dodgeTimer_(0.0f),
         rollTimer_(0.0f),
         monsterDeathTimer_(0.0f),
@@ -157,6 +158,11 @@ void Renderer::render() {
     player_->update(deltaTime);
     player_->getMap().updateFog(playerPos_);
     updateRenderArea();
+
+    if (player_->getLevel() > lastKnownPlayerLevel_) {
+        lastKnownPlayerLevel_ = player_->getLevel();
+        playerLevelUpTimer_ = 2.0f;
+    }
 
     if (shaderNeedsNewProjectionMatrix_) {
         camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.1f, 100.0f);
@@ -297,7 +303,16 @@ void Renderer::render() {
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
-                Vector3 enemyScale = {1.5f * pulse * deathShrink, 2.0f * pulse * deathShrink, 1.5f * pulse * deathShrink};
+                // Bigger classes render bigger, so Commander/General are visibly distinct from a Foot Soldier.
+                float classSize = 1.0f;
+                switch (currentMonster_->getMonsterClass()) {
+                    case MonsterClass::ELITE: classSize = 1.15f; break;
+                    case MonsterClass::CAPTAIN: classSize = 1.3f; break;
+                    case MonsterClass::COMMANDER: classSize = 1.5f; break;
+                    case MonsterClass::GENERAL: classSize = 1.75f; break;
+                    default: break;
+                }
+                Vector3 enemyScale = {1.5f * pulse * deathShrink * classSize, 2.0f * pulse * deathShrink * classSize, 1.5f * pulse * deathShrink * classSize};
                 Vector3 enemyPos = {0, 0, -5};
                 renderModel(models_[MODEL_ENEMY_BODY], viewProjection, enemyPos, {0, 0, 0}, enemyScale);
 
@@ -362,17 +377,27 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
 void Renderer::spawnMonster() {
     if (state_ != GameState::COMBAT) return;
 
+    // Escalating class rotation - Commander/General only start showing up on longer
+    // Gauntlet runs, since horde mode's wave count climbs indefinitely.
     MonsterClass mc = MonsterClass::FOOT_SOLDIER;
-    if (currentWave_ % 5 == 0) mc = MonsterClass::CAPTAIN;
+    if (currentWave_ % 20 == 0) mc = MonsterClass::GENERAL;
+    else if (currentWave_ % 10 == 0) mc = MonsterClass::COMMANDER;
+    else if (currentWave_ % 5 == 0) mc = MonsterClass::CAPTAIN;
     else if (currentWave_ % 3 == 0) mc = MonsterClass::ELITE;
 
     MonsterRace race = MonsterRace::BEAST_MEN;
     if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
     else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
+    else if (currentZone_.env == EnvironmentType::GREEN_FOREST) race = MonsterRace::HREN_DAR;
     else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
-    aout << "--- WAVE " << currentWave_ << ": " << (int)race << " appeared! (HP: " << currentMonster_->getHealth() << ") ---" << std::endl;
+
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human"};
+    static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
+    aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
+         << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
+         << ") ---" << std::endl;
 }
 
 
@@ -406,6 +431,16 @@ void Renderer::processHit(float damage, const std::string& specialEffect) {
         auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
         player_->addLoot(drops);
         player_->incrementKills();
+
+        int levelBeforeXP = player_->getLevel();
+        float xpReward = currentMonster_->getXPReward();
+        player_->addOverallExperience(xpReward);
+        aout << "XP GAINED: " << xpReward << " (" << player_->getExperience() << "/" << player_->getXPToNextLevel()
+             << " to Level " << (player_->getLevel() + 1) << ")" << std::endl;
+        if (player_->getLevel() > levelBeforeXP) {
+            aout << "!!! LEVEL UP! Now Level " << player_->getLevel() << " - " << player_->getSkillPoints()
+                 << " skill points available !!!" << std::endl;
+        }
 
         // Check for coincidental completion
         if (currentWave_ % 5 == 0) player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
@@ -675,6 +710,29 @@ void Renderer::recruitTestSquadMember() {
     if (player_) player_->addSquadMember({"Rift Scout", player_->getLevel(), 50.0f});
 }
 
+std::string Renderer::getSkillTreeHeaderText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "Level " << player_->getLevel() << "  ·  XP " << (int)player_->getExperience() << "/"
+       << (int)player_->getXPToNextLevel() << "  ·  Skill Points: " << player_->getSkillPoints();
+    return ss.str();
+}
+
+std::vector<std::string> Renderer::getSkillsInfo() {
+    if (!player_) return {};
+    std::vector<std::string> lines;
+    for (const auto& [name, skill] : player_->getSkills()) {
+        std::stringstream ss;
+        ss << name << "|" << skill->getPoints() << "|" << skill->getMasteryLimit();
+        lines.push_back(ss.str());
+    }
+    return lines;
+}
+
+void Renderer::investSkillPoint(const std::string& skillName) {
+    if (player_) player_->investPoint(skillName);
+}
+
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
     jbooleanArray result = env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
     jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
@@ -764,12 +822,15 @@ std::string Renderer::getSerializedCharacterData() {
 
 void Renderer::loadSerializedCharacterData(const std::string& data) {
     player_->loadData(data);
+    // Sync so a restored high level doesn't look like a level-up that just happened.
+    lastKnownPlayerLevel_ = player_->getLevel();
 }
 
 void Renderer::initializeCharacter(int order, int gender) {
     Order chosenOrder = (Order)order;
     Gender chosenGender = (Gender)gender;
     player_ = std::make_unique<Character>(chosenOrder, chosenGender);
+    lastKnownPlayerLevel_ = player_->getLevel();
     aout << "INITIALIZE: Character created with Order " << order << " and Gender " << gender << std::endl;
 }
 

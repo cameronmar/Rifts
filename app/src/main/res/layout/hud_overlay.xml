@@ -111,6 +111,15 @@
             android:textSize="8sp" />
 
         <Button
+            android:id="@+id/btn_open_skills"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:layout_marginLeft="4dp"
+            android:text="SKL"
+            android:textSize="8sp" />
+
+        <Button
             android:id="@+id/btn_portal"
             style="?android:attr/buttonStyleSmall"
             android:layout_width="35dp"

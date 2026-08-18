@@ -29,6 +29,7 @@ class MainActivity : GameActivity() {
     private lateinit var forgeView: FrameLayout
     private lateinit var shopView: LinearLayout
     private lateinit var fortressHqView: LinearLayout
+    private lateinit var skillTreeView: LinearLayout
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
     
@@ -45,7 +46,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, START_SCREEN, ORDER_SELECT, CHAR_SELECT }
+    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, ORDER_SELECT, CHAR_SELECT }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +72,9 @@ class MainActivity : GameActivity() {
         fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
         root.addView(fortressHqView)
 
+        skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as LinearLayout
+        root.addView(skillTreeView)
+
         startScreenView = layoutInflater.inflate(R.layout.start_screen, root, false) as FrameLayout
         root.addView(startScreenView)
 
@@ -85,6 +89,7 @@ class MainActivity : GameActivity() {
         setupUI(hud)
         setupHQ()
         setupShop()
+        setupSkillTree()
         setupStartFlow()
         setupDragAndDrop()
         
@@ -98,6 +103,7 @@ class MainActivity : GameActivity() {
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
             shopView.visibility = if (state == UIState.SHOP) View.VISIBLE else View.GONE
             fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
+            skillTreeView.visibility = if (state == UIState.SKILLS) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
             startScreenView.visibility = if (state == UIState.START_SCREEN) View.VISIBLE else View.GONE
             orderSelectView.visibility = if (state == UIState.ORDER_SELECT) View.VISIBLE else View.GONE
@@ -220,6 +226,36 @@ class MainActivity : GameActivity() {
         shopView.findViewById<TextView>(R.id.text_shop_gold).text = "Gold: ${getPlayerGold()}"
     }
 
+    private fun setupSkillTree() {
+        skillTreeView.findViewById<Button>(R.id.btn_close_skills).setOnClickListener { switchUI(UIState.HUD) }
+        refreshSkillTree()
+    }
+
+    private fun refreshSkillTree() {
+        skillTreeView.findViewById<TextView>(R.id.text_skill_header).text = getSkillTreeHeaderText()
+
+        val skillsRaw = getSkillsInfo() ?: emptyArray()
+        val list = skillTreeView.findViewById<ListView>(R.id.skill_list)
+        list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, skillsRaw) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val view = convertView ?: layoutInflater.inflate(R.layout.skill_row, parent, false)
+                val parts = skillsRaw[position].split("|")
+                val name = parts.getOrElse(0) { "" }
+                val points = parts.getOrElse(1) { "0" }
+                val limit = parts.getOrElse(2) { "0" }
+
+                view.findViewById<TextView>(R.id.skill_row_name).text = name
+                view.findViewById<TextView>(R.id.skill_row_points).text = "$points/$limit"
+                view.findViewById<Button>(R.id.skill_row_invest).setOnClickListener {
+                    investSkillPoint(name)
+                    refreshSkillTree()
+                }
+
+                return view
+            }
+        }
+    }
+
     private fun setupStartFlow() {
         startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
             switchUI(UIState.ORDER_SELECT)
@@ -305,6 +341,14 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
             if (forgeView.visibility == View.VISIBLE) switchUI(UIState.HUD)
             else switchUI(UIState.FORGE)
+        }
+
+        hud.findViewById<Button>(R.id.btn_open_skills).setOnClickListener {
+            if (skillTreeView.visibility == View.VISIBLE) switchUI(UIState.HUD)
+            else {
+                refreshSkillTree()
+                switchUI(UIState.SKILLS)
+            }
         }
 
         btnPortal.setOnClickListener {
@@ -500,6 +544,9 @@ class MainActivity : GameActivity() {
     private external fun getRankInfoText(): String
     private external fun getSquadInfoText(): String
     private external fun recruitTestSquadMember()
+    private external fun getSkillTreeHeaderText(): String
+    private external fun getSkillsInfo(): Array<String>?
+    private external fun investSkillPoint(skillName: String)
 
     private fun updateInventoryUI() {
         val lootItems = getInventoryItems() ?: emptyArray()

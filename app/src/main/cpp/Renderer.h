@@ -93,6 +93,10 @@ public:
     std::string getSquadInfoText();
     void recruitTestSquadMember();
 
+    std::string getSkillTreeHeaderText();
+    std::vector<std::string> getSkillsInfo();
+    void investSkillPoint(const std::string& skillName);
+
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();
 
@@ -153,6 +157,7 @@ private:
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
     float playerLevelUpTimer_;
+    int lastKnownPlayerLevel_;
     float dodgeTimer_;
     float rollTimer_;
     float monsterDeathTimer_;
