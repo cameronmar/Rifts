@@ -163,7 +163,9 @@ class MainActivity : GameActivity() {
     private fun refreshShopUI() {
         val items = getShopItems() ?: emptyArray()
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+        // single_choice (not simple_list_item_1) so the tapped row actually highlights -
+        // otherwise CHOICE_MODE_SINGLE tracks a selection with no visible indicator.
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, items)
         list.choiceMode = ListView.CHOICE_MODE_SINGLE
     }
 

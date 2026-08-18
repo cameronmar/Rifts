@@ -264,7 +264,7 @@ void Renderer::render() {
 
         // 1b. Draw Props
         for (const auto& prop : currentZone_.props) {
-            renderModel(models_[MODEL_NPC], viewProjection, prop.pos, {0,0,0}, prop.scale);
+            renderModel(models_[MODEL_PROP], viewProjection, prop.pos, {0,0,0}, prop.scale);
         }
 
         // 2. Draw Player (Always visible in both states) as a blocky two-part figure
@@ -975,6 +975,7 @@ void Renderer::createModels() {
     addCube(60, 110, 210);     // MODEL_PLAYER_BODY (Roblox-style blue torso)
     addCube(240, 200, 150);    // MODEL_PLAYER_HEAD (skin tone)
     addCube(150, 110, 70);     // MODEL_NPC (brown villager block)
+    addCube(90, 100, 90);      // MODEL_PROP (gray-green rock/tree, distinct from NPCs)
     addCube(190, 40, 40);      // MODEL_ENEMY_BODY (hostile red)
     addCube(90, 15, 15);       // MODEL_ENEMY_HEAD (dark red)
     addCube(230, 230, 230);    // MODEL_PROJECTILE (physical hit, white/steel)
@@ -1073,7 +1074,7 @@ void Renderer::handleInput() {
     // handle input key events.
     for (auto i = 0; i < inputBuffer->keyEventsCount; i++) {
         auto &keyEvent = inputBuffer->keyEvents[i];
-        if (keyEvent.action == AKEY_EVENT_ACTION_DOWN) {
+        if (keyEvent.action == AKEY_EVENT_ACTION_DOWN && player_) {
             aout << "Key Down - Equipping Legendary Gear!" << std::endl;
             player_->equipItem(LegendaryItems::createCreatorsBlessing());
             player_->equipItem(LegendaryItems::createHeavenBastion());
