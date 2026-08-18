@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.*
@@ -50,7 +51,10 @@ class MainActivity : GameActivity() {
         super.onCreate(savedInstanceState)
         
         val root = FrameLayout(this)
-        setContentView(root)
+        addContentView(
+            root,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
 
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
@@ -107,11 +111,19 @@ class MainActivity : GameActivity() {
         val content = fortressHqView.findViewById<TextView>(R.id.text_hq_content)
         
         fortressHqView.findViewById<Button>(R.id.btn_hq_mines).setOnClickListener {
-            content.text = "--- LIBERATED MINES ---\nIron Mine: Level 1 (1/hr)\nSteel Mine: Locked\n..."
+            content.text = getMinesInfoText()
+            content.setOnClickListener {
+                hireIronMiner()
+                content.text = getMinesInfoText()
+            }
         }
-        
+
         fortressHqView.findViewById<Button>(R.id.btn_hq_missions).setOnClickListener {
-            content.text = "--- ACTIVE MISSIONS ---\nScouting Forest: 00:45:12 remaining\n"
+            content.text = getMissionsInfoText()
+            content.setOnClickListener {
+                dispatchFirstMission()
+                content.text = getMissionsInfoText()
+            }
         }
 
         fortressHqView.findViewById<Button>(R.id.btn_hq_guild).setOnClickListener {
@@ -131,16 +143,28 @@ class MainActivity : GameActivity() {
 
     private fun setupShop() {
         shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
-        
-        val items = arrayOf("Healing Potion - 50g", "Mana Stone - 200g", "Zone Map - 1000g", "Steel Ingot - 500g")
+
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
 
         shopView.findViewById<Button>(R.id.btn_buy_item).setOnClickListener {
             val selected = list.checkedItemPosition
-            if (selected == 2) onBuyMapClicked()
-            Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+            if (selected >= 0) {
+                if (buyShopItem(selected)) {
+                    Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Not enough gold!", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
+
+        refreshShopUI()
+    }
+
+    private fun refreshShopUI() {
+        val items = getShopItems() ?: emptyArray()
+        val list = shopView.findViewById<ListView>(R.id.shop_item_list)
+        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
+        list.choiceMode = ListView.CHOICE_MODE_SINGLE
     }
 
     private fun setupStartFlow() {
@@ -173,8 +197,16 @@ class MainActivity : GameActivity() {
 
     private fun finalizeStart() {
         onInitializeCharacter(chosenOrder, chosenGender)
+
+        val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
+        if (savedData != null) {
+            loadSerializedCharacterData(savedData)
+            Toast.makeText(this, "Welcome back, Adventurer!", Toast.LENGTH_LONG).show()
+        } else {
+            Toast.makeText(this, "Welcome, Adventurer!", Toast.LENGTH_LONG).show()
+        }
+
         switchUI(UIState.HUD)
-        Toast.makeText(this, "Welcome, Adventurer!", Toast.LENGTH_LONG).show()
     }
 
     private fun setupUI(hud: View) {
@@ -279,7 +311,7 @@ class MainActivity : GameActivity() {
     }
 
     private fun onSpellSlotClicked(index: Int) {
-        val equipped = getEquippedSpells()
+        val equipped = getEquippedSpells() ?: emptyArray()
         if (index < equipped.size) {
             onSpellClicked(index)
         } else {
@@ -363,7 +395,10 @@ class MainActivity : GameActivity() {
     }
 
     fun openShopUI() {
-        runOnUiThread { switchUI(UIState.SHOP) }
+        runOnUiThread {
+            refreshShopUI()
+            switchUI(UIState.SHOP)
+        }
     }
 
     fun openForgeUI() {
@@ -376,7 +411,7 @@ class MainActivity : GameActivity() {
     private external fun onDodgeClicked()
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
-    private external fun getEquippedSpells(): Array<String>
+    private external fun getEquippedSpells(): Array<String>?
     private external fun areSpellSlotsFull(): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun onPortalClicked()
@@ -389,38 +424,51 @@ class MainActivity : GameActivity() {
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun onForgeClicked()
-    private external fun getInventoryItems(): Array<String>
+    private external fun getInventoryItems(): Array<String>?
     private external fun onBuyMapClicked()
     private external fun getFogOfWar(): BooleanArray?
     private external fun getMapEntities(): Array<String>?
+    private external fun getKnownSpells(): Array<String>?
+    private external fun getShopItems(): Array<String>?
+    private external fun buyShopItem(index: Int): Boolean
+    private external fun getMinesInfoText(): String
+    private external fun getMissionsInfoText(): String
+    private external fun hireIronMiner()
+    private external fun dispatchFirstMission()
 
     private fun updateInventoryUI() {
-        val items = getInventoryItems()
+        val lootItems = getInventoryItems() ?: emptyArray()
+        val knownSpells = getKnownSpells() ?: emptyArray()
+        val items = lootItems + knownSpells.map { "[Spell] $it" }
         val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
-        
+
         grid.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
-                val itemName = items[position]
-                if (itemName.contains("Sword")) {
+                val displayName = items[position]
+                // Entries beyond lootItems.size are known spells (equippable); loot is informational only.
+                val spellName = if (position >= lootItems.size) knownSpells[position - lootItems.size] else null
+
+                if (displayName.contains("Sword")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_sword, 0, 0, 0)
-                } else if (itemName.contains("Stone")) {
+                } else if (displayName.contains("Stone")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
                 }
-                
-                val equipped = getEquippedSpells()
-                if (equipped.contains(itemName)) {
-                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700")) 
+
+                val equipped = getEquippedSpells() ?: emptyArray()
+                if (spellName != null && equipped.contains(spellName)) {
+                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700"))
                 } else {
                     view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
 
                 view.setOnClickListener {
-                    if (equipped.contains(itemName)) {
-                        toggleSpellEquip(itemName)
+                    if (spellName == null) return@setOnClickListener
+                    if (equipped.contains(spellName)) {
+                        toggleSpellEquip(spellName)
                         updateInventoryUI()
                     } else if (!areSpellSlotsFull()) {
-                        toggleSpellEquip(itemName)
+                        toggleSpellEquip(spellName)
                         updateInventoryUI()
                     } else {
                         Toast.makeText(this@MainActivity, "Spell slots full!", Toast.LENGTH_SHORT).show()
@@ -466,7 +514,7 @@ class MainActivity : GameActivity() {
             barStamina.progress = staminaPercent
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
             
-            val equipped = getEquippedSpells()
+            val equipped = getEquippedSpells() ?: emptyArray()
             val s1 = findViewById<Button>(R.id.btn_spell_1)
             val s2 = findViewById<Button>(R.id.btn_spell_2)
             val s3 = findViewById<Button>(R.id.btn_spell_3)

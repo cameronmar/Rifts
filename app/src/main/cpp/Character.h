@@ -60,6 +60,8 @@ public:
     MilitaryRank getRank() const { return currentRank_; }
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
+    const std::map<MetalType, ManagementSystem::Mine>& getMines() const { return mines_; }
+    const std::vector<ActiveMission>& getActiveMissions() const { return activeMissions_; }
 
     // --- NPC Squad & Missions ---
     void addSquadMember(NPCUnit npc) { squad_.push_back(npc); }
@@ -72,6 +74,19 @@ public:
     bool isSpellEquipped(const std::string& skillName) const;
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
     bool areSpellSlotsFull() const { return equippedSpellNames_.size() >= 4; }
+
+    std::vector<std::string> getKnownSpellNames() const {
+        std::vector<std::string> names;
+        for (auto const& [element, spellList] : spells_)
+            for (auto const& spell : spellList) names.push_back(spell.name);
+        return names;
+    }
+    const Spell* findSpellByName(const std::string& name) const {
+        for (auto const& [element, spellList] : spells_)
+            for (auto const& spell : spellList)
+                if (spell.name == name) return &spell;
+        return nullptr;
+    }
 
     // --- Map ---
     MapSystem& getMap() { return map_; }
@@ -145,8 +160,30 @@ public:
     int getHealthPercent() const { return (int)((currentHealth_ / maxHealth_) * 100.0f); }
     int getManaPercent() const { return (int)((currentMana_ / maxMana_) * 100.0f); }
     int getStaminaPercent() const { return 100; }
-    std::string getOrderName() const { return "Warden"; }
-    std::string getClassName() const { return "Hybrid"; }
+    std::string getOrderName() const {
+        switch (order_) {
+            case Order::SENTINEL: return "Sentinel";
+            case Order::WARDEN: return "Warden";
+            case Order::TEMPLAR: return "Templar";
+            default: return "None";
+        }
+    }
+    std::string getClassName() const {
+        // Derived from Order until a dedicated class-selection flow exists.
+        switch (order_) {
+            case Order::SENTINEL: return "Adept";
+            case Order::WARDEN: return "Hybrid";
+            case Order::TEMPLAR: return "Tank";
+            default: return "Adventurer";
+        }
+    }
+    int getGold() const { return gold_; }
+    bool spendGold(int amount) {
+        if (amount < 0 || gold_ < amount) return false;
+        gold_ -= amount;
+        return true;
+    }
+    void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
     int getLuckLevel() const { return getSkillLevel("Luck"); }
     int getAppraisalLevel() const { return getSkillLevel("Appraisal"); }
     int getSkillLevel(const std::string& name) const {

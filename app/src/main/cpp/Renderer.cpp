@@ -4,6 +4,7 @@
 #include <GLES3/gl3.h>
 #include <memory>
 #include <vector>
+#include <sstream>
 #include <android/imagedecoder.h>
 
 #include "AndroidOut.h"
@@ -19,6 +20,8 @@
 #include "Materials.h"
 #include "ModelLoader.h"
 #include "StageManager.h"
+#include "ShopSystem.h"
+#include "ManagementSystem.h"
 
 Renderer::Renderer(android_app *pApp) :
         app_(pApp),
@@ -196,7 +199,15 @@ void Renderer::render() {
         if (monsterAttackTimer_ >= monsterAttackCooldown_) {
             lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
             monsterAttackTimer_ = 0;
-            aout << "!!! MONSTER ATTACKING NOW !!!" << std::endl;
+
+            auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+            if (result.damage > 0) {
+                player_->takeDamage(result.damage);
+                aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+                     << player_->getHealthPercent() << "% !!!" << std::endl;
+            } else {
+                aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+            }
         }
     }
 
@@ -236,7 +247,7 @@ void Renderer::render() {
 
         if (dist < 0.5f) {
             p.active = false;
-            processHit(p.damage);
+            processHit(p.damage, p.specialEffect);
         } else {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
@@ -248,15 +259,15 @@ void Renderer::render() {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-        // 1. Draw Ground (Color based on Zone)
-        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
+        // 1. Draw Ground (tinted per-Zone by refreshGroundColor)
+        renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
 
         // 1b. Draw Props
         for (const auto& prop : currentZone_.props) {
-            renderModel(models_[0], viewProjection, prop.pos, {0,0,0}, prop.scale);
+            renderModel(models_[MODEL_NPC], viewProjection, prop.pos, {0,0,0}, prop.scale);
         }
 
-        // 2. Draw Player (Always visible in both states)
+        // 2. Draw Player (Always visible in both states) as a blocky two-part figure
         Vector3 playerRot = {0, 0, 0};
         Vector3 playerScale = {0.8f, 1.5f, 0.5f};
         Vector3 playerRenderPos = playerPos_;
@@ -268,57 +279,67 @@ void Renderer::render() {
             playerRot.x = rollTimer_ * 720.0f;
             playerScale = {0.8f, 0.8f, 0.8f};
         }
-        renderModel(models_[0], viewProjection, playerRenderPos, playerRot, playerScale);
+        renderModel(models_[MODEL_PLAYER_BODY], viewProjection, playerRenderPos, playerRot, playerScale);
+
+        Vector3 playerHeadPos = playerRenderPos;
+        playerHeadPos.y += (playerScale.y * 0.5f) + 0.25f;
+        renderModel(models_[MODEL_PLAYER_HEAD], viewProjection, playerHeadPos, playerRot, {0.5f, 0.5f, 0.5f});
 
         if (state_ == GameState::BASE) {
             // 3. Draw Settlement NPCs
             float xOffset = -4.0f;
             for (const auto& npc : currentZone_.settlementNPCs) {
-                renderModel(models_[0], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
+                renderModel(models_[MODEL_NPC], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
                 xOffset += 2.0f;
             }
         } else {
-            // 4. Draw Enemy (Combat Mode)
+            // 4. Draw Enemy (Combat Mode) as a blocky two-part figure
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
-                renderModel(models_[0], viewProjection, {0, 0, -5}, {0, 0, 0}, {1.5f * pulse * deathShrink, 2.0f * pulse * deathShrink, 1.5f * pulse * deathShrink}); // Enemy Proxy
+                Vector3 enemyScale = {1.5f * pulse * deathShrink, 2.0f * pulse * deathShrink, 1.5f * pulse * deathShrink};
+                Vector3 enemyPos = {0, 0, -5};
+                renderModel(models_[MODEL_ENEMY_BODY], viewProjection, enemyPos, {0, 0, 0}, enemyScale);
+
+                Vector3 enemyHeadPos = enemyPos;
+                enemyHeadPos.y += (enemyScale.y * 0.5f) + 0.4f * deathShrink;
+                renderModel(models_[MODEL_ENEMY_HEAD], viewProjection, enemyHeadPos, {0, 0, 0}, {0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink});
             }
 
             // Draw Sub-Map Entrance if active
             if (subMapActive_) {
-                renderModel(models_[0], viewProjection, subMapPos_, {0,0,0}, {2.0f, 0.1f, 2.0f}); // Trapdoor look
+                renderModel(models_[MODEL_SUBMAP], viewProjection, subMapPos_, {0,0,0}, {2.0f, 0.1f, 2.0f}); // Trapdoor look
             }
         }
 
         // 4. Draw Projectiles
         for (const auto& p : activeProjectiles_) {
             if (p.active) {
-                renderModel(models_[0], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
+                renderModel(models_[p.isMagic ? MODEL_MAGIC_PROJECTILE : MODEL_PROJECTILE], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
             }
         }
 
         // 5. Draw Damage Texts (as small floating cubes)
         for (const auto& dt : activeDamageTexts_) {
             if (dt.active) {
-                renderModel(models_[0], viewProjection, dt.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
+                renderModel(models_[MODEL_DAMAGE_TEXT], viewProjection, dt.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
             }
         }
 
         // 6. Draw Dust (Exploding Monster)
         for (const auto& d : activeDust_) {
-            renderModel(models_[0], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
+            renderModel(models_[MODEL_DUST], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
         }
 
         // 6b. Draw Loot Pop
         for (const auto& lp : activeLootParticles_) {
-            renderModel(models_[0], viewProjection, lp.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
+            renderModel(models_[lp.isGold ? MODEL_LOOT_GOLD : MODEL_LOOT_STONE], viewProjection, lp.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
         }
 
         // 7. Level Up Burst (Diablo-style pillar of light)
         if (playerLevelUpTimer_ > 0) {
             float beamScale = playerLevelUpTimer_ * 5.0f;
-            renderModel(models_[0], viewProjection, playerPos_, {0,0,0}, {1.0f * beamScale, 10.0f, 1.0f * beamScale}); // Light beam
+            renderModel(models_[MODEL_BEAM], viewProjection, playerPos_, {0,0,0}, {1.0f * beamScale, 10.0f, 1.0f * beamScale}); // Light beam
         }
     }
 
@@ -355,11 +376,11 @@ void Renderer::spawnMonster() {
 }
 
 
-void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage) {
-    activeProjectiles_.push_back({start, target, 20.0f, damage, true});
+void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect) {
+    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, specialEffect});
 }
 
-void Renderer::processHit(float damage) {
+void Renderer::processHit(float damage, const std::string& specialEffect) {
     if (!currentMonster_) return;
 
     currentMonster_->takeDamage(damage);
@@ -368,6 +389,7 @@ void Renderer::processHit(float damage) {
     // Add "Damage Text" proxy (a small cube that floats up)
     activeDamageTexts_.push_back({damage, {0.0f, 2.5f, -5.0f}, 1.0f, true});
 
+    if (!specialEffect.empty()) aout << "COMBAT: " << specialEffect << std::endl;
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
 
     if (currentMonster_->isDead()) {
@@ -438,9 +460,9 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 
     long long now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 
-    // Parry Logic: 5ms window around monster attack
+    // Parry Logic: 500ms window around monster attack (5ms was unhittable by human input)
     long long diff = std::abs(now - lastMonsterAttackTimeMs_);
-    if (diff <= 5) {
+    if (diff <= 500) {
         aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
         monsterHitTimer_ = 1.0f; // Stagger effect
         return;
@@ -454,10 +476,28 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 }
 
 void Renderer::handleSpell(int index) {
-    auto spells = player_->getEquippedSpells();
-    if (index >= 0 && index < spells.size()) {
-        aout << "COMBAT: Casting " << spells[index] << std::endl;
-        // Logic to trigger specific spell effect
+    auto equippedNames = player_->getEquippedSpells();
+    if (index >= 0 && index < equippedNames.size()) {
+        const Spell* spell = player_->findSpellByName(equippedNames[index]);
+        if (!spell) {
+            aout << "COMBAT: Equipped spell '" << equippedNames[index] << "' not found." << std::endl;
+            return;
+        }
+
+        if (!player_->canCastSpell(*spell)) {
+            aout << "COMBAT: Not enough mana to cast " << spell->name << "!" << std::endl;
+            return;
+        }
+
+        player_->castSpell(*spell);
+
+        if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+            auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell);
+            spawnProjectile(playerPos_, {0, 0, -5}, result.damage, true, result.specialEffect);
+            aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
+        } else {
+            aout << "COMBAT: Casting " << spell->name << " (no target)" << std::endl;
+        }
     } else {
         aout << "INPUT: Empty spell slot " << index << ". Opening skill tree." << std::endl;
         // In a real app, we'd trigger a UI change here via JNI or return a flag
@@ -488,11 +528,18 @@ void Renderer::toggleSpellEquip(const std::string& skillName) {
 }
 
 std::vector<std::string> Renderer::getEquippedSpells() {
+    if (!player_) return {};
     return player_->getEquippedSpells();
 }
 
 bool Renderer::areSpellSlotsFull() {
+    if (!player_) return false;
     return player_->areSpellSlotsFull();
+}
+
+std::vector<std::string> Renderer::getKnownSpellNames() {
+    if (!player_) return {};
+    return player_->getKnownSpellNames();
 }
 
 void Renderer::buyMap() {
@@ -500,6 +547,96 @@ void Renderer::buyMap() {
         player_->getMap().revealAll();
         aout << "SHOP: Map purchased! Zone revealed." << std::endl;
     }
+}
+
+std::vector<std::string> Renderer::getShopItems() {
+    if (!player_) return {};
+    std::vector<std::string> lines;
+    for (const auto& item : ShopSystem::getMerchantInventory(player_->getRank())) {
+        int price = ShopSystem::calculatePrice(item.basePrice, player_->getRank());
+        lines.push_back(item.name + " - " + std::to_string(price) + "g");
+    }
+    return lines;
+}
+
+bool Renderer::buyShopItem(int index) {
+    if (!player_) return false;
+    auto stock = ShopSystem::getMerchantInventory(player_->getRank());
+    if (index < 0 || index >= stock.size()) return false;
+
+    const auto& item = stock[index];
+    int price = ShopSystem::calculatePrice(item.basePrice, player_->getRank());
+    if (!player_->spendGold(price)) {
+        aout << "SHOP: Not enough gold for " << item.name << " (need " << price << ")" << std::endl;
+        return false;
+    }
+
+    if (item.name == "Healing Potion") {
+        player_->restoreAll();
+    } else if (item.name == "Mana Stone (Common)") {
+        player_->grantManaStone(ManaStoneRank::COMMON, 1);
+    } else if (item.name == "Zone Map (Reveal)") {
+        player_->getMap().revealAll();
+    } else if (item.name == "Steel Ingot") {
+        player_->addMetal(MetalType::STEEL, 1);
+    } else if (item.name == "Orichalcum Ore") {
+        player_->addMetal(MetalType::ORICHALCUM, 1);
+    } else if (item.name == "Titanium Plate") {
+        player_->addMetal(MetalType::TITANIUM, 1);
+    }
+
+    aout << "SHOP: Purchased " << item.name << " for " << price << "g (" << player_->getGold() << "g remaining)" << std::endl;
+    return true;
+}
+
+std::string Renderer::getMinesInfoText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "--- LIBERATED MINES ---\n";
+    for (const auto& [type, mine] : player_->getMines()) {
+        std::string metalName;
+        switch (type) {
+            case MetalType::IRON: metalName = "Iron"; break;
+            case MetalType::STEEL: metalName = "Steel"; break;
+            case MetalType::ORICHALCUM: metalName = "Orichalcum"; break;
+            case MetalType::TITANIUM: metalName = "Titanium"; break;
+            case MetalType::ADAMANTIUM: metalName = "Adamantium"; break;
+            default: metalName = "Unknown"; break;
+        }
+        if (mine.liberated) {
+            ss << metalName << " Mine: " << mine.activeMiners << " miner(s) (" << mine.productionRate << "/hr each)\n";
+        } else {
+            ss << metalName << " Mine: Locked\n";
+        }
+    }
+    ss << "\n[TAP TO HIRE AN IRON MINER - 500g]";
+    return ss.str();
+}
+
+std::string Renderer::getMissionsInfoText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "--- ACTIVE MISSIONS ---\n";
+    if (player_->getActiveMissions().empty()) {
+        ss << "None dispatched.\n\n--- AVAILABLE ---\n";
+        for (const auto& m : ManagementSystem::getAvailableMissions()) {
+            ss << m.name << ": " << m.durationHours << "hr, " << (int)(m.successChance * 100) << "% success\n";
+        }
+        ss << "\n[TAP TO DISPATCH FIRST AVAILABLE MISSION]";
+    } else {
+        for (const auto& am : player_->getActiveMissions()) {
+            ss << am.mission.name << ": in progress\n";
+        }
+    }
+    return ss.str();
+}
+
+void Renderer::hireIronMiner() {
+    if (player_) player_->hireMiner(MetalType::IRON);
+}
+
+void Renderer::dispatchFirstMission() {
+    if (player_) player_->dispatchMission(0);
 }
 
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
@@ -555,6 +692,7 @@ void Renderer::handleChoiceRequest(int choice) {
 }
 
 std::vector<std::string> Renderer::getPlayerInventoryNames() {
+    if (!player_) return {};
     return player_->getInventoryItemNames();
 }
 
@@ -610,6 +748,7 @@ void Renderer::enterStage(int stageIndex) {
     else if (stageIndex == 3) env = EnvironmentType::FIERY_CITADEL;
 
     currentZone_ = WorldSystem::getZone(env);
+    refreshGroundColor();
 
     // Sub-Map Entrance Chance
     subMapActive_ = ((float)rand() / RAND_MAX < currentZone_.subMapChance);
@@ -817,16 +956,52 @@ void Renderer::updateRenderArea() {
 }
 
 /**
- * @brief Create any demo models we want for this demo.
+ * @brief Build the low-poly "blocky" placeholder cast: one flat-colored unit cube
+ * per part (Roblox/Minecraft-style voxel look) so the scene is visually testable
+ * before real art exists. All variants reuse the same cube.obj geometry and only
+ * differ by a procedurally generated solid-color texture (see TextureAsset::createSolidColor).
  */
 void Renderer::createModels() {
     auto assetManager = app_->activity->assetManager;
-    auto spAndroidRobotTexture = TextureAsset::loadAsset(assetManager, "android_robot.png");
+    models_.clear();
 
-    auto cube = ModelLoader::loadOBJ(assetManager, "cube.obj", spAndroidRobotTexture);
-    if (cube) {
-        models_.push_back(*cube);
-    }
+    auto addCube = [&](uint8_t r, uint8_t g, uint8_t b) {
+        auto tex = TextureAsset::createSolidColor(r, g, b);
+        auto cube = ModelLoader::loadOBJ(assetManager, "cube.obj", tex);
+        if (cube) models_.push_back(*cube);
+    };
+
+    addCube(60, 140, 60);      // MODEL_GROUND (grass green, retinted per-zone in refreshGroundColor)
+    addCube(60, 110, 210);     // MODEL_PLAYER_BODY (Roblox-style blue torso)
+    addCube(240, 200, 150);    // MODEL_PLAYER_HEAD (skin tone)
+    addCube(150, 110, 70);     // MODEL_NPC (brown villager block)
+    addCube(190, 40, 40);      // MODEL_ENEMY_BODY (hostile red)
+    addCube(90, 15, 15);       // MODEL_ENEMY_HEAD (dark red)
+    addCube(230, 230, 230);    // MODEL_PROJECTILE (physical hit, white/steel)
+    addCube(120, 200, 255);    // MODEL_MAGIC_PROJECTILE (spell bolt, cyan)
+    addCube(120, 100, 80);     // MODEL_DUST (debris brown-gray)
+    addCube(255, 215, 0);      // MODEL_LOOT_GOLD (gold)
+    addCube(140, 140, 180);    // MODEL_LOOT_STONE (mana stone blue-gray)
+    addCube(255, 255, 255);    // MODEL_DAMAGE_TEXT (white)
+    addCube(40, 30, 20);       // MODEL_SUBMAP (dark trapdoor wood)
+    addCube(255, 250, 200);    // MODEL_BEAM (level-up light)
+
+    refreshGroundColor();
+}
+
+/*!
+ * Re-tints the ground cube using the current zone's Zone::groundColor so each
+ * environment (plains/forest/desert/citadel) reads as visually distinct.
+ */
+void Renderer::refreshGroundColor() {
+    if (models_.empty()) return;
+    auto tex = TextureAsset::createSolidColor(
+            (uint8_t)(currentZone_.groundColor.x * 255),
+            (uint8_t)(currentZone_.groundColor.y * 255),
+            (uint8_t)(currentZone_.groundColor.z * 255));
+    auto assetManager = app_->activity->assetManager;
+    auto cube = ModelLoader::loadOBJ(assetManager, "cube.obj", tex);
+    if (cube) models_[MODEL_GROUND] = *cube;
 }
 
 void Renderer::handleTap(float x, float y) {

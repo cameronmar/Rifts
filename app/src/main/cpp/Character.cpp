@@ -19,6 +19,13 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
 
     addMetal(MetalType::IRON, 10);
     addMetal(MetalType::STEEL, 5);
+
+    // Starter elemental bullets so the spell slots (S1-S4) have something to equip
+    addSpell(Element::FIRE, SpellTier::BULLET);
+    addSpell(Element::WATER, SpellTier::BULLET);
+    addSpell(Element::WIND, SpellTier::BULLET);
+    addSpell(Element::EARTH, SpellTier::BULLET);
+
     recalculateStats();
 }
 

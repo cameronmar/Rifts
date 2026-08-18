@@ -18,6 +18,14 @@ public:
     static std::shared_ptr<TextureAsset>
     loadAsset(AAssetManager *assetManager, const std::string &assetPath);
 
+    /*!
+     * Builds a flat-shaded placeholder texture directly in VRAM (no PNG/asset needed).
+     * Used for the low-poly "blocky" stand-in models until real art is authored.
+     * @return a shared pointer to a texture asset, resources will be reclaimed when it's cleaned up
+     */
+    static std::shared_ptr<TextureAsset>
+    createSolidColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);
+
     ~TextureAsset();
 
     /*!

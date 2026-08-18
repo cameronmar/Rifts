@@ -43,6 +43,10 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onNPCTalk(JNIEnv *env, jobject thiz, jint index) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        // handleNPCTalk may call back into Java (openShopUI/openForgeUI) via the cached
+        // env_, which must belong to the calling thread — this JNI entry runs on the UI
+        // thread, not the render thread that normally owns env_, so re-point it first.
+        pRenderer->setJNIEnv(env);
         pRenderer->handleNPCTalk(index);
     }
 }
@@ -210,6 +214,77 @@ Java_com_example_rifts_MainActivity_onBuyMapClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
         pRenderer->buyMap();
+    }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getKnownSpells(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> names = pRenderer->getKnownSpellNames();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(names.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < names.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(names[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getShopItems(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> items = pRenderer->getShopItems();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(items.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < items.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(items[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_buyShopItem(JNIEnv *env, jobject thiz, jint index) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->buyShopItem(index);
+    }
+    return false;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getMinesInfoText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getMinesInfoText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getMissionsInfoText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getMissionsInfoText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_hireIronMiner(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->hireIronMiner();
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_dispatchFirstMission(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->dispatchFirstMission();
     }
 }
 

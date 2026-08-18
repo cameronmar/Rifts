@@ -18,6 +18,25 @@ class Monster;
 
 enum class GameState { BASE, COMBAT };
 
+// Indices into models_, one flat-colored unit cube per "low-poly" placeholder part.
+enum ModelIndex {
+    MODEL_GROUND = 0,
+    MODEL_PLAYER_BODY,
+    MODEL_PLAYER_HEAD,
+    MODEL_NPC,
+    MODEL_ENEMY_BODY,
+    MODEL_ENEMY_HEAD,
+    MODEL_PROJECTILE,
+    MODEL_MAGIC_PROJECTILE,
+    MODEL_DUST,
+    MODEL_LOOT_GOLD,
+    MODEL_LOOT_STONE,
+    MODEL_DAMAGE_TEXT,
+    MODEL_SUBMAP,
+    MODEL_BEAM,
+    MODEL_COUNT
+};
+
 class Renderer {
 public:
     Renderer(android_app *pApp);
@@ -58,6 +77,16 @@ public:
     jbooleanArray getFogOfWar(JNIEnv* env);
     jobjectArray getMapEntities(JNIEnv* env);
 
+    std::vector<std::string> getKnownSpellNames();
+
+    std::vector<std::string> getShopItems();
+    bool buyShopItem(int index);
+
+    std::string getMinesInfoText();
+    std::string getMissionsInfoText();
+    void hireIronMiner();
+    void dispatchFirstMission();
+
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();
 
@@ -67,11 +96,13 @@ public:
         float speed;
         float damage;
         bool active = true;
+        bool isMagic = false;
+        std::string specialEffect;
     };
 
     void testMagicSystem();
-    void spawnProjectile(Vector3 start, Vector3 target, float damage);
-    void processHit(float damage);
+    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "");
+    void processHit(float damage, const std::string& specialEffect = "");
     void handleTap(float x, float y);
 
     struct DamageText {
@@ -85,6 +116,7 @@ private:
     void initRenderer();
     void updateRenderArea();
     void createModels();
+    void refreshGroundColor();
 
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
     void renderDamageText(const float* viewProj);

@@ -47,6 +47,12 @@ public:
                 z.props = { {{5,0,-5}, {1,3,1}}, {{-5,0,-8}, {1,2,1}}, {{8,0,0}, {1,4,1}} };
                 z.possibleSubMaps = { SubMapType::CELLAR };
                 break;
+            case EnvironmentType::GREEN_FOREST:
+                z.name = "Orc Forest"; z.groundColor = {0.15f, 0.45f, 0.15f};
+                z.settlementNPCs = { {"Torv", NPC::Role::BLACKSMITH}, {"Sella", NPC::Role::HEALER} };
+                z.props = { {{4,0,-4}, {1,3,1}}, {{-6,0,-6}, {1,2.5f,1}}, {{7,0,-9}, {1,3.5f,1}}, {{-3,0,-10}, {1,2,1}} };
+                z.possibleSubMaps = { SubMapType::CAVE };
+                break;
             case EnvironmentType::SANDY_DESERT:
                 z.name = "Sandy Desert"; z.groundColor = {0.9f, 0.8f, 0.4f};
                 z.settlementNPCs = { {"Zaid", NPC::Role::SHOP}, {"Kael", NPC::Role::HEALER}, {"Nura", NPC::Role::QUEST_GIVER, "q_desert_01"} };

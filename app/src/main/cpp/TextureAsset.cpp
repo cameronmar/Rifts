@@ -73,6 +73,33 @@ TextureAsset::loadAsset(AAssetManager *assetManager, const std::string &assetPat
     return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
 }
 
+std::shared_ptr<TextureAsset>
+TextureAsset::createSolidColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    // Small flat block of pixels is enough for a solid-color "voxel" material.
+    constexpr int kSize = 4;
+    std::vector<uint8_t> pixels(kSize * kSize * 4);
+    for (int i = 0; i < kSize * kSize; ++i) {
+        pixels[i * 4 + 0] = r;
+        pixels[i * 4 + 1] = g;
+        pixels[i * 4 + 2] = b;
+        pixels[i * 4 + 3] = a;
+    }
+
+    GLuint textureId;
+    glGenTextures(1, &textureId);
+    glBindTexture(GL_TEXTURE_2D, textureId);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    // Nearest filtering keeps flat colors crisp instead of blurring at edges/mip levels.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
+    return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
+}
+
 TextureAsset::~TextureAsset() {
     // return texture resources
     glDeleteTextures(1, &textureID_);
