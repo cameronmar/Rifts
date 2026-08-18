@@ -145,7 +145,7 @@ void Renderer::render() {
     lastTime = now_ts;
 
     if (!player_) {
-        glClearColor(0,0,0,1);
+        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         eglSwapBuffers(display_, surface_);
         return;
@@ -162,17 +162,16 @@ void Renderer::render() {
     camera_->updateViewMatrix();
 
     // 1. Day/Night Background Color based on Real Time
-    time_t t = time(0);
-    struct tm * now_tm = localtime(&t);
-    int hour = now_tm->tm_hour;
+    time_t t_now = time(0);
+    struct tm * now_tm = localtime(&t_now);
+    int hour = (now_tm) ? now_tm->tm_hour : 12;
 
-    Vector3 bg;
-    if (hour >= 6 && hour < 17) bg = {0.4f, 0.6f, 0.9f}; // Day
-    else if (hour >= 17 && hour < 20) bg = {0.8f, 0.4f, 0.2f}; // Dusk
-    else if (hour >= 20 || hour < 5) bg = {0.05f, 0.05f, 0.1f}; // Night
-    else bg = {0.6f, 0.5f, 0.7f}; // Dawn
+    Vector3 bg_color = {0.4f, 0.6f, 0.9f};
+    if (hour >= 17 && hour < 20) bg_color = {0.8f, 0.4f, 0.2f};
+    else if (hour >= 20 || hour < 5) bg_color = {0.05f, 0.05f, 0.1f};
+    else if (hour >= 5 && hour < 7) bg_color = {0.6f, 0.5f, 0.7f};
 
-    glClearColor(bg.x, bg.y, bg.z, 1.0f);
+    glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // Update Timers & Logic
@@ -250,40 +249,36 @@ void Renderer::render() {
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
         // 1. Draw Ground (Color based on Zone)
-        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {20, 0.1f, 20});
+        renderModel(models_[0], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
 
         // 1b. Draw Props
         for (const auto& prop : currentZone_.props) {
             renderModel(models_[0], viewProjection, prop.pos, {0,0,0}, prop.scale);
         }
 
+        // 2. Draw Player (Always visible in both states)
+        Vector3 playerRot = {0, 0, 0};
+        Vector3 playerScale = {0.8f, 1.5f, 0.5f};
+        Vector3 playerRenderPos = playerPos_;
+
+        if (dodgeTimer_ > 0) {
+            playerRenderPos.z -= 1.0f;
+            playerScale.y = 1.0f;
+        } else if (rollTimer_ > 0) {
+            playerRot.x = rollTimer_ * 720.0f;
+            playerScale = {0.8f, 0.8f, 0.8f};
+        }
+        renderModel(models_[0], viewProjection, playerRenderPos, playerRot, playerScale);
+
         if (state_ == GameState::BASE) {
-            // 2. Draw Settlement NPCs
+            // 3. Draw Settlement NPCs
             float xOffset = -4.0f;
             for (const auto& npc : currentZone_.settlementNPCs) {
                 renderModel(models_[0], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
                 xOffset += 2.0f;
             }
         } else {
-            // 3. Draw Player & Enemy (Combat Mode)
-
-            // Player Visual Effects
-            Vector3 playerRot = {0, 0, 0};
-            Vector3 playerScale = {0.8f, 1.5f, 0.5f};
-            Vector3 playerRenderPos = playerPos_;
-
-            if (dodgeTimer_ > 0) {
-                // Dash visual: Move forward slightly and squash
-                playerRenderPos.z -= 1.0f;
-                playerScale.y = 1.0f;
-            } else if (rollTimer_ > 0) {
-                // Roll visual: Spinning
-                playerRot.x = rollTimer_ * 720.0f;
-                playerScale = {0.8f, 0.8f, 0.8f};
-            }
-
-            renderModel(models_[0], viewProjection, playerRenderPos, playerRot, playerScale); // Player
-
+            // 4. Draw Enemy (Combat Mode)
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;

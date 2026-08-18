@@ -290,6 +290,7 @@ class MainActivity : GameActivity() {
     }
 
     private fun toggleFullscreenMap() {
+        if (!::minimapView.isInitialized) return
         isMapFullscreen = !isMapFullscreen
         val container = findViewById<View>(R.id.minimap_container)
         val params = container.layoutParams as RelativeLayout.LayoutParams
@@ -298,9 +299,10 @@ class MainActivity : GameActivity() {
             params.height = RelativeLayout.LayoutParams.MATCH_PARENT
             params.setMargins(0, 0, 0, 0)
         } else {
-            params.width = (100 * resources.displayMetrics.density).toInt()
-            params.height = (100 * resources.displayMetrics.density).toInt()
-            params.setMargins((12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt(), 0)
+            val density = resources.displayMetrics.density
+            params.width = (90 * density).toInt()
+            params.height = (90 * density).toInt()
+            params.setMargins(0, (16 * density).toInt(), (16 * density).toInt(), 0)
         }
         container.layoutParams = params
     }

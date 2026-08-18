@@ -2,7 +2,7 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#000000">
+    android:background="@android:color/transparent">
 
     <!-- TOP LEFT: Profile, Stats, and HQ Toggle -->
     <LinearLayout
@@ -11,26 +11,26 @@
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_alignParentLeft="true"
-        android:layout_marginLeft="20dp"
-        android:layout_marginTop="20dp"
-        android:background="#80000000"
+        android:layout_marginLeft="16dp"
+        android:layout_marginTop="16dp"
+        android:background="#60000000"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="8dp">
+        android:padding="6dp">
 
         <ImageButton
             android:id="@+id/btn_open_hq"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
             android:background="?android:attr/selectableItemBackground"
-            android:contentDescription="Open Space Fortress HQ"
+            android:contentDescription="HQ"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_fortress" />
 
         <LinearLayout
-            android:layout_width="140dp"
+            android:layout_width="120dp"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="6dp"
             android:orientation="vertical">
 
             <TextView
@@ -39,14 +39,14 @@
                 android:layout_height="wrap_content"
                 android:text="LV. 1"
                 android:textColor="#FFFFFF"
-                android:textSize="12sp"
+                android:textSize="10sp"
                 android:textStyle="bold" />
 
             <ProgressBar
                 android:id="@+id/bar_health"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="6dp"
+                android:layout_height="5dp"
                 android:max="100"
                 android:progress="100"
                 android:progressTint="#FF4444" />
@@ -55,102 +55,100 @@
                 android:id="@+id/bar_mana"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_height="3dp"
+                android:layout_marginTop="1dp"
                 android:max="100"
                 android:progress="100"
                 android:progressTint="#4444FF" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- TOP RIGHT: Minimap and Menu Buttons -->
+    <!-- TOP RIGHT: Minimap (Docked) -->
+    <FrameLayout
+        android:id="@+id/minimap_container"
+        android:layout_width="90dp"
+        android:layout_height="90dp"
+        android:layout_alignParentRight="true"
+        android:layout_alignParentTop="true"
+        android:layout_marginTop="16dp"
+        android:layout_marginRight="16dp"
+        android:background="#40000000"
+        android:padding="1dp">
+        <ImageView
+            android:id="@+id/minimap_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:alpha="0.5"
+            android:scaleType="centerCrop" />
+    </FrameLayout>
+
+    <!-- TOP RIGHT BUTTONS: Below Minimap -->
     <LinearLayout
-        android:id="@+id/top_right_container"
+        android:id="@+id/menu_buttons"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentRight="true"
-        android:layout_alignParentTop="true"
-        android:layout_margin="12dp"
-        android:gravity="right"
-        android:orientation="vertical">
+        android:layout_below="@id/minimap_container"
+        android:layout_marginRight="16dp"
+        android:layout_marginTop="6dp"
+        android:orientation="horizontal">
 
-        <FrameLayout
-            android:id="@+id/minimap_container"
-            android:layout_width="100dp"
-            android:layout_height="100dp"
-            android:background="#A0000000"
-            android:padding="2dp">
-            <ImageView
-                android:id="@+id/minimap_view"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop" />
-        </FrameLayout>
+        <Button
+            android:id="@+id/btn_open_inventory"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:text="INV"
+            android:textSize="8sp" />
 
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:orientation="horizontal">
+        <Button
+            android:id="@+id/btn_open_forge"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:layout_marginLeft="4dp"
+            android:text="FRG"
+            android:textSize="8sp" />
 
-            <Button
-                android:id="@+id/btn_open_inventory"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
-                android:text="INV"
-                android:textSize="10sp" />
-
-            <Button
-                android:id="@+id/btn_open_forge"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
-                android:layout_marginLeft="4dp"
-                android:text="FRG"
-                android:textSize="10sp" />
-
-            <Button
-                android:id="@+id/btn_portal"
-                style="?android:attr/buttonStyleSmall"
-                android:layout_width="45dp"
-                android:layout_height="45dp"
-                android:layout_marginLeft="4dp"
-                android:text="PTL"
-                android:textSize="10sp"
-                android:visibility="gone" />
-        </LinearLayout>
+        <Button
+            android:id="@+id/btn_portal"
+            style="?android:attr/buttonStyleSmall"
+            android:layout_width="35dp"
+            android:layout_height="35dp"
+            android:layout_marginLeft="4dp"
+            android:text="PTL"
+            android:textSize="8sp"
+            android:visibility="gone" />
     </LinearLayout>
 
-    <!-- CENTER RIGHT: Quest Log (Compact) -->
+    <!-- CENTER RIGHT: Quest Log -->
     <LinearLayout
-        android:id="@+id/quest_log_container"
-        android:layout_width="150dp"
+        android:layout_width="120dp"
         android:layout_height="wrap_content"
         android:layout_alignParentRight="true"
-        android:layout_below="@id/top_right_container"
-        android:layout_marginRight="12dp"
-        android:background="#40000000"
-        android:padding="8dp">
+        android:layout_below="@id/menu_buttons"
+        android:layout_marginRight="16dp"
+        android:background="#20000000"
+        android:padding="4dp">
         <TextView
             android:id="@+id/text_dialogue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Quest: Forge a sword"
+            android:text="Quest: Explore"
             android:textColor="#FFFFFF"
-            android:textSize="10sp" />
+            android:textSize="8sp" />
     </LinearLayout>
 
     <!-- BOTTOM LEFT: Virtual Joystick (Transparent) -->
     <FrameLayout
         android:id="@+id/joystick_outer"
-        android:layout_width="150dp"
-        android:layout_height="150dp"
+        android:layout_width="120dp"
+        android:layout_height="120dp"
         android:layout_alignParentBottom="true"
         android:layout_alignParentLeft="true"
-        android:layout_marginLeft="20dp"
-        android:layout_marginBottom="20dp"
-        android:background="#15FFFFFF">
+        android:layout_marginLeft="32dp"
+        android:layout_marginBottom="32dp"
+        android:background="#10FFFFFF">
         <View
             android:id="@+id/joystick_zone"
             android:layout_width="match_parent"
@@ -163,120 +161,73 @@
         android:layout_height="wrap_content"
         android:layout_above="@id/joystick_outer"
         android:layout_alignParentLeft="true"
-        android:layout_marginLeft="20dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginLeft="32dp"
+        android:layout_marginBottom="8dp"
         android:orientation="horizontal">
         <Button
             android:id="@+id/btn_dodge"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/circle_button_spell"
             android:text="DOD"
-            android:textSize="10sp" />
+            android:textSize="8sp" />
         <Button
             android:id="@+id/btn_roll"
-            android:layout_width="50dp"
-            android:layout_height="50dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginLeft="8dp"
             android:background="@drawable/circle_button_spell"
             android:text="ROL"
-            android:textSize="10sp" />
+            android:textSize="8sp" />
     </LinearLayout>
 
     <!-- BOTTOM RIGHT: Attack & Spell Cluster (Arc 9 to 12) -->
     <RelativeLayout
         android:id="@+id/controls_cluster"
-        android:layout_width="200dp"
-        android:layout_height="200dp"
+        android:layout_width="180dp"
+        android:layout_height="180dp"
         android:layout_alignParentBottom="true"
         android:layout_alignParentRight="true"
-        android:layout_margin="12dp">
+        android:layout_marginRight="16dp"
+        android:layout_marginBottom="16dp">
 
         <Button
             android:id="@+id/btn_main_attack"
-            android:layout_width="75dp"
-            android:layout_height="75dp"
+            android:layout_width="70dp"
+            android:layout_height="70dp"
             android:layout_alignParentRight="true"
             android:layout_alignParentBottom="true"
             android:background="@drawable/circle_button"
             android:text="ATK"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="14sp"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btn_spell_1"
-            android:layout_width="45dp"
-            android:layout_height="45dp"
-            android:layout_alignParentLeft="true"
-            android:layout_alignParentBottom="true"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/circle_button_spell"
-            android:text="S1"
-            android:textSize="10sp" />
-
-        <Button
-            android:id="@+id/btn_spell_2"
-            android:layout_width="45dp"
-            android:layout_height="45dp"
-            android:layout_alignParentLeft="true"
-            android:layout_marginTop="50dp"
-            android:layout_marginLeft="15dp"
-            android:background="@drawable/circle_button_spell"
-            android:text="S2"
-            android:textSize="10sp" />
-
-        <Button
-            android:id="@+id/btn_spell_3"
-            android:layout_width="45dp"
-            android:layout_height="45dp"
-            android:layout_alignParentTop="true"
-            android:layout_marginLeft="60dp"
-            android:background="@drawable/circle_button_spell"
-            android:text="S3"
-            android:textSize="10sp" />
-
-        <Button
-            android:id="@+id/btn_spell_4"
-            android:layout_width="45dp"
-            android:layout_height="45dp"
-            android:layout_alignParentTop="true"
-            android:layout_alignParentRight="true"
-            android:layout_marginRight="10dp"
-            android:background="@drawable/circle_button_spell"
-            android:text="S4"
-            android:textSize="10sp" />
+        <Button android:id="@+id/btn_spell_1" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentLeft="true" android:layout_alignParentBottom="true" android:layout_marginBottom="10dp" android:background="@drawable/circle_button_spell" android:text="S1" android:textSize="8sp" />
+        <Button android:id="@+id/btn_spell_2" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentLeft="true" android:layout_marginTop="50dp" android:layout_marginLeft="15dp" android:background="@drawable/circle_button_spell" android:text="S2" android:textSize="8sp" />
+        <Button android:id="@+id/btn_spell_3" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentTop="true" android:layout_marginLeft="60dp" android:background="@drawable/circle_button_spell" android:text="S3" android:textSize="8sp" />
+        <Button android:id="@+id/btn_spell_4" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentTop="true" android:layout_alignParentRight="true" android:layout_marginRight="10dp" android:background="@drawable/circle_button_spell" android:text="S4" android:textSize="8sp" />
     </RelativeLayout>
 
-    <!-- HIDDEN DIALOGUE CHOICE CONTAINER (for Mass Effect style branching) -->
+    <!-- Choice container -->
     <LinearLayout
         android:id="@+id/dialogue_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_centerInParent="true"
-        android:background="#A0000000"
+        android:background="#B0000000"
         android:orientation="vertical"
         android:padding="20dp"
         android:visibility="gone">
-        <TextView
-            android:id="@+id/text_dialogue_full"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:textColor="#FFFFFF" />
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center">
+        <TextView android:id="@+id/text_dialogue_full" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFFFFF" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:layout_marginTop="10dp">
             <Button android:id="@+id/btn_choice_friendly" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Friendly" android:textSize="12sp" />
             <Button android:id="@+id/btn_choice_aggressive" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10dp" android:text="Aggro" android:textSize="12sp" />
             <Button android:id="@+id/btn_choice_apathetic" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10dp" android:text="Apathy" android:textSize="12sp" />
-            <Button android:id="@+id/btn_talk_npc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10dp" android:text="CONTINUE" android:textSize="12sp" />
+            <Button android:id="@+id/btn_talk_npc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="10dp" android:text="NEXT" android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Persistent stats that were missing but needed -->
     <TextView android:id="@+id/text_order" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
     <TextView android:id="@+id/text_class" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
     <TextView android:id="@+id/text_personality" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" />
