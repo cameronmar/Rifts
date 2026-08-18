@@ -8,6 +8,14 @@ extern "C" {
 struct android_app *g_pApp = nullptr;
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onInitializeCharacter(JNIEnv *env, jobject thiz, jint order, jint gender) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->initializeCharacter(order, gender);
+    }
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onPortalClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
@@ -183,7 +191,7 @@ JNIEXPORT jbooleanArray JNICALL
 Java_com_example_rifts_MainActivity_getFogOfWar(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        return pRenderer->getFogOfWar();
+        return pRenderer->getFogOfWar(env);
     }
     return nullptr;
 }
@@ -192,7 +200,7 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getMapEntities(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        return pRenderer->getMapEntities();
+        return pRenderer->getMapEntities(env);
     }
     return nullptr;
 }

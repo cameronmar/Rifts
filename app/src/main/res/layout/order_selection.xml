@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#101010"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="20dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="CHOOSE YOUR ORDER"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp"
+        android:textStyle="bold" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="30dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_select_sentinel"
+            android:layout_width="120dp"
+            android:layout_height="80dp"
+            android:text="SENTINEL\n(Mage)"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_select_warden"
+            android:layout_width="120dp"
+            android:layout_height="80dp"
+            android:layout_marginLeft="16dp"
+            android:text="WARDEN\n(Hybrid)"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_select_templar"
+            android:layout_width="120dp"
+            android:layout_height="80dp"
+            android:layout_marginLeft="16dp"
+            android:text="TEMPLAR\n(Tank)"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

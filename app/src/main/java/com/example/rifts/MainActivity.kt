@@ -35,13 +35,19 @@ class MainActivity : GameActivity() {
     private var isMapFullscreen = false
     private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     
+    private lateinit var startScreenView: FrameLayout
+    private lateinit var orderSelectView: LinearLayout
+    private lateinit var charSelectView: LinearLayout
+    
+    private var chosenOrder = 0 // 0: SENTINEL, 1: WARDEN, 2: TEMPLAR
+    private var chosenGender = 0 // 0: MALE, 1: FEMALE
+
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP }
+    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, START_SCREEN, ORDER_SELECT, CHAR_SELECT }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         
         val root = FrameLayout(this)
         setContentView(root)
@@ -55,21 +61,31 @@ class MainActivity : GameActivity() {
         forgeView = layoutInflater.inflate(R.layout.forge_ui, root, false) as FrameLayout
         root.addView(forgeView)
 
+        shopView = layoutInflater.inflate(R.layout.shop_ui, root, false) as LinearLayout
+        root.addView(shopView)
+
         fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
         root.addView(fortressHqView)
 
-        shopView = layoutInflater.inflate(R.layout.shop_ui, root, false) as LinearLayout
-        root.addView(shopView)
+        startScreenView = layoutInflater.inflate(R.layout.start_screen, root, false) as FrameLayout
+        root.addView(startScreenView)
+
+        orderSelectView = layoutInflater.inflate(R.layout.order_selection, root, false) as LinearLayout
+        root.addView(orderSelectView)
+
+        charSelectView = layoutInflater.inflate(R.layout.character_selection, root, false) as LinearLayout
+        root.addView(charSelectView)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
         setupUI(hud)
         setupHQ()
         setupShop()
+        setupStartFlow()
         setupDragAndDrop()
         
-        // Start in HUD state
-        switchUI(UIState.HUD)
+        // Start in Start Screen state
+        switchUI(UIState.START_SCREEN)
     }
 
     private fun switchUI(state: UIState) {
@@ -79,6 +95,9 @@ class MainActivity : GameActivity() {
             shopView.visibility = if (state == UIState.SHOP) View.VISIBLE else View.GONE
             fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
+            startScreenView.visibility = if (state == UIState.START_SCREEN) View.VISIBLE else View.GONE
+            orderSelectView.visibility = if (state == UIState.ORDER_SELECT) View.VISIBLE else View.GONE
+            charSelectView.visibility = if (state == UIState.CHAR_SELECT) View.VISIBLE else View.GONE
         }
     }
 
@@ -118,13 +137,45 @@ class MainActivity : GameActivity() {
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
 
         shopView.findViewById<Button>(R.id.btn_buy_item).setOnClickListener {
-            val selected = list.checkedItemPosition // Simplified for demo
+            val selected = list.checkedItemPosition
             if (selected == 2) onBuyMapClicked()
             Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private external fun onBuyMapClicked()
+    private fun setupStartFlow() {
+        startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
+            switchUI(UIState.ORDER_SELECT)
+        }
+
+        orderSelectView.findViewById<Button>(R.id.btn_select_sentinel).setOnClickListener {
+            chosenOrder = 0
+            switchUI(UIState.CHAR_SELECT)
+        }
+        orderSelectView.findViewById<Button>(R.id.btn_select_warden).setOnClickListener {
+            chosenOrder = 1
+            switchUI(UIState.CHAR_SELECT)
+        }
+        orderSelectView.findViewById<Button>(R.id.btn_select_templar).setOnClickListener {
+            chosenOrder = 2
+            switchUI(UIState.CHAR_SELECT)
+        }
+
+        charSelectView.findViewById<Button>(R.id.btn_select_male).setOnClickListener {
+            chosenGender = 0
+            finalizeStart()
+        }
+        charSelectView.findViewById<Button>(R.id.btn_select_female).setOnClickListener {
+            chosenGender = 1
+            finalizeStart()
+        }
+    }
+
+    private fun finalizeStart() {
+        onInitializeCharacter(chosenOrder, chosenGender)
+        switchUI(UIState.HUD)
+        Toast.makeText(this, "Welcome, Adventurer!", Toast.LENGTH_LONG).show()
+    }
 
     private fun setupUI(hud: View) {
         textLevel = hud.findViewById(R.id.text_level)
@@ -232,6 +283,7 @@ class MainActivity : GameActivity() {
         if (index < equipped.size) {
             onSpellClicked(index)
         } else {
+            updateInventoryUI()
             switchUI(UIState.INVENTORY)
             Toast.makeText(this, "Select a skill to equip!", Toast.LENGTH_SHORT).show()
         }
@@ -240,13 +292,15 @@ class MainActivity : GameActivity() {
     private fun toggleFullscreenMap() {
         isMapFullscreen = !isMapFullscreen
         val container = findViewById<View>(R.id.minimap_container)
-        val params = container.layoutParams as LinearLayout.LayoutParams
+        val params = container.layoutParams as RelativeLayout.LayoutParams
         if (isMapFullscreen) {
-            params.width = FrameLayout.LayoutParams.MATCH_PARENT
-            params.height = FrameLayout.LayoutParams.MATCH_PARENT
+            params.width = RelativeLayout.LayoutParams.MATCH_PARENT
+            params.height = RelativeLayout.LayoutParams.MATCH_PARENT
+            params.setMargins(0, 0, 0, 0)
         } else {
-            params.width = (80 * resources.displayMetrics.density).toInt()
-            params.height = (80 * resources.displayMetrics.density).toInt()
+            params.width = (100 * resources.displayMetrics.density).toInt()
+            params.height = (100 * resources.displayMetrics.density).toInt()
+            params.setMargins((12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt(), 0)
         }
         container.layoutParams = params
     }
@@ -261,8 +315,8 @@ class MainActivity : GameActivity() {
     }
 
     private fun updateMinimap() {
-        val fog = getFogOfWar() ?: return
-        val entities = getMapEntities() ?: emptyArray()
+        val fog: BooleanArray = getFogOfWar() ?: return
+        val entities: Array<String> = getMapEntities() ?: emptyArray()
         
         val size = 50
         val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
@@ -274,12 +328,12 @@ class MainActivity : GameActivity() {
             }
         }
         
-        // Draw Entities
         val canvas = android.graphics.Canvas(bitmap)
         val paint = android.graphics.Paint()
         
         for (e in entities) {
             val parts = e.split("|")
+            if (parts.size < 3) continue
             val type = parts[0]
             val ex = (parts[1].toFloat() + 25).toInt().coerceIn(0, 49)
             val ez = (parts[2].toFloat() + 25).toInt().coerceIn(0, 49)
@@ -295,16 +349,23 @@ class MainActivity : GameActivity() {
             }
         }
         
-        minimapView.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, 200, 200, false))
+        if (::minimapView.isInitialized) {
+            minimapView.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, 400, 400, false))
+        }
     }
 
-    private external fun getFogOfWar(): BooleanArray?
-    private external fun getMapEntities(): Array<String>?
-    
     private fun saveGame() {
         val data = getSerializedCharacterData()
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
         Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
+    }
+
+    fun openShopUI() {
+        runOnUiThread { switchUI(UIState.SHOP) }
+    }
+
+    fun openForgeUI() {
+        runOnUiThread { switchUI(UIState.FORGE) }
     }
 
     private external fun onMove(dx: Float, dy: Float)
@@ -315,6 +376,7 @@ class MainActivity : GameActivity() {
     private external fun toggleSpellEquip(skillName: String)
     private external fun getEquippedSpells(): Array<String>
     private external fun areSpellSlotsFull(): Boolean
+    private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun onChoiceClicked(choice: Int)
@@ -326,6 +388,9 @@ class MainActivity : GameActivity() {
     private external fun loadSerializedCharacterData(data: String)
     private external fun onForgeClicked()
     private external fun getInventoryItems(): Array<String>
+    private external fun onBuyMapClicked()
+    private external fun getFogOfWar(): BooleanArray?
+    private external fun getMapEntities(): Array<String>?
 
     private fun updateInventoryUI() {
         val items = getInventoryItems()
@@ -341,17 +406,23 @@ class MainActivity : GameActivity() {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
                 }
                 
-                // Gold Circle for equipped spells logic
                 val equipped = getEquippedSpells()
                 if (equipped.contains(itemName)) {
-                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700")) // Gold tint
+                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700")) 
                 } else {
                     view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
 
                 view.setOnClickListener {
-                    toggleSpellEquip(itemName)
-                    updateInventoryUI() // Refresh
+                    if (equipped.contains(itemName)) {
+                        toggleSpellEquip(itemName)
+                        updateInventoryUI()
+                    } else if (!areSpellSlotsFull()) {
+                        toggleSpellEquip(itemName)
+                        updateInventoryUI()
+                    } else {
+                        Toast.makeText(this@MainActivity, "Spell slots full!", Toast.LENGTH_SHORT).show()
+                    }
                 }
 
                 view.textSize = 10f
@@ -377,14 +448,6 @@ class MainActivity : GameActivity() {
         forgeView.findViewById<View>(R.id.slot_stones).setOnDragListener(dropListener)
     }
 
-    fun openShopUI() {
-        runOnUiThread { switchUI(UIState.SHOP) }
-    }
-
-    fun openForgeUI() {
-        runOnUiThread { switchUI(UIState.FORGE) }
-    }
-
     fun updateHUD(
         level: Int, order: String, className: String,
         hpPercent: Int, manaPercent: Int, staminaPercent: Int,
@@ -392,7 +455,7 @@ class MainActivity : GameActivity() {
         respect: Int, fear: Int, rank: String, title: String, questStatus: Int
     ) {
         runOnUiThread {
-            textLevel.text = "Level: $level ($rank) [$title]"
+            textLevel.text = "LV. $level ($rank)"
             textOrder.text = "Order: $order (Rep: $reputation)"
             textClass.text = "Class: $className"
             textPersonality.text = "Respect: $respect | Fear: $fear"
@@ -401,7 +464,6 @@ class MainActivity : GameActivity() {
             barStamina.progress = staminaPercent
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
             
-            // Update Spell Buttons Text
             val equipped = getEquippedSpells()
             val s1 = findViewById<Button>(R.id.btn_spell_1)
             val s2 = findViewById<Button>(R.id.btn_spell_2)

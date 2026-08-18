@@ -40,6 +40,8 @@ public:
     std::string getSerializedCharacterData();
     void loadSerializedCharacterData(const std::string& data);
 
+    void initializeCharacter(int order, int gender);
+
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
     void enterStage(int stageIndex = 1);
@@ -53,8 +55,8 @@ public:
     void toggleSpellEquip(const std::string& skillName);
     void buyMap();
 
-    jbooleanArray getFogOfWar();
-    jobjectArray getMapEntities();
+    jbooleanArray getFogOfWar(JNIEnv* env);
+    jobjectArray getMapEntities(JNIEnv* env);
 
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();

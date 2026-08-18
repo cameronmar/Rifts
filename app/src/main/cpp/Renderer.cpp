@@ -33,7 +33,7 @@ Renderer::Renderer(android_app *pApp) :
         currentStageIndex_(1),
         currentZone_(WorldSystem::getZone(EnvironmentType::LUSH_PLAINS)),
         camera_(std::make_unique<Camera>()),
-        player_(std::make_unique<Character>(Order::WARDEN)),
+        player_(nullptr),
         env_(nullptr),
         monsterHitTimer_(0.0f),
         playerLevelUpTimer_(0.0f),
@@ -144,10 +144,15 @@ void Renderer::render() {
     float deltaTime = (lastTime == 0) ? 0.016f : (float)(now_ts - lastTime) / 1000.0f;
     lastTime = now_ts;
 
-    if (player_) {
-        player_->update(deltaTime);
-        player_->getMap().updateFog(playerPos_);
+    if (!player_) {
+        glClearColor(0,0,0,1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        eglSwapBuffers(display_, surface_);
+        return;
     }
+
+    player_->update(deltaTime);
+    player_->getMap().updateFog(playerPos_);
     updateRenderArea();
 
     if (shaderNeedsNewProjectionMatrix_) {
@@ -502,19 +507,19 @@ void Renderer::buyMap() {
     }
 }
 
-jbooleanArray Renderer::getFogOfWar() {
-    jbooleanArray result = env_->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
+jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
+    jbooleanArray result = env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
     jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
     for (int i = 0; i < MapSystem::GRID_SIZE; ++i) {
         for (int j = 0; j < MapSystem::GRID_SIZE; ++j) {
             temp[i * MapSystem::GRID_SIZE + j] = player_->getMap().fogOfWar[i][j];
         }
     }
-    env_->SetBooleanArrayRegion(result, 0, MapSystem::GRID_SIZE * MapSystem::GRID_SIZE, temp);
+    env->SetBooleanArrayRegion(result, 0, MapSystem::GRID_SIZE * MapSystem::GRID_SIZE, temp);
     return result;
 }
 
-jobjectArray Renderer::getMapEntities() {
+jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     // Return player pos and monster pos
     std::vector<std::string> entities;
     entities.push_back("PLAYER|" + std::to_string(playerPos_.x) + "|" + std::to_string(playerPos_.z));
@@ -527,9 +532,9 @@ jobjectArray Renderer::getMapEntities() {
         entities.push_back("SECRET|10|-10");
     }
 
-    jobjectArray ret = (jobjectArray)env_->NewObjectArray(entities.size(), env_->FindClass("java/lang/String"), env_->NewStringUTF(""));
+    jobjectArray ret = (jobjectArray)env->NewObjectArray(entities.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
     for (int i = 0; i < entities.size(); i++) {
-        env_->SetObjectArrayElement(ret, i, env_->NewStringUTF(entities[i].c_str()));
+        env->SetObjectArrayElement(ret, i, env->NewStringUTF(entities[i].c_str()));
     }
     return ret;
 }
@@ -591,6 +596,13 @@ void Renderer::loadSerializedCharacterData(const std::string& data) {
     player_->loadData(data);
 }
 
+void Renderer::initializeCharacter(int order, int gender) {
+    Order chosenOrder = (Order)order;
+    Gender chosenGender = (Gender)gender;
+    player_ = std::make_unique<Character>(chosenOrder, chosenGender);
+    aout << "INITIALIZE: Character created with Order " << order << " and Gender " << gender << std::endl;
+}
+
 void Renderer::enterStage(int stageIndex) {
     state_ = GameState::COMBAT;
     currentStageIndex_ = stageIndex;
@@ -630,6 +642,7 @@ void Renderer::returnToBase() {
 }
 
 void Renderer::updateUI() {
+    if (!player_) return;
     JNIEnv *env;
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
     setJNIEnv(env);

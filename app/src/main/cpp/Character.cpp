@@ -1,7 +1,7 @@
 #include "Character.h"
 #include "SmithingSystem.h"
 
-Character::Character(Order order) : order_(order), level_(1), experience_(0.0f), skillPoints_(0),
+Character::Character(Order order, Gender gender) : order_(order), gender_(gender), level_(1), experience_(0.0f), skillPoints_(0),
     gold_(0), componentCount_(0), legendaryRerollMisses_(0),
     monsterKills_(0), currentRank_(MilitaryRank::CORPORAL), currentTitleIndex_(-1),
     guildTitle_(GuildTitle::NONE),

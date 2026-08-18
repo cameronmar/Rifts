@@ -37,7 +37,7 @@ struct ActiveMission {
 
 class Character {
 public:
-    Character(Order order = Order::NONE);
+    Character(Order order = Order::NONE, Gender gender = Gender::NONE);
 
     void initSkillTrees();
     void initManagement();
@@ -191,6 +191,7 @@ public:
 
 private:
     Order order_;
+    Gender gender_;
     int level_;
     float experience_;
     int skillPoints_;

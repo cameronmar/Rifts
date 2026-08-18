@@ -40,4 +40,6 @@ enum class MetalType {
 enum class Order { SENTINEL, WARDEN, TEMPLAR, NONE };
 enum class ClassType { ADEPT, WARRIOR, TANK, HYBRID, NONE };
 
+enum class Gender { MALE, FEMALE, NONE };
+
 #endif //RIFTS_GAMEENUMS_H
