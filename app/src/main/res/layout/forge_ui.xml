@@ -3,100 +3,140 @@
     android:id="@+id/forge_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#A0202020"
+    android:background="@color/rifts_backdrop"
     android:visibility="gone">
 
-    <!-- Forge Background -->
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="300dp"
-        android:background="#FF4500" /> <!-- Representing fire/forge -->
-
-    <!-- Anvil Background (Top View) -->
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="bottom|center_horizontal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="24dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="THE FORGE"
-            android:textColor="#FFFFFF"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:layout_marginBottom="40dp" />
+            android:textColor="@color/rifts_gold"
+            android:textSize="26sp"
+            android:textStyle="bold" />
 
-        <!-- Anvil Area -->
-        <RelativeLayout
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="20dp"
+            android:text="Steel Sword recipe — strike the anvil to forge and equip"
+            android:textColor="@color/rifts_text_dim"
+            android:textSize="12sp" />
+
+        <!-- Anvil Card -->
+        <LinearLayout
             android:layout_width="320dp"
-            android:layout_height="400dp"
-            android:background="#404040"
+            android:layout_height="wrap_content"
+            android:background="@drawable/panel_card"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:padding="20dp">
 
-            <!-- Slot 1: Material (Metal) -->
             <LinearLayout
-                android:id="@+id/slot_material"
-                android:layout_width="80dp"
-                android:layout_height="80dp"
-                android:background="#808080"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Metal"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
-            </LinearLayout>
+                android:orientation="horizontal">
 
-            <!-- Slot 2: Component -->
-            <LinearLayout
-                android:id="@+id/slot_component"
-                android:layout_width="80dp"
-                android:layout_height="80dp"
-                android:layout_toRightOf="@id/slot_material"
-                android:layout_marginLeft="20dp"
-                android:background="#808080"
-                android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Comp"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
-            </LinearLayout>
+                <!-- Slot 1: Material (Metal) -->
+                <LinearLayout
+                    android:id="@+id/slot_material"
+                    android:layout_width="84dp"
+                    android:layout_height="84dp"
+                    android:background="@drawable/slot_filled"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <ImageView
+                        android:id="@+id/slot_material_icon"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:src="@drawable/ic_ingot" />
+                    <TextView
+                        android:id="@+id/slot_material_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Metal"
+                        android:textColor="@color/rifts_text"
+                        android:textSize="10sp" />
+                </LinearLayout>
 
-            <!-- Slot 3: Mana Stones -->
-            <LinearLayout
-                android:id="@+id/slot_stones"
-                android:layout_width="80dp"
-                android:layout_height="80dp"
-                android:layout_toRightOf="@id/slot_component"
-                android:layout_marginLeft="20dp"
-                android:background="#808080"
-                android:gravity="center"
-                android:orientation="vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Stones"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10sp" />
+                <!-- Slot 2: Component -->
+                <LinearLayout
+                    android:id="@+id/slot_component"
+                    android:layout_width="84dp"
+                    android:layout_height="84dp"
+                    android:layout_marginStart="14dp"
+                    android:background="@drawable/slot_filled"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <ImageView
+                        android:id="@+id/slot_component_icon"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:src="@drawable/ic_component" />
+                    <TextView
+                        android:id="@+id/slot_component_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Component"
+                        android:textColor="@color/rifts_text"
+                        android:textSize="10sp" />
+                </LinearLayout>
+
+                <!-- Slot 3: Mana Stones -->
+                <LinearLayout
+                    android:id="@+id/slot_stones"
+                    android:layout_width="84dp"
+                    android:layout_height="84dp"
+                    android:layout_marginStart="14dp"
+                    android:background="@drawable/slot_filled"
+                    android:gravity="center"
+                    android:orientation="vertical">
+                    <ImageView
+                        android:id="@+id/slot_stones_icon"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:src="@drawable/ic_stone" />
+                    <TextView
+                        android:id="@+id/slot_stones_label"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="Mana Stone"
+                        android:textColor="@color/rifts_text"
+                        android:textSize="10sp" />
+                </LinearLayout>
             </LinearLayout>
 
             <Button
                 android:id="@+id/btn_forge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_alignParentBottom="true"
-                android:layout_centerHorizontal="true"
-                android:text="STRIKE ANVIL" />
+                android:layout_marginTop="20dp"
+                android:background="@drawable/btn_fantasy"
+                android:text="STRIKE ANVIL"
+                android:textColor="@color/rifts_text" />
 
-        </RelativeLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_close_forge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/btn_fantasy"
+            android:text="CLOSE"
+            android:textColor="@color/rifts_text" />
 
     </LinearLayout>
 

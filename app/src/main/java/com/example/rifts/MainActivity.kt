@@ -107,10 +107,25 @@ class MainActivity : GameActivity() {
 
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
-        
+
         val content = fortressHqView.findViewById<TextView>(R.id.text_hq_content)
-        
-        fortressHqView.findViewById<Button>(R.id.btn_hq_mines).setOnClickListener {
+        val tabMines = fortressHqView.findViewById<Button>(R.id.btn_hq_mines)
+        val tabMissions = fortressHqView.findViewById<Button>(R.id.btn_hq_missions)
+        val tabHorde = fortressHqView.findViewById<Button>(R.id.btn_hq_horde)
+        val tabRank = fortressHqView.findViewById<Button>(R.id.btn_hq_rank)
+        val tabGuild = fortressHqView.findViewById<Button>(R.id.btn_hq_guild)
+        val tabSquad = fortressHqView.findViewById<Button>(R.id.btn_hq_squad)
+        val infoTabs = listOf(tabMines, tabMissions, tabRank, tabGuild, tabSquad)
+
+        fun activateTab(tab: Button) {
+            for (t in infoTabs) {
+                t.setBackgroundResource(if (t == tab) R.drawable.tab_active else R.drawable.tab_inactive)
+                t.setTextColor(if (t == tab) android.graphics.Color.parseColor("#1A1A1A") else android.graphics.Color.parseColor("#F5F0E6"))
+            }
+        }
+
+        tabMines.setOnClickListener {
+            activateTab(tabMines)
             content.text = getMinesInfoText()
             content.setOnClickListener {
                 hireIronMiner()
@@ -118,7 +133,8 @@ class MainActivity : GameActivity() {
             }
         }
 
-        fortressHqView.findViewById<Button>(R.id.btn_hq_missions).setOnClickListener {
+        tabMissions.setOnClickListener {
+            activateTab(tabMissions)
             content.text = getMissionsInfoText()
             content.setOnClickListener {
                 dispatchFirstMission()
@@ -126,12 +142,26 @@ class MainActivity : GameActivity() {
             }
         }
 
-        fortressHqView.findViewById<Button>(R.id.btn_hq_guild).setOnClickListener {
+        // Not an info tab - jumps straight into horde combat, same as the HUD's gauntlet button.
+        tabHorde.setOnClickListener {
+            onGauntletClicked()
+            switchUI(UIState.HUD)
+        }
+
+        tabRank.setOnClickListener {
+            activateTab(tabRank)
+            content.text = getRankInfoText()
+            content.setOnClickListener(null)
+        }
+
+        tabGuild.setOnClickListener {
+            activateTab(tabGuild)
             val guildName = getGuildName()
             if (guildName == "") {
-                content.text = "--- GUILD HQ ---\nYou are not in a guild.\n\n[CLICK TO JOIN TEST GUILD]"
+                content.text = "--- GUILD HQ ---\nYou are not in a guild.\n\n[TAP TO JOIN TEST GUILD]"
                 content.setOnClickListener {
                     joinTestGuild()
+                    tabGuild.performClick()
                 }
             } else {
                 val title = getGuildTitle()
@@ -139,18 +169,37 @@ class MainActivity : GameActivity() {
                 content.setOnClickListener(null)
             }
         }
+
+        tabSquad.setOnClickListener {
+            activateTab(tabSquad)
+            content.text = getSquadInfoText()
+            content.setOnClickListener {
+                recruitTestSquadMember()
+                content.text = getSquadInfoText()
+            }
+        }
+
+        activateTab(tabMines)
     }
 
     private fun setupShop() {
         shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
 
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
+        val details = shopView.findViewById<TextView>(R.id.shop_item_details)
+
+        list.setOnItemClickListener { _, _, position, _ ->
+            val items = getShopItems() ?: emptyArray()
+            if (position < items.size) details.text = items[position]
+        }
 
         shopView.findViewById<Button>(R.id.btn_buy_item).setOnClickListener {
             val selected = list.checkedItemPosition
             if (selected >= 0) {
                 if (buyShopItem(selected)) {
                     Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+                    refreshShopUI()
+                    details.text = "Select an item to see details"
                 } else {
                     Toast.makeText(this, "Not enough gold!", Toast.LENGTH_SHORT).show()
                 }
@@ -167,6 +216,8 @@ class MainActivity : GameActivity() {
         // otherwise CHOICE_MODE_SINGLE tracks a selection with no visible indicator.
         list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, items)
         list.choiceMode = ListView.CHOICE_MODE_SINGLE
+
+        shopView.findViewById<TextView>(R.id.text_shop_gold).text = "Gold: ${getPlayerGold()}"
     }
 
     private fun setupStartFlow() {
@@ -272,7 +323,15 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } 
 
         forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
-            onForgeClicked()
+            if (onForgeClicked()) {
+                Toast.makeText(this, "Steel Sword forged and equipped!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Cannot forge in combat!", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        forgeView.findViewById<Button>(R.id.btn_close_forge).setOnClickListener {
+            switchUI(UIState.HUD)
         }
 
         inventoryView.findViewById<Button>(R.id.btn_save).setOnClickListener {
@@ -425,7 +484,7 @@ class MainActivity : GameActivity() {
     private external fun joinTestGuild()
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
-    private external fun onForgeClicked()
+    private external fun onForgeClicked(): Boolean
     private external fun getInventoryItems(): Array<String>?
     private external fun onBuyMapClicked()
     private external fun getFogOfWar(): BooleanArray?
@@ -437,6 +496,10 @@ class MainActivity : GameActivity() {
     private external fun getMissionsInfoText(): String
     private external fun hireIronMiner()
     private external fun dispatchFirstMission()
+    private external fun getPlayerGold(): Int
+    private external fun getRankInfoText(): String
+    private external fun getSquadInfoText(): String
+    private external fun recruitTestSquadMember()
 
     private fun updateInventoryUI() {
         val lootItems = getInventoryItems() ?: emptyArray()

@@ -51,12 +51,13 @@ Java_com_example_rifts_MainActivity_onNPCTalk(JNIEnv *env, jobject thiz, jint in
     }
 }
 
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_onForgeClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        pRenderer->handleForgeRequest();
+        return pRenderer->handleForgeRequest();
     }
+    return false;
 }
 
 JNIEXPORT void JNICALL
@@ -285,6 +286,41 @@ Java_com_example_rifts_MainActivity_dispatchFirstMission(JNIEnv *env, jobject th
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
         pRenderer->dispatchFirstMission();
+    }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getPlayerGold(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->getPlayerGold();
+    }
+    return 0;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getRankInfoText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getRankInfoText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSquadInfoText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getSquadInfoText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_recruitTestSquadMember(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->recruitTestSquadMember();
     }
 }
 

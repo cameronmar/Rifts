@@ -639,6 +639,42 @@ void Renderer::dispatchFirstMission() {
     if (player_) player_->dispatchMission(0);
 }
 
+int Renderer::getPlayerGold() {
+    if (!player_) return 0;
+    return player_->getGold();
+}
+
+std::string Renderer::getRankInfoText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "--- MILITARY RANK ---\n";
+    ss << "Rank: " << ManagementSystem::getRankName(player_->getRank()) << "\n";
+    ss << "Salary: " << (int)ManagementSystem::getSalary(player_->getRank()) << "g/hr\n";
+    ss << "Level: " << player_->getLevel() << "\n";
+    ss << "Monster Kills: " << player_->getMonsterKills() << "\n";
+    ss << "Equipment Score: " << (int)player_->getEquipmentScore() << "\n";
+    return ss.str();
+}
+
+std::string Renderer::getSquadInfoText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "--- YOUR SQUAD ---\n";
+    if (player_->getSquad().empty()) {
+        ss << "No squad members recruited.\n\n[TAP TO RECRUIT A RIFT SCOUT]";
+    } else {
+        for (const auto& npc : player_->getSquad()) {
+            ss << npc.name << " (Lv." << npc.level << ", Power " << (int)npc.power << ")\n";
+        }
+        ss << "\n[TAP TO RECRUIT ANOTHER]";
+    }
+    return ss.str();
+}
+
+void Renderer::recruitTestSquadMember() {
+    if (player_) player_->addSquadMember({"Rift Scout", player_->getLevel(), 50.0f});
+}
+
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
     jbooleanArray result = env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
     jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
@@ -671,14 +707,15 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     return ret;
 }
 
-void Renderer::handleForgeRequest() {
+bool Renderer::handleForgeRequest() {
     if (state_ != GameState::BASE) {
         aout << "Cannot forge in combat!" << std::endl;
-        return;
+        return false;
     }
     auto newItem = SmithingSystem::createGear("Steel Sword", Slot::HAND_R, MetalType::STEEL, 3, ManaStoneRank::UNCOMMON);
     player_->equipItem(newItem);
     aout << "SMITHING: Equipped new forged item!" << std::endl;
+    return true;
 }
 
 void Renderer::handleChoiceRequest(int choice) {

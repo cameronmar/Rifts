@@ -2,9 +2,9 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E0000000"
+    android:background="@color/rifts_backdrop"
     android:orientation="horizontal"
-    android:padding="16dp"
+    android:padding="20dp"
     android:visibility="gone">
 
     <!-- Merchant Side -->
@@ -12,61 +12,82 @@
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:background="@drawable/panel_card"
+        android:orientation="vertical"
+        android:padding="14dp">
 
-        <TextView
-            android:id="@+id/merchant_name"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="MERCHANT STOCK"
-            android:textColor="#FFD700"
-            android:textStyle="bold" />
+        <RelativeLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+            <TextView
+                android:id="@+id/merchant_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="MERCHANT STOCK"
+                android:textColor="@color/rifts_gold"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+            <TextView
+                android:id="@+id/text_shop_gold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_alignParentRight="true"
+                android:text="Gold: 0"
+                android:textColor="@color/rifts_gold"
+                android:textStyle="bold" />
+        </RelativeLayout>
 
         <ListView
             android:id="@+id/shop_item_list"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
-            android:layout_marginTop="8dp" />
+            android:layout_marginTop="10dp"
+            android:divider="@color/rifts_border"
+            android:dividerHeight="1dp" />
     </LinearLayout>
 
     <!-- Divider -->
     <View
-        android:layout_width="2dp"
-        android:layout_height="match_parent"
-        android:layout_marginLeft="8dp"
-        android:layout_marginRight="8dp"
-        android:background="#40FFFFFF" />
+        android:layout_width="16dp"
+        android:layout_height="1dp" />
 
     <!-- Action Side -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_weight="0.6"
+        android:layout_weight="0.7"
+        android:background="@drawable/panel_card"
         android:gravity="center"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        android:padding="14dp">
 
         <TextView
             android:id="@+id/shop_item_details"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center"
-            android:text="Select an item to buy"
-            android:textColor="#FFFFFF" />
+            android:text="Select an item to see details"
+            android:textColor="@color/rifts_text"
+            android:textSize="14sp" />
 
         <Button
             android:id="@+id/btn_buy_item"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="BUY ITEM" />
+            android:layout_marginTop="20dp"
+            android:background="@drawable/btn_fantasy"
+            android:text="BUY ITEM"
+            android:textColor="@color/rifts_text" />
 
         <Button
             android:id="@+id/btn_close_shop"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="CLOSE" />
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_fantasy"
+            android:text="CLOSE"
+            android:textColor="@color/rifts_text" />
     </LinearLayout>
 
 </LinearLayout>

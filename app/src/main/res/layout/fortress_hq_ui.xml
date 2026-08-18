@@ -2,36 +2,37 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E0000000"
+    android:background="@color/rifts_backdrop"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="20dp"
     android:visibility="gone">
 
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:text="SPACE FORTRESS HQ"
-        android:textColor="#FFD700"
-        android:textSize="24sp"
+        android:text="FORTRESS HQ"
+        android:textColor="@color/rifts_gold"
+        android:textSize="26sp"
         android:textStyle="bold" />
 
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp">
+        android:layout_marginTop="14dp"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <Button android:id="@+id/btn_hq_mines" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MINES" />
-            <Button android:id="@+id/btn_hq_missions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="MISSIONS" />
-            <Button android:id="@+id/btn_hq_horde" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="QUELL HORDE" />
-            <Button android:id="@+id/btn_hq_rank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RANK" />
-            <Button android:id="@+id/btn_hq_guild" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="GUILD" />
-            <Button android:id="@+id/btn_hq_squad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="SQUAD" />
+            <Button android:id="@+id/btn_hq_mines" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:background="@drawable/tab_active" android:text="MINES" android:textColor="#1A1A1A" android:textSize="12sp" />
+            <Button android:id="@+id/btn_hq_missions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="MISSIONS" android:textColor="@color/rifts_text" android:textSize="12sp" />
+            <Button android:id="@+id/btn_hq_horde" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="QUELL HORDE" android:textColor="@color/rifts_text" android:textSize="12sp" />
+            <Button android:id="@+id/btn_hq_rank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="RANK" android:textColor="@color/rifts_text" android:textSize="12sp" />
+            <Button android:id="@+id/btn_hq_guild" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="GUILD" android:textColor="@color/rifts_text" android:textSize="12sp" />
+            <Button android:id="@+id/btn_hq_squad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="SQUAD" android:textColor="@color/rifts_text" android:textSize="12sp" />
         </LinearLayout>
     </HorizontalScrollView>
 
@@ -39,14 +40,16 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="16dp">
+        android:layout_marginTop="16dp"
+        android:background="@drawable/panel_card"
+        android:padding="16dp">
 
         <TextView
             android:id="@+id/text_hq_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Select a category above..."
-            android:textColor="#FFFFFF"
+            android:textColor="@color/rifts_text"
             android:textSize="14sp" />
     </ScrollView>
 
@@ -54,6 +57,9 @@
         android:id="@+id/btn_close_hq"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="RETURN TO ADVENTURE" />
+        android:layout_marginTop="16dp"
+        android:background="@drawable/btn_fantasy"
+        android:text="RETURN TO ADVENTURE"
+        android:textColor="@color/rifts_text" />
 
 </LinearLayout>

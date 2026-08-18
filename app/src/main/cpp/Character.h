@@ -58,10 +58,12 @@ public:
     float getEquipmentScore() const;
     void checkRankUp();
     MilitaryRank getRank() const { return currentRank_; }
+    int getMonsterKills() const { return monsterKills_; }
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
     const std::map<MetalType, ManagementSystem::Mine>& getMines() const { return mines_; }
     const std::vector<ActiveMission>& getActiveMissions() const { return activeMissions_; }
+    const std::vector<NPCUnit>& getSquad() const { return squad_; }
 
     // --- NPC Squad & Missions ---
     void addSquadMember(NPCUnit npc) { squad_.push_back(npc); }

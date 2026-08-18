@@ -49,7 +49,7 @@ public:
 
     void spawnMonster();
     void handleAttack(bool isHeavy, long long durationMs);
-    void handleForgeRequest();
+    bool handleForgeRequest();
     void handleChoiceRequest(int choice);
     void handleNPCTalk(int npcIndex);
     std::vector<std::string> getPlayerInventoryNames();
@@ -87,6 +87,11 @@ public:
     std::string getMissionsInfoText();
     void hireIronMiner();
     void dispatchFirstMission();
+
+    int getPlayerGold();
+    std::string getRankInfoText();
+    std::string getSquadInfoText();
+    void recruitTestSquadMember();
 
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();
