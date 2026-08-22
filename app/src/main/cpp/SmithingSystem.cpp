@@ -1,7 +1,7 @@
 #include "SmithingSystem.h"
 #include "Character.h"
 
-std::shared_ptr<Item> SmithingSystem::createGear(std::string name, Slot slot, MetalType metal, int stoneCount, ManaStoneRank stoneRank) {
+std::shared_ptr<Item> SmithingSystem::createGear(std::string name, Slot slot, MetalType metal, int stoneCount, ManaStoneRank stoneRank, WeaponType weaponType) {
     MetalProperties props = Materials::getProperties(metal);
 
     EquipmentRank initialRank = EquipmentRank::STANDARD;
@@ -9,12 +9,15 @@ std::shared_ptr<Item> SmithingSystem::createGear(std::string name, Slot slot, Me
     else if (metal == MetalType::TITANIUM || stoneCount >= 5) initialRank = EquipmentRank::SPECIAL_HIGH;
 
     auto item = std::make_shared<Item>(name, slot, initialRank);
+    item->setWeaponType(weaponType);
     auto& s = item->getStats();
 
     float stoneBonus = 1.0f + ((int)stoneRank * 0.5f) * stoneCount;
     s.defense = props.baseDefense * stoneBonus;
     s.rawDamage = props.baseDamage * stoneBonus;
     s.uniqueness = props.uniquenessBonus;
+    // durability/maxDurability keep ItemStats' 100/100 default - freshly
+    // forged gear starts undamaged.
 
     aout << "SMITHING: Created " << name << " from " << props.name << std::endl;
     return item;
@@ -27,6 +30,11 @@ bool SmithingSystem::improveGear(std::shared_ptr<Item> item, int componentCount,
     item->getStats().defense += 5.0f * boost;
     item->getStats().rawDamage += 10.0f * boost;
     item->getStats().uniqueness = std::min(1.0f, item->getStats().uniqueness + 0.05f);
+    // Upgrading reinforces the piece: raises its durability ceiling and
+    // fully restores it to that new max (there's no separate repair action
+    // yet, so this is the only thing that currently heals durability).
+    item->getStats().maxDurability += 10.0f * boost;
+    item->getStats().durability = item->getStats().maxDurability;
 
     if (item->getStats().uniqueness >= 0.8f && item->getRank() < EquipmentRank::LEGENDARY_2) {
         item->setRank((EquipmentRank)((int)item->getRank() + 1));

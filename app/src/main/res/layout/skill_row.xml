@@ -9,6 +9,20 @@
     android:paddingRight="4dp"
     android:paddingBottom="8dp">
 
+    <!-- Circular rank badge - shows current points, brightens to the
+         "mastered" drawable when at the skill's mastery limit. -->
+    <TextView
+        android:id="@+id/skill_row_badge"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:layout_marginEnd="10dp"
+        android:background="@drawable/skill_rank_badge"
+        android:gravity="center"
+        android:text="0"
+        android:textColor="@color/rifts_gold"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+
     <TextView
         android:id="@+id/skill_row_name"
         android:layout_width="0dp"

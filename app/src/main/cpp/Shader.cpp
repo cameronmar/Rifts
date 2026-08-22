@@ -9,6 +9,7 @@ Shader *Shader::loadShader(
         const std::string &fragmentSource,
         const std::string &positionAttributeName,
         const std::string &uvAttributeName,
+        const std::string &normalAttributeName,
         const std::string &projectionMatrixUniformName) {
     Shader *shader = nullptr;
 
@@ -49,6 +50,7 @@ Shader *Shader::loadShader(
             // indices with layout= in your shader, but it is not done in this sample
             GLint positionAttribute = glGetAttribLocation(program, positionAttributeName.c_str());
             GLint uvAttribute = glGetAttribLocation(program, uvAttributeName.c_str());
+            GLint normalAttribute = glGetAttribLocation(program, normalAttributeName.c_str());
             GLint projectionMatrixUniform = glGetUniformLocation(
                     program,
                     projectionMatrixUniformName.c_str());
@@ -56,12 +58,14 @@ Shader *Shader::loadShader(
             // Only create a new shader if all the attributes are found.
             if (positionAttribute != -1
                 && uvAttribute != -1
+                && normalAttribute != -1
                 && projectionMatrixUniform != -1) {
 
                 shader = new Shader(
                         program,
                         positionAttribute,
                         uvAttribute,
+                        normalAttribute,
                         projectionMatrixUniform);
             } else {
                 glDeleteProgram(program);
@@ -138,6 +142,17 @@ void Shader::drawModel(const Model &model) const {
     );
     glEnableVertexAttribArray(uv_);
 
+    // The normal attribute is 3 floats
+    glVertexAttribPointer(
+            normal_, // attrib
+            3, // elements
+            GL_FLOAT, // of type float
+            GL_FALSE, // don't normalize
+            sizeof(Vertex), // stride is Vertex bytes
+            ((uint8_t *) model.getVertexData()) + sizeof(Vector3) + sizeof(Vector2) // offset past position+uv
+    );
+    glEnableVertexAttribArray(normal_);
+
     // Setup the texture
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, model.getTexture().getTextureID());
@@ -145,6 +160,7 @@ void Shader::drawModel(const Model &model) const {
     // Draw as indexed triangles
     glDrawElements(GL_TRIANGLES, model.getIndexCount(), GL_UNSIGNED_SHORT, model.getIndexData());
 
+    glDisableVertexAttribArray(normal_);
     glDisableVertexAttribArray(uv_);
     glDisableVertexAttribArray(position_);
 }

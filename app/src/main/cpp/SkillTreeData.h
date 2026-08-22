@@ -1,0 +1,306 @@
+#ifndef RIFTS_SKILLTREEDATA_H
+#define RIFTS_SKILLTREEDATA_H
+
+#include <string>
+#include <array>
+
+// Static topology for every tiered skill tree - 4 elements (3 branches of 5
+// tiers each = 15 nodes) plus the weapon and utility "singular" trees (one
+// 5-node chain each, Skyrim-style: each skill is its own category with its
+// own mastery track, no cross-skill title requirement). A Skill object (see
+// Skill.h) has no idea about siblings, so branch/tier/prerequisite info
+// lives here instead, and gating is enforced by Character::investPoint()
+// consulting this table.
+//
+// Respect/fear is wired up (see kTierRespect/kTierFear and
+// Character::checkTierTitles()) - shop-discount/gear-unlock integration for
+// the same tier titles, combination elements (Ice/Plant/Metal/Gravity/
+// Lightning/Explosion), and the stone-carve/camera-pan reveal animations are
+// still a later phase.
+namespace SkillTreeData {
+
+    // OFFENSIVE/DEFENSIVE/PASSIVE only mean something for the 4 element
+    // trees. Weapon/utility singular chains have no branch split - every
+    // node in one of those trees is tagged OFFENSIVE as a harmless dummy so
+    // the same branch-filtered helpers (Character::addTreeExperience() etc.)
+    // work unmodified for both shapes.
+    enum class Branch { OFFENSIVE, DEFENSIVE, PASSIVE };
+
+    // Tier cap progression shared by every tree: tier 0 caps at 20, tier 1
+    // at 40, tier 2 at 60, tier 3 at 80, tier 4 (Grandmaster-equivalent) at
+    // 100 - so a fully maxed 5-node chain represents 300 total invested
+    // levels. Tier *names* differ by tree kind (see kElementTierNames /
+    // kWeaponTierNames / kUtilityTierNames) but the caps are the same
+    // everywhere.
+    constexpr int kTierCaps[5] = {20, 40, 60, 80, 100};
+    constexpr const char* kElementTierNames[5] = {"Novice", "Apprentice", "Adept", "Master", "Grandmaster"};
+    constexpr const char* kWeaponTierNames[5]  = {"Recruit", "Fighter", "Warrior", "Master", "Grandmaster"};
+    constexpr const char* kUtilityTierNames[5] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master"};
+
+    enum class TreeKind { ELEMENT, WEAPON, UTILITY };
+
+    // Respect/fear granted (into Character::personality_ - the same
+    // PersonalityStats/Paragon-Renegade pair already shown in the HUD) the
+    // first time a tier title is earned: for an element, that's all 3
+    // branches mastered at that tier at once; for a weapon/utility singular
+    // chain, it's that one node itself being mastered (its name already is
+    // the title - e.g. "Master Swordsman"). Linear from your 5/50 respect
+    // and 0/40 fear endpoints - see Character::checkTierTitles().
+    constexpr int kTierRespect[5] = {5, 16, 28, 39, 50};
+    constexpr int kTierFear[5]    = {0, 10, 20, 30, 40};
+
+    // Element tier titles are "{tier} {word}" (e.g. "Novice Pyromancer") -
+    // placeholder like the node names, easy to reskin later.
+    constexpr const char* kFireTitleWord  = "Pyromancer";
+    constexpr const char* kWaterTitleWord = "Hydromancer";
+    constexpr const char* kWindTitleWord  = "Aeromancer";
+    constexpr const char* kEarthTitleWord = "Geomancer";
+
+    inline const char* const* tierNamesFor(TreeKind kind) {
+        switch (kind) {
+            case TreeKind::WEAPON:  return kWeaponTierNames;
+            case TreeKind::UTILITY: return kUtilityTierNames;
+            default:                return kElementTierNames;
+        }
+    }
+
+    struct SkillNode {
+        const char* name;
+        Branch branch;
+        int tier; // 0-4, indexes kTierCaps/the tree's tier-name array
+        const char* prerequisite; // "" if first node in its branch/chain
+    };
+
+    // --- Elements (3 branches x 5 tiers = 15 nodes each) ---
+    // Placeholder names throughout - easy to reskin once real spell/ability
+    // design exists, the tree mechanic doesn't depend on the names.
+    constexpr std::array<SkillNode, 15> kFireTree = {{
+        {"Ember Spark",        Branch::OFFENSIVE, 0, ""},
+        {"Flame Lash",         Branch::OFFENSIVE, 1, "Ember Spark"},
+        {"Cinderstorm",        Branch::OFFENSIVE, 2, "Flame Lash"},
+        {"Pyroclasm",          Branch::OFFENSIVE, 3, "Cinderstorm"},
+        {"Inferno Cataclysm",  Branch::OFFENSIVE, 4, "Pyroclasm"},
+
+        {"Warmth Ward",        Branch::DEFENSIVE, 0, ""},
+        {"Ashen Shell",        Branch::DEFENSIVE, 1, "Warmth Ward"},
+        {"Bulwark of Embers",  Branch::DEFENSIVE, 2, "Ashen Shell"},
+        {"Phoenix Aegis",      Branch::DEFENSIVE, 3, "Bulwark of Embers"},
+        {"Undying Blaze",      Branch::DEFENSIVE, 4, "Phoenix Aegis"},
+
+        {"Kindled Heart",      Branch::PASSIVE, 0, ""},
+        {"Sunbaked Skin",      Branch::PASSIVE, 1, "Kindled Heart"},
+        {"Molten Blood",       Branch::PASSIVE, 2, "Sunbaked Skin"},
+        {"Solar Vein",         Branch::PASSIVE, 3, "Molten Blood"},
+        {"Heart of the Forge Star", Branch::PASSIVE, 4, "Solar Vein"},
+    }};
+
+    constexpr std::array<SkillNode, 15> kWaterTree = {{
+        {"Water Jet",          Branch::OFFENSIVE, 0, ""},
+        {"Tidal Slash",        Branch::OFFENSIVE, 1, "Water Jet"},
+        {"Maelstrom",          Branch::OFFENSIVE, 2, "Tidal Slash"},
+        {"Tsunami Surge",      Branch::OFFENSIVE, 3, "Maelstrom"},
+        {"Abyssal Deluge",     Branch::OFFENSIVE, 4, "Tsunami Surge"},
+
+        {"Aqueous Veil",       Branch::DEFENSIVE, 0, ""},
+        {"Tidal Ward",         Branch::DEFENSIVE, 1, "Aqueous Veil"},
+        {"Depths Barrier",     Branch::DEFENSIVE, 2, "Tidal Ward"},
+        {"Leviathan Shell",    Branch::DEFENSIVE, 3, "Depths Barrier"},
+        {"Eternal Tide",       Branch::DEFENSIVE, 4, "Leviathan Shell"},
+
+        {"Flowing Vigor",      Branch::PASSIVE, 0, ""},
+        {"Sea's Blessing",     Branch::PASSIVE, 1, "Flowing Vigor"},
+        {"Deep Current",       Branch::PASSIVE, 2, "Sea's Blessing"},
+        {"Oceanic Soul",       Branch::PASSIVE, 3, "Deep Current"},
+        {"Heart of the Abyss", Branch::PASSIVE, 4, "Oceanic Soul"},
+    }};
+
+    constexpr std::array<SkillNode, 15> kWindTree = {{
+        {"Gust Slash",             Branch::OFFENSIVE, 0, ""},
+        {"Wind Blade",             Branch::OFFENSIVE, 1, "Gust Slash"},
+        {"Cyclone Burst",          Branch::OFFENSIVE, 2, "Wind Blade"},
+        {"Tempest Fury",           Branch::OFFENSIVE, 3, "Cyclone Burst"},
+        {"Sky-Rending Vortex",     Branch::OFFENSIVE, 4, "Tempest Fury"},
+
+        {"Zephyr Guard",           Branch::DEFENSIVE, 0, ""},
+        {"Air Cushion",            Branch::DEFENSIVE, 1, "Zephyr Guard"},
+        {"Gale Barrier",           Branch::DEFENSIVE, 2, "Air Cushion"},
+        {"Storm Aegis",            Branch::DEFENSIVE, 3, "Gale Barrier"},
+        {"Eye of the Storm",       Branch::DEFENSIVE, 4, "Storm Aegis"},
+
+        {"Light Step",             Branch::PASSIVE, 0, ""},
+        {"Windborne Grace",        Branch::PASSIVE, 1, "Light Step"},
+        {"Swift Current",          Branch::PASSIVE, 2, "Windborne Grace"},
+        {"Tempest Soul",           Branch::PASSIVE, 3, "Swift Current"},
+        {"Heart of the Gale",      Branch::PASSIVE, 4, "Tempest Soul"},
+    }};
+
+    constexpr std::array<SkillNode, 15> kEarthTree = {{
+        {"Stone Fling",        Branch::OFFENSIVE, 0, ""},
+        {"Rockslide",          Branch::OFFENSIVE, 1, "Stone Fling"},
+        {"Quake Fist",         Branch::OFFENSIVE, 2, "Rockslide"},
+        {"Tectonic Slam",      Branch::OFFENSIVE, 3, "Quake Fist"},
+        {"Mountain's Wrath",   Branch::OFFENSIVE, 4, "Tectonic Slam"},
+
+        {"Rocky Hide",         Branch::DEFENSIVE, 0, ""},
+        {"Stoneskin",          Branch::DEFENSIVE, 1, "Rocky Hide"},
+        {"Bulwark of Stone",   Branch::DEFENSIVE, 2, "Stoneskin"},
+        {"Mountain's Bulwark", Branch::DEFENSIVE, 3, "Bulwark of Stone"},
+        {"Unbreakable Earth",  Branch::DEFENSIVE, 4, "Mountain's Bulwark"},
+
+        {"Sturdy Stance",      Branch::PASSIVE, 0, ""},
+        {"Iron Bones",         Branch::PASSIVE, 1, "Sturdy Stance"},
+        {"Ancient Vigor",      Branch::PASSIVE, 2, "Iron Bones"},
+        {"Titan's Blood",      Branch::PASSIVE, 3, "Ancient Vigor"},
+        {"Heart of the Mountain", Branch::PASSIVE, 4, "Titan's Blood"},
+    }};
+
+    // --- Weapons (1 chain of 5 tiers each, Recruit/Fighter/Warrior/Master/
+    // Grandmaster) - Skyrim-style, mastery is per-weapon, no cross-skill
+    // requirement ("Master Swordsman" only needs One-Handed maxed). ---
+    constexpr std::array<SkillNode, 5> kOneHandedTree = {{
+        {"Recruit Swordsman",     Branch::OFFENSIVE, 0, ""},
+        {"Fighter Swordsman",     Branch::OFFENSIVE, 1, "Recruit Swordsman"},
+        {"Warrior Swordsman",     Branch::OFFENSIVE, 2, "Fighter Swordsman"},
+        {"Master Swordsman",      Branch::OFFENSIVE, 3, "Warrior Swordsman"},
+        {"Grandmaster Swordsman", Branch::OFFENSIVE, 4, "Master Swordsman"},
+    }};
+    constexpr std::array<SkillNode, 5> kTwoHandedTree = {{
+        {"Recruit Berserker",     Branch::OFFENSIVE, 0, ""},
+        {"Fighter Berserker",     Branch::OFFENSIVE, 1, "Recruit Berserker"},
+        {"Warrior Berserker",     Branch::OFFENSIVE, 2, "Fighter Berserker"},
+        {"Master Berserker",      Branch::OFFENSIVE, 3, "Warrior Berserker"},
+        {"Grandmaster Berserker", Branch::OFFENSIVE, 4, "Master Berserker"},
+    }};
+    constexpr std::array<SkillNode, 5> kRangedTree = {{
+        {"Recruit Marksman",      Branch::OFFENSIVE, 0, ""},
+        {"Fighter Marksman",      Branch::OFFENSIVE, 1, "Recruit Marksman"},
+        {"Warrior Marksman",      Branch::OFFENSIVE, 2, "Fighter Marksman"},
+        {"Master Marksman",       Branch::OFFENSIVE, 3, "Warrior Marksman"},
+        {"Grandmaster Marksman",  Branch::OFFENSIVE, 4, "Master Marksman"},
+    }};
+    constexpr std::array<SkillNode, 5> kShieldTree = {{
+        {"Recruit Defender",      Branch::OFFENSIVE, 0, ""},
+        {"Fighter Defender",      Branch::OFFENSIVE, 1, "Recruit Defender"},
+        {"Warrior Defender",      Branch::OFFENSIVE, 2, "Fighter Defender"},
+        {"Master Defender",       Branch::OFFENSIVE, 3, "Warrior Defender"},
+        {"Grandmaster Defender",  Branch::OFFENSIVE, 4, "Master Defender"},
+    }};
+
+    // --- Utility (1 chain of 5 tiers each, Novice/Apprentice/Journeyman/
+    // Master/Grand Master) - Support/Summoning/Enchanting/Alteration live
+    // here too, per the same "singular tree, no cross-skill title" rule as
+    // weapons/Smithing. ---
+    constexpr std::array<SkillNode, 5> kSmithingTree = {{
+        {"Novice Blacksmith",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Blacksmith",   Branch::OFFENSIVE, 1, "Novice Blacksmith"},
+        {"Journeyman Blacksmith",   Branch::OFFENSIVE, 2, "Apprentice Blacksmith"},
+        {"Master Blacksmith",       Branch::OFFENSIVE, 3, "Journeyman Blacksmith"},
+        {"Grand Master Blacksmith", Branch::OFFENSIVE, 4, "Master Blacksmith"},
+    }};
+    constexpr std::array<SkillNode, 5> kLockpickingTree = {{
+        {"Novice Locksmith",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Locksmith",   Branch::OFFENSIVE, 1, "Novice Locksmith"},
+        {"Journeyman Locksmith",   Branch::OFFENSIVE, 2, "Apprentice Locksmith"},
+        {"Master Locksmith",       Branch::OFFENSIVE, 3, "Journeyman Locksmith"},
+        {"Grand Master Locksmith", Branch::OFFENSIVE, 4, "Master Locksmith"},
+    }};
+    constexpr std::array<SkillNode, 5> kSneakTree = {{
+        {"Novice Shadow",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Shadow",   Branch::OFFENSIVE, 1, "Novice Shadow"},
+        {"Journeyman Shadow",   Branch::OFFENSIVE, 2, "Apprentice Shadow"},
+        {"Master Shadow",       Branch::OFFENSIVE, 3, "Journeyman Shadow"},
+        {"Grand Master Shadow", Branch::OFFENSIVE, 4, "Master Shadow"},
+    }};
+    constexpr std::array<SkillNode, 5> kCartographerTree = {{
+        {"Novice Cartographer",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Cartographer",   Branch::OFFENSIVE, 1, "Novice Cartographer"},
+        {"Journeyman Cartographer",   Branch::OFFENSIVE, 2, "Apprentice Cartographer"},
+        {"Master Cartographer",       Branch::OFFENSIVE, 3, "Journeyman Cartographer"},
+        {"Grand Master Cartographer", Branch::OFFENSIVE, 4, "Master Cartographer"},
+    }};
+    constexpr std::array<SkillNode, 5> kAppraisalTree = {{
+        {"Novice Appraiser",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Appraiser",   Branch::OFFENSIVE, 1, "Novice Appraiser"},
+        {"Journeyman Appraiser",   Branch::OFFENSIVE, 2, "Apprentice Appraiser"},
+        {"Master Appraiser",       Branch::OFFENSIVE, 3, "Journeyman Appraiser"},
+        {"Grand Master Appraiser", Branch::OFFENSIVE, 4, "Master Appraiser"},
+    }};
+    constexpr std::array<SkillNode, 5> kAthleticismTree = {{
+        {"Novice Athlete",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Athlete",   Branch::OFFENSIVE, 1, "Novice Athlete"},
+        {"Journeyman Athlete",   Branch::OFFENSIVE, 2, "Apprentice Athlete"},
+        {"Master Athlete",       Branch::OFFENSIVE, 3, "Journeyman Athlete"},
+        {"Grand Master Athlete", Branch::OFFENSIVE, 4, "Master Athlete"},
+    }};
+    constexpr std::array<SkillNode, 5> kTransfigurationTree = {{
+        {"Novice Shaper",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Shaper",   Branch::OFFENSIVE, 1, "Novice Shaper"},
+        {"Journeyman Shaper",   Branch::OFFENSIVE, 2, "Apprentice Shaper"},
+        {"Master Shaper",       Branch::OFFENSIVE, 3, "Journeyman Shaper"},
+        {"Grand Master Shaper", Branch::OFFENSIVE, 4, "Master Shaper"},
+    }};
+    constexpr std::array<SkillNode, 5> kSupportTree = {{
+        {"Novice Warden",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Warden",   Branch::OFFENSIVE, 1, "Novice Warden"},
+        {"Journeyman Warden",   Branch::OFFENSIVE, 2, "Apprentice Warden"},
+        {"Master Warden",       Branch::OFFENSIVE, 3, "Journeyman Warden"},
+        {"Grand Master Warden", Branch::OFFENSIVE, 4, "Master Warden"},
+    }};
+    constexpr std::array<SkillNode, 5> kSummoningTree = {{
+        {"Novice Conjurer",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Conjurer",   Branch::OFFENSIVE, 1, "Novice Conjurer"},
+        {"Journeyman Conjurer",   Branch::OFFENSIVE, 2, "Apprentice Conjurer"},
+        {"Master Conjurer",       Branch::OFFENSIVE, 3, "Journeyman Conjurer"},
+        {"Grand Master Conjurer", Branch::OFFENSIVE, 4, "Master Conjurer"},
+    }};
+    constexpr std::array<SkillNode, 5> kEnchantingTree = {{
+        {"Novice Enchanter",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Enchanter",   Branch::OFFENSIVE, 1, "Novice Enchanter"},
+        {"Journeyman Enchanter",   Branch::OFFENSIVE, 2, "Apprentice Enchanter"},
+        {"Master Enchanter",       Branch::OFFENSIVE, 3, "Journeyman Enchanter"},
+        {"Grand Master Enchanter", Branch::OFFENSIVE, 4, "Master Enchanter"},
+    }};
+    constexpr std::array<SkillNode, 5> kAlterationTree = {{
+        {"Novice Alterist",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Alterist",   Branch::OFFENSIVE, 1, "Novice Alterist"},
+        {"Journeyman Alterist",   Branch::OFFENSIVE, 2, "Apprentice Alterist"},
+        {"Master Alterist",       Branch::OFFENSIVE, 3, "Journeyman Alterist"},
+        {"Grand Master Alterist", Branch::OFFENSIVE, 4, "Master Alterist"},
+    }};
+
+    // The level a prerequisite skill must reach before its dependent
+    // unlocks - the same "level 5" threshold used everywhere else in this
+    // system (branch/chain gating and, later, combination-element
+    // triggering).
+    constexpr int kPrerequisiteLevel = 5;
+
+    inline const SkillNode* findNode(const std::string& skillName) {
+        for (const auto& node : kFireTree) if (skillName == node.name) return &node;
+        for (const auto& node : kWaterTree) if (skillName == node.name) return &node;
+        for (const auto& node : kWindTree) if (skillName == node.name) return &node;
+        for (const auto& node : kEarthTree) if (skillName == node.name) return &node;
+        for (const auto& node : kOneHandedTree) if (skillName == node.name) return &node;
+        for (const auto& node : kTwoHandedTree) if (skillName == node.name) return &node;
+        for (const auto& node : kRangedTree) if (skillName == node.name) return &node;
+        for (const auto& node : kShieldTree) if (skillName == node.name) return &node;
+        for (const auto& node : kSmithingTree) if (skillName == node.name) return &node;
+        for (const auto& node : kLockpickingTree) if (skillName == node.name) return &node;
+        for (const auto& node : kSneakTree) if (skillName == node.name) return &node;
+        for (const auto& node : kCartographerTree) if (skillName == node.name) return &node;
+        for (const auto& node : kAppraisalTree) if (skillName == node.name) return &node;
+        for (const auto& node : kAthleticismTree) if (skillName == node.name) return &node;
+        for (const auto& node : kTransfigurationTree) if (skillName == node.name) return &node;
+        for (const auto& node : kSupportTree) if (skillName == node.name) return &node;
+        for (const auto& node : kSummoningTree) if (skillName == node.name) return &node;
+        for (const auto& node : kEnchantingTree) if (skillName == node.name) return &node;
+        for (const auto& node : kAlterationTree) if (skillName == node.name) return &node;
+        return nullptr;
+    }
+
+    inline const SkillNode* findPrerequisiteNode(const SkillNode& node) {
+        if (std::string(node.prerequisite).empty()) return nullptr;
+        return findNode(node.prerequisite);
+    }
+}
+
+#endif //RIFTS_SKILLTREEDATA_H

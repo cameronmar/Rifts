@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Large third-party asset packs - kept on disk only, not pushed to GitHub
+# (re-downloadable from their source rather than project-authored content).
+/3D Assets/
+/VFX Graph - Ultra Mega Pack - Vol.1 v1.3 (10 May 2025)/

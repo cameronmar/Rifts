@@ -1,91 +1,151 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/inventory_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#D0101010"
-    android:orientation="vertical"
-    android:padding="16dp"
+    android:background="@drawable/screen_backdrop_ornate"
     android:visibility="gone">
 
-    <!-- Gold and Header -->
-    <RelativeLayout
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp">
-        <TextView
-            android:id="@+id/text_gold"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Gold: 0"
-            android:textColor="#FFD700"
-            android:textStyle="bold" />
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_centerHorizontal="true"
-            android:text="INVENTORY"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
-        <Button
-            android:id="@+id/btn_save"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_alignParentRight="true"
-            android:text="SAVE" />
-    </RelativeLayout>
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:padding="16dp">
 
-    <!-- Category Tabs (Horizontal Scrollable) -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp">
+        <!-- Header -->
         <LinearLayout
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Bags" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Torso" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Legs" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Weapons" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Arms" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Jewelry" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Stones" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Head" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Shields" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Staves" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Potions" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Comp" />
-            <Button style="?android:attr/buttonStyleSmall" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Metals" />
+            android:background="@drawable/header_banner"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:padding="12dp">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:text="INVENTORY"
+                android:textColor="@color/rifts_gold"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/text_gold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Gold: 0"
+                android:textColor="@color/rifts_gold"
+                android:textSize="14sp"
+                android:textStyle="bold" />
         </LinearLayout>
-    </HorizontalScrollView>
 
-    <!-- Equipment Visualization -->
-    <GridLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:columnCount="3"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="16dp">
-        <View android:id="@+id/doll_shoulder_l" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
-        <View android:id="@+id/doll_head" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
-        <View android:id="@+id/doll_shoulder_r" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
-        <View android:id="@+id/doll_hand_l" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
-        <View android:id="@+id/doll_torso" android:layout_width="45dp" android:layout_height="65dp" android:background="#303030" android:layout_margin="2dp" />
-        <View android:id="@+id/doll_hand_r" android:layout_width="45dp" android:layout_height="45dp" android:background="#303030" android:layout_margin="2dp" />
-    </GridLayout>
+        <!-- Body: equipment (left) + backpack (right) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="12dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
 
-    <!-- Backpack Grid (Diablo-style) -->
-    <GridView
-        android:id="@+id/inventory_grid"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
-        android:numColumns="10"
-        android:verticalSpacing="2dp"
-        android:horizontalSpacing="2dp"
-        android:stretchMode="columnWidth"
-        android:background="#101010" />
+            <!-- Equipment column -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="@drawable/panel_card"
+                android:orientation="vertical"
+                android:padding="10dp">
 
-</LinearLayout>
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="EQUIPPED"
+                    android:textColor="@color/rifts_gold"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <ListView
+                    android:id="@+id/equipment_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_weight="1"
+                    android:divider="@color/rifts_border"
+                    android:dividerHeight="1dp" />
+            </LinearLayout>
+
+            <!-- Backpack column -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1.8"
+                android:orientation="vertical">
+
+                <!-- Category Tabs -->
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none">
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+                        <Button android:id="@+id/btn_cat_all" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:background="@drawable/tab_active" android:text="ALL" android:textColor="#1A1A1A" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_head" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="HEAD" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_torso" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="TORSO" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_arms" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="ARMS" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_legs" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="LEGS" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_jewelry" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="JEWELRY" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_spells" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="SPELLS" android:textColor="@color/rifts_text" android:textSize="11sp" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+
+                <GridView
+                    android:id="@+id/inventory_grid"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_marginTop="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/panel_card"
+                    android:numColumns="4"
+                    android:verticalSpacing="4dp"
+                    android:horizontalSpacing="4dp"
+                    android:padding="6dp"
+                    android:stretchMode="columnWidth" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Footer -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_close_inventory"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/btn_fantasy"
+                android:text="BACK"
+                android:textColor="@color/rifts_text" />
+
+            <Button
+                android:id="@+id/btn_save"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/btn_fantasy"
+                android:text="SAVE"
+                android:textColor="@color/rifts_text" />
+        </LinearLayout>
+
+    </LinearLayout>
+
+</FrameLayout>

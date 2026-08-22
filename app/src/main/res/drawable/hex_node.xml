@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hexagonal holographic panel for Fortress HQ nodes (see space-fortress-hub
+     concept art) - a plain <shape> can't draw a hexagon, so this is a vector
+     path instead. Regular hexagon inscribed in a 108x108dp viewport. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,6 L95.57,30 L95.57,78 L54,102 L12.43,78 L12.43,30 Z"
+        android:fillColor="#B0081428"
+        android:strokeColor="#4DD8FF"
+        android:strokeWidth="2.5" />
+</vector>

@@ -5,16 +5,18 @@
 
 std::shared_ptr<TextureAsset>
 TextureAsset::loadAsset(AAssetManager *assetManager, const std::string &assetPath) {
-    // Get the image from asset manager
-    auto pAndroidRobotPng = AAssetManager_open(
-            assetManager,
-            assetPath.c_str(),
-            AASSET_MODE_BUFFER);
+    auto pAsset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
+    if (!pAsset) {
+        aout << "ERROR: Failed to open asset: " << assetPath << std::endl;
+        return createSolidColor(255, 0, 255); // Magenta fallback
+    }
 
-    // Make a decoder to turn it into a texture
     AImageDecoder *pAndroidDecoder = nullptr;
-    auto result = AImageDecoder_createFromAAsset(pAndroidRobotPng, &pAndroidDecoder);
-    assert(result == ANDROID_IMAGE_DECODER_SUCCESS);
+    auto result = AImageDecoder_createFromAAsset(pAsset, &pAndroidDecoder);
+    if (result != ANDROID_IMAGE_DECODER_SUCCESS) {
+        AAsset_close(pAsset);
+        return createSolidColor(255, 0, 255);
+    }
 
     // make sure we get 8 bits per channel out. RGBA order.
     AImageDecoder_setAndroidBitmapFormat(pAndroidDecoder, ANDROID_BITMAP_FORMAT_RGBA_8888);
@@ -67,7 +69,7 @@ TextureAsset::loadAsset(AAssetManager *assetManager, const std::string &assetPat
 
     // cleanup helpers
     AImageDecoder_delete(pAndroidDecoder);
-    AAsset_close(pAndroidRobotPng);
+    AAsset_close(pAsset);
 
     // Create a shared pointer so it can be cleaned up easily/automatically
     return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
@@ -96,6 +98,63 @@ TextureAsset::createSolidColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
+    return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
+}
+
+std::shared_ptr<TextureAsset>
+TextureAsset::createFromEncodedBytes(const unsigned char* data, size_t length) {
+    AImageDecoder *pDecoder = nullptr;
+    auto result = AImageDecoder_createFromBuffer(data, length, &pDecoder);
+    if (result != ANDROID_IMAGE_DECODER_SUCCESS) {
+        aout << "ERROR: Failed to decode in-memory image (code " << result << ")" << std::endl;
+        return createSolidColor(255, 0, 255); // Magenta fallback
+    }
+
+    AImageDecoder_setAndroidBitmapFormat(pDecoder, ANDROID_BITMAP_FORMAT_RGBA_8888);
+
+    const AImageDecoderHeaderInfo *pHeader = AImageDecoder_getHeaderInfo(pDecoder);
+    auto width = AImageDecoderHeaderInfo_getWidth(pHeader);
+    auto height = AImageDecoderHeaderInfo_getHeight(pHeader);
+    auto stride = AImageDecoder_getMinimumStride(pDecoder);
+
+    std::vector<uint8_t> imageData(height * stride);
+    auto decodeResult = AImageDecoder_decodeImage(pDecoder, imageData.data(), stride, imageData.size());
+    AImageDecoder_delete(pDecoder);
+    if (decodeResult != ANDROID_IMAGE_DECODER_SUCCESS) {
+        aout << "ERROR: Failed to decode pixels for in-memory image (code " << decodeResult << ")" << std::endl;
+        return createSolidColor(255, 0, 255);
+    }
+
+    GLuint textureId;
+    glGenTextures(1, &textureId);
+    glBindTexture(GL_TEXTURE_2D, textureId);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, imageData.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
+}
+
+std::shared_ptr<TextureAsset>
+TextureAsset::createFromPixels(const std::vector<uint8_t>& pixels, int width, int height, bool repeat) {
+    GLuint textureId;
+    glGenTextures(1, &textureId);
+    glBindTexture(GL_TEXTURE_2D, textureId);
+
+    GLint wrap = repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+    // Nearest filtering keeps pixel-art sprites crisp instead of blurring at edges/mip levels.
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
     return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
 }

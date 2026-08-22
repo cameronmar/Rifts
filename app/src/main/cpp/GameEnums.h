@@ -38,8 +38,24 @@ enum class MetalType {
 };
 
 enum class Order { SENTINEL, WARDEN, TEMPLAR, NONE };
-enum class ClassType { ADEPT, WARRIOR, TANK, HYBRID, NONE };
+
+// Derived from skill-point investment (see Character::calculateClass), not
+// chosen directly - ADEPT/WARRIOR/TANK are the three "pure" archetypes and
+// CRUSADER/PALADIN/ASSASSIN are their hybrids. ADVENTURER is the default
+// before enough skill points are invested to read an archetype at all.
+enum class ClassType { ADEPT, WARRIOR, TANK, CRUSADER, PALADIN, ASSASSIN, ADVENTURER };
 
 enum class Gender { MALE, FEMALE, NONE };
+
+// Which physical skill a weapon's attacks feed usage-XP into (see
+// Renderer::handleAttack / Character::addCombatSkillExperience). NONE means
+// unarmed/no weapon tag - falls back to Athleticism.
+enum class WeaponType { NONE, ONE_HANDED, TWO_HANDED, RANGED };
+
+// Primary character attributes, spent from a separate point pool than skills
+// (see Character::kAttributePointsPerLevel) - these feed recalculateStats()
+// directly, distinct from the Skill tree (Fire, Shield, etc.) which levels
+// individual abilities.
+enum class Attribute { ATTACK, DEFENSE, CONSTITUTION, DEXTERITY, INTELLIGENCE, LUCK };
 
 #endif //RIFTS_GAMEENUMS_H

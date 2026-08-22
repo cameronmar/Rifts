@@ -347,6 +347,22 @@ Java_com_example_rifts_MainActivity_getSkillsInfo(JNIEnv *env, jobject thiz) {
     return nullptr;
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getTreeInfo(JNIEnv *env, jobject thiz, jstring tree_id) {
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeTreeId = env->GetStringUTFChars(tree_id, 0);
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getTreeInfo(nativeTreeId);
+        env->ReleaseStringUTFChars(tree_id, nativeTreeId);
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_investSkillPoint(JNIEnv *env, jobject thiz, jstring skill_name) {
     if (g_pApp && g_pApp->userData) {
@@ -355,6 +371,126 @@ Java_com_example_rifts_MainActivity_investSkillPoint(JNIEnv *env, jobject thiz, 
         pRenderer->investSkillPoint(nativeName);
         env->ReleaseStringUTFChars(skill_name, nativeName);
     }
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getAttributePoints(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->getAttributePoints();
+    }
+    return 0;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getAttributesInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getAttributesInfo();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_investAttributePoint(JNIEnv *env, jobject thiz, jstring attr_name) {
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeName = env->GetStringUTFChars(attr_name, 0);
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        pRenderer->investAttributePoint(nativeName);
+        env->ReleaseStringUTFChars(attr_name, nativeName);
+    }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getEquipmentSlotsInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getEquipmentSlotsInfo();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getClassSummaryText(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getClassSummaryText().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getForgeMaterialsInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getForgeMaterialsInfo();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getForgeStonesInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        std::vector<std::string> lines = pRenderer->getForgeStonesInfo();
+        jobjectArray ret = (jobjectArray)env->NewObjectArray(lines.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (int i = 0; i < lines.size(); i++) {
+            env->SetObjectArrayElement(ret, i, env->NewStringUTF(lines[i].c_str()));
+        }
+        return ret;
+    }
+    return nullptr;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getForgeWeaponInfo(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->getForgeWeaponInfo().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_craftWeapon(JNIEnv *env, jobject thiz, jint metalIndex, jint stoneRankIndex, jint weaponTypeIndex) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->craftWeapon(metalIndex, stoneRankIndex, weaponTypeIndex);
+    }
+    return false;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_upgradeEquippedWeapon(JNIEnv *env, jobject thiz, jint stoneRankIndex) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->upgradeEquippedWeapon(stoneRankIndex);
+    }
+    return false;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_equipInventoryItem(JNIEnv *env, jobject thiz, jint index) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->equipInventoryItem(index);
+    }
+    return false;
 }
 
 void handle_cmd(android_app *pApp, int32_t cmd) {

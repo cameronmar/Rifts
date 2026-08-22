@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <memory>
+#include <sstream>
 #include "MagicSystem.h"
 
 enum class Slot {
@@ -29,12 +31,14 @@ struct ItemStats {
     float recoveryMultiplier = 1.0f;
     float uniqueness = 0.1f;
     float lookScore = 0.1f;
+    float durability = 100.0f;
+    float maxDurability = 100.0f;
 };
 
 class Item {
 public:
     Item(std::string name, Slot slot, EquipmentRank rank = EquipmentRank::STANDARD)
-        : name_(std::move(name)), slot_(slot), rank_(rank) {
+        : name_(std::move(name)), slot_(slot), rank_(rank), weaponType_(WeaponType::NONE) {
         updateSockets();
     }
 
@@ -55,6 +59,9 @@ public:
     EquipmentRank getRank() const { return rank_; }
     ItemStats& getStats() { return stats_; }
 
+    WeaponType getWeaponType() const { return weaponType_; }
+    void setWeaponType(WeaponType t) { weaponType_ = t; }
+
     std::vector<std::string>& getSockets() { return sockets_; }
     std::vector<std::string>& getMagicAttributes() { return magicAttributes_; }
 
@@ -66,10 +73,79 @@ public:
         return false;
     }
 
+    // Flat single-item text form used by Character::saveData()/loadData() to
+    // persist equipment_/inventory_ across app restarts (see equipItem/
+    // getInventoryItemNames callers). Field separator is '#' and list-of-item
+    // separator is ',' - both distinct from the '|' Character::saveData()
+    // itself splits on, so an item list can be embedded directly as one of
+    // its pipe-delimited fields without collision.
+    std::string serialize() const {
+        std::stringstream ss;
+        ss << name_ << "#" << (int)slot_ << "#" << (int)rank_ << "#" << (int)weaponType_ << "#"
+           << stats_.attack << "," << stats_.defense << "," << stats_.intelligence << ","
+           << stats_.constitution << "," << stats_.dexterity << "," << stats_.luck << ","
+           << stats_.rawDamage << "," << stats_.weight << "," << stats_.blockChanceBonus << ","
+           << stats_.resistBonus << "," << stats_.pierce << "," << stats_.hitChanceBonus << ","
+           << stats_.recoveryMultiplier << "," << stats_.uniqueness << "," << stats_.lookScore << ","
+           << stats_.durability << "," << stats_.maxDurability << "#";
+        for (size_t i = 0; i < sockets_.size(); ++i) {
+            if (i > 0) ss << ",";
+            ss << sockets_[i];
+        }
+        ss << "#";
+        for (size_t i = 0; i < magicAttributes_.size(); ++i) {
+            if (i > 0) ss << ",";
+            ss << magicAttributes_[i];
+        }
+        return ss.str();
+    }
+
+    static std::shared_ptr<Item> deserialize(const std::string& data) {
+        std::stringstream ss(data);
+        std::string field;
+        std::vector<std::string> fields;
+        while (std::getline(ss, field, '#')) fields.push_back(field);
+        if (fields.size() < 4) return nullptr;
+
+        auto item = std::make_shared<Item>(fields[0], (Slot)std::stoi(fields[1]), (EquipmentRank)std::stoi(fields[2]));
+        item->weaponType_ = (WeaponType)std::stoi(fields[3]);
+
+        if (fields.size() > 4) {
+            std::stringstream statsStream(fields[4]);
+            std::string val;
+            float* targets[] = {
+                &item->stats_.attack, &item->stats_.defense, &item->stats_.intelligence,
+                &item->stats_.constitution, &item->stats_.dexterity, &item->stats_.luck,
+                &item->stats_.rawDamage, &item->stats_.weight, &item->stats_.blockChanceBonus,
+                &item->stats_.resistBonus, &item->stats_.pierce, &item->stats_.hitChanceBonus,
+                &item->stats_.recoveryMultiplier, &item->stats_.uniqueness, &item->stats_.lookScore,
+                &item->stats_.durability, &item->stats_.maxDurability
+            };
+            int i = 0;
+            while (std::getline(statsStream, val, ',') && i < 17) *targets[i++] = std::stof(val);
+        }
+
+        if (fields.size() > 5 && !fields[5].empty()) {
+            std::stringstream socketStream(fields[5]);
+            std::string val;
+            item->sockets_.clear();
+            while (std::getline(socketStream, val, ',')) item->sockets_.push_back(val);
+        }
+
+        if (fields.size() > 6 && !fields[6].empty()) {
+            std::stringstream attrStream(fields[6]);
+            std::string val;
+            while (std::getline(attrStream, val, ',')) item->magicAttributes_.push_back(val);
+        }
+
+        return item;
+    }
+
 private:
     std::string name_;
     Slot slot_;
     EquipmentRank rank_;
+    WeaponType weaponType_;
     ItemStats stats_;
     int maxSockets_;
     std::vector<std::string> sockets_;

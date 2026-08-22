@@ -10,6 +10,7 @@
 #include <cmath>
 #include "GameEnums.h"
 #include "Skill.h"
+#include "SkillTreeData.h"
 #include "MagicSystem.h"
 #include "Item.h"
 #include "SpellSystem.h"
@@ -93,7 +94,7 @@ public:
 
     // --- Map ---
     MapSystem& getMap() { return map_; }
-    bool hasCartographerSkill() const { return getSkillLevel("Cartographer") > 0; }
+    bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
     // --- Guild ---
     void setGuild(std::shared_ptr<Guild> guild, GuildTitle title) { guild_ = guild; guildTitle_ = title; recalculateStats(); }
@@ -102,6 +103,230 @@ public:
 
     void investPoint(const std::string& name);
     void checkLightUnlock();
+
+    // Usage-driven skill XP - distinct from the manual Skill Points spent via
+    // investPoint() above. Everyone starts every skill at Level 1; actually
+    // using a skill (casting it, landing a hit, killing with it, blocking
+    // with it, smithing with it - see the call sites in Renderer.cpp/
+    // CombatSystem.h) feeds this instead. Each time the resulting level-up(s)
+    // land, the character gets +3 Attribute Points per level gained, on top
+    // of the flat per-character-level Attribute Point grant.
+    static constexpr int kAttributePointsPerSkillLevel = 3;
+    void addSkillExperience(const std::string& name, float amount) {
+        // Every combat/usage XP call site still passes the old flat skill
+        // name it always has ("Fire", "One-Handed", "Athleticism", ...) -
+        // those no longer have a literal same-named Skill (see
+        // initSkillTrees()), so route them into whichever node of the
+        // matching tiered tree the player is actually working toward next.
+        // Direct calls using a real node name (e.g. from the Fire tree UI's
+        // own invest button) fall through to the plain lookup below as
+        // before.
+        if (routeMigratedSkillExperience(name, amount)) return;
+
+        if (!skills_.count(name)) return;
+        auto& skill = skills_[name];
+        int levelBefore = skill->getLevel();
+        skill->addExperience(amount);
+        int levelsGained = skill->getLevel() - levelBefore;
+        if (levelsGained > 0) attributePoints_ += kAttributePointsPerSkillLevel * levelsGained;
+    }
+
+    // Feeds `amount` XP to the first not-yet-mastered node in `branch` of
+    // `tree` - the node the player is actually working toward next - rather
+    // than a single flat per-skill bucket. For weapon/utility singular
+    // chains (which have no real branch split) every node shares the same
+    // dummy Branch tag, so passing that tag here still walks the whole
+    // chain correctly.
+    template<size_t N>
+    void addTreeExperience(const std::array<SkillTreeData::SkillNode, N>& tree, SkillTreeData::Branch branch, float amount) {
+        for (const auto& node : tree) {
+            if (node.branch != branch) continue;
+            if (skills_.count(node.name) && !skills_.at(node.name)->isMastered()) {
+                addSkillExperience(node.name, amount);
+                return;
+            }
+        }
+    }
+
+    // Sum of levels across every node in a singular 5-node chain, divided
+    // back down to the old ~0-10 scale (5 nodes x max 100 = 500... but only
+    // 300 is reachable since prerequisites gate progress - see
+    // SkillTreeData::kPrerequisiteLevel) so existing game-math formulas
+    // tuned for the old flat skills' 0-10 range (Shield block chance,
+    // Appraisal, Cartographer) don't need their constants retuned.
+    template<size_t N>
+    int getTreeEffectiveLevel(const std::array<SkillTreeData::SkillNode, N>& tree) const {
+        int sum = 0;
+        for (const auto& node : tree) {
+            if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
+        }
+        return sum / 30;
+    }
+
+    // True once at least one of the 3 branches in an element tree is fully
+    // maxed out (all 5 of its nodes at their tier cap) - used by
+    // checkLightUnlock() ("light appears once you master one of the skill
+    // trees on each element").
+    template<size_t N>
+    bool hasAnyBranchFullyMastered(const std::array<SkillTreeData::SkillNode, N>& tree) const {
+        for (int b = 0; b < 3; ++b) {
+            auto branch = static_cast<SkillTreeData::Branch>(b);
+            bool allMastered = true;
+            for (const auto& node : tree) {
+                if (node.branch != branch) continue;
+                if (!skills_.count(node.name) || !skills_.at(node.name)->isMastered()) { allMastered = false; break; }
+            }
+            if (allMastered) return true;
+        }
+        return false;
+    }
+
+    // True only if every node at `tier` across all 3 branches of an element
+    // tree is mastered - the "master all skills at that level" gate on
+    // element tier titles (see checkTierTitles()), distinct from
+    // hasAnyBranchFullyMastered() above which only needs *one* branch (for
+    // Light's unlock condition).
+    template<size_t N>
+    bool allBranchesMasteredAtTier(const std::array<SkillTreeData::SkillNode, N>& tree, int tier) const {
+        for (const auto& node : tree) {
+            if (node.tier != tier) continue;
+            if (!skills_.count(node.name) || !skills_.at(node.name)->isMastered()) return false;
+        }
+        return true;
+    }
+
+    // Grants a tier title's respect/fear exactly once (achievedTierTitles_
+    // tracks which title keys have already paid out this session - not
+    // saved/loaded, same as personality_ itself isn't persisted yet, so a
+    // reload just re-earns already-mastered titles on the next investPoint()
+    // rather than losing them).
+    void grantTierTitle(const std::string& key, const std::string& titleName, int tier) {
+        if (achievedTierTitles_.count(key)) return;
+        achievedTierTitles_.insert(key);
+        personality_.respect += SkillTreeData::kTierRespect[tier];
+        personality_.fear += SkillTreeData::kTierFear[tier];
+        aout << "!!! TITLE EARNED: " << titleName << " (+" << SkillTreeData::kTierRespect[tier]
+             << " respect, +" << SkillTreeData::kTierFear[tier] << " fear) !!!" << std::endl;
+    }
+
+    // Elements: the title covers all 3 branches at once, so the key is
+    // "{element}:{tier}" and the title text is "{tier name} {mage word}"
+    // (e.g. "Novice Pyromancer").
+    template<size_t N>
+    void checkElementTierTitles(const std::array<SkillTreeData::SkillNode, N>& tree, const std::string& elementName, const std::string& titleWord) {
+        for (int tier = 0; tier < 5; ++tier) {
+            if (allBranchesMasteredAtTier(tree, tier)) {
+                grantTierTitle(elementName + ":" + std::to_string(tier),
+                                std::string(SkillTreeData::kElementTierNames[tier]) + " " + titleWord, tier);
+            }
+        }
+    }
+
+    // Weapons/utility: mastery is per-skill (no cross-skill requirement -
+    // "master blacksmith" only needs Smithing maxed), and the node's own
+    // name already reads as a title (e.g. "Master Swordsman"), so it's used
+    // directly as both the dedup key and the title text.
+    template<size_t N>
+    void checkSingularChainTitles(const std::array<SkillTreeData::SkillNode, N>& tree) {
+        for (const auto& node : tree) {
+            if (skills_.count(node.name) && skills_.at(node.name)->isMastered()) {
+                grantTierTitle(node.name, node.name, node.tier);
+            }
+        }
+    }
+
+    // Scans every tree for a newly-mastered tier and grants its title once -
+    // called after every successful investPoint(), the only way a skill's
+    // level (and so tier mastery) can change.
+    void checkTierTitles() {
+        using namespace SkillTreeData;
+        checkElementTierTitles(kFireTree, "Fire", kFireTitleWord);
+        checkElementTierTitles(kWaterTree, "Water", kWaterTitleWord);
+        checkElementTierTitles(kWindTree, "Wind", kWindTitleWord);
+        checkElementTierTitles(kEarthTree, "Earth", kEarthTitleWord);
+        checkSingularChainTitles(kOneHandedTree);
+        checkSingularChainTitles(kTwoHandedTree);
+        checkSingularChainTitles(kRangedTree);
+        checkSingularChainTitles(kShieldTree);
+        checkSingularChainTitles(kSmithingTree);
+        checkSingularChainTitles(kLockpickingTree);
+        checkSingularChainTitles(kSneakTree);
+        checkSingularChainTitles(kCartographerTree);
+        checkSingularChainTitles(kAppraisalTree);
+        checkSingularChainTitles(kAthleticismTree);
+        checkSingularChainTitles(kTransfigurationTree);
+        checkSingularChainTitles(kSupportTree);
+        checkSingularChainTitles(kSummoningTree);
+        checkSingularChainTitles(kEnchantingTree);
+        checkSingularChainTitles(kAlterationTree);
+    }
+
+    // Old flat skill name -> which tiered tree/branch it now routes usage
+    // XP into. "Fire"/"Water"/"Wind"/"Earth" route to that element's
+    // Offensive branch (spell casts - see Renderer::handleSpell()); wards
+    // route to the Defensive branch directly from setWard() instead, since
+    // that call site already knows the spell's Element. Everything else
+    // here is a singular weapon/utility chain.
+    bool routeMigratedSkillExperience(const std::string& name, float amount) {
+        using namespace SkillTreeData;
+        if (name == "Fire")  { addTreeExperience(kFireTree,  Branch::OFFENSIVE, amount); return true; }
+        if (name == "Water") { addTreeExperience(kWaterTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Wind")  { addTreeExperience(kWindTree,  Branch::OFFENSIVE, amount); return true; }
+        if (name == "Earth") { addTreeExperience(kEarthTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "One-Handed")     { addTreeExperience(kOneHandedTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Two-Handed")     { addTreeExperience(kTwoHandedTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Ranged")         { addTreeExperience(kRangedTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Shield")         { addTreeExperience(kShieldTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Smithing")       { addTreeExperience(kSmithingTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Lock picking")   { addTreeExperience(kLockpickingTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Sneak")          { addTreeExperience(kSneakTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Cartographer")   { addTreeExperience(kCartographerTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Appraisal")      { addTreeExperience(kAppraisalTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Athleticism")    { addTreeExperience(kAthleticismTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Transfiguration"){ addTreeExperience(kTransfigurationTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Support")        { addTreeExperience(kSupportTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Summoning")      { addTreeExperience(kSummoningTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Enchanting")     { addTreeExperience(kEnchantingTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Alteration")     { addTreeExperience(kAlterationTree, Branch::OFFENSIVE, amount); return true; }
+        return false;
+    }
+
+    // Melee/ranged weapon-skill XP: a heavy/strong attack multiplies the
+    // weapon skill's own XP by 1.5x AND separately grants Athleticism the
+    // same base amount, on top of whatever weapon skill it was for. Regular
+    // attacks just award the base amount to the weapon skill, same as
+    // addSkillExperience() alone.
+    void addCombatSkillExperience(const std::string& skillName, float baseAmount, bool isHeavy) {
+        addSkillExperience(skillName, isHeavy ? baseAmount * 1.5f : baseAmount);
+        if (isHeavy) addSkillExperience("Athleticism", baseAmount);
+    }
+
+    // --- Primary Attributes (Attack/Defense/Constitution/Dexterity/Intelligence/Luck) ---
+    // Separate point pool from skills - see kAttributePointsPerLevel.
+    static constexpr int kAttributePointsPerLevel = 5;
+    int getAttributePoints() const { return attributePoints_; }
+    int getAttributeValue(Attribute a) const {
+        auto it = attributes_.find(a);
+        return it != attributes_.end() ? it->second : 0;
+    }
+    bool investAttributePoint(Attribute a) {
+        if (attributePoints_ <= 0) return false;
+        attributePoints_--;
+        attributes_[a]++;
+        recalculateStats();
+        return true;
+    }
+    static std::string getAttributeName(Attribute a) {
+        switch (a) {
+            case Attribute::ATTACK: return "Attack";
+            case Attribute::DEFENSE: return "Defense";
+            case Attribute::CONSTITUTION: return "Constitution";
+            case Attribute::DEXTERITY: return "Dexterity";
+            case Attribute::INTELLIGENCE: return "Intelligence";
+            case Attribute::LUCK: return "Luck";
+            default: return "";
+        }
+    }
 
     bool canCastSpell(const Spell& spell) {
         if (spell.tier == SpellTier::ULTIMATE && ultimateCastThisBattle_) return false;
@@ -115,16 +340,48 @@ public:
         s.name = MagicSystem::getElementName(e) + " " + getTierName(t);
         spells_[e].push_back(s);
     }
+    // Ward is a non-elemental defensive spell (see Renderer::handleSpell) -
+    // it competes for one of the 4 equip slots just like any attack spell,
+    // it just isn't tied to Fire/Water/Wind/Earth, so it's stored under the
+    // Element::NONE bucket rather than an element's own list.
+    void addWardSpell(int level = 1) {
+        Spell s; s.element = Element::NONE; s.tier = SpellTier::WARD; s.level = level; s.isWard = true;
+        s.name = "Ward";
+        spells_[Element::NONE].push_back(s);
+    }
     std::string getTierName(SpellTier t) {
         switch(t) {
             case SpellTier::BULLET: return "Bullet"; case SpellTier::BOLT: return "Bolt";
             case SpellTier::SPIKES: return "Spikes"; case SpellTier::SPEARS: return "Spears";
             case SpellTier::WAVE: return "Wave"; case SpellTier::NOVA: return "Nova";
-            case SpellTier::ULTIMATE: return "Ultimate"; default: return "Spell";
+            case SpellTier::ULTIMATE: return "Ultimate"; case SpellTier::WARD: return "Ward";
+            default: return "Spell";
         }
     }
 
-    void setWard(Element e, bool active) { currentWard_ = e; isWardActive_ = active; }
+    // inCombat is passed in rather than read from GameState since Character
+    // doesn't know about Renderer's game-state enum - callers pass
+    // state_ == GameState::COMBAT. XP only fires on the false->true
+    // activation edge, not every frame the ward happens to already be up.
+    void setWard(Element e, bool active, bool inCombat = false) {
+        // "Defensive Magic" as a flat skill is gone - Offensive/Defensive
+        // Magic were absorbed into each element's own Offensive/Defensive
+        // branches (see SkillTreeData.h), so a ward's XP goes straight to
+        // the matching element's Defensive branch instead. Passive has no
+        // equivalent call site (passives aren't "activated" the way a cast
+        // or a ward is, so there's nothing to hook this to - by design, see
+        // Character::investPoint()/the 3 skill points per player level).
+        if (active && !isWardActive_) {
+            float amount = inCombat ? 8.0f : 1.0f;
+            using namespace SkillTreeData;
+            if (e == Element::FIRE)       addTreeExperience(kFireTree,  Branch::DEFENSIVE, amount);
+            else if (e == Element::WATER) addTreeExperience(kWaterTree, Branch::DEFENSIVE, amount);
+            else if (e == Element::WIND)  addTreeExperience(kWindTree,  Branch::DEFENSIVE, amount);
+            else if (e == Element::EARTH) addTreeExperience(kEarthTree, Branch::DEFENSIVE, amount);
+        }
+        currentWard_ = e;
+        isWardActive_ = active;
+    }
     bool isWardActive() const { return isWardActive_; }
     Element getCurrentWard() const { return currentWard_; }
 
@@ -152,17 +409,58 @@ public:
     float getTotalPierce() const;
 
     bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
+    std::shared_ptr<Item> getEquippedItem(Slot slot) const {
+        auto it = equipment_.find(slot);
+        return it != equipment_.end() ? it->second : nullptr;
+    }
+
+    // Crafted/upgraded gear lands here rather than being auto-equipped - the
+    // player equips it explicitly via equipItemFromInventory() (inventory
+    // screen), same as any looted item.
+    void addItemToInventory(std::shared_ptr<Item> item) {
+        if (item) inventory_.push_back(item);
+    }
+
+    // Equips inventory_[index] and swaps whatever was previously in that
+    // slot back into inventory_ (rather than discarding it).
+    bool equipItemFromInventory(int index) {
+        if (index < 0 || index >= (int)inventory_.size()) return false;
+        auto item = inventory_[index];
+        auto previous = getEquippedItem(item->getSlot());
+        equipItem(item);
+        inventory_.erase(inventory_.begin() + index);
+        if (previous) inventory_.push_back(previous);
+        return true;
+    }
+
+    int getMetalCount(MetalType type) const {
+        auto it = metals_.find(type);
+        return it != metals_.end() ? it->second : 0;
+    }
+    int getManaStoneCount(ManaStoneRank rank) const {
+        auto it = manaStones_.find(rank);
+        return it != manaStones_.end() ? it->second : 0;
+    }
 
     // Diablo/Mass-Effect style curve: each level costs more XP than the last,
     // and levelling grants a small, steady trickle of skill points to spend.
-    static constexpr int kSkillPointsPerLevel = 2;
-    static float getXPRequiredForLevel(int level) { return 100.0f * std::pow((float)level, 1.5f); }
+    static constexpr int kSkillPointsPerLevel = 3;
+    static float getXPRequiredForLevel(int level) {
+        // Accelerated Kill-based curve for Stage 1 Test
+        if (level == 1) return 20.0f;  // 1 kill (Foot soldier = 20 XP)
+        if (level == 2) return 40.0f;  // 2 kills
+        if (level == 3) return 60.0f;  // 3 kills
+        if (level == 4) return 100.0f; // 5 kills
+        if (level == 5) return 140.0f; // 7 kills
+        return 100.0f * std::pow((float)level, 1.5f);
+    }
     void addOverallExperience(float amount) {
         experience_ += amount;
         while (experience_ >= getXPRequiredForLevel(level_)) {
             experience_ -= getXPRequiredForLevel(level_);
             level_++;
             skillPoints_ += kSkillPointsPerLevel;
+            attributePoints_ += kAttributePointsPerLevel;
         }
     }
     float getExperience() const { return experience_; }
@@ -171,15 +469,30 @@ public:
     const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
 
     void takeDamage(float amount);
-    void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; }
+    void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; currentStamina_ = maxStamina_; }
     void update(float deltaTime);
+
+    // --- Stamina (dodge/roll gate) ---
+    bool consumeStamina(float amount) {
+        if (currentStamina_ < amount) return false;
+        float before = currentStamina_;
+        currentStamina_ -= amount;
+        // Edge-triggered on crossing each threshold going down, so draining
+        // stamina across several consumeStamina() calls only fires once per
+        // crossing rather than once per call once it's already below it.
+        float half = maxStamina_ * 0.5f;
+        if (before > half && currentStamina_ <= half) addSkillExperience("Athleticism", 1.0f);
+        if (before > 0.0f && currentStamina_ <= 0.0f) addSkillExperience("Athleticism", 5.0f);
+        return true;
+    }
+    bool isDead() const { return currentHealth_ <= 0.0f; }
 
     StatusEffectManager& getEffects() { return effects_; }
     int getLevel() const { return level_; }
     float getMaxHealth() const { return maxHealth_; }
     int getHealthPercent() const { return (int)((currentHealth_ / maxHealth_) * 100.0f); }
     int getManaPercent() const { return (int)((currentMana_ / maxMana_) * 100.0f); }
-    int getStaminaPercent() const { return 100; }
+    int getStaminaPercent() const { return (int)((currentStamina_ / maxStamina_) * 100.0f); }
     std::string getOrderName() const {
         switch (order_) {
             case Order::SENTINEL: return "Sentinel";
@@ -188,15 +501,10 @@ public:
             default: return "None";
         }
     }
-    std::string getClassName() const {
-        // Derived from Order until a dedicated class-selection flow exists.
-        switch (order_) {
-            case Order::SENTINEL: return "Adept";
-            case Order::WARDEN: return "Hybrid";
-            case Order::TEMPLAR: return "Tank";
-            default: return "Adventurer";
-        }
-    }
+    // Class is derived from how skill points are actually spent, not chosen
+    // directly - see the .cpp for the archetype math.
+    ClassType calculateClass() const;
+    std::string getClassName() const;
     int getGold() const { return gold_; }
     bool spendGold(int amount) {
         if (amount < 0 || gold_ < amount) return false;
@@ -204,10 +512,10 @@ public:
         return true;
     }
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
-    int getLuckLevel() const { return getSkillLevel("Luck"); }
-    int getAppraisalLevel() const { return getSkillLevel("Appraisal"); }
+    int getLuckLevel() const { return getAttributeValue(Attribute::LUCK); }
+    int getAppraisalLevel() const { return getTreeEffectiveLevel(SkillTreeData::kAppraisalTree); }
     int getSkillLevel(const std::string& name) const {
-        if (skills_.count(name)) return skills_.at(name)->getPoints();
+        if (skills_.count(name)) return skills_.at(name)->getLevel();
         return 0;
     }
 
@@ -221,9 +529,36 @@ public:
            << "|" << skillPoints_ << "|";
         bool first = true;
         for (const auto& [name, skill] : skills_) {
-            if (skill->getPoints() <= 0) continue;
+            if (skill->getLevel() <= 1) continue;
             if (!first) ss << ",";
-            ss << name << ":" << skill->getPoints();
+            ss << name << ":" << skill->getLevel();
+            first = false;
+        }
+        ss << "|" << attributePoints_ << "|";
+        first = true;
+        for (const auto& [attr, points] : attributes_) {
+            if (points <= 0) continue;
+            if (!first) ss << ",";
+            ss << (int)attr << ":" << points;
+            first = false;
+        }
+
+        // Equipped/inventory gear - each Item::serialize() already uses '#'
+        // and ',' internally, so ';' joins multiple items without collision.
+        ss << "|";
+        first = true;
+        for (const auto& [slot, equippedItem] : equipment_) {
+            if (!equippedItem) continue;
+            if (!first) ss << ";";
+            ss << equippedItem->serialize();
+            first = false;
+        }
+        ss << "|";
+        first = true;
+        for (const auto& invItem : inventory_) {
+            if (!invItem) continue;
+            if (!first) ss << ";";
+            ss << invItem->serialize();
             first = false;
         }
         return ss.str();
@@ -251,10 +586,45 @@ public:
                 auto colonPos = pair.find(':');
                 if (colonPos == std::string::npos) continue;
                 std::string skillName = pair.substr(0, colonPos);
-                int points = std::stoi(pair.substr(colonPos + 1));
+                int level = std::stoi(pair.substr(colonPos + 1));
                 if (skills_.count(skillName)) {
-                    for (int i = 0; i < points; ++i) skills_[skillName]->spendPoint();
+                    skills_[skillName]->setLevel(level);
                 }
+            }
+        }
+        // Older saves (pre-attribute-system) won't have these fields either;
+        // attributePoints_/attributes_ stay at fresh-character defaults.
+        if (std::getline(ss, item, '|')) attributePoints_ = std::stoi(item);
+        if (std::getline(ss, item, '|')) {
+            std::stringstream attrStream(item);
+            std::string pair;
+            while (std::getline(attrStream, pair, ',')) {
+                auto colonPos = pair.find(':');
+                if (colonPos == std::string::npos) continue;
+                int attrInt = std::stoi(pair.substr(0, colonPos));
+                int points = std::stoi(pair.substr(colonPos + 1));
+                attributes_[(Attribute)attrInt] = points;
+            }
+        }
+
+        // Older saves (pre-gear-persistence) won't have these fields either;
+        // equipment_/inventory_ stay empty (fresh-character defaults).
+        equipment_.clear();
+        if (std::getline(ss, item, '|') && !item.empty()) {
+            std::stringstream equipStream(item);
+            std::string itemData;
+            while (std::getline(equipStream, itemData, ';')) {
+                auto loadedItem = Item::deserialize(itemData);
+                if (loadedItem) equipment_[loadedItem->getSlot()] = loadedItem;
+            }
+        }
+        inventory_.clear();
+        if (std::getline(ss, item, '|') && !item.empty()) {
+            std::stringstream invStream(item);
+            std::string itemData;
+            while (std::getline(invStream, itemData, ';')) {
+                auto loadedItem = Item::deserialize(itemData);
+                if (loadedItem) inventory_.push_back(loadedItem);
             }
         }
 
@@ -276,6 +646,8 @@ private:
     int level_;
     float experience_;
     int skillPoints_;
+    int attributePoints_;
+    std::map<Attribute, int> attributes_;
     int gold_;
     int componentCount_;
     int legendaryRerollMisses_;
@@ -292,6 +664,7 @@ private:
     float accumulatedChargeDamage_;
     bool ultimateCastThisBattle_;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
+    float currentStamina_ = 100.0f, maxStamina_ = 100.0f;
     float totalAttack_, totalInt_, defense_, resistBonus_;
 
     int monsterKills_;
@@ -311,6 +684,9 @@ private:
     GuildTitle guildTitle_;
 
     std::map<std::string, std::shared_ptr<Skill>> skills_;
+    // Which tier-title keys have already paid out respect/fear this session
+    // - see Character::grantTierTitle()/checkTierTitles().
+    std::set<std::string> achievedTierTitles_;
     std::map<Slot, std::shared_ptr<Item>> equipment_;
     std::map<Element, std::vector<Spell>> spells_;
 };

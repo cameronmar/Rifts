@@ -26,6 +26,23 @@ public:
     static std::shared_ptr<TextureAsset>
     createSolidColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a = 255);
 
+    /*!
+     * Uploads a hand/procedurally authored RGBA8 pixel buffer as a crisp, unfiltered
+     * (nearest-sampled) texture - used for pixel-art sprite billboards and tile patterns.
+     * @param pixels tightly packed RGBA8 data, width * height * 4 bytes, row 0 = top of image
+     * @param repeat if true wraps with GL_REPEAT (for tiling ground textures) instead of clamping
+     */
+    static std::shared_ptr<TextureAsset>
+    createFromPixels(const std::vector<uint8_t>& pixels, int width, int height, bool repeat = false);
+
+    /*!
+     * Decodes a still-encoded image (JPEG/PNG) held in memory - e.g. bytes pulled
+     * directly out of a GLB's embedded image bufferView - and uploads it as a
+     * mipmapped, linearly-filtered texture. Returns null on decode failure.
+     */
+    static std::shared_ptr<TextureAsset>
+    createFromEncodedBytes(const unsigned char* data, size_t length);
+
     ~TextureAsset();
 
     /*!

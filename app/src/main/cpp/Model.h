@@ -22,11 +22,12 @@ union Vector2 {
 };
 
 struct Vertex {
-    constexpr Vertex(const Vector3 &inPosition, const Vector2 &inUV) : position(inPosition),
-                                                                       uv(inUV) {}
+    constexpr Vertex(const Vector3 &inPosition, const Vector2 &inUV, const Vector3 &inNormal = {0, 1, 0})
+            : position(inPosition), uv(inUV), normal(inNormal) {}
 
     Vector3 position;
     Vector2 uv;
+    Vector3 normal;
 };
 
 typedef uint16_t Index;

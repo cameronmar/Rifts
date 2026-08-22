@@ -44,9 +44,22 @@ public:
     static DamageResult calculateMonsterAttack(Monster& attacker, Character& defender) {
         float baseDmg = 20.0f; // Example monster dmg
 
+        // Ward Check - resolved before the block roll, since a favorable
+        // ward matchup can outright negate the hit.
+        if (defender.isWardActive()) {
+            float negation = MagicSystem::getWardNegation(defender.getCurrentWard(), attacker.getAttackElement());
+            if (negation > 0.0f) {
+                baseDmg *= (1.0f - negation);
+                if (baseDmg <= 0.01f) return { 0, "WARDED!" };
+            }
+        }
+
         // Auto-Block Check
         float blockChance = defender.getBlockChance();
         if (((float)rand() / RAND_MAX) < blockChance) {
+            // Defensive Magic's XP instead comes from Ward usage - see
+            // Character::setWard().
+            defender.addSkillExperience("Shield", 8.0f);
             return { 0, "BLOCKED!" };
         }
 

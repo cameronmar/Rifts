@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pause_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/screen_backdrop_ornate"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="PAUSED"
+            android:textColor="@color/rifts_gold"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_pause_resume"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="24dp"
+            android:background="@drawable/pause_row_button_primary"
+            android:text="RESUME"
+            android:textColor="@color/rifts_gold"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_pause_inventory"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/pause_row_button"
+            android:text="INVENTORY"
+            android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@+id/btn_pause_settings"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/pause_row_button"
+            android:text="SETTINGS"
+            android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@+id/btn_pause_save"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/pause_row_button"
+            android:text="SAVE"
+            android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@+id/btn_pause_quit"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/pause_row_button"
+            android:text="QUIT"
+            android:textColor="@color/rifts_text" />
+
+    </LinearLayout>
+
+</FrameLayout>

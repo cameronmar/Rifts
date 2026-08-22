@@ -58,6 +58,16 @@ float Monster::getResistance(Element e) const {
     return 0.0f;
 }
 
+Element Monster::getAttackElement() const {
+    switch (race_) {
+        case MonsterRace::BEAST_MEN: return Element::WIND;
+        case MonsterRace::CAEL_HARAN: return Element::WATER;
+        case MonsterRace::HREN_DAR: return Element::FIRE;
+        case MonsterRace::LIZARD_MEN: return Element::EARTH;
+        default: return Element::NONE; // DEMON/FALLEN/ANGELIC/HUMAN attack physically
+    }
+}
+
 void Monster::takeDamage(float amount) {
     currentHealth_ -= amount;
     if (currentHealth_ < 0) currentHealth_ = 0;

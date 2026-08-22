@@ -3,141 +3,266 @@
     android:id="@+id/forge_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/rifts_backdrop"
+    android:background="@drawable/screen_backdrop_ornate"
     android:visibility="gone">
 
-    <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center_horizontal"
-        android:orientation="vertical"
-        android:padding="24dp">
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="THE FORGE"
-            android:textColor="@color/rifts_gold"
-            android:textSize="26sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:layout_marginBottom="20dp"
-            android:text="Steel Sword recipe — strike the anvil to forge and equip"
-            android:textColor="@color/rifts_text_dim"
-            android:textSize="12sp" />
-
-        <!-- Anvil Card -->
         <LinearLayout
-            android:layout_width="320dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/panel_card"
-            android:gravity="center_horizontal"
             android:orientation="vertical"
-            android:padding="20dp">
+            android:padding="16dp">
+
+            <!-- Header -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/header_banner"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="FORGE"
+                    android:textColor="@color/rifts_gold"
+                    android:textSize="24sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Upgrade / Craft tabs -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:gravity="center"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btn_forge_tab_upgrade"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@drawable/tab_active"
+                    android:text="UPGRADE"
+                    android:textColor="#1A1A1A"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btn_forge_tab_craft"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/tab_inactive"
+                    android:text="CRAFT"
+                    android:textColor="@color/rifts_text" />
+            </LinearLayout>
+
+            <!-- Mana Stone rank (shared by both Upgrade and Craft) -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:gravity="center"
+                android:text="MANA STONE"
+                android:textColor="@color/rifts_gold"
+                android:textSize="13sp"
+                android:textStyle="bold" />
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
                 android:gravity="center"
                 android:orientation="horizontal">
 
-                <!-- Slot 1: Material (Metal) -->
-                <LinearLayout
-                    android:id="@+id/slot_material"
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    android:background="@drawable/slot_filled"
-                    android:gravity="center"
-                    android:orientation="vertical">
-                    <ImageView
-                        android:id="@+id/slot_material_icon"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:src="@drawable/ic_ingot" />
-                    <TextView
-                        android:id="@+id/slot_material_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Metal"
-                        android:textColor="@color/rifts_text"
-                        android:textSize="10sp" />
+                <LinearLayout android:id="@+id/stone_slot_0" style="@style/ForgeSlot">
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_stone" />
+                    <TextView android:id="@+id/stone_slot_0_label" style="@style/ForgeSlotLabel" android:text="Common" />
+                    <TextView android:id="@+id/stone_slot_0_count" style="@style/ForgeSlotCount" android:text="0" />
                 </LinearLayout>
 
-                <!-- Slot 2: Component -->
-                <LinearLayout
-                    android:id="@+id/slot_component"
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    android:layout_marginStart="14dp"
-                    android:background="@drawable/slot_filled"
-                    android:gravity="center"
-                    android:orientation="vertical">
-                    <ImageView
-                        android:id="@+id/slot_component_icon"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:src="@drawable/ic_component" />
-                    <TextView
-                        android:id="@+id/slot_component_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Component"
-                        android:textColor="@color/rifts_text"
-                        android:textSize="10sp" />
+                <LinearLayout android:id="@+id/stone_slot_1" style="@style/ForgeSlot" android:layout_marginStart="8dp">
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_stone" />
+                    <TextView android:id="@+id/stone_slot_1_label" style="@style/ForgeSlotLabel" android:text="Uncommon" />
+                    <TextView android:id="@+id/stone_slot_1_count" style="@style/ForgeSlotCount" android:text="0" />
                 </LinearLayout>
 
-                <!-- Slot 3: Mana Stones -->
-                <LinearLayout
-                    android:id="@+id/slot_stones"
-                    android:layout_width="84dp"
-                    android:layout_height="84dp"
-                    android:layout_marginStart="14dp"
-                    android:background="@drawable/slot_filled"
-                    android:gravity="center"
-                    android:orientation="vertical">
-                    <ImageView
-                        android:id="@+id/slot_stones_icon"
-                        android:layout_width="28dp"
-                        android:layout_height="28dp"
-                        android:src="@drawable/ic_stone" />
-                    <TextView
-                        android:id="@+id/slot_stones_label"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
-                        android:text="Mana Stone"
-                        android:textColor="@color/rifts_text"
-                        android:textSize="10sp" />
+                <LinearLayout android:id="@+id/stone_slot_2" style="@style/ForgeSlot" android:layout_marginStart="8dp">
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_stone" />
+                    <TextView android:id="@+id/stone_slot_2_label" style="@style/ForgeSlotLabel" android:text="Rare" />
+                    <TextView android:id="@+id/stone_slot_2_count" style="@style/ForgeSlotCount" android:text="0" />
+                </LinearLayout>
+
+                <LinearLayout android:id="@+id/stone_slot_3" style="@style/ForgeSlot" android:layout_marginStart="8dp">
+                    <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_stone" />
+                    <TextView android:id="@+id/stone_slot_3_label" style="@style/ForgeSlotLabel" android:text="Legendary" />
+                    <TextView android:id="@+id/stone_slot_3_count" style="@style/ForgeSlotCount" android:text="0" />
                 </LinearLayout>
             </LinearLayout>
 
-            <Button
-                android:id="@+id/btn_forge"
-                android:layout_width="wrap_content"
+            <!-- CRAFT panel -->
+            <LinearLayout
+                android:id="@+id/forge_craft_panel"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:gravity="center"
+                    android:text="METAL"
+                    android:textColor="@color/rifts_gold"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <LinearLayout android:id="@+id/metal_slot_0" style="@style/ForgeSlot">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_ingot" />
+                        <TextView android:id="@+id/metal_slot_0_label" style="@style/ForgeSlotLabel" android:text="Iron" />
+                        <TextView android:id="@+id/metal_slot_0_count" style="@style/ForgeSlotCount" android:text="0" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/metal_slot_1" style="@style/ForgeSlot" android:layout_marginStart="6dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_ingot" />
+                        <TextView android:id="@+id/metal_slot_1_label" style="@style/ForgeSlotLabel" android:text="Steel" />
+                        <TextView android:id="@+id/metal_slot_1_count" style="@style/ForgeSlotCount" android:text="0" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/metal_slot_2" style="@style/ForgeSlot" android:layout_marginStart="6dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_ingot" />
+                        <TextView android:id="@+id/metal_slot_2_label" style="@style/ForgeSlotLabel" android:text="Orichalcum" />
+                        <TextView android:id="@+id/metal_slot_2_count" style="@style/ForgeSlotCount" android:text="0" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/metal_slot_3" style="@style/ForgeSlot" android:layout_marginStart="6dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_ingot" />
+                        <TextView android:id="@+id/metal_slot_3_label" style="@style/ForgeSlotLabel" android:text="Titanium" />
+                        <TextView android:id="@+id/metal_slot_3_count" style="@style/ForgeSlotCount" android:text="0" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/metal_slot_4" style="@style/ForgeSlot" android:layout_marginStart="6dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_ingot" />
+                        <TextView android:id="@+id/metal_slot_4_label" style="@style/ForgeSlotLabel" android:text="Adamantium" />
+                        <TextView android:id="@+id/metal_slot_4_count" style="@style/ForgeSlotCount" android:text="0" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:gravity="center"
+                    android:text="WEAPON TYPE"
+                    android:textColor="@color/rifts_gold"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:orientation="horizontal">
+
+                    <LinearLayout android:id="@+id/weapon_type_slot_0" style="@style/ForgeSlot">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_sword" />
+                        <TextView style="@style/ForgeSlotLabel" android:text="One-Handed" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/weapon_type_slot_1" style="@style/ForgeSlot" android:layout_marginStart="8dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_sword" />
+                        <TextView style="@style/ForgeSlotLabel" android:text="Two-Handed" />
+                    </LinearLayout>
+
+                    <LinearLayout android:id="@+id/weapon_type_slot_2" style="@style/ForgeSlot" android:layout_marginStart="8dp">
+                        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_sword" />
+                        <TextView style="@style/ForgeSlotLabel" android:text="Ranged" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_craft"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/btn_fantasy"
+                    android:text="CRAFT WEAPON"
+                    android:textColor="@color/rifts_text"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- UPGRADE panel -->
+            <LinearLayout
+                android:id="@+id/forge_upgrade_panel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/panel_card"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:id="@+id/text_upgrade_weapon_name"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:text="No weapon equipped"
+                        android:textColor="@color/rifts_text"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/text_upgrade_weapon_stats"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="Damage 0  ·  Defense 0"
+                        android:textColor="@color/rifts_text_dim"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btn_upgrade"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="18dp"
+                    android:background="@drawable/btn_fantasy"
+                    android:text="UPGRADE"
+                    android:textColor="@color/rifts_text"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btn_close_forge"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
                 android:background="@drawable/btn_fantasy"
-                android:text="STRIKE ANVIL"
+                android:text="CLOSE"
                 android:textColor="@color/rifts_text" />
 
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btn_close_forge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:background="@drawable/btn_fantasy"
-            android:text="CLOSE"
-            android:textColor="@color/rifts_text" />
-
-    </LinearLayout>
+    </ScrollView>
 
 </FrameLayout>

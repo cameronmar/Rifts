@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fire skill tree node, base/investable state - warm rune-forged palette
+     (see colors.xml), deliberately distinct from Fortress HQ's cyan hex
+     nodes (hex_node.xml) the same way HQ is deliberately distinct from the
+     fantasy screens. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="76dp"
+    android:height="76dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M54,6 L95.57,30 L95.57,78 L54,102 L12.43,78 L12.43,30 Z"
+        android:fillColor="#D0261608"
+        android:strokeColor="#8A6B2E"
+        android:strokeWidth="2.5" />
+</vector>

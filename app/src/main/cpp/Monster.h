@@ -3,7 +3,7 @@
 
 #include "GameEnums.h"
 
-enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN };
+enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN };
 
 class Character;
 
@@ -13,6 +13,12 @@ public:
 
     void calculateScaling(Character& player);
     float getResistance(Element e) const;
+    // What element this race's attacks carry, for the defender's Ward
+    // matchup (see MagicSystem::getWardNegation) - reuses the same
+    // race<->element identity getResistance() already assigns defensively.
+    // Races with no elemental identity attack physically (Element::NONE),
+    // which no ward can reduce.
+    Element getAttackElement() const;
     void takeDamage(float amount);
 
     bool isDead() const { return currentHealth_ <= 0; }

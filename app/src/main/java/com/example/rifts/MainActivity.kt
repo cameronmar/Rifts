@@ -1,7 +1,7 @@
 package com.example.rifts
 
 import android.os.Bundle
-import android.view.DragEvent
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -25,11 +25,15 @@ class MainActivity : GameActivity() {
     private lateinit var barMana: ProgressBar
     private lateinit var barStamina: ProgressBar
 
-    private lateinit var inventoryView: LinearLayout
+    private lateinit var inventoryView: FrameLayout
+    private lateinit var characterView: FrameLayout
     private lateinit var forgeView: FrameLayout
     private lateinit var shopView: LinearLayout
     private lateinit var fortressHqView: LinearLayout
-    private lateinit var skillTreeView: LinearLayout
+    private lateinit var skillTreeView: FrameLayout
+    private lateinit var skillCategoriesView: FrameLayout
+    private lateinit var treeView: FrameLayout
+    private lateinit var subtreePickerView: FrameLayout
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
     
@@ -38,15 +42,27 @@ class MainActivity : GameActivity() {
     private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     
     private lateinit var startScreenView: FrameLayout
-    private lateinit var orderSelectView: LinearLayout
-    private lateinit var charSelectView: LinearLayout
-    
+    private lateinit var orderSelectView: FrameLayout
+    private lateinit var charSelectView: FrameLayout
+    private lateinit var pauseView: FrameLayout
+    private lateinit var deathView: FrameLayout
+
     private var chosenOrder = 0 // 0: SENTINEL, 1: WARDEN, 2: TEMPLAR
     private var chosenGender = 0 // 0: MALE, 1: FEMALE
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, ORDER_SELECT, CHAR_SELECT }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, ORDER_SELECT, CHAR_SELECT, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER }
+
+    // Forge selection state - which material/stone slot is currently tapped,
+    // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
+    private var inventoryCategory = "ALL"
+    private var selectedMetalIndex = -1
+    private var selectedStoneIndex = -1
+    private var selectedWeaponTypeIndex = -1
+    private var forgeTabIsCraft = false
+
+    private var currentUIState = UIState.START_SCREEN
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,8 +76,11 @@ class MainActivity : GameActivity() {
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
 
-        inventoryView = layoutInflater.inflate(R.layout.inventory_ui, root, false) as LinearLayout
+        inventoryView = layoutInflater.inflate(R.layout.inventory_ui, root, false) as FrameLayout
         root.addView(inventoryView)
+
+        characterView = layoutInflater.inflate(R.layout.character_ui, root, false) as FrameLayout
+        root.addView(characterView)
 
         forgeView = layoutInflater.inflate(R.layout.forge_ui, root, false) as FrameLayout
         root.addView(forgeView)
@@ -72,17 +91,32 @@ class MainActivity : GameActivity() {
         fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
         root.addView(fortressHqView)
 
-        skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as LinearLayout
+        skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as FrameLayout
         root.addView(skillTreeView)
+
+        skillCategoriesView = layoutInflater.inflate(R.layout.skill_categories_ui, root, false) as FrameLayout
+        root.addView(skillCategoriesView)
+
+        treeView = layoutInflater.inflate(R.layout.tree_view_ui, root, false) as FrameLayout
+        root.addView(treeView)
+
+        subtreePickerView = layoutInflater.inflate(R.layout.subtree_picker_ui, root, false) as FrameLayout
+        root.addView(subtreePickerView)
 
         startScreenView = layoutInflater.inflate(R.layout.start_screen, root, false) as FrameLayout
         root.addView(startScreenView)
 
-        orderSelectView = layoutInflater.inflate(R.layout.order_selection, root, false) as LinearLayout
+        orderSelectView = layoutInflater.inflate(R.layout.order_selection, root, false) as FrameLayout
         root.addView(orderSelectView)
 
-        charSelectView = layoutInflater.inflate(R.layout.character_selection, root, false) as LinearLayout
+        charSelectView = layoutInflater.inflate(R.layout.character_selection, root, false) as FrameLayout
         root.addView(charSelectView)
+
+        pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
+        root.addView(pauseView)
+
+        deathView = layoutInflater.inflate(R.layout.death_ui, root, false) as FrameLayout
+        root.addView(deathView)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -90,16 +124,25 @@ class MainActivity : GameActivity() {
         setupHQ()
         setupShop()
         setupSkillTree()
+        setupCharacterSheet()
+        setupForge()
+        setupInventoryTabs()
+        setupPause()
         setupStartFlow()
-        setupDragAndDrop()
+        setupDeathScreen()
+        setupSkillCategories()
+        setupTreeView()
+        setupSubtreePicker()
         
         // Start in Start Screen state
         switchUI(UIState.START_SCREEN)
     }
 
     private fun switchUI(state: UIState) {
+        currentUIState = state
         runOnUiThread {
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
+            characterView.visibility = if (state == UIState.CHARACTER) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
             shopView.visibility = if (state == UIState.SHOP) View.VISIBLE else View.GONE
             fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
@@ -108,25 +151,31 @@ class MainActivity : GameActivity() {
             startScreenView.visibility = if (state == UIState.START_SCREEN) View.VISIBLE else View.GONE
             orderSelectView.visibility = if (state == UIState.ORDER_SELECT) View.VISIBLE else View.GONE
             charSelectView.visibility = if (state == UIState.CHAR_SELECT) View.VISIBLE else View.GONE
+            pauseView.visibility = if (state == UIState.PAUSED) View.VISIBLE else View.GONE
+            deathView.visibility = if (state == UIState.DEATH) View.VISIBLE else View.GONE
+            skillCategoriesView.visibility = if (state == UIState.SKILL_CATEGORIES) View.VISIBLE else View.GONE
+            treeView.visibility = if (state == UIState.TREE_VIEW) View.VISIBLE else View.GONE
+            subtreePickerView.visibility = if (state == UIState.SUBTREE_PICKER) View.VISIBLE else View.GONE
         }
     }
 
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
 
+        // Hex nodes are styled LinearLayouts (see HqHexNode in styles.xml), not
+        // <Button>s - the label lives on a child TextView, not the node itself.
         val content = fortressHqView.findViewById<TextView>(R.id.text_hq_content)
-        val tabMines = fortressHqView.findViewById<Button>(R.id.btn_hq_mines)
-        val tabMissions = fortressHqView.findViewById<Button>(R.id.btn_hq_missions)
-        val tabHorde = fortressHqView.findViewById<Button>(R.id.btn_hq_horde)
-        val tabRank = fortressHqView.findViewById<Button>(R.id.btn_hq_rank)
-        val tabGuild = fortressHqView.findViewById<Button>(R.id.btn_hq_guild)
-        val tabSquad = fortressHqView.findViewById<Button>(R.id.btn_hq_squad)
+        val tabMines = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_mines)
+        val tabMissions = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_missions)
+        val tabHorde = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_horde)
+        val tabRank = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_rank)
+        val tabGuild = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_guild)
+        val tabSquad = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_squad)
         val infoTabs = listOf(tabMines, tabMissions, tabRank, tabGuild, tabSquad)
 
-        fun activateTab(tab: Button) {
+        fun activateTab(tab: LinearLayout) {
             for (t in infoTabs) {
-                t.setBackgroundResource(if (t == tab) R.drawable.tab_active else R.drawable.tab_inactive)
-                t.setTextColor(if (t == tab) android.graphics.Color.parseColor("#1A1A1A") else android.graphics.Color.parseColor("#F5F0E6"))
+                t.setBackgroundResource(if (t == tab) R.drawable.hex_node_active else R.drawable.hex_node_selector)
             }
         }
 
@@ -228,6 +277,14 @@ class MainActivity : GameActivity() {
 
     private fun setupSkillTree() {
         skillTreeView.findViewById<Button>(R.id.btn_close_skills).setOnClickListener { switchUI(UIState.HUD) }
+        skillTreeView.findViewById<Button>(R.id.btn_skills_tab_stats).setOnClickListener {
+            refreshCharacterSheet()
+            switchUI(UIState.CHARACTER)
+        }
+        skillTreeView.findViewById<Button>(R.id.btn_skills_tab_inventory).setOnClickListener {
+            updateInventoryUI()
+            switchUI(UIState.INVENTORY)
+        }
         refreshSkillTree()
     }
 
@@ -236,6 +293,8 @@ class MainActivity : GameActivity() {
 
         val skillsRaw = getSkillsInfo() ?: emptyArray()
         val list = skillTreeView.findViewById<ListView>(R.id.skill_list)
+        val scrollPosition = list.firstVisiblePosition
+        val scrollOffset = list.getChildAt(0)?.top ?: 0
         list.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, skillsRaw) {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
                 val view = convertView ?: layoutInflater.inflate(R.layout.skill_row, parent, false)
@@ -243,9 +302,13 @@ class MainActivity : GameActivity() {
                 val name = parts.getOrElse(0) { "" }
                 val points = parts.getOrElse(1) { "0" }
                 val limit = parts.getOrElse(2) { "0" }
+                val mastered = points.toIntOrNull() != null && points == limit && limit != "0"
 
                 view.findViewById<TextView>(R.id.skill_row_name).text = name
                 view.findViewById<TextView>(R.id.skill_row_points).text = "$points/$limit"
+                val badge = view.findViewById<TextView>(R.id.skill_row_badge)
+                badge.text = points
+                badge.setBackgroundResource(if (mastered) R.drawable.skill_rank_badge_mastered else R.drawable.skill_rank_badge)
                 view.findViewById<Button>(R.id.skill_row_invest).setOnClickListener {
                     investSkillPoint(name)
                     refreshSkillTree()
@@ -254,12 +317,227 @@ class MainActivity : GameActivity() {
                 return view
             }
         }
+        list.setSelectionFromTop(scrollPosition, scrollOffset)
+    }
+
+    // Which tree tree_view_ui.xml is currently showing, so refreshTreeView()
+    // (called again after every invest click) knows what to re-fetch.
+    private var currentTreeId = ""
+
+    private val weaponSkills = listOf("One-Handed" to "One-Handed", "Two-Handed" to "Two-Handed", "Ranged" to "Ranged", "Shield" to "Shield")
+    private val utilitySkills = listOf(
+        "Smithing" to "Smithing", "Lock picking" to "Lock picking", "Sneak" to "Sneak",
+        "Cartographer" to "Cartographer", "Appraisal" to "Appraisal", "Athleticism" to "Athleticism",
+        "Transfiguration" to "Transfiguration", "Support" to "Support", "Summoning" to "Summoning",
+        "Enchanting" to "Enchanting", "Alteration" to "Alteration"
+    )
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun setupSkillCategories() {
+        skillCategoriesView.findViewById<Button>(R.id.btn_close_skill_categories).setOnClickListener { switchUI(UIState.HUD) }
+        skillCategoriesView.findViewById<Button>(R.id.btn_open_legacy_skills).setOnClickListener {
+            refreshSkillTree()
+            switchUI(UIState.SKILLS)
+        }
+        skillCategoriesView.findViewById<View>(R.id.category_fire).setOnClickListener { openTree("Fire") }
+        skillCategoriesView.findViewById<View>(R.id.category_water).setOnClickListener { openTree("Water") }
+        skillCategoriesView.findViewById<View>(R.id.category_wind).setOnClickListener { openTree("Wind") }
+        skillCategoriesView.findViewById<View>(R.id.category_earth).setOnClickListener { openTree("Earth") }
+        skillCategoriesView.findViewById<View>(R.id.category_weapons).setOnClickListener {
+            openSubtreePicker("WEAPONS", weaponSkills)
+        }
+        skillCategoriesView.findViewById<View>(R.id.category_utility).setOnClickListener {
+            openSubtreePicker("UTILITY", utilitySkills)
+        }
+    }
+
+    // Where TREE_VIEW's BACK button (and the hardware back key) should
+    // return to - SKILL_CATEGORIES when a tree was opened directly from a
+    // category tile (Fire/Water/Wind/Earth), or SUBTREE_PICKER when it was
+    // opened via the Weapons/Utility picker list, so back navigation
+    // retraces the same path forward navigation took instead of always
+    // jumping to the top.
+    private var treeViewReturnState = UIState.SKILL_CATEGORIES
+
+    private fun setupTreeView() {
+        treeView.findViewById<Button>(R.id.btn_close_tree_view).setOnClickListener { switchUI(treeViewReturnState) }
+    }
+
+    private fun setupSubtreePicker() {
+        subtreePickerView.findViewById<Button>(R.id.btn_close_subtree_picker).setOnClickListener { switchUI(UIState.SKILL_CATEGORIES) }
+    }
+
+    private fun openTree(treeId: String, returnState: UIState = UIState.SKILL_CATEGORIES) {
+        currentTreeId = treeId
+        treeViewReturnState = returnState
+        treeView.findViewById<TextView>(R.id.text_tree_view_title).text = treeId.uppercase()
+        refreshTreeView()
+        switchUI(UIState.TREE_VIEW)
+    }
+
+    private fun openSubtreePicker(title: String, items: List<Pair<String, String>>) {
+        subtreePickerView.findViewById<TextView>(R.id.text_subtree_picker_title).text = title
+        val list = subtreePickerView.findViewById<LinearLayout>(R.id.subtree_picker_list)
+        list.removeAllViews()
+        for ((displayName, treeId) in items) {
+            val btn = Button(this)
+            btn.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52)).apply {
+                topMargin = dp(10)
+            }
+            btn.setBackgroundResource(R.drawable.pause_row_button)
+            btn.setTextColor(android.graphics.Color.parseColor("#F5F0E6"))
+            btn.text = displayName
+            btn.setOnClickListener { openTree(treeId, UIState.SUBTREE_PICKER) }
+            list.addView(btn)
+        }
+        switchUI(UIState.SUBTREE_PICKER)
+    }
+
+    // Rebuilds tree_branches_container from scratch from getTreeInfo() -
+    // simpler than diffing/updating dynamic views in place, and these trees
+    // are small (5-15 nodes) so the cost is trivial. Works for both the
+    // 3-branch element trees and the 1-chain weapon/utility trees: nodes are
+    // grouped by their branch tag, and a singular chain's 5 nodes all share
+    // one dummy branch tag (see SkillTreeData.h) so they naturally collapse
+    // into a single column with no branch-header row.
+    private fun refreshTreeView() {
+        treeView.findViewById<TextView>(R.id.text_tree_view_header).text = getSkillTreeHeaderText()
+        val container = treeView.findViewById<LinearLayout>(R.id.tree_branches_container)
+        container.removeAllViews()
+
+        val info = getTreeInfo(currentTreeId) ?: return
+        data class NodeInfo(val name: String, val level: String, val cap: String, val branch: Int, val tier: Int, val xpProgress: Int, val unlocked: Boolean, val tierName: String)
+        val nodes = info.mapNotNull { line ->
+            val p = line.split("|")
+            if (p.size < 9) return@mapNotNull null
+            NodeInfo(p[0], p[1], p[2], p[3].toIntOrNull() ?: 0, p[4].toIntOrNull() ?: 0,
+                p[6].toIntOrNull() ?: 0, p[7] == "1", p[8])
+        }
+        val branchNames = mapOf(0 to "OFFENSIVE", 1 to "DEFENSIVE", 2 to "PASSIVE")
+        val branches = nodes.groupBy { it.branch }.toSortedMap()
+        val showBranchHeaders = branches.size > 1
+
+        for ((branchIndex, branchNodes) in branches) {
+            val column = LinearLayout(this)
+            column.orientation = LinearLayout.VERTICAL
+            column.gravity = Gravity.CENTER_HORIZONTAL
+            val columnParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            if (branches.keys.first() != branchIndex) columnParams.marginStart = dp(20)
+            column.layoutParams = columnParams
+
+            if (showBranchHeaders) {
+                val header = TextView(this)
+                header.text = branchNames[branchIndex] ?: ""
+                header.setTextColor(android.graphics.Color.parseColor("#FFD700"))
+                header.textSize = 11f
+                header.setTypeface(header.typeface, android.graphics.Typeface.BOLD)
+                column.addView(header)
+            }
+
+            for ((i, node) in branchNodes.sortedBy { it.tier }.withIndex()) {
+                if (i > 0) {
+                    val connector = View(this)
+                    connector.layoutParams = LinearLayout.LayoutParams(dp(2), dp(16))
+                    connector.setBackgroundColor(android.graphics.Color.parseColor("#8A6B2E"))
+                    column.addView(connector)
+                }
+
+                val hex = LinearLayout(this)
+                hex.layoutParams = LinearLayout.LayoutParams(dp(76), dp(76)).apply { if (i == 0 && showBranchHeaders) topMargin = dp(10) }
+                hex.gravity = Gravity.CENTER
+                hex.isClickable = true
+                hex.isFocusable = true
+                hex.setBackgroundResource(
+                    when {
+                        !node.unlocked -> R.drawable.fire_hex_node_locked
+                        node.level == node.cap -> R.drawable.fire_hex_node_mastered
+                        else -> R.drawable.fire_hex_node_selector
+                    }
+                )
+                hex.isEnabled = node.unlocked
+                hex.setOnClickListener {
+                    investSkillPoint(node.name)
+                    refreshTreeView()
+                }
+
+                val label = TextView(this)
+                label.layoutParams = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT)
+                label.gravity = Gravity.CENTER
+                label.textSize = 8f
+                label.setTypeface(label.typeface, android.graphics.Typeface.BOLD)
+                label.text = "${node.tierName}\n${node.level}/${node.cap}"
+                label.setTextColor(
+                    if (node.unlocked) android.graphics.Color.parseColor("#F5F0E6")
+                    else android.graphics.Color.parseColor("#5A5A5A")
+                )
+                hex.addView(label)
+                column.addView(hex)
+
+                val xpBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+                xpBar.layoutParams = LinearLayout.LayoutParams(dp(62), dp(4)).apply { topMargin = dp(3) }
+                xpBar.max = 100
+                xpBar.progress = node.xpProgress
+                xpBar.progressTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FFD700"))
+                xpBar.visibility = if (node.unlocked) View.VISIBLE else View.INVISIBLE
+                column.addView(xpBar)
+            }
+
+            container.addView(column)
+        }
+    }
+
+    private fun setupPause() {
+        pauseView.findViewById<Button>(R.id.btn_pause_resume).setOnClickListener { switchUI(UIState.HUD) }
+        pauseView.findViewById<Button>(R.id.btn_pause_inventory).setOnClickListener {
+            updateInventoryUI()
+            switchUI(UIState.INVENTORY)
+        }
+        pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener {
+            Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
+        }
+        pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
+        pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
+    }
+
+    private fun setupDeathScreen() {
+        // The native side has already respawned the player at their last
+        // safe zone by the time onPlayerDied() shows this screen -
+        // dismissing it just returns to the HUD.
+        deathView.findViewById<Button>(R.id.btn_death_respawn).setOnClickListener { switchUI(UIState.HUD) }
+    }
+
+    // Called from native code (Renderer::handlePlayerDeath() for combat
+    // death, Renderer::handlePlayerFallDeath() for falling off the map) once
+    // the player has already been respawned at their last safe zone.
+    fun onPlayerDied() {
+        runOnUiThread { switchUI(UIState.DEATH) }
     }
 
     private fun setupStartFlow() {
+        // CONTINUE only makes sense (and only shows) if there's actually a save
+        // to load - this runs once at launch since nothing on the title screen
+        // itself can create a save while it's showing.
+        val hasSave = getSharedPreferences("rifts_save", MODE_PRIVATE).contains("character")
+        startScreenView.findViewById<Button>(R.id.btn_continue_game).visibility = if (hasSave) View.VISIBLE else View.GONE
+
         startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
             switchUI(UIState.ORDER_SELECT)
         }
+        startScreenView.findViewById<Button>(R.id.btn_continue_game).setOnClickListener {
+            finalizeStart(continueGame = true)
+        }
+        startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener {
+            Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
+        }
+        startScreenView.findViewById<Button>(R.id.btn_title_credits).setOnClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Credits")
+                .setMessage("RIFTS: Children of Sanctum")
+                .setPositiveButton("Close", null)
+                .show()
+        }
+        startScreenView.findViewById<Button>(R.id.btn_title_quit).setOnClickListener { finishAffinity() }
 
         orderSelectView.findViewById<Button>(R.id.btn_select_sentinel).setOnClickListener {
             chosenOrder = 0
@@ -274,24 +552,35 @@ class MainActivity : GameActivity() {
             switchUI(UIState.CHAR_SELECT)
         }
 
+        // Reaching CHAR_SELECT only happens via PLAY (ORDER_SELECT -> CHAR_SELECT),
+        // never via CONTINUE, so this is always a fresh character.
         charSelectView.findViewById<Button>(R.id.btn_select_male).setOnClickListener {
             chosenGender = 0
-            finalizeStart()
+            finalizeStart(continueGame = false)
         }
         charSelectView.findViewById<Button>(R.id.btn_select_female).setOnClickListener {
             chosenGender = 1
-            finalizeStart()
+            finalizeStart(continueGame = false)
         }
     }
 
-    private fun finalizeStart() {
+    private fun finalizeStart(continueGame: Boolean) {
         onInitializeCharacter(chosenOrder, chosenGender)
 
-        val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
-        if (savedData != null) {
-            loadSerializedCharacterData(savedData)
-            Toast.makeText(this, "Welcome back, Adventurer!", Toast.LENGTH_LONG).show()
+        if (continueGame) {
+            // Order/Gender aren't part of the save data (Character::saveData
+            // doesn't serialize them), so Continue always re-inits with the
+            // chosenOrder/chosenGender defaults - level/gold/skills/gear all
+            // load correctly, but the Order-based stat multiplier may not
+            // exactly match whichever Order was originally picked.
+            val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
+            if (savedData != null) {
+                loadSerializedCharacterData(savedData)
+                Toast.makeText(this, "Welcome back, Adventurer!", Toast.LENGTH_LONG).show()
+            }
         } else {
+            // A fresh PLAY never touches the existing save - it's only
+            // overwritten if the player explicitly hits Save again.
             Toast.makeText(this, "Welcome, Adventurer!", Toast.LENGTH_LONG).show()
         }
 
@@ -331,11 +620,23 @@ class MainActivity : GameActivity() {
         }
 
         hud.findViewById<Button>(R.id.btn_open_inventory).setOnClickListener {
-            if (inventoryView.visibility == View.VISIBLE) switchUI(UIState.HUD) 
+            if (inventoryView.visibility == View.VISIBLE) switchUI(UIState.HUD)
             else {
                 updateInventoryUI()
                 switchUI(UIState.INVENTORY)
             }
+        }
+
+        hud.findViewById<Button>(R.id.btn_open_character).setOnClickListener {
+            if (characterView.visibility == View.VISIBLE) switchUI(UIState.HUD)
+            else {
+                refreshCharacterSheet()
+                switchUI(UIState.CHARACTER)
+            }
+        }
+
+        hud.findViewById<Button>(R.id.btn_open_pause).setOnClickListener {
+            switchUI(UIState.PAUSED)
         }
 
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
@@ -344,11 +645,8 @@ class MainActivity : GameActivity() {
         }
 
         hud.findViewById<Button>(R.id.btn_open_skills).setOnClickListener {
-            if (skillTreeView.visibility == View.VISIBLE) switchUI(UIState.HUD)
-            else {
-                refreshSkillTree()
-                switchUI(UIState.SKILLS)
-            }
+            if (skillCategoriesView.visibility == View.VISIBLE) switchUI(UIState.HUD)
+            else switchUI(UIState.SKILL_CATEGORIES)
         }
 
         btnPortal.setOnClickListener {
@@ -366,20 +664,17 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_choice_apathetic).setOnClickListener { onChoiceClicked(2) }
         hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } 
 
-        forgeView.findViewById<Button>(R.id.btn_forge).setOnClickListener {
-            if (onForgeClicked()) {
-                Toast.makeText(this, "Steel Sword forged and equipped!", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(this, "Cannot forge in combat!", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        forgeView.findViewById<Button>(R.id.btn_close_forge).setOnClickListener {
-            switchUI(UIState.HUD)
-        }
-
         inventoryView.findViewById<Button>(R.id.btn_save).setOnClickListener {
             saveGame()
+        }
+
+        // This was the only bug: every other panel's close button is wired below
+        // (btn_close_hq, btn_close_shop, btn_close_skills, btn_close_forge) but
+        // inventory's never was - its "BACK" button did nothing, and since the
+        // inventory overlay covers the HUD's own toggle button, there was no way
+        // out of it at all short of the system back button (see dispatchKeyEvent).
+        inventoryView.findViewById<Button>(R.id.btn_close_inventory).setOnClickListener {
+            switchUI(UIState.HUD)
         }
     }
 
@@ -546,68 +841,317 @@ class MainActivity : GameActivity() {
     private external fun recruitTestSquadMember()
     private external fun getSkillTreeHeaderText(): String
     private external fun getSkillsInfo(): Array<String>?
+    private external fun getTreeInfo(treeId: String): Array<String>?
     private external fun investSkillPoint(skillName: String)
+    private external fun getAttributePoints(): Int
+    private external fun getAttributesInfo(): Array<String>?
+    private external fun investAttributePoint(attrName: String)
+    private external fun getEquipmentSlotsInfo(): Array<String>?
+    private external fun getClassSummaryText(): String
+    private external fun getForgeMaterialsInfo(): Array<String>?
+    private external fun getForgeStonesInfo(): Array<String>?
+    private external fun getForgeWeaponInfo(): String
+    private external fun craftWeapon(metalIndex: Int, stoneRankIndex: Int, weaponTypeIndex: Int): Boolean
+    private external fun upgradeEquippedWeapon(stoneRankIndex: Int): Boolean
+    private external fun equipInventoryItem(index: Int): Boolean
+
+    // Slot ints match GameEnums.h's Slot enum order (see Character::getInventoryItemNames).
+    private fun categoryForSlot(slotInt: Int): String = when (slotInt) {
+        0 -> "HEAD"
+        6 -> "TORSO"
+        4, 5, 7, 8, 9, 10 -> "ARMS"
+        17, 18, 19, 20, 21, 22, 23 -> "LEGS"
+        1, 2, 3, 11, 12, 13, 14, 15, 16 -> "JEWELRY"
+        else -> "ALL"
+    }
+
+    private fun setupInventoryTabs() {
+        val tabs = mapOf(
+            "ALL" to R.id.btn_cat_all, "HEAD" to R.id.btn_cat_head, "TORSO" to R.id.btn_cat_torso,
+            "ARMS" to R.id.btn_cat_arms, "LEGS" to R.id.btn_cat_legs, "JEWELRY" to R.id.btn_cat_jewelry,
+            "SPELLS" to R.id.btn_cat_spells
+        )
+        for ((category, id) in tabs) {
+            inventoryView.findViewById<Button>(id).setOnClickListener {
+                inventoryCategory = category
+                updateInventoryUI()
+            }
+        }
+    }
+
+    private fun refreshInventoryTabHighlight() {
+        val tabs = mapOf(
+            "ALL" to R.id.btn_cat_all, "HEAD" to R.id.btn_cat_head, "TORSO" to R.id.btn_cat_torso,
+            "ARMS" to R.id.btn_cat_arms, "LEGS" to R.id.btn_cat_legs, "JEWELRY" to R.id.btn_cat_jewelry,
+            "SPELLS" to R.id.btn_cat_spells
+        )
+        for ((category, id) in tabs) {
+            val btn = inventoryView.findViewById<Button>(id)
+            val active = category == inventoryCategory
+            btn.setBackgroundResource(if (active) R.drawable.tab_active else R.drawable.tab_inactive)
+            btn.setTextColor(android.graphics.Color.parseColor(if (active) "#1A1A1A" else "#F5F0E6"))
+        }
+    }
 
     private fun updateInventoryUI() {
-        val lootItems = getInventoryItems() ?: emptyArray()
-        val knownSpells = getKnownSpells() ?: emptyArray()
-        val items = lootItems + knownSpells.map { "[Spell] $it" }
-        val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
+        inventoryView.findViewById<TextView>(R.id.text_gold).text = "Gold: ${getPlayerGold()}"
+        refreshInventoryTabHighlight()
 
-        grid.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, items) {
+        // Equipment column - same real equipped-item data as the Character sheet.
+        val equipRaw = getEquipmentSlotsInfo() ?: emptyArray()
+        val equipList = inventoryView.findViewById<ListView>(R.id.equipment_list)
+        equipList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, equipRaw) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView ?: layoutInflater.inflate(R.layout.equipment_row, parent, false)
+                val parts = equipRaw[position].split("|")
+                view.findViewById<TextView>(R.id.equip_row_slot).text = parts.getOrElse(0) { "" }
+                view.findViewById<TextView>(R.id.equip_row_item).text = parts.getOrElse(1) { "Empty" }
+                view.findViewById<View>(R.id.equip_row_swatch)
+                    .setBackgroundResource(if (parts.getOrElse(1) { "Empty" } == "Empty") R.drawable.slot_empty else R.drawable.slot_filled)
+                return view
+            }
+        }
+
+        // Backpack grid - loot/gear ("name|slotInt", true inventory_ index preserved
+        // even though the visible list is filtered by category) plus known spells.
+        val lootRaw = getInventoryItems() ?: emptyArray()
+        val knownSpells = getKnownSpells() ?: emptyArray()
+
+        data class Entry(val label: String, val trueIndex: Int, val spellName: String?)
+        val lootEntries = lootRaw.mapIndexed { index, raw ->
+            val parts = raw.split("|")
+            val name = parts.getOrElse(0) { "" }
+            val slotInt = parts.getOrElse(1) { "-1" }.toIntOrNull() ?: -1
+            Entry(name, index, null) to categoryForSlot(slotInt)
+        }
+        val spellEntries = knownSpells.map { Entry("[Spell] $it", -1, it) to "SPELLS" }
+
+        val visible = (lootEntries + spellEntries).filter { (_, cat) -> inventoryCategory == "ALL" || cat == inventoryCategory }.map { it.first }
+
+        val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
+        val gridScrollPosition = grid.firstVisiblePosition
+        val gridScrollOffset = grid.getChildAt(0)?.top ?: 0
+        grid.adapter = object : ArrayAdapter<Entry>(this, android.R.layout.simple_list_item_1, visible) {
             override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
                 val view = super.getView(position, convertView, parent) as TextView
-                val displayName = items[position]
-                // Entries beyond lootItems.size are known spells (equippable); loot is informational only.
-                val spellName = if (position >= lootItems.size) knownSpells[position - lootItems.size] else null
+                val entry = visible[position]
 
-                if (displayName.contains("Sword")) {
+                if (entry.label.contains("Sword")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_sword, 0, 0, 0)
-                } else if (displayName.contains("Stone")) {
+                } else if (entry.label.contains("Stone")) {
                     view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
                 }
 
                 val equipped = getEquippedSpells() ?: emptyArray()
-                if (spellName != null && equipped.contains(spellName)) {
+                if (entry.spellName != null && equipped.contains(entry.spellName)) {
                     view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700"))
                 } else {
                     view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 }
 
                 view.setOnClickListener {
-                    if (spellName == null) return@setOnClickListener
-                    if (equipped.contains(spellName)) {
-                        toggleSpellEquip(spellName)
+                    if (entry.spellName == null) {
+                        // Loot/gear entry - tap to equip it (swaps with whatever
+                        // was in that slot, which lands back in the inventory).
+                        if (equipInventoryItem(entry.trueIndex)) {
+                            updateInventoryUI()
+                        } else {
+                            Toast.makeText(this@MainActivity, "Couldn't equip that item", Toast.LENGTH_SHORT).show()
+                        }
+                        return@setOnClickListener
+                    }
+                    if (equipped.contains(entry.spellName)) {
+                        toggleSpellEquip(entry.spellName)
                         updateInventoryUI()
                     } else if (!areSpellSlotsFull()) {
-                        toggleSpellEquip(spellName)
+                        toggleSpellEquip(entry.spellName)
                         updateInventoryUI()
                     } else {
                         Toast.makeText(this@MainActivity, "Spell slots full!", Toast.LENGTH_SHORT).show()
                     }
                 }
 
+                view.text = entry.label
                 view.textSize = 10f
                 view.setTextColor(android.graphics.Color.WHITE)
                 return view
             }
         }
+        grid.setSelectionFromTop(gridScrollPosition, gridScrollOffset)
     }
 
-    private fun setupDragAndDrop() {
-        val dropListener = View.OnDragListener { v, event ->
-            when (event.action) {
-                DragEvent.ACTION_DROP -> {
-                    val item = event.clipData.getItemAt(0).text
-                    Toast.makeText(this, "Dropped $item into Forge!", Toast.LENGTH_SHORT).show()
-                    true
+    private fun setupCharacterSheet() {
+        characterView.findViewById<Button>(R.id.btn_close_character).setOnClickListener { switchUI(UIState.HUD) }
+        characterView.findViewById<Button>(R.id.btn_char_tab_skills).setOnClickListener {
+            switchUI(UIState.SKILL_CATEGORIES)
+        }
+        characterView.findViewById<Button>(R.id.btn_char_tab_inventory).setOnClickListener {
+            updateInventoryUI()
+            switchUI(UIState.INVENTORY)
+        }
+    }
+
+    private fun refreshCharacterSheet() {
+        characterView.findViewById<TextView>(R.id.text_class_summary).text = getClassSummaryText()
+        characterView.findViewById<TextView>(R.id.text_attribute_points).text = getAttributePoints().toString()
+
+        val attrsRaw = getAttributesInfo() ?: emptyArray()
+        val attrList = characterView.findViewById<ListView>(R.id.attribute_list)
+        val attrScrollPosition = attrList.firstVisiblePosition
+        val attrScrollOffset = attrList.getChildAt(0)?.top ?: 0
+        attrList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, attrsRaw) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView ?: layoutInflater.inflate(R.layout.skill_row, parent, false)
+                val parts = attrsRaw[position].split("|")
+                val name = parts.getOrElse(0) { "" }
+                val points = parts.getOrElse(1) { "0" }
+
+                view.findViewById<TextView>(R.id.skill_row_name).text = name
+                view.findViewById<TextView>(R.id.skill_row_points).text = points
+                view.findViewById<TextView>(R.id.skill_row_badge).text = points
+                view.findViewById<TextView>(R.id.skill_row_badge).setBackgroundResource(R.drawable.skill_rank_badge)
+                view.findViewById<Button>(R.id.skill_row_invest).setOnClickListener {
+                    investAttributePoint(name)
+                    refreshCharacterSheet()
                 }
-                else -> true
+
+                return view
             }
         }
-        forgeView.findViewById<View>(R.id.slot_material).setOnDragListener(dropListener)
-        forgeView.findViewById<View>(R.id.slot_component).setOnDragListener(dropListener)
-        forgeView.findViewById<View>(R.id.slot_stones).setOnDragListener(dropListener)
+        attrList.setSelectionFromTop(attrScrollPosition, attrScrollOffset)
+
+        val equipRaw = getEquipmentSlotsInfo() ?: emptyArray()
+        val equipList = characterView.findViewById<ListView>(R.id.equipment_list)
+        equipList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, equipRaw) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val view = convertView ?: layoutInflater.inflate(R.layout.equipment_row, parent, false)
+                val parts = equipRaw[position].split("|")
+                val slotLabel = parts.getOrElse(0) { "" }
+                val itemName = parts.getOrElse(1) { "Empty" }
+
+                view.findViewById<TextView>(R.id.equip_row_slot).text = slotLabel
+                view.findViewById<TextView>(R.id.equip_row_item).text = itemName
+                view.findViewById<View>(R.id.equip_row_swatch)
+                    .setBackgroundResource(if (itemName == "Empty") R.drawable.slot_empty else R.drawable.slot_filled)
+
+                return view
+            }
+        }
+    }
+
+    private fun setupForge() {
+        val metalSlots = listOf(R.id.metal_slot_0, R.id.metal_slot_1, R.id.metal_slot_2, R.id.metal_slot_3, R.id.metal_slot_4)
+        val stoneSlots = listOf(R.id.stone_slot_0, R.id.stone_slot_1, R.id.stone_slot_2, R.id.stone_slot_3)
+
+        metalSlots.forEachIndexed { index, id ->
+            forgeView.findViewById<View>(id).setOnClickListener {
+                selectedMetalIndex = index
+                refreshForge()
+            }
+        }
+        stoneSlots.forEachIndexed { index, id ->
+            forgeView.findViewById<View>(id).setOnClickListener {
+                selectedStoneIndex = index
+                refreshForge()
+            }
+        }
+
+        val weaponTypeSlots = listOf(R.id.weapon_type_slot_0, R.id.weapon_type_slot_1, R.id.weapon_type_slot_2)
+        weaponTypeSlots.forEachIndexed { index, id ->
+            forgeView.findViewById<View>(id).setOnClickListener {
+                selectedWeaponTypeIndex = index
+                refreshForge()
+            }
+        }
+
+        val tabUpgrade = forgeView.findViewById<Button>(R.id.btn_forge_tab_upgrade)
+        val tabCraft = forgeView.findViewById<Button>(R.id.btn_forge_tab_craft)
+        tabUpgrade.setOnClickListener { forgeTabIsCraft = false; refreshForge() }
+        tabCraft.setOnClickListener { forgeTabIsCraft = true; refreshForge() }
+
+        forgeView.findViewById<Button>(R.id.btn_craft).setOnClickListener {
+            if (selectedMetalIndex < 0 || selectedStoneIndex < 0 || selectedWeaponTypeIndex < 0) {
+                Toast.makeText(this, "Select a metal, a mana stone, and a weapon type first", Toast.LENGTH_SHORT).show()
+            } else if (craftWeapon(selectedMetalIndex, selectedStoneIndex, selectedWeaponTypeIndex)) {
+                Toast.makeText(this, "Weapon forged! Check your inventory to equip it.", Toast.LENGTH_SHORT).show()
+                refreshForge()
+            } else {
+                Toast.makeText(this, "Not enough materials or gold", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        forgeView.findViewById<Button>(R.id.btn_upgrade).setOnClickListener {
+            if (selectedStoneIndex < 0) {
+                Toast.makeText(this, "Select a mana stone first", Toast.LENGTH_SHORT).show()
+            } else if (upgradeEquippedWeapon(selectedStoneIndex)) {
+                Toast.makeText(this, "Weapon upgraded!", Toast.LENGTH_SHORT).show()
+                refreshForge()
+            } else {
+                Toast.makeText(this, "Not enough mana stones, gold, or no weapon equipped", Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        forgeView.findViewById<Button>(R.id.btn_close_forge).setOnClickListener { switchUI(UIState.HUD) }
+
+        refreshForge()
+    }
+
+    private fun refreshForge() {
+        val tabUpgrade = forgeView.findViewById<Button>(R.id.btn_forge_tab_upgrade)
+        val tabCraft = forgeView.findViewById<Button>(R.id.btn_forge_tab_craft)
+        tabUpgrade.setBackgroundResource(if (!forgeTabIsCraft) R.drawable.tab_active else R.drawable.tab_inactive)
+        tabUpgrade.setTextColor(android.graphics.Color.parseColor(if (!forgeTabIsCraft) "#1A1A1A" else "#F5F0E6"))
+        tabCraft.setBackgroundResource(if (forgeTabIsCraft) R.drawable.tab_active else R.drawable.tab_inactive)
+        tabCraft.setTextColor(android.graphics.Color.parseColor(if (forgeTabIsCraft) "#1A1A1A" else "#F5F0E6"))
+
+        forgeView.findViewById<LinearLayout>(R.id.forge_craft_panel).visibility = if (forgeTabIsCraft) View.VISIBLE else View.GONE
+        forgeView.findViewById<LinearLayout>(R.id.forge_upgrade_panel).visibility = if (forgeTabIsCraft) View.GONE else View.VISIBLE
+
+        val metalIds = listOf(
+            Triple(R.id.metal_slot_0, R.id.metal_slot_0_label, R.id.metal_slot_0_count),
+            Triple(R.id.metal_slot_1, R.id.metal_slot_1_label, R.id.metal_slot_1_count),
+            Triple(R.id.metal_slot_2, R.id.metal_slot_2_label, R.id.metal_slot_2_count),
+            Triple(R.id.metal_slot_3, R.id.metal_slot_3_label, R.id.metal_slot_3_count),
+            Triple(R.id.metal_slot_4, R.id.metal_slot_4_label, R.id.metal_slot_4_count)
+        )
+        val metalsRaw = getForgeMaterialsInfo() ?: emptyArray()
+        metalIds.forEachIndexed { index, (slotId, labelId, countId) ->
+            val parts = metalsRaw.getOrElse(index) { "|0" }.split("|")
+            forgeView.findViewById<TextView>(labelId).text = parts.getOrElse(0) { "" }
+            forgeView.findViewById<TextView>(countId).text = parts.getOrElse(1) { "0" }
+            forgeView.findViewById<View>(slotId)
+                .setBackgroundResource(if (index == selectedMetalIndex) R.drawable.slot_selected else R.drawable.slot_filled)
+        }
+
+        val stoneIds = listOf(
+            Triple(R.id.stone_slot_0, R.id.stone_slot_0_label, R.id.stone_slot_0_count),
+            Triple(R.id.stone_slot_1, R.id.stone_slot_1_label, R.id.stone_slot_1_count),
+            Triple(R.id.stone_slot_2, R.id.stone_slot_2_label, R.id.stone_slot_2_count),
+            Triple(R.id.stone_slot_3, R.id.stone_slot_3_label, R.id.stone_slot_3_count)
+        )
+        val stonesRaw = getForgeStonesInfo() ?: emptyArray()
+        stoneIds.forEachIndexed { index, (slotId, labelId, countId) ->
+            val parts = stonesRaw.getOrElse(index) { "|0" }.split("|")
+            forgeView.findViewById<TextView>(labelId).text = parts.getOrElse(0) { "" }
+            forgeView.findViewById<TextView>(countId).text = parts.getOrElse(1) { "0" }
+            forgeView.findViewById<View>(slotId)
+                .setBackgroundResource(if (index == selectedStoneIndex) R.drawable.slot_selected else R.drawable.slot_filled)
+        }
+
+        val weaponTypeSlotIds = listOf(R.id.weapon_type_slot_0, R.id.weapon_type_slot_1, R.id.weapon_type_slot_2)
+        weaponTypeSlotIds.forEachIndexed { index, slotId ->
+            forgeView.findViewById<View>(slotId)
+                .setBackgroundResource(if (index == selectedWeaponTypeIndex) R.drawable.slot_selected else R.drawable.slot_filled)
+        }
+
+        val weaponParts = getForgeWeaponInfo().split("|")
+        forgeView.findViewById<TextView>(R.id.text_upgrade_weapon_name).text = weaponParts.getOrElse(0) { "" }
+        forgeView.findViewById<TextView>(R.id.text_upgrade_weapon_stats).text =
+            "Damage ${weaponParts.getOrElse(1) { "0" }}  ·  Defense ${weaponParts.getOrElse(2) { "0" }}"
+
+        val goldCost = if (forgeTabIsCraft) 100 * (selectedMetalIndex + 1) else 500 * (selectedStoneIndex + 1)
+        forgeView.findViewById<Button>(R.id.btn_craft).text = if (selectedMetalIndex >= 0) "CRAFT WEAPON — ${goldCost}g" else "CRAFT WEAPON"
+        forgeView.findViewById<Button>(R.id.btn_upgrade).text = if (selectedStoneIndex >= 0) "UPGRADE — ${goldCost}g" else "UPGRADE"
     }
 
     fun updateHUD(
@@ -645,6 +1189,32 @@ class MainActivity : GameActivity() {
             }
             dialogue.text = prefix + questText
         }
+    }
+
+    // GameActivity feeds key events (including the back button) into its native
+    // input queue rather than the normal Activity callback chain, so plain
+    // onBackPressed() is unreliable here - intercepting at dispatch time is the
+    // one place we're guaranteed to see it before that happens.
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+            when (currentUIState) {
+                UIState.INVENTORY, UIState.CHARACTER, UIState.FORGE, UIState.SHOP, UIState.FORTRESS_HQ, UIState.SKILLS, UIState.DIALOGUE -> {
+                    switchUI(UIState.HUD); return true
+                }
+                UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
+                UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
+                UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }
+                UIState.CHAR_SELECT -> { switchUI(UIState.ORDER_SELECT); return true }
+                UIState.ORDER_SELECT -> { switchUI(UIState.START_SCREEN); return true }
+                // Back during play now opens Pause instead of silently exiting
+                // the app (which is what used to happen - HUD covers both the
+                // BASE and COMBAT native states, so this catches both).
+                UIState.HUD -> { switchUI(UIState.PAUSED); return true }
+                UIState.PAUSED -> { switchUI(UIState.HUD); return true }
+                else -> {} // START_SCREEN: fall through to default (exits the app)
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

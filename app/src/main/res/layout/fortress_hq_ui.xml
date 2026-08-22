@@ -2,46 +2,76 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/rifts_backdrop"
+    android:background="@drawable/hq_backdrop"
     android:orientation="vertical"
     android:padding="20dp"
     android:visibility="gone">
 
-    <TextView
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@drawable/hq_header_banner"
         android:gravity="center"
-        android:text="FORTRESS HQ"
-        android:textColor="@color/rifts_gold"
-        android:textSize="26sp"
-        android:textStyle="bold" />
+        android:padding="10dp">
 
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:scrollbars="none">
-
-        <LinearLayout
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:text="FORTRESS HQ"
+            android:textColor="@color/hq_text"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
-            <Button android:id="@+id/btn_hq_mines" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:background="@drawable/tab_active" android:text="MINES" android:textColor="#1A1A1A" android:textSize="12sp" />
-            <Button android:id="@+id/btn_hq_missions" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="MISSIONS" android:textColor="@color/rifts_text" android:textSize="12sp" />
-            <Button android:id="@+id/btn_hq_horde" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="QUELL HORDE" android:textColor="@color/rifts_text" android:textSize="12sp" />
-            <Button android:id="@+id/btn_hq_rank" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="RANK" android:textColor="@color/rifts_text" android:textSize="12sp" />
-            <Button android:id="@+id/btn_hq_guild" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="GUILD" android:textColor="@color/rifts_text" android:textSize="12sp" />
-            <Button android:id="@+id/btn_hq_squad" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="8dp" android:background="@drawable/tab_inactive" android:text="SQUAD" android:textColor="@color/rifts_text" android:textSize="12sp" />
+    <!-- Hexagonal node grid - see space-fortress-hub concept art. Two rows of
+         3 approximate the concept's radial ring without needing precise
+         circular-layout math for 6 nodes. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/btn_hq_horde" style="@style/HqHexNode">
+            <TextView style="@style/HqHexNodeLabel" android:text="QUELL\nTHE HORDE" />
         </LinearLayout>
-    </HorizontalScrollView>
+
+        <LinearLayout android:id="@+id/btn_hq_guild" style="@style/HqHexNode" android:layout_marginStart="10dp">
+            <TextView style="@style/HqHexNodeLabel" android:text="GUILD" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/btn_hq_mines" style="@style/HqHexNode" android:layout_marginStart="10dp">
+            <TextView style="@style/HqHexNodeLabel" android:text="MINES" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/btn_hq_missions" style="@style/HqHexNode">
+            <TextView style="@style/HqHexNodeLabel" android:text="MISSIONS" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/btn_hq_rank" style="@style/HqHexNode" android:layout_marginStart="10dp">
+            <TextView style="@style/HqHexNodeLabel" android:text="RANK" />
+        </LinearLayout>
+
+        <LinearLayout android:id="@+id/btn_hq_squad" style="@style/HqHexNode" android:layout_marginStart="10dp">
+            <TextView style="@style/HqHexNodeLabel" android:text="SQUAD" />
+        </LinearLayout>
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/panel_card"
+        android:layout_marginTop="18dp"
+        android:background="@drawable/hq_panel_card"
         android:padding="16dp">
 
         <TextView
@@ -49,7 +79,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Select a category above..."
-            android:textColor="@color/rifts_text"
+            android:textColor="@color/hq_text"
             android:textSize="14sp" />
     </ScrollView>
 
@@ -58,8 +88,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
-        android:background="@drawable/btn_fantasy"
+        android:background="@drawable/hq_button"
         android:text="RETURN TO ADVENTURE"
-        android:textColor="@color/rifts_text" />
+        android:textColor="@color/hq_text" />
 
 </LinearLayout>

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plain black-out overlay rather than screen_backdrop_ornate/header_banner -
+     the void-fall death screen is meant to read as a break from the game
+     world, not another stone-chamber menu panel. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/death_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#E6000000"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="YOU HAVE FALLEN"
+            android:textColor="#C0392B"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="You have fallen. You wake at the last safe zone."
+            android:textAlignment="center"
+            android:textColor="@color/rifts_text_dim"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_death_respawn"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="28dp"
+            android:background="@drawable/pause_row_button_primary"
+            android:text="RETURN"
+            android:textColor="@color/rifts_gold"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+
+</FrameLayout>

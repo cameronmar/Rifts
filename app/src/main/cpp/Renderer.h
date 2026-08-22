@@ -5,26 +5,35 @@
 #include <jni.h>
 #include <memory>
 #include <vector>
+#include <string>
+#include <map>
 
 #include "Model.h"
 #include "Shader.h"
 #include "Camera.h"
 #include "Transform.h"
 #include "WorldSystem.h"
+#include "GameEnums.h"
+#include "Monster.h"
+#include "SkeletalModel.h"
 
 struct android_app;
 class Character;
-class Monster;
 
 enum class GameState { BASE, COMBAT };
 
-// Indices into models_, one flat-colored unit cube per "low-poly" placeholder part.
 enum ModelIndex {
     MODEL_GROUND = 0,
+    MODEL_PLAYER_SPRITE,
+    MODEL_ENEMY_SPRITE,
+    MODEL_TREE_SPRITE,
     MODEL_PLAYER_BODY,
     MODEL_PLAYER_HEAD,
-    MODEL_NPC,
-    MODEL_PROP,
+    MODEL_PLAYER_LIMB,
+    MODEL_NPC_BODY,
+    MODEL_PROP, // Used in 1007-line version
+    MODEL_PROP_TRUNK,
+    MODEL_PROP_LEAVES,
     MODEL_ENEMY_BODY,
     MODEL_ENEMY_HEAD,
     MODEL_PROJECTILE,
@@ -95,7 +104,25 @@ public:
 
     std::string getSkillTreeHeaderText();
     std::vector<std::string> getSkillsInfo();
+    std::vector<std::string> getTreeInfo(const std::string& treeId);
     void investSkillPoint(const std::string& skillName);
+
+    // --- Character Sheet: primary attributes + equipment summary ---
+    int getAttributePoints();
+    std::vector<std::string> getAttributesInfo();
+    void investAttributePoint(const std::string& attrName);
+    std::vector<std::string> getEquipmentSlotsInfo();
+    std::string getClassSummaryText();
+
+    // --- Forge: real material-backed crafting/upgrading ---
+    std::vector<std::string> getForgeMaterialsInfo();
+    std::vector<std::string> getForgeStonesInfo();
+    std::string getForgeWeaponInfo();
+    bool craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeIndex);
+    bool upgradeEquippedWeapon(int stoneRankIndex);
+
+    // --- Inventory: equip gear that was crafted/looted rather than worn immediately ---
+    bool equipInventoryItem(int index);
 
     std::vector<std::string> getEquippedSpells();
     bool areSpellSlotsFull();
@@ -107,12 +134,22 @@ public:
         float damage;
         bool active = true;
         bool isMagic = false;
+        Element element = Element::NONE;
         std::string specialEffect;
+        // Which skill "threw" this projectile - carried through to processHit()
+        // so the +5 hit / +10 kill usage-XP (see Character::addSkillExperience)
+        // lands on the right skill. Empty for anything not tied to a skill.
+        std::string skillName;
+        // Whether this came from a heavy/strong melee attack - carried through
+        // so processHit()/grantKillRewards() apply the 1.5x weapon-skill
+        // multiplier + bonus Athleticism XP (Character::addCombatSkillExperience).
+        // Always false for spells (only handleAttack() has a heavy variant).
+        bool isHeavy = false;
     };
 
     void testMagicSystem();
-    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "");
-    void processHit(float damage, const std::string& specialEffect = "");
+    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false);
+    void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
     void handleTap(float x, float y);
 
     struct DamageText {
@@ -122,14 +159,45 @@ public:
         bool active = true;
     };
 
+    std::string monsterDisplayName() const;
+    const Model *currentPlayerModel() const;
+    const Model *currentEnemyModel() const;
+
 private:
     void initRenderer();
     void updateRenderArea();
     void createModels();
     void refreshGroundColor();
-
+    void applyMonsterAttack();
+    void grantKillRewards(const std::string& skillName = "", bool isHeavy = false);
+    void enterSubMap();
+    void exitSubMap();
+    void handlePlayerDeath();
+    void handlePlayerFallDeath();
+    void notifyPlayerDied();
+    bool isPlayerWithinMapBounds(float worldX, float worldZ) const;
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
-    void renderDamageText(const float* viewProj);
+
+    // --- Skeletal animation: idle/walk/run locomotion plus attack/hit-react
+    // one-shots, driven off real gameplay state (frame-to-frame player
+    // displacement for locomotion; combat events for one-shots). See
+    // SkeletalModel.h for how the clips themselves are loaded/blended.
+    struct CharacterAnimState {
+        std::string clip = "idle";
+        float time = 0.0f;
+        std::string oneShot;   // "attack"/"hit" while playing, empty otherwise
+        float oneShotTime = 0.0f;
+    };
+    void advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime);
+    void triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName);
+    const SkeletalModel* currentPlayerSkeletal() const;
+    const SkeletalModel* currentEnemySkeletal() const;
+
+    // Ground-surface Y for a world (x,z) position, sampled from the stage-1
+    // forest terrain's precomputed height field (see the anonymous namespace
+    // at the top of Renderer.cpp). Returns 0 outside stage 1 / before the
+    // terrain is loaded, matching the flat MODEL_GROUND plane used there.
+    float forestGroundHeight(float worldX, float worldZ) const;
 
     android_app *app_;
     EGLDisplay display_;
@@ -185,6 +253,50 @@ private:
     Vector3 playerPos_;
     Vector3 subMapPos_;
     bool subMapActive_;
+    bool inSubMap_;
+    SubMapType currentSubMapType_;
+
+    // The last EnvironmentType the player safely reached BASE in (town/stage
+    // hub) - not the zone they were fighting in. Where handlePlayerDeath()
+    // sends them back to on death, per-quest progress untouched since dying
+    // never resets QuestManager state.
+    EnvironmentType lastSafeZoneEnv_;
+
+    Vector2 moveInput_ = {0, 0};
+    Vector3 monsterPos_ = {0, 0, -5};
+    MonsterRace currentMonsterRace_ = MonsterRace::LIZARD_MEN;
+
+    Gender playerGender_ = Gender::MALE;
+    std::shared_ptr<Model> playerModelMale_;
+    std::shared_ptr<Model> playerModelFemale_;
+    std::shared_ptr<Model> orcModel_;
+    std::shared_ptr<Model> guardianModel_;
+    std::shared_ptr<Model> weaponModel_;
+    std::shared_ptr<Model> medievalPropModel_; // stage-1 (Orc Forest) ruin/landmark dressing
+    std::shared_ptr<Model> forestStageModel_;  // stage-1 (Orc Forest) terrain backdrop
+    std::shared_ptr<Model> tundraStageModel_;  // stage-2 (Frozen Tundra) terrain backdrop
+    std::shared_ptr<Model> swampStageModel_;   // stage-3 (Swamplands) terrain backdrop
+
+    // Rigged/animated Warden + Orc, driven by the per-clip GLBs supplied in
+    // 3D Assets/Characters/Warden and 3D Assets/Races/Orc. No separate
+    // animated female rig exists yet, so both genders currently share the
+    // Warden skeletal model - see currentPlayerSkeletal().
+    std::shared_ptr<SkeletalModel> playerSkeletalMale_;
+    std::shared_ptr<SkeletalModel> orcSkeletalModel_;
+    CharacterAnimState playerAnim_;
+    CharacterAnimState enemyAnim_;
+    Vector3 lastFramePlayerPos_ = {0, 0, 0};
+
+    // Void-fall physics: once the player wanders past the current stage's
+    // terrain edge (isPlayerWithinMapBounds()), they stop being clamped to
+    // forestGroundHeight() and free-fall under gravity instead. Falling past
+    // kVoidDeathY (see Renderer.cpp) triggers handlePlayerFallDeath().
+    bool playerFalling_ = false;
+    float playerFallVelocityY_ = 0.0f;
+    float playerFallY_ = 0.0f;
+
+    std::vector<Vector3> treePositions_;
+    std::map<Element, std::unique_ptr<Model>> elementProjectileModels_;
 };
 
 #endif //ANDROIDGLINVESTIGATIONS_RENDERER_H

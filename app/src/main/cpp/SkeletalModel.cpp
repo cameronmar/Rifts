@@ -1,0 +1,559 @@
+#include "SkeletalModel.h"
+
+#define TINYGLTF_NO_STB_IMAGE
+#define TINYGLTF_NO_STB_IMAGE_WRITE
+#define TINYGLTF_NO_EXTERNAL_IMAGE
+// GLBLoader.cpp already defines TINYGLTF_IMPLEMENTATION in the same binary,
+// so this translation unit only needs the declarations.
+#include "ThirdParty/tiny_gltf.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include "AndroidOut.h"
+#include "TextureAsset.h"
+
+namespace {
+
+    // --- Minimal column-major 4x4 matrix math, local to this file. This does
+    // not need to match the engine's own MVP convention (Utility.h) since the
+    // result of every SkeletalModel matrix op is immediately collapsed back
+    // into plain Vector3 positions/normals on the CPU - nothing here is ever
+    // uploaded to the GPU as a matrix uniform.
+    struct Mat4 {
+        float m[16];
+
+        static Mat4 identity() {
+            Mat4 r{};
+            for (float &f : r.m) f = 0.0f;
+            r.m[0] = r.m[5] = r.m[10] = r.m[15] = 1.0f;
+            return r;
+        }
+
+        static Mat4 fromColumnMajor16(const float *src) {
+            Mat4 r{};
+            for (int i = 0; i < 16; i++) r.m[i] = src[i];
+            return r;
+        }
+
+        static Mat4 fromTRS(const Vector3 &t, const Quaternion &q, const Vector3 &s) {
+            float x = q.x, y = q.y, z = q.z, w = q.w;
+            float xx = x * x, yy = y * y, zz = z * z;
+            float xy = x * y, xz = x * z, yz = y * z;
+            float wx = w * x, wy = w * y, wz = w * z;
+
+            // Rotation columns (row-listed per column).
+            float r00 = 1 - 2 * (yy + zz), r10 = 2 * (xy + wz), r20 = 2 * (xz - wy);
+            float r01 = 2 * (xy - wz), r11 = 1 - 2 * (xx + zz), r21 = 2 * (yz + wx);
+            float r02 = 2 * (xz + wy), r12 = 2 * (yz - wx), r22 = 1 - 2 * (xx + yy);
+
+            Mat4 out{};
+            out.m[0] = r00 * s.x; out.m[1] = r10 * s.x; out.m[2] = r20 * s.x; out.m[3] = 0;
+            out.m[4] = r01 * s.y; out.m[5] = r11 * s.y; out.m[6] = r21 * s.y; out.m[7] = 0;
+            out.m[8] = r02 * s.z; out.m[9] = r12 * s.z; out.m[10] = r22 * s.z; out.m[11] = 0;
+            out.m[12] = t.x; out.m[13] = t.y; out.m[14] = t.z; out.m[15] = 1;
+            return out;
+        }
+
+        // a * b (apply b first, then a - standard column-major convention)
+        static Mat4 multiply(const Mat4 &a, const Mat4 &b) {
+            Mat4 r{};
+            for (int col = 0; col < 4; col++) {
+                for (int row = 0; row < 4; row++) {
+                    float sum = 0.0f;
+                    for (int k = 0; k < 4; k++) sum += a.m[k * 4 + row] * b.m[col * 4 + k];
+                    r.m[col * 4 + row] = sum;
+                }
+            }
+            return r;
+        }
+
+        Vector3 transformPoint(const Vector3 &p) const {
+            return {
+                    m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+                    m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+                    m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]
+            };
+        }
+
+        Vector3 transformDirection(const Vector3 &d) const {
+            return {
+                    m[0] * d.x + m[4] * d.y + m[8] * d.z,
+                    m[1] * d.x + m[5] * d.y + m[9] * d.z,
+                    m[2] * d.x + m[6] * d.y + m[10] * d.z
+            };
+        }
+    };
+
+    Vector3 lerp(const Vector3 &a, const Vector3 &b, float t) {
+        return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+    }
+
+    // Normalized-lerp: cheap, standard stand-in for slerp for per-frame
+    // character animation (visually indistinguishable at these keyframe
+    // densities/interpolation speeds).
+    Quaternion nlerp(Quaternion a, const Quaternion &b, float t) {
+        if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0.0f) {
+            a.x = -a.x; a.y = -a.y; a.z = -a.z; a.w = -a.w;
+        }
+        Quaternion r{
+                a.x + (b.x - a.x) * t,
+                a.y + (b.y - a.y) * t,
+                a.z + (b.z - a.z) * t,
+                a.w + (b.w - a.w) * t
+        };
+        float len = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w);
+        if (len > 0.0001f) { r.x /= len; r.y /= len; r.z /= len; r.w /= len; }
+        return r;
+    }
+
+    Vector3 sampleVec3Track(const std::vector<Vec3Key> &keys, const Vector3 &bindValue, float time) {
+        if (keys.empty()) return bindValue;
+        if (time <= keys.front().time) return keys.front().value;
+        if (time >= keys.back().time) return keys.back().value;
+        for (size_t i = 0; i + 1 < keys.size(); i++) {
+            if (time >= keys[i].time && time <= keys[i + 1].time) {
+                float span = keys[i + 1].time - keys[i].time;
+                float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
+                return lerp(keys[i].value, keys[i + 1].value, t);
+            }
+        }
+        return keys.back().value;
+    }
+
+    Quaternion sampleQuatTrack(const std::vector<QuatKey> &keys, const Quaternion &bindValue, float time) {
+        if (keys.empty()) return bindValue;
+        if (time <= keys.front().time) return keys.front().value;
+        if (time >= keys.back().time) return keys.back().value;
+        for (size_t i = 0; i + 1 < keys.size(); i++) {
+            if (time >= keys[i].time && time <= keys[i + 1].time) {
+                float span = keys[i + 1].time - keys[i].time;
+                float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
+                return nlerp(keys[i].value, keys[i + 1].value, t);
+            }
+        }
+        return keys.back().value;
+    }
+
+    std::vector<float> readFloatAttribute(const tinygltf::Model &model, int accessorIndex, int numComponents) {
+        std::vector<float> out;
+        if (accessorIndex < 0) return out;
+        const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
+        if (accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) return out;
+        const tinygltf::BufferView &bv = model.bufferViews[accessor.bufferView];
+        const tinygltf::Buffer &buf = model.buffers[bv.buffer];
+        int stride = accessor.ByteStride(bv);
+        if (stride <= 0) return out;
+        size_t base = bv.byteOffset + accessor.byteOffset;
+
+        out.resize(accessor.count * numComponents);
+        for (size_t i = 0; i < accessor.count; i++) {
+            const auto *src = reinterpret_cast<const float *>(buf.data.data() + base + i * stride);
+            for (int c = 0; c < numComponents; c++) out[i * numComponents + c] = src[c];
+        }
+        return out;
+    }
+
+    // Reads JOINTS_0 (VEC4 of UNSIGNED_BYTE or UNSIGNED_SHORT, per glTF spec)
+    // into flat uint8 indices - fine since these rigs use exactly 24 joints.
+    std::vector<uint8_t> readJointIndices(const tinygltf::Model &model, int accessorIndex) {
+        std::vector<uint8_t> out;
+        if (accessorIndex < 0) return out;
+        const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
+        const tinygltf::BufferView &bv = model.bufferViews[accessor.bufferView];
+        const tinygltf::Buffer &buf = model.buffers[bv.buffer];
+        int stride = accessor.ByteStride(bv);
+        if (stride <= 0) return out;
+        size_t base = bv.byteOffset + accessor.byteOffset;
+
+        out.resize(accessor.count * 4);
+        for (size_t i = 0; i < accessor.count; i++) {
+            const unsigned char *src = buf.data.data() + base + i * stride;
+            for (int c = 0; c < 4; c++) {
+                if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE) {
+                    out[i * 4 + c] = src[c];
+                } else if (accessor.componentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT) {
+                    out[i * 4 + c] = (uint8_t) reinterpret_cast<const uint16_t *>(src)[c];
+                } else {
+                    out[i * 4 + c] = 0;
+                }
+            }
+        }
+        return out;
+    }
+
+    std::vector<uint32_t> readIndices(const tinygltf::Model &model, int accessorIndex) {
+        std::vector<uint32_t> out;
+        if (accessorIndex < 0) return out;
+        const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
+        const tinygltf::BufferView &bv = model.bufferViews[accessor.bufferView];
+        const tinygltf::Buffer &buf = model.buffers[bv.buffer];
+        int stride = accessor.ByteStride(bv);
+        if (stride <= 0) return out;
+        size_t base = bv.byteOffset + accessor.byteOffset;
+
+        out.resize(accessor.count);
+        for (size_t i = 0; i < accessor.count; i++) {
+            const unsigned char *src = buf.data.data() + base + i * stride;
+            switch (accessor.componentType) {
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: out[i] = *src; break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: out[i] = *reinterpret_cast<const uint16_t *>(src); break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT: out[i] = *reinterpret_cast<const uint32_t *>(src); break;
+                default: out[i] = 0; break;
+            }
+        }
+        return out;
+    }
+
+    std::shared_ptr<TextureAsset> loadBaseColorTexture(const tinygltf::Model &model, int materialIndex) {
+        if (materialIndex < 0 || materialIndex >= (int) model.materials.size()) return nullptr;
+        const tinygltf::Material &mat = model.materials[materialIndex];
+        int texIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
+        if (texIndex < 0 || texIndex >= (int) model.textures.size()) return nullptr;
+        int imgIndex = model.textures[texIndex].source;
+        if (imgIndex < 0 || imgIndex >= (int) model.images.size()) return nullptr;
+        const tinygltf::Image &img = model.images[imgIndex];
+        if (img.bufferView < 0) return nullptr;
+
+        const tinygltf::BufferView &bv = model.bufferViews[img.bufferView];
+        const tinygltf::Buffer &buf = model.buffers[bv.buffer];
+        return TextureAsset::createFromEncodedBytes(buf.data.data() + bv.byteOffset, bv.byteLength);
+    }
+
+    bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
+        AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
+        if (!asset) {
+            aout << "SkeletalModel: failed to open asset " << assetPath << std::endl;
+            return false;
+        }
+        size_t size = AAsset_getLength(asset);
+        std::vector<unsigned char> bytes(size);
+        AAsset_read(asset, bytes.data(), size);
+        AAsset_close(asset);
+
+        tinygltf::TinyGLTF loader;
+        // See the matching comment in GLBLoader.cpp: with TINYGLTF_NO_STB_IMAGE
+        // defined, the default LoadImageData callback is null, which makes
+        // tinygltf hard-fail parsing on any embedded image. This project always
+        // decodes textures itself from the raw bufferView bytes, so this is a
+        // deliberate no-op.
+        loader.SetImageLoader([](tinygltf::Image *, const int, std::string *, std::string *,
+                                  int, int, const unsigned char *, int, void *) { return true; }, nullptr);
+        std::string err, warn;
+        bool ok = loader.LoadBinaryFromMemory(&outModel, &err, &warn, bytes.data(), (unsigned int) bytes.size());
+        if (!warn.empty()) aout << "SkeletalModel warning (" << assetPath << "): " << warn << std::endl;
+        if (!ok) aout << "SkeletalModel: failed to parse " << assetPath << ": " << err << std::endl;
+        return ok;
+    }
+
+    // Extracts animations[0] of `model` into an AnimationClip, keyed by node
+    // index via nodeToJoint (shared across every clip file for a given
+    // character, since Warden/Orc rig exports use identical node ordering).
+    bool extractClip(const tinygltf::Model &model, const std::map<int, int> &nodeToJoint,
+                      size_t jointCount, const std::string &clipName, AnimationClip &outClip) {
+        if (model.animations.empty()) return false;
+        const tinygltf::Animation &anim = model.animations[0];
+
+        outClip.name = clipName;
+        outClip.jointTracks.assign(jointCount, JointTrack{});
+        float maxTime = 0.0f;
+
+        for (const auto &channel : anim.channels) {
+            auto it = nodeToJoint.find(channel.target_node);
+            if (it == nodeToJoint.end()) continue; // targets a non-joint node (mesh/armature) - ignore
+            int jointIdx = it->second;
+            if (channel.sampler < 0 || channel.sampler >= (int) anim.samplers.size()) continue;
+            const tinygltf::AnimationSampler &sampler = anim.samplers[channel.sampler];
+
+            std::vector<float> times = readFloatAttribute(model, sampler.input, 1);
+            if (times.empty()) continue;
+            maxTime = std::max(maxTime, times.back());
+
+            JointTrack &track = outClip.jointTracks[jointIdx];
+            if (channel.target_path == "translation") {
+                std::vector<float> vals = readFloatAttribute(model, sampler.output, 3);
+                for (size_t i = 0; i < times.size() && i * 3 + 2 < vals.size(); i++) {
+                    track.translations.push_back({times[i], {vals[i * 3], vals[i * 3 + 1], vals[i * 3 + 2]}});
+                }
+            } else if (channel.target_path == "scale") {
+                std::vector<float> vals = readFloatAttribute(model, sampler.output, 3);
+                for (size_t i = 0; i < times.size() && i * 3 + 2 < vals.size(); i++) {
+                    track.scales.push_back({times[i], {vals[i * 3], vals[i * 3 + 1], vals[i * 3 + 2]}});
+                }
+            } else if (channel.target_path == "rotation") {
+                std::vector<float> vals = readFloatAttribute(model, sampler.output, 4);
+                for (size_t i = 0; i < times.size() && i * 4 + 3 < vals.size(); i++) {
+                    track.rotations.push_back({times[i], {vals[i * 4], vals[i * 4 + 1], vals[i * 4 + 2], vals[i * 4 + 3]}});
+                }
+            }
+        }
+
+        outClip.duration = maxTime;
+        return true;
+    }
+
+} // namespace
+
+std::shared_ptr<SkeletalModel> SkeletalModel::load(
+        AAssetManager *assetManager,
+        const std::string &meshAssetPath,
+        const std::string &meshClipName,
+        const std::vector<ClipSource> &extraClips,
+        uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB) {
+
+    tinygltf::Model model;
+    if (!loadGlb(assetManager, meshAssetPath, model)) return nullptr;
+
+    if (model.meshes.empty() || model.meshes[0].primitives.empty() || model.skins.empty()) {
+        aout << "SkeletalModel: " << meshAssetPath << " has no mesh/skin data" << std::endl;
+        return nullptr;
+    }
+
+    const tinygltf::Primitive &prim = model.meshes[0].primitives[0];
+    auto posIt = prim.attributes.find("POSITION");
+    auto jointIt = prim.attributes.find("JOINTS_0");
+    auto weightIt = prim.attributes.find("WEIGHTS_0");
+    if (posIt == prim.attributes.end() || jointIt == prim.attributes.end() || weightIt == prim.attributes.end()) {
+        aout << "SkeletalModel: " << meshAssetPath << " missing POSITION/JOINTS_0/WEIGHTS_0" << std::endl;
+        return nullptr;
+    }
+
+    std::vector<float> positions = readFloatAttribute(model, posIt->second, 3);
+    std::vector<float> uvs;
+    auto uvIt = prim.attributes.find("TEXCOORD_0");
+    if (uvIt != prim.attributes.end()) uvs = readFloatAttribute(model, uvIt->second, 2);
+    std::vector<float> normals;
+    auto normalIt = prim.attributes.find("NORMAL");
+    if (normalIt != prim.attributes.end()) normals = readFloatAttribute(model, normalIt->second, 3);
+    std::vector<uint8_t> jointIndices = readJointIndices(model, jointIt->second);
+    std::vector<float> weights = readFloatAttribute(model, weightIt->second, 4);
+    std::vector<uint32_t> indices = readIndices(model, prim.indices);
+
+    size_t vertexCount = positions.size() / 3;
+    if (vertexCount == 0 || indices.empty() || jointIndices.size() < vertexCount * 4 || weights.size() < vertexCount * 4) {
+        aout << "SkeletalModel: " << meshAssetPath << " produced no usable skinned geometry" << std::endl;
+        return nullptr;
+    }
+
+    auto result = std::make_shared<SkeletalModel>();
+
+    // Bind-pose bounding box, for the same 2-units-tall/feet-at-y=0
+    // normalization GLBLoader applies to static meshes - computed here from
+    // the raw (unscaled) bind pose and re-applied as a final step after CPU
+    // skinning each frame, so animated and static models sit consistently.
+    float minX = std::numeric_limits<float>::max(), maxX = -std::numeric_limits<float>::max();
+    float minY = std::numeric_limits<float>::max(), maxY = -std::numeric_limits<float>::max();
+    float minZ = std::numeric_limits<float>::max(), maxZ = -std::numeric_limits<float>::max();
+    for (size_t i = 0; i < vertexCount; i++) {
+        float x = positions[i * 3 + 0], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+        minX = std::min(minX, x); maxX = std::max(maxX, x);
+        minY = std::min(minY, y); maxY = std::max(maxY, y);
+        minZ = std::min(minZ, z); maxZ = std::max(maxZ, z);
+    }
+    float height = std::max(0.0001f, maxY - minY);
+    result->normScale_ = 2.0f / height;
+    result->normCenterX_ = (minX + maxX) * 0.5f;
+    result->normMinY_ = minY;
+    result->normCenterZ_ = (minZ + maxZ) * 0.5f;
+
+    result->baseVertices_.reserve(vertexCount);
+    for (size_t i = 0; i < vertexCount; i++) {
+        SkinnedVertexSource v;
+        v.position = {positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]};
+        v.uv = uvs.empty() ? Vector2{0, 0} : Vector2{uvs[i * 2], uvs[i * 2 + 1]};
+        v.normal = normals.empty() ? Vector3{0, 1, 0} : Vector3{normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]};
+        for (int c = 0; c < 4; c++) {
+            v.jointIndices[c] = jointIndices[i * 4 + c];
+            v.jointWeights[c] = weights[i * 4 + c];
+        }
+        result->baseVertices_.push_back(v);
+    }
+
+    result->indices_.reserve(indices.size());
+    for (uint32_t idx : indices) result->indices_.push_back((Index) idx);
+
+    result->texture_ = loadBaseColorTexture(model, prim.material);
+    if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);
+
+    // --- Skeleton: build joints_[] from skin.joints (node index list),
+    // resolving each joint's parent via a whole-model node->children scan.
+    const tinygltf::Skin &skin = model.skins[0];
+    size_t jointCount = skin.joints.size();
+
+    std::map<int, int> nodeToParent;
+    for (int nodeIdx = 0; nodeIdx < (int) model.nodes.size(); nodeIdx++) {
+        for (int child : model.nodes[nodeIdx].children) nodeToParent[child] = nodeIdx;
+    }
+
+    std::map<int, int> nodeToJoint; // glTF node index -> joints_ index
+    for (int k = 0; k < (int) jointCount; k++) nodeToJoint[skin.joints[k]] = k;
+
+    result->joints_.resize(jointCount);
+    int armatureNodeIdx = -1;
+    for (int k = 0; k < (int) jointCount; k++) {
+        int nodeIdx = skin.joints[k];
+        const tinygltf::Node &node = model.nodes[nodeIdx];
+        Joint &j = result->joints_[k];
+        j.name = node.name;
+
+        auto parentIt = nodeToParent.find(nodeIdx);
+        if (parentIt != nodeToParent.end() && nodeToJoint.count(parentIt->second)) {
+            j.parent = nodeToJoint[parentIt->second];
+        } else {
+            j.parent = -1; // parent is outside the skin (e.g. the Armature root) - this is the skeleton root
+            if (parentIt != nodeToParent.end()) armatureNodeIdx = parentIt->second;
+        }
+
+        j.bindTranslation = node.translation.size() == 3
+                ? Vector3{(float) node.translation[0], (float) node.translation[1], (float) node.translation[2]}
+                : Vector3{0, 0, 0};
+        j.bindRotation = node.rotation.size() == 4
+                ? Quaternion{(float) node.rotation[0], (float) node.rotation[1], (float) node.rotation[2], (float) node.rotation[3]}
+                : Quaternion{};
+        j.bindScale = node.scale.size() == 3
+                ? Vector3{(float) node.scale[0], (float) node.scale[1], (float) node.scale[2]}
+                : Vector3{1, 1, 1};
+    }
+
+    // The skeleton root's parent (e.g. "Armature") isn't itself a skin
+    // joint, so it's never animated and never part of joints_/localMatrices
+    // - but its bind transform (typically a non-identity scale) is baked
+    // into the exported inverse bind matrices, so it must still be applied
+    // as the implicit parent of the root joint when skinning.
+    if (armatureNodeIdx >= 0) {
+        const tinygltf::Node &armNode = model.nodes[armatureNodeIdx];
+        result->armatureTranslation_ = armNode.translation.size() == 3
+                ? Vector3{(float) armNode.translation[0], (float) armNode.translation[1], (float) armNode.translation[2]}
+                : Vector3{0, 0, 0};
+        result->armatureRotation_ = armNode.rotation.size() == 4
+                ? Quaternion{(float) armNode.rotation[0], (float) armNode.rotation[1], (float) armNode.rotation[2], (float) armNode.rotation[3]}
+                : Quaternion{};
+        result->armatureScale_ = armNode.scale.size() == 3
+                ? Vector3{(float) armNode.scale[0], (float) armNode.scale[1], (float) armNode.scale[2]}
+                : Vector3{1, 1, 1};
+    }
+
+    // Inverse bind matrices: MAT4 accessor, already column-major per the
+    // glTF spec, so this is a direct 16-float-per-joint copy.
+    result->inverseBindMatrices_.assign(jointCount * 16, 0.0f);
+    if (skin.inverseBindMatrices >= 0) {
+        std::vector<float> flat = readFloatAttribute(model, skin.inverseBindMatrices, 16);
+        if (flat.size() >= jointCount * 16) result->inverseBindMatrices_ = std::move(flat);
+    }
+    // Fallback to identity (no inverse-bind correction) if absent - shouldn't
+    // happen for these exports, but keeps this from crashing on odd files.
+    for (int k = 0; k < (int) jointCount; k++) {
+        bool allZero = true;
+        for (int i = 0; i < 16; i++) if (result->inverseBindMatrices_[k * 16 + i] != 0.0f) { allZero = false; break; }
+        if (allZero) {
+            result->inverseBindMatrices_[k * 16 + 0] = 1;
+            result->inverseBindMatrices_[k * 16 + 5] = 1;
+            result->inverseBindMatrices_[k * 16 + 10] = 1;
+            result->inverseBindMatrices_[k * 16 + 15] = 1;
+        }
+    }
+
+    // --- Animation clips: the mesh file's own clip, plus every extra
+    // animation-only file merged in by shared node index.
+    AnimationClip meshClip;
+    if (extractClip(model, nodeToJoint, jointCount, meshClipName, meshClip)) {
+        result->clips_[meshClipName] = std::move(meshClip);
+    }
+
+    for (const auto &src : extraClips) {
+        tinygltf::Model clipModel;
+        if (!loadGlb(assetManager, src.assetPath, clipModel)) continue;
+        AnimationClip clip;
+        if (extractClip(clipModel, nodeToJoint, jointCount, src.clipName, clip)) {
+            result->clips_[src.clipName] = std::move(clip);
+        }
+    }
+
+    aout << "SkeletalModel: loaded " << meshAssetPath << " (" << vertexCount << " verts, "
+         << jointCount << " joints, " << result->clips_.size() << " clips)" << std::endl;
+
+    return result;
+}
+
+float SkeletalModel::clipDuration(const std::string &clipName) const {
+    auto it = clips_.find(clipName);
+    return it != clips_.end() ? it->second.duration : 0.0f;
+}
+
+Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds) const {
+    size_t jointCount = joints_.size();
+    std::vector<Mat4> localMatrices(jointCount);
+
+    auto clipIt = clips_.find(clipName);
+    const AnimationClip *clip = (clipIt != clips_.end()) ? &clipIt->second : nullptr;
+
+    for (size_t k = 0; k < jointCount; k++) {
+        const Joint &j = joints_[k];
+        Vector3 t = j.bindTranslation;
+        Quaternion r = j.bindRotation;
+        Vector3 s = j.bindScale;
+
+        if (clip && k < clip->jointTracks.size()) {
+            float time = timeSeconds;
+            if (clip->duration > 0.0001f) time = std::fmod(std::max(0.0f, timeSeconds), clip->duration);
+            const JointTrack &track = clip->jointTracks[k];
+            t = sampleVec3Track(track.translations, t, time);
+            r = sampleQuatTrack(track.rotations, r, time);
+            s = sampleVec3Track(track.scales, s, time);
+        }
+
+        localMatrices[k] = Mat4::fromTRS(t, r, s);
+    }
+
+    // The root joint's real parent in the source scene is the "Armature"
+    // node (never itself a skin joint, so it has no entry in joints_/
+    // localMatrices) - its bind transform is baked into the exported inverse
+    // bind matrices, so it must be premultiplied here or the whole skeleton
+    // ends up scaled by its inverse (see armatureScale_'s doc comment).
+    Mat4 armatureMatrix = Mat4::fromTRS(armatureTranslation_, armatureRotation_, armatureScale_);
+
+    std::vector<Mat4> worldMatrices(jointCount);
+    for (size_t k = 0; k < jointCount; k++) {
+        int parent = joints_[k].parent;
+        worldMatrices[k] = (parent < 0) ? Mat4::multiply(armatureMatrix, localMatrices[k])
+                                         : Mat4::multiply(worldMatrices[parent], localMatrices[k]);
+    }
+
+    std::vector<Mat4> skinMatrices(jointCount);
+    for (size_t k = 0; k < jointCount; k++) {
+        Mat4 invBind = Mat4::fromColumnMajor16(&inverseBindMatrices_[k * 16]);
+        skinMatrices[k] = Mat4::multiply(worldMatrices[k], invBind);
+    }
+
+    std::vector<Vertex> outVertices;
+    outVertices.reserve(baseVertices_.size());
+    for (const auto &src : baseVertices_) {
+        Vector3 skinnedPos{0, 0, 0};
+        Vector3 skinnedNormal{0, 0, 0};
+        for (int c = 0; c < 4; c++) {
+            float w = src.jointWeights[c];
+            if (w <= 0.0f) continue;
+            int j = src.jointIndices[c];
+            if (j < 0 || j >= (int) jointCount) continue;
+            Vector3 p = skinMatrices[j].transformPoint(src.position);
+            Vector3 n = skinMatrices[j].transformDirection(src.normal);
+            skinnedPos.x += p.x * w; skinnedPos.y += p.y * w; skinnedPos.z += p.z * w;
+            skinnedNormal.x += n.x * w; skinnedNormal.y += n.y * w; skinnedNormal.z += n.z * w;
+        }
+
+        float nlen = std::sqrt(skinnedNormal.x * skinnedNormal.x + skinnedNormal.y * skinnedNormal.y + skinnedNormal.z * skinnedNormal.z);
+        Vector3 finalNormal = (nlen > 0.0001f)
+                ? Vector3{skinnedNormal.x / nlen, skinnedNormal.y / nlen, skinnedNormal.z / nlen}
+                : Vector3{0, 1, 0};
+
+        Vector3 finalPos{
+                (skinnedPos.x - normCenterX_) * normScale_,
+                (skinnedPos.y - normMinY_) * normScale_,
+                (skinnedPos.z - normCenterZ_) * normScale_
+        };
+
+        outVertices.emplace_back(finalPos, src.uv, finalNormal);
+    }
+
+    return Model(std::move(outVertices), indices_, texture_);
+}

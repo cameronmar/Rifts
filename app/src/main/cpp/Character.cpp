@@ -2,6 +2,7 @@
 #include "SmithingSystem.h"
 
 Character::Character(Order order, Gender gender) : order_(order), gender_(gender), level_(1), experience_(0.0f), skillPoints_(0),
+    attributePoints_(0),
     gold_(0), componentCount_(0), legendaryRerollMisses_(0),
     monsterKills_(0), currentRank_(MilitaryRank::CORPORAL), currentTitleIndex_(-1),
     guildTitle_(GuildTitle::NONE),
@@ -25,6 +26,16 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     addSpell(Element::WATER, SpellTier::BULLET);
     addSpell(Element::WIND, SpellTier::BULLET);
     addSpell(Element::EARTH, SpellTier::BULLET);
+    // Auto-equip them so the battle demo's S1-S4 buttons are live from the first frame.
+    equipSpell("Fire Bullet");
+    equipSpell("Water Bullet");
+    equipSpell("Wind Bullet");
+    equipSpell("Earth Bullet");
+
+    // Known but NOT auto-equipped - all 4 slots are already full above, so
+    // the player has to unequip one of the starter bullets (inventory screen)
+    // to make room for Ward, same as any other spell swap.
+    addWardSpell();
 
     recalculateStats();
 }
@@ -97,21 +108,24 @@ void Character::calculateOfflineEarnings() {
 }
 
 void Character::initSkillTrees() {
-    addSkill("Offensive Magic", 10); addSkill("Defensive Magic", 10);
-    addSkill("Summoning", 10); addSkill("Support", 10);
-    addSkill("Enchanting", 10); addSkill("Alteration", 10);
-    addSkill("One-Handed", 10); addSkill("Two-Handed", 10);
-    addSkill("Ranged", 10); addSkill("Shield", 10);
-    addSkill("Athleticism", 10); addSkill("Transfiguration", 10);
-    addSkill("Fire", 10); addSkill("Water", 10);
-    addSkill("Wind", 10); addSkill("Earth", 10);
-    addSkill("Smithing", 100); addSkill("Lock picking", 10);
-    addSkill("Sneak", 10);
-    addSkill("Cartographer", 10);
-    // getLuckLevel()/getAppraisalLevel() read these by name for loot rolls (see LootSystem),
-    // so they need real entries here or investing in them would be a permanent no-op.
-    addSkill("Luck", 10);
-    addSkill("Appraisal", 10);
+    // All of the old flat skills (Offensive/Defensive Magic, Fire/Water/
+    // Wind/Earth, every weapon, and every utility/crafting skill) have been
+    // replaced by the tiered trees in SkillTreeData.h - see
+    // Character::routeMigratedSkillExperience()/getTreeEffectiveLevel() for
+    // how usage XP and game-math reads (Shield block, Appraisal, class
+    // calculation, ...) were repointed at them. "Light" is the one
+    // exception left as a flat skill - it's only added once
+    // checkLightUnlock() actually unlocks it, not registered up front.
+    auto addTree = [this](const auto& tree) {
+        for (const auto& node : tree) addSkill(node.name, SkillTreeData::kTierCaps[node.tier]);
+    };
+    using namespace SkillTreeData;
+    addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
+    addTree(kOneHandedTree); addTree(kTwoHandedTree); addTree(kRangedTree); addTree(kShieldTree);
+    addTree(kSmithingTree); addTree(kLockpickingTree); addTree(kSneakTree);
+    addTree(kCartographerTree); addTree(kAppraisalTree); addTree(kAthleticismTree);
+    addTree(kTransfigurationTree); addTree(kSupportTree); addTree(kSummoningTree);
+    addTree(kEnchantingTree); addTree(kAlterationTree);
 }
 
 void Character::dispatchMission(int missionIndex) {
@@ -159,7 +173,12 @@ bool Character::isSpellEquipped(const std::string& skillName) const {
 }
 
 void Character::recalculateStats() {
-    totalAttack_ = 10.0f; totalInt_ = 10.0f; float totalCon = 10.0f;
+    // Base 10 plus 2 points per invested Attribute point (Attack/Intelligence/
+    // Constitution) - see investAttributePoint(). Defense and Dexterity feed
+    // in separately below since they don't have their own "total" member.
+    totalAttack_ = 10.0f + getAttributeValue(Attribute::ATTACK) * 2.0f;
+    totalInt_ = 10.0f + getAttributeValue(Attribute::INTELLIGENCE) * 2.0f;
+    float totalCon = 10.0f + getAttributeValue(Attribute::CONSTITUTION) * 1.0f;
     float hpBonus = 0, manaBonus = 0;
     resistBonus_ = 0.0f;
 
@@ -209,7 +228,7 @@ void Character::recalculateStats() {
         totalCon += unlockedTitles_[currentTitleIndex_].defBoost;
     }
 
-    defense_ = totalCon * 0.5f;
+    defense_ = totalCon * 0.5f + getAttributeValue(Attribute::DEFENSE) * 2.0f;
     maxHealth_ = (totalCon * 15.0f) * healthMult + hpBonus;
     maxMana_ = (totalInt_ * 10.0f) + manaBonus;
 }
@@ -225,19 +244,34 @@ void Character::addLoot(const DropResult& loot) {
 }
 
 void Character::investPoint(const std::string& name) {
-    if (skillPoints_ > 0 && skills_.count(name)) {
-        if (skills_[name]->spendPoint()) {
-            skillPoints_--;
-            checkLightUnlock();
-            recalculateStats();
+    if (skillPoints_ <= 0 || !skills_.count(name)) return;
+
+    // Tiered-tree skills (see SkillTreeData.h) need their prerequisite node
+    // at kPrerequisiteLevel before they can advance at all. Skills with no
+    // entry in the table (every legacy flat skill) are ungated, same as
+    // before.
+    if (const auto* node = SkillTreeData::findNode(name)) {
+        if (const auto* prereq = SkillTreeData::findPrerequisiteNode(*node)) {
+            if (getSkillLevel(prereq->name) < SkillTreeData::kPrerequisiteLevel) return;
         }
+    }
+
+    if (skills_[name]->levelUp()) {
+        skillPoints_--;
+        checkLightUnlock();
+        checkTierTitles();
+        recalculateStats();
     }
 }
 
 void Character::checkLightUnlock() {
     if (skills_.count("Light")) return;
-    if (skills_["Fire"]->isMastered() && skills_["Water"]->isMastered() &&
-        skills_["Wind"]->isMastered() && skills_["Earth"]->isMastered()) {
+    // "Light appears once you master one of the skill trees on each
+    // element" - at least one of Fire/Water/Wind/Earth's 3 branches fully
+    // maxed, for all four elements (not necessarily the same branch).
+    using namespace SkillTreeData;
+    if (hasAnyBranchFullyMastered(kFireTree) && hasAnyBranchFullyMastered(kWaterTree) &&
+        hasAnyBranchFullyMastered(kWindTree) && hasAnyBranchFullyMastered(kEarthTree)) {
         addSkill("Light", 50);
         aout << "!!! LIGHT MAGIC UNLOCKED !!!" << std::endl;
     }
@@ -261,6 +295,12 @@ void Character::update(float deltaTime) {
     updateMissions(deltaTime);
     float dps = effects_.getTotalDPS();
     if (dps > 0) takeDamage(dps * deltaTime);
+
+    const float kStaminaRegenPerSecond = 20.0f;
+    currentStamina_ = std::min(maxStamina_, currentStamina_ + kStaminaRegenPerSecond * deltaTime);
+
+    const float kManaRegenPerSecond = 4.0f;
+    currentMana_ = std::min(maxMana_, currentMana_ + kManaRegenPerSecond * deltaTime);
 }
 
 float Character::getGearRatingMultiplier() const {
@@ -287,20 +327,82 @@ float Character::getArmorNegation() const {
 
 float Character::getBlockChance() const {
     float baseBlock = 0;
-    if (skills_.count("Shield")) baseBlock = (float)skills_.at("Shield")->getPoints() * 0.05f;
+    baseBlock = (float)getTreeEffectiveLevel(SkillTreeData::kShieldTree) * 0.05f;
     float gearBonus = 0;
     for (auto const& [slot, item] : equipment_) if (item) gearBonus += item->getStats().blockChanceBonus;
     return std::min(0.95f, baseBlock + gearBonus);
 }
 
 float Character::getTotalPierce() const {
-    float p = 0;
+    float p = getAttributeValue(Attribute::DEXTERITY) * 0.5f;
     for (auto const& [slot, item] : equipment_) if (item) p += item->getStats().pierce;
     return p;
 }
 
+// Skill points are bucketed into three "meters" - Magic-Offense, Magic-Defense,
+// and Physical - and the class falls out of which two dominate:
+//   Adept   = Magic-Offense + Magic-Defense (pure caster, no physical)
+//   Warrior = Magic-Offense + Physical      (attacker, no defensive magic)
+//   Tank    = Physical + Magic-Defense      (defender, no offensive magic)
+// If the excluded third meter is also meaningfully invested (>=20% of the
+// total spent across all three), the pure archetype promotes to its hybrid:
+// Tank->Crusader (+offensive magic), Warrior->Paladin (+defensive magic),
+// Adept->Assassin (+physical). Utility/crafting skills (Smithing, Sneak,
+// Luck, Appraisal, Lock picking, Cartographer, Alteration, Transfiguration)
+// don't count toward any meter - they're orthogonal to combat role.
+ClassType Character::calculateClass() const {
+    // Offensive/Defensive Magic no longer exist as flat skills - absorbed
+    // into each element's own Offensive/Defensive branches (see
+    // SkillTreeData.h) - so these three meters now sum getTreeEffectiveLevel()
+    // across the trees that replaced them. "Light" is still a real flat
+    // skill (only granted once unlocked - see checkLightUnlock()).
+    using namespace SkillTreeData;
+    int magicOff = getTreeEffectiveLevel(kFireTree) + getTreeEffectiveLevel(kWaterTree) +
+                   getTreeEffectiveLevel(kWindTree) + getTreeEffectiveLevel(kEarthTree) +
+                   getTreeEffectiveLevel(kSummoningTree) + getSkillLevel("Light");
+    int magicDef = getTreeEffectiveLevel(kSupportTree) + getTreeEffectiveLevel(kEnchantingTree);
+    int physical = getTreeEffectiveLevel(kOneHandedTree) + getTreeEffectiveLevel(kTwoHandedTree) +
+                   getTreeEffectiveLevel(kRangedTree) + getTreeEffectiveLevel(kShieldTree) +
+                   getTreeEffectiveLevel(kAthleticismTree);
+    int total = magicOff + magicDef + physical;
+
+    constexpr int kMinPointsToClassify = 5;
+    if (total < kMinPointsToClassify) return ClassType::ADVENTURER;
+
+    int adeptScore = magicOff + magicDef;
+    int warriorScore = magicOff + physical;
+    int tankScore = physical + magicDef;
+
+    constexpr float kHybridThreshold = 0.2f;
+
+    if (adeptScore >= warriorScore && adeptScore >= tankScore) {
+        return (physical >= total * kHybridThreshold) ? ClassType::ASSASSIN : ClassType::ADEPT;
+    } else if (warriorScore >= adeptScore && warriorScore >= tankScore) {
+        return (magicDef >= total * kHybridThreshold) ? ClassType::PALADIN : ClassType::WARRIOR;
+    } else {
+        return (magicOff >= total * kHybridThreshold) ? ClassType::CRUSADER : ClassType::TANK;
+    }
+}
+
+std::string Character::getClassName() const {
+    switch (calculateClass()) {
+        case ClassType::ADEPT: return "Adept";
+        case ClassType::WARRIOR: return "Warrior";
+        case ClassType::TANK: return "Tank";
+        case ClassType::CRUSADER: return "Crusader";
+        case ClassType::PALADIN: return "Paladin";
+        case ClassType::ASSASSIN: return "Assassin";
+        default: return "Adventurer";
+    }
+}
+
 std::vector<std::string> Character::getInventoryItemNames() const {
+    // "name|slotInt" per entry, in inventory_ order - the index of each line
+    // is the exact index equipItemFromInventory()/equipInventoryItem() expect,
+    // and the Slot lets the inventory screen filter by category client-side.
     std::vector<std::string> names;
-    for (const auto& item : inventory_) names.push_back(item->getName());
+    for (const auto& item : inventory_) {
+        names.push_back(item->getName() + "|" + std::to_string((int)item->getSlot()));
+    }
     return names;
 }

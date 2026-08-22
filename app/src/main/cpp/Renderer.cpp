@@ -5,6 +5,7 @@
 #include <memory>
 #include <vector>
 #include <sstream>
+#include <algorithm>
 #include <android/imagedecoder.h>
 
 #include "AndroidOut.h"
@@ -19,9 +20,113 @@
 #include "SmithingSystem.h"
 #include "Materials.h"
 #include "ModelLoader.h"
+#include "GLBLoader.h"
 #include "StageManager.h"
 #include "ShopSystem.h"
 #include "ManagementSystem.h"
+
+namespace {
+    // Stage-1 (Orc Forest) terrain transform - forest_stage.glb is placed at
+    // this position/scale in render(). Shared with forestGroundHeight() below
+    // so entity grounding stays in sync with wherever the terrain itself is
+    // drawn (see the retuning note by kForestTerrainScale's use in render()).
+    constexpr float kForestTerrainScale = 5.0f;
+    constexpr float kForestSurfaceOffset = 1.0f * kForestTerrainScale;
+    // -6 (the original value) put the terrain's world Z footprint at
+    // [-15.93, 3.93] - short of the player's z=+5 spawn point entirely, so
+    // the player stood off the edge of the visible island with nothing
+    // beneath them. -1 centers the footprint on [-10.93, 8.93], comfortably
+    // covering the full player/enemy play corridor (z=[-5,5]).
+    constexpr float kForestTerrainWorldZ = -1.0f;
+
+    // Stage-2 (Frozen Tundra) / stage-3 (Swamplands) terrain transforms.
+    // Unlike the forest island, both source meshes are flat wide discs with
+    // no baked-in decorative geometry, so there's no tree-height constraint
+    // driving scale - it's chosen purely to give a footprint comparable to
+    // the forest terrain's ~20-unit width. Ground here stays flat (no
+    // per-cell height grid like forestGroundHeight()): forestGroundHeight()
+    // already returns 0 for any stage other than 1, which is the same flat
+    // grounding the MODEL_GROUND fallback plane uses, so characters/loot
+    // just walk at world y=0 on top of these.
+    //
+    // kTundraSurfaceOffset/kSwampSurfaceOffset were computed (not eyeballed
+    // in a live render, since forest's was) from each source glb's Y bounding
+    // box: GLBLoader normalizes every model's lowest point to local y=0, so
+    // the offset that puts the *original* mesh's y=0 (its walkable surface,
+    // per the same near-symmetric-bbox assumption forest's comment makes) at
+    // world y=0 is -minY * (2/height) * scale. If either terrain looks
+    // sunken/floating relative to characters, this is the number to retune.
+    constexpr float kTundraTerrainScale = 1.75f;
+    constexpr float kTundraSurfaceOffset = 0.908161f * kTundraTerrainScale;
+    constexpr float kTundraTerrainWorldZ = 0.0f;
+
+    constexpr float kSwampTerrainScale = 2.5f;
+    constexpr float kSwampSurfaceOffset = 0.979259f * kSwampTerrainScale;
+    constexpr float kSwampTerrainWorldZ = 0.0f;
+
+    // Precomputed ground-surface height field for forest_stage.glb, in the
+    // model's own normalized local space (2-units-tall, feet/lowest point at
+    // y=0 - GLBLoader's standard normalization, *before* kForestTerrainScale
+    // and the world position offset are applied).
+    //
+    // The mesh bakes trees, rocks, and the underside/roots of the floating
+    // island into one merged surface with no separation by material or node,
+    // so there's no way to query "just the ground" at runtime. This grid was
+    // computed offline (per-cell modal height, after filtering out the lower
+    // ~35% of the model's Y range to drop underside/root geometry) precisely
+    // to solve that: it's what let characters/loot stop rendering underground
+    // relative to the visible terrain (see forestGroundHeight()).
+    constexpr int kForestHeightGridSize = 14;
+    constexpr float kForestHeightGridX0 = -2.2099876f, kForestHeightGridX1 = 2.2099876f;
+    constexpr float kForestHeightGridZ0 = -1.985684f, kForestHeightGridZ1 = 1.985684f;
+    constexpr float kForestHeightGrid[kForestHeightGridSize][kForestHeightGridSize] = {
+        {1.282f, 1.196f, 1.020f, 1.080f, 1.080f, 1.080f, 1.080f, 1.128f, 1.200f, 1.320f, 1.320f, 1.080f, 1.200f, 1.260f},
+        {1.320f, 1.245f, 1.112f, 0.960f, 1.320f, 1.440f, 0.960f, 1.080f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.236f},
+        {1.329f, 1.320f, 1.320f, 0.840f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.080f},
+        {1.440f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.200f, 1.440f, 1.320f, 1.320f, 1.320f},
+        {1.560f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 0.840f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 0.840f},
+        {1.320f, 1.320f, 1.320f, 1.320f, 1.200f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 0.720f, 1.320f, 1.320f, 1.320f},
+        {1.560f, 1.320f, 1.320f, 1.320f, 1.320f, 1.200f, 1.320f, 1.320f, 1.320f, 0.720f, 1.320f, 1.320f, 1.320f, 1.320f},
+        {1.920f, 1.680f, 1.680f, 0.960f, 1.320f, 1.200f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.200f, 1.290f, 1.310f},
+        {1.680f, 1.320f, 1.320f, 1.320f, 1.320f, 0.720f, 0.720f, 1.320f, 1.320f, 1.320f, 1.320f, 1.282f, 1.271f, 1.290f},
+        {1.680f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 0.840f, 0.840f, 0.840f, 1.080f, 1.251f, 1.281f, 1.281f, 1.281f},
+        {1.320f, 1.320f, 1.440f, 1.320f, 1.320f, 1.320f, 0.840f, 1.080f, 1.320f, 1.123f, 1.184f, 1.249f, 1.273f, 1.278f},
+        {1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.320f, 1.211f, 1.209f, 1.191f, 1.224f, 1.256f, 1.269f},
+        {1.440f, 1.680f, 1.320f, 1.320f, 1.320f, 1.320f, 1.440f, 1.298f, 1.260f, 1.218f, 1.211f, 1.220f, 1.242f, 1.256f},
+        {1.560f, 1.512f, 1.560f, 1.320f, 1.680f, 1.680f, 1.200f, 1.299f, 1.269f, 1.239f, 1.222f, 1.224f, 1.236f, 1.245f},
+    };
+
+    // Off-map "void" bounds, used by Renderer::isPlayerWithinMapBounds() to
+    // decide when the player should start falling instead of being clamped
+    // to the ground (see render()). Forest's box comes straight from
+    // kForestHeightGrid's real extent above (plus a little slack so the
+    // player doesn't trip the void just grazing the terrain edge); tundra/
+    // swamp have no baked geometry to derive real bounds from, so they use a
+    // circular radius sized to match the "~20-unit-wide" footprint the
+    // kTundraTerrainScale/kSwampTerrainScale comment already targets.
+    constexpr float kForestBoundsMargin = 2.0f;
+    constexpr float kOtherStageBoundsRadius = 11.0f;
+    constexpr float kVoidDeathY = -15.0f;
+    constexpr float kVoidGravity = 9.8f;
+
+    // Bilinearly samples kForestHeightGrid at a point in the terrain's own
+    // normalized local space.
+    float sampleForestGroundHeightLocal(float localX, float localZ) {
+        float gx = (localX - kForestHeightGridX0) / (kForestHeightGridX1 - kForestHeightGridX0) * (kForestHeightGridSize - 1);
+        float gz = (localZ - kForestHeightGridZ0) / (kForestHeightGridZ1 - kForestHeightGridZ0) * (kForestHeightGridSize - 1);
+        gx = std::max(0.0f, std::min(gx, (float)(kForestHeightGridSize - 1)));
+        gz = std::max(0.0f, std::min(gz, (float)(kForestHeightGridSize - 1)));
+        int x0 = (int) gx, z0 = (int) gz;
+        int x1 = std::min(x0 + 1, kForestHeightGridSize - 1);
+        int z1 = std::min(z0 + 1, kForestHeightGridSize - 1);
+        float fx = gx - x0, fz = gz - z0;
+        float h00 = kForestHeightGrid[z0][x0], h10 = kForestHeightGrid[z0][x1];
+        float h01 = kForestHeightGrid[z1][x0], h11 = kForestHeightGrid[z1][x1];
+        float h0 = h00 + (h10 - h00) * fx;
+        float h1 = h01 + (h11 - h01) * fx;
+        return h0 + (h1 - h0) * fz;
+    }
+}
 
 Renderer::Renderer(android_app *pApp) :
         app_(pApp),
@@ -48,8 +153,14 @@ Renderer::Renderer(android_app *pApp) :
         monsterAttackTimer_(0.0f),
         monsterAttackCooldown_(3.0f),
         lastMonsterAttackTimeMs_(0),
-        playerPos_({0, 0, 5}),
-        subMapActive_(false) {
+        // Near the forest terrain's own center (kForestTerrainWorldZ) rather
+        // than its edge, so the player-follow camera always has margin on
+        // every side instead of grazing the island's boundary.
+        playerPos_({0, 0, 0}),
+        subMapActive_(false),
+        inSubMap_(false),
+        currentSubMapType_(SubMapType::NONE),
+        lastSafeZoneEnv_(EnvironmentType::LUSH_PLAINS) {
     initRenderer();
 }
 
@@ -82,13 +193,16 @@ aout << std::endl;\
 static const char *vertex = R"vertex(#version 300 es
 in vec3 inPosition;
 in vec2 inUV;
+in vec3 inNormal;
 
 out vec2 fragUV;
+out vec3 fragNormal;
 
 uniform mat4 uMVP;
 
 void main() {
     fragUV = inUV;
+    fragNormal = inNormal;
     gl_Position = uMVP * vec4(inPosition, 1.0);
 }
 )vertex";
@@ -98,13 +212,20 @@ static const char *fragment = R"fragment(#version 300 es
 precision mediump float;
 
 in vec2 fragUV;
+in vec3 fragNormal;
 
 uniform sampler2D uTexture;
 
 out vec4 outColor;
 
 void main() {
-    outColor = texture(uTexture, fragUV);
+    vec4 c = texture(uTexture, fragUV);
+    if (c.a < 0.5) discard;
+    vec3 n = normalize(fragNormal);
+    vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
+    float ndotl = max(dot(n, lightDir), 0.0);
+    float lighting = 0.6 + 0.5 * ndotl;
+    outColor = vec4(c.rgb * min(lighting, 1.2), c.a);
 }
 )fragment";
 
@@ -156,6 +277,7 @@ void Renderer::render() {
     }
 
     player_->update(deltaTime);
+    if (player_->isDead()) handlePlayerDeath();
     player_->getMap().updateFog(playerPos_);
     updateRenderArea();
 
@@ -168,6 +290,59 @@ void Renderer::render() {
         camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.1f, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
+
+    // Camera used to sit fixed at the world origin (eye={0,10,12}, target=
+    // {0,0,0}) framing the *whole* terrain island. That made sense when the
+    // ground was a small flat placeholder cube, but against the real
+    // (~20-unit-wide) forest terrain it meant the ~2-unit-tall player/enemy
+    // were tiny, easy-to-miss specks against a huge backdrop, and if the
+    // player wandered away from the origin they could shrink further or
+    // leave the frame entirely. The camera now follows the player at a much
+    // closer distance, keeping the same isometric look/angle as before but
+    // framing a nearby patch of terrain with the character clearly visible
+    // in it, instead of the whole island from far away.
+    Vector3 playerGroundedPos = playerPos_;
+    if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
+        playerFalling_ = false;
+        playerFallVelocityY_ = 0.0f;
+        playerGroundedPos.y = forestGroundHeight(playerPos_.x, playerPos_.z);
+    } else {
+        // Walked past the terrain edge - start (or continue) free-falling
+        // from wherever they were last grounded instead of the ground clamp.
+        if (!playerFalling_) {
+            playerFalling_ = true;
+            playerFallVelocityY_ = 0.0f;
+            playerFallY_ = forestGroundHeight(playerPos_.x, playerPos_.z);
+        }
+        playerFallVelocityY_ -= kVoidGravity * deltaTime;
+        playerFallY_ += playerFallVelocityY_ * deltaTime;
+        playerGroundedPos.y = playerFallY_;
+        if (playerFallY_ < kVoidDeathY) {
+            handlePlayerFallDeath();
+            playerGroundedPos = playerPos_;
+            playerGroundedPos.y = forestGroundHeight(playerPos_.x, playerPos_.z);
+        }
+    }
+
+    // During combat, frame the midpoint between player and enemy (pulled
+    // back further) instead of tightly following just the player - the
+    // enemy is fixed and doesn't move with the camera, so a pure player-
+    // follow would frequently push it out of frame.
+    constexpr Vector3 kCameraFollowOffset = {0.0f, 4.2f, 5.0f};
+    Vector3 camFocus = playerGroundedPos;
+    float camDistanceMul = 1.0f;
+    if (state_ == GameState::COMBAT && currentMonster_) {
+        Vector3 enemyGroundedPos = {0, forestGroundHeight(0, -5), -5};
+        camFocus = {(playerGroundedPos.x + enemyGroundedPos.x) * 0.5f,
+                    (playerGroundedPos.y + enemyGroundedPos.y) * 0.5f,
+                    (playerGroundedPos.z + enemyGroundedPos.z) * 0.5f};
+        camDistanceMul = 1.8f;
+    }
+    camera_->setTarget(camFocus);
+    Vector3 camEye = {camFocus.x + kCameraFollowOffset.x * camDistanceMul,
+                       camFocus.y + kCameraFollowOffset.y * camDistanceMul,
+                       camFocus.z + kCameraFollowOffset.z * camDistanceMul};
+    camera_->setPosition(camEye);
     camera_->updateViewMatrix();
 
     // 1. Day/Night Background Color based on Real Time
@@ -183,6 +358,20 @@ void Renderer::render() {
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+    // Update character animation state - locomotion is derived from actual
+    // frame-to-frame player displacement (moveInput_ is unused/unwired by the
+    // input layer) so it stays correct regardless of what drives movement.
+    {
+        float dx = playerPos_.x - lastFramePlayerPos_.x;
+        float dz = playerPos_.z - lastFramePlayerPos_.z;
+        float moveSpeed = (deltaTime > 0.0001f) ? sqrtf(dx * dx + dz * dz) / deltaTime : 0.0f;
+        lastFramePlayerPos_ = playerPos_;
+        bool playerMoving = moveSpeed > 0.05f;
+        bool playerRunning = moveSpeed > 2.5f;
+        advanceAnimState(playerAnim_, currentPlayerSkeletal(), playerMoving, playerRunning, deltaTime);
+        advanceAnimState(enemyAnim_, currentEnemySkeletal(), false, false, deltaTime);
+    }
+
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
     if (playerLevelUpTimer_ > 0) playerLevelUpTimer_ -= deltaTime;
@@ -194,9 +383,16 @@ void Renderer::render() {
         if (monsterDeathTimer_ <= 0) {
             isMonsterDying_ = false;
             currentMonster_ = nullptr;
-            currentWave_++;
-            if (currentWave_ > 3) returnToBase();
-            else spawnMonster();
+            if (inSubMap_) {
+                // Sub-map guardian fights are a one-off detour, not part of
+                // the wave count - clearing one just resumes the wave that
+                // was paused when the player stepped in.
+                exitSubMap();
+            } else {
+                currentWave_++;
+                if (currentWave_ > 3) returnToBase();
+                else spawnMonster();
+            }
         }
     }
 
@@ -207,8 +403,10 @@ void Renderer::render() {
             monsterAttackTimer_ = 0;
 
             auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+            triggerOneShot(enemyAnim_, currentEnemySkeletal(), "attack");
             if (result.damage > 0) {
                 player_->takeDamage(result.damage);
+                triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
                 aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
                      << player_->getHealthPercent() << "% !!!" << std::endl;
             } else {
@@ -232,7 +430,8 @@ void Renderer::render() {
         lp.pos.y += lp.vel.y * deltaTime;
         lp.pos.z += lp.vel.z * deltaTime;
         lp.vel.y -= 9.8f * deltaTime; // Gravity
-        if (lp.pos.y < -1.0f) { lp.pos.y = -1.0f; lp.vel.x *= 0.5f; lp.vel.z *= 0.5f; lp.vel.y = 0; }
+        float floorY = forestGroundHeight(lp.pos.x, lp.pos.z);
+        if (lp.pos.y < floorY) { lp.pos.y = floorY; lp.vel.x *= 0.5f; lp.vel.z *= 0.5f; lp.vel.y = 0; }
         lp.life -= deltaTime;
     }
     activeLootParticles_.erase(std::remove_if(activeLootParticles_.begin(), activeLootParticles_.end(), [](const LootParticle& lp){ return lp.life <= 0; }), activeLootParticles_.end());
@@ -253,7 +452,7 @@ void Renderer::render() {
 
         if (dist < 0.5f) {
             p.active = false;
-            processHit(p.damage, p.specialEffect);
+            processHit(p.damage, p.specialEffect, p.skillName, p.isHeavy);
         } else {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
@@ -265,18 +464,63 @@ void Renderer::render() {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-        // 1. Draw Ground (tinted per-Zone by refreshGroundColor)
-        renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
+        // 1. Draw Ground. Stages 1-3 get their real terrain backdrop; every other
+        // stage/mode falls back to the flat tinted plane (tinted per-Zone by
+        // refreshGroundColor()).
+        //
+        // forest_stage.glb's source bounding box is Y:[-0.432, 0.432] (near-perfectly
+        // symmetric), which strongly suggests the walkable top surface sits at the
+        // model's original y=0. GLBLoader normalizes every model's *lowest* point to
+        // local y=0 (right for characters, whose feet are their lowest point), so
+        // here that maps the walkable surface to local y = -minY * (2/height) ~= 1.0
+        // pre-scale. kForestTerrainScale below is applied both to the render scale
+        // and to this offset so they stay in sync - if the island still looks
+        // mis-leveled with the player, this offset is the one number to retune.
+        //
+        // Scale was 9.0 originally, but geometry inspection showed that scale
+        // put the mesh's baked-in decorative trees at 2.4-3.7 world units tall
+        // right at the player/enemy's fixed play position (x=0, z=[-5,5]) -
+        // taller than the ~1.9-unit-tall characters, so they visually swallowed
+        // them from the isometric camera angle. 5.0 brings the tallest nearby
+        // tree down to ~2.1 units, close to character height, while keeping a
+        // reasonably sized backdrop. kForestTerrainScale/kForestSurfaceOffset
+        // now live at file scope (top of this file) so forestGroundHeight()
+        // can share them - characters/loot used to render at a flat y=0 while
+        // this terrain undulates well above that, making them look buried in
+        // the ground; forestGroundHeight() below fixes that per-position.
+        if (currentStageIndex_ == 1 && forestStageModel_) {
+            renderModel(*forestStageModel_, viewProjection, {0, -kForestSurfaceOffset, kForestTerrainWorldZ}, {0, 0, 0},
+                        {kForestTerrainScale, kForestTerrainScale, kForestTerrainScale});
+        } else if (currentStageIndex_ == 2 && tundraStageModel_) {
+            renderModel(*tundraStageModel_, viewProjection, {0, -kTundraSurfaceOffset, kTundraTerrainWorldZ}, {0, 0, 0},
+                        {kTundraTerrainScale, kTundraTerrainScale, kTundraTerrainScale});
+        } else if (currentStageIndex_ == 3 && swampStageModel_) {
+            renderModel(*swampStageModel_, viewProjection, {0, -kSwampSurfaceOffset, kSwampTerrainWorldZ}, {0, 0, 0},
+                        {kSwampTerrainScale, kSwampTerrainScale, kSwampTerrainScale});
+        } else {
+            renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
+        }
 
         // 1b. Draw Props
         for (const auto& prop : currentZone_.props) {
             renderModel(models_[MODEL_PROP], viewProjection, prop.pos, {0,0,0}, prop.scale);
         }
 
-        // 2. Draw Player (Always visible in both states) as a blocky two-part figure
+        // 1c. Stage 1 (Orc Forest) landmark: an ornate standing panel/monument
+        // (gold/silver/stone, ~0.5 wide x 2 tall x 0.16 thick once normalized -
+        // a tall thin slab, not a building) planted near the player's path.
+        if (currentStageIndex_ == 1 && medievalPropModel_) {
+            // GLBLoader anchors every model's feet/base at local y=0, same as
+            // the player/enemy meshes; forestGroundHeight() places that base
+            // on the actual (undulating) terrain surface at this spot instead
+            // of assuming a flat y=0.
+            renderModel(*medievalPropModel_, viewProjection, {-4, forestGroundHeight(-4, -2), -2}, {0, 0, 0}, {1.3f, 1.3f, 1.3f});
+        }
+
+        // 2. Draw Player (Always visible in both states)
         Vector3 playerRot = {0, 0, 0};
         Vector3 playerScale = {0.8f, 1.5f, 0.5f};
-        Vector3 playerRenderPos = playerPos_;
+        Vector3 playerRenderPos = playerGroundedPos; // computed above, also drives the camera follow
 
         if (dodgeTimer_ > 0) {
             playerRenderPos.z -= 1.0f;
@@ -285,40 +529,68 @@ void Renderer::render() {
             playerRot.x = rollTimer_ * 720.0f;
             playerScale = {0.8f, 0.8f, 0.8f};
         }
-        renderModel(models_[MODEL_PLAYER_BODY], viewProjection, playerRenderPos, playerRot, playerScale);
 
-        Vector3 playerHeadPos = playerRenderPos;
-        playerHeadPos.y += (playerScale.y * 0.5f) + 0.25f;
-        renderModel(models_[MODEL_PLAYER_HEAD], viewProjection, playerHeadPos, playerRot, {0.5f, 0.5f, 0.5f});
+        const SkeletalModel* pSkel = currentPlayerSkeletal();
+        if (pSkel) {
+            const std::string& clip = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
+            float time = playerAnim_.oneShot.empty() ? playerAnim_.time : playerAnim_.oneShotTime;
+            Model skinned = pSkel->buildSkinnedModel(clip, time);
+            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f});
+        } else {
+            const Model* pMesh = currentPlayerModel();
+            if (pMesh) {
+                renderModel(*pMesh, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f});
+            } else {
+                // Fallback assembled form
+                renderModel(models_[MODEL_PLAYER_BODY], viewProjection, playerRenderPos, playerRot, playerScale);
+                Vector3 playerHeadPos = playerRenderPos;
+                playerHeadPos.y += (playerScale.y * 0.5f) + 0.25f;
+                renderModel(models_[MODEL_PLAYER_HEAD], viewProjection, playerHeadPos, playerRot, {0.5f, 0.5f, 0.5f});
+            }
+        }
 
         if (state_ == GameState::BASE) {
             // 3. Draw Settlement NPCs
             float xOffset = -4.0f;
             for (const auto& npc : currentZone_.settlementNPCs) {
-                renderModel(models_[MODEL_NPC], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
+                renderModel(models_[MODEL_NPC_BODY], viewProjection, {xOffset, 0, -2}, {0, 0, 0}, {0.5f, 1.2f, 0.5f});
                 xOffset += 2.0f;
             }
         } else {
-            // 4. Draw Enemy (Combat Mode) as a blocky two-part figure
+            // 4. Draw Enemy (Combat Mode)
             if (currentMonster_) {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
-                // Bigger classes render bigger, so Commander/General are visibly distinct from a Foot Soldier.
-                float classSize = 1.0f;
-                switch (currentMonster_->getMonsterClass()) {
-                    case MonsterClass::ELITE: classSize = 1.15f; break;
-                    case MonsterClass::CAPTAIN: classSize = 1.3f; break;
-                    case MonsterClass::COMMANDER: classSize = 1.5f; break;
-                    case MonsterClass::GENERAL: classSize = 1.75f; break;
-                    default: break;
-                }
-                Vector3 enemyScale = {1.5f * pulse * deathShrink * classSize, 2.0f * pulse * deathShrink * classSize, 1.5f * pulse * deathShrink * classSize};
-                Vector3 enemyPos = {0, 0, -5};
-                renderModel(models_[MODEL_ENEMY_BODY], viewProjection, enemyPos, {0, 0, 0}, enemyScale);
 
-                Vector3 enemyHeadPos = enemyPos;
-                enemyHeadPos.y += (enemyScale.y * 0.5f) + 0.4f * deathShrink;
-                renderModel(models_[MODEL_ENEMY_HEAD], viewProjection, enemyHeadPos, {0, 0, 0}, {0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink});
+                Vector3 enemyBasePos = {0, forestGroundHeight(0, -5), -5};
+
+                const SkeletalModel* eSkel = currentEnemySkeletal();
+                Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
+                if (eSkel) {
+                    const std::string& clip = enemyAnim_.oneShot.empty() ? enemyAnim_.clip : enemyAnim_.oneShot;
+                    float time = enemyAnim_.oneShot.empty() ? enemyAnim_.time : enemyAnim_.oneShotTime;
+                    Model skinned = eSkel->buildSkinnedModel(clip, time);
+                    renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale);
+                } else if (const Model* eMesh = currentEnemyModel()) {
+                    renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale);
+                } else {
+                    // Fallback assembled form
+                    float classSize = 1.0f;
+                    switch (currentMonster_->getMonsterClass()) {
+                        case MonsterClass::ELITE: classSize = 1.15f; break;
+                        case MonsterClass::CAPTAIN: classSize = 1.3f; break;
+                        case MonsterClass::COMMANDER: classSize = 1.5f; break;
+                        case MonsterClass::GENERAL: classSize = 1.75f; break;
+                        default: break;
+                    }
+                    Vector3 enemyScale = {1.5f * pulse * deathShrink * classSize, 2.0f * pulse * deathShrink * classSize, 1.5f * pulse * deathShrink * classSize};
+                    Vector3 enemyPos = enemyBasePos;
+                    renderModel(models_[MODEL_ENEMY_BODY], viewProjection, enemyPos, {0, 0, 0}, enemyScale);
+
+                    Vector3 enemyHeadPos = enemyPos;
+                    enemyHeadPos.y += (enemyScale.y * 0.5f) + 0.4f * deathShrink;
+                    renderModel(models_[MODEL_ENEMY_HEAD], viewProjection, enemyHeadPos, {0, 0, 0}, {0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink});
+                }
             }
 
             // Draw Sub-Map Entrance if active
@@ -385,11 +657,17 @@ void Renderer::spawnMonster() {
     else if (currentWave_ % 5 == 0) mc = MonsterClass::CAPTAIN;
     else if (currentWave_ % 3 == 0) mc = MonsterClass::ELITE;
 
-    MonsterRace race = MonsterRace::BEAST_MEN;
-    if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
-    else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
-    else if (currentZone_.env == EnvironmentType::GREEN_FOREST) race = MonsterRace::HREN_DAR;
-    else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
+    // Sub-map encounters are a one-off "guardian" fight, tougher than
+    // whatever the wave cycle would otherwise spawn.
+    if (inSubMap_) mc = (MonsterClass)std::min((int)MonsterClass::GENERAL, (int)mc + 1);
+
+    MonsterRace race = MonsterRace::LIZARD_MEN; // Force Lizard Men for Stage 1 Test
+    if (currentStageIndex_ > 1) {
+        if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
+        else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
+        else if (currentZone_.env == EnvironmentType::GREEN_FOREST) race = MonsterRace::HREN_DAR;
+        else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
+    }
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
 
@@ -401,15 +679,16 @@ void Renderer::spawnMonster() {
 }
 
 
-void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect) {
-    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, specialEffect});
+void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect, Element element, const std::string& skillName, bool isHeavy) {
+    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy});
 }
 
-void Renderer::processHit(float damage, const std::string& specialEffect) {
+void Renderer::processHit(float damage, const std::string& specialEffect, const std::string& skillName, bool isHeavy) {
     if (!currentMonster_) return;
 
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = 0.2f; // Flash red for 0.2 seconds
+    triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up)
     activeDamageTexts_.push_back({damage, {0.0f, 2.5f, -5.0f}, 1.0f, true});
@@ -417,44 +696,55 @@ void Renderer::processHit(float damage, const std::string& specialEffect) {
     if (!specialEffect.empty()) aout << "COMBAT: " << specialEffect << std::endl;
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
 
+    if (player_ && !skillName.empty()) player_->addCombatSkillExperience(skillName, 5.0f, isHeavy);
+
     if (currentMonster_->isDead()) {
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
         isMonsterDying_ = true;
         monsterDeathTimer_ = 1.0f;
 
-        // Spawn Dust Particles
-        for (int i = 0; i < 30; ++i) {
-            Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
-            activeDust_.push_back({ {0, 1, -5}, vel, 1.0f });
-        }
+        grantKillRewards(skillName, isHeavy);
+    }
+}
 
-        auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
-        player_->addLoot(drops);
-        player_->incrementKills();
+void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
+    if (!player_ || !currentMonster_) return;
 
-        int levelBeforeXP = player_->getLevel();
-        float xpReward = currentMonster_->getXPReward();
-        player_->addOverallExperience(xpReward);
-        aout << "XP GAINED: " << xpReward << " (" << player_->getExperience() << "/" << player_->getXPToNextLevel()
-             << " to Level " << (player_->getLevel() + 1) << ")" << std::endl;
-        if (player_->getLevel() > levelBeforeXP) {
-            aout << "!!! LEVEL UP! Now Level " << player_->getLevel() << " - " << player_->getSkillPoints()
-                 << " skill points available !!!" << std::endl;
-        }
+    if (!skillName.empty()) player_->addCombatSkillExperience(skillName, 10.0f, isHeavy);
 
-        // Check for coincidental completion
-        if (currentWave_ % 5 == 0) player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
-        if (drops.gold > 50) player_->getQuestManager().onPlayerObtainedItem("locket_01");
+    // Spawn Dust Particles - grounded at the monster's actual death spot
+    // rather than a flat y, so they don't pop out of thin air above/below
+    // the visible (undulating) forest terrain.
+    float deathGroundY = forestGroundHeight(0, -5);
+    for (int i = 0; i < 30; ++i) {
+        Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
+        activeDust_.push_back({ {0, deathGroundY + 1, -5}, vel, 1.0f });
+    }
 
-        aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
+    auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
+    player_->addLoot(drops);
+    player_->incrementKills();
 
-        // Spawn Loot Particles
-        for (int i = 0; i < 10; ++i) {
-            Vector3 vel = { (float)(rand()%100-50)/30.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/30.0f };
-            activeLootParticles_.push_back({ {0, 0.5f, -5}, vel, 2.0f, (i < 5) });
-        }
+    int levelBeforeXP = player_->getLevel();
+    float xpReward = currentMonster_->getXPReward();
+    player_->addOverallExperience(xpReward);
+    aout << "XP GAINED: " << xpReward << " (" << player_->getExperience() << "/" << player_->getXPToNextLevel()
+         << " to Level " << (player_->getLevel() + 1) << ")" << std::endl;
+    if (player_->getLevel() > levelBeforeXP) {
+        aout << "!!! LEVEL UP! Now Level " << player_->getLevel() << " - " << player_->getSkillPoints()
+             << " skill points available !!!" << std::endl;
+    }
 
-        // Note: currentMonster_ will be cleared after death animation in render()
+    // Check for coincidental completion
+    if (currentWave_ % 5 == 0) player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
+    if (drops.gold > 50) player_->getQuestManager().onPlayerObtainedItem("locket_01");
+
+    aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
+
+    // Spawn Loot Particles
+    for (int i = 0; i < 10; ++i) {
+        Vector3 vel = { (float)(rand()%100-50)/30.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/30.0f };
+        activeLootParticles_.push_back({ {0, deathGroundY + 0.5f, -5}, vel, 2.0f, (i < 5) });
     }
 }
 
@@ -467,15 +757,24 @@ void Renderer::handleNPCTalk(int npcIndex) {
             player_->getQuestManager().advanceQuest(npc.questId);
         } else if (npc.role == NPC::Role::SHOP) {
             aout << "NPC (" << npc.name << "): OPENING SHOP" << std::endl;
-            // Trigger JNI call to open shop UI
-            jclass clazz = env_->GetObjectClass(app_->activity->javaGameActivity);
-            jmethodID methodID = env_->GetMethodID(clazz, "openShopUI", "()V");
-            if (methodID) env_->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+            // handleNPCTalk() runs on the input thread (via handleTap()/
+            // handleInput()), not the render thread that owns env_ (set in
+            // updateUI() via AttachCurrentThread) - reusing that stale env_
+            // here crashes with "JNI calls without being attached" the
+            // first time a Shop/Blacksmith NPC is tapped. Attach this
+            // thread properly instead, same as updateUI()/handlePlayerDeath().
+            JNIEnv *env;
+            app_->activity->vm->AttachCurrentThread(&env, nullptr);
+            jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
+            jmethodID methodID = env->GetMethodID(clazz, "openShopUI", "()V");
+            if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
         } else if (npc.role == NPC::Role::BLACKSMITH) {
             aout << "NPC (" << npc.name << "): OPENING FORGE" << std::endl;
-             jclass clazz = env_->GetObjectClass(app_->activity->javaGameActivity);
-             jmethodID methodID = env_->GetMethodID(clazz, "openForgeUI", "()V");
-             if (methodID) env_->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+            JNIEnv *env;
+            app_->activity->vm->AttachCurrentThread(&env, nullptr);
+            jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
+            jmethodID methodID = env->GetMethodID(clazz, "openForgeUI", "()V");
+            if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
         } else if (npc.role == NPC::Role::HEALER) {
             aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
             player_->restoreAll();
@@ -500,13 +799,30 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     if (diff <= 500) {
         aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
         monsterHitTimer_ = 1.0f; // Stagger effect
+        player_->addSkillExperience("Luck", 4.0f);
         return;
     }
 
     float baseDmg = player_->getTotalAttack();
     float finalDmg = isHeavy ? baseDmg * 2.5f : baseDmg;
 
-    spawnProjectile(playerPos_, {0, 0, -5}, finalDmg);
+    triggerOneShot(playerAnim_, currentPlayerSkeletal(), "attack");
+
+    // Which skill this swing feeds is decided by the equipped weapon's type
+    // (see Item::getWeaponType) - unarmed or an untyped item (e.g. gear from
+    // before this system existed) falls back to Athleticism.
+    std::string weaponSkill = "Athleticism";
+    auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    if (weapon) {
+        switch (weapon->getWeaponType()) {
+            case WeaponType::ONE_HANDED: weaponSkill = "One-Handed"; break;
+            case WeaponType::TWO_HANDED: weaponSkill = "Two-Handed"; break;
+            case WeaponType::RANGED:     weaponSkill = "Ranged"; break;
+            default: break;
+        }
+    }
+    player_->addCombatSkillExperience(weaponSkill, 1.0f, isHeavy);
+    spawnProjectile(playerPos_, {0, 0, -5}, finalDmg, false, "", Element::NONE, weaponSkill, isHeavy);
     aout << "COMBAT: " << (isHeavy ? "Heavy" : "Fast") << " Attack! Damage: " << finalDmg << std::endl;
 }
 
@@ -526,9 +842,26 @@ void Renderer::handleSpell(int index) {
 
         player_->castSpell(*spell);
 
+        if (spell->isWard) {
+            // Defensive Magic's XP comes from setWard() itself (+1 out of
+            // combat / +8 in combat, on the activation edge) rather than the
+            // generic elemental cast-XP below, and a ward has no
+            // projectile/damage - it just raises the player's guard.
+            player_->setWard(spell->element, true, state_ == GameState::COMBAT);
+            aout << "COMBAT: Ward raised!" << std::endl;
+            return;
+        }
+
+        // "Using the skill on its own" - awarded on every successful cast,
+        // independent of whether it goes on to hit/kill anything below.
+        // Fire/Water/Wind/Earth route straight into that element's
+        // Offensive branch tree now (see Character::routeMigratedSkillExperience()).
+        std::string elementSkill = MagicSystem::getElementName(spell->element);
+        player_->addSkillExperience(elementSkill, 1.0f);
+
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
             auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell);
-            spawnProjectile(playerPos_, {0, 0, -5}, result.damage, true, result.specialEffect);
+            spawnProjectile(playerPos_, {0, 0, -5}, result.damage, true, result.specialEffect, spell->element, elementSkill);
             aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
         } else {
             aout << "COMBAT: Casting " << spell->name << " (no target)" << std::endl;
@@ -540,11 +873,29 @@ void Renderer::handleSpell(int index) {
 }
 
 void Renderer::handleDodge() {
+    if (!player_) return;
+    // consumeStamina() previously had no caller at all despite the "dodge/roll
+    // gate" comment on it in Character.h - dodge/roll were free and stamina
+    // only ever regenerated. This is what actually makes it a gate, and what
+    // lets Athleticism's stamina-depletion XP (see Character::consumeStamina)
+    // ever fire.
+    constexpr float kDodgeStaminaCost = 30.0f;
+    if (!player_->consumeStamina(kDodgeStaminaCost)) {
+        aout << "INPUT: Not enough stamina to dodge!" << std::endl;
+        return;
+    }
     aout << "INPUT: Executing Dodge!" << std::endl;
     dodgeTimer_ = 0.3f; // 0.3s dash
+    player_->addSkillExperience("Luck", 1.0f);
 }
 
 void Renderer::handleRoll() {
+    if (!player_) return;
+    constexpr float kRollStaminaCost = 40.0f;
+    if (!player_->consumeStamina(kRollStaminaCost)) {
+        aout << "INPUT: Not enough stamina to roll!" << std::endl;
+        return;
+    }
     aout << "INPUT: Executing Roll!" << std::endl;
     rollTimer_ = 0.5f; // 0.5s roll
 }
@@ -622,6 +973,28 @@ bool Renderer::buyShopItem(int index) {
 
     aout << "SHOP: Purchased " << item.name << " for " << price << "g (" << player_->getGold() << "g remaining)" << std::endl;
     return true;
+}
+
+std::string Renderer::monsterDisplayName() const {
+    switch (currentMonsterRace_) {
+        case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
+        case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
+        case MonsterRace::DEMON:      return "Demon Enforcer";
+        case MonsterRace::ANGELIC:    return "Celestial Guardian";
+        default: return "Rift Invader";
+    }
+}
+
+void Renderer::applyMonsterAttack() {
+    if (!player_ || !currentMonster_) return;
+    auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+    if (result.damage > 0) {
+        player_->takeDamage(result.damage);
+        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+             << player_->getHealthPercent() << "% !!!" << std::endl;
+    } else {
+        aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+    }
 }
 
 std::string Renderer::getMinesInfoText() {
@@ -722,18 +1095,223 @@ std::vector<std::string> Renderer::getSkillsInfo() {
     if (!player_) return {};
     std::vector<std::string> lines;
     for (const auto& [name, skill] : player_->getSkills()) {
+        // Fire's 15 tiered nodes (see SkillTreeData.h) have their own
+        // dedicated tree screen/JNI call (getFireTreeInfo()) instead of
+        // showing up in this flat legacy list.
+        if (SkillTreeData::findNode(name)) continue;
         std::stringstream ss;
-        ss << name << "|" << skill->getPoints() << "|" << skill->getMasteryLimit();
+        ss << name << "|" << skill->getLevel() << "|" << skill->getMasteryLimit();
         lines.push_back(ss.str());
     }
     return lines;
+}
+
+namespace {
+    // Shared by every tree screen (Fire/Water/Wind/Earth's 3-branch trees,
+    // and every weapon/utility singular chain) - one line per node:
+    // name|level|cap|branch|tier|prerequisite|xpProgressPercent|unlocked|tierName
+    // tierName is included directly (rather than making Kotlin re-derive it
+    // from `kind`) since Novice/Apprentice/Adept/... (elements), Recruit/
+    // Fighter/Warrior/... (weapons), and Novice/Apprentice/Journeyman/...
+    // (utility) all share the same tier *indices* but different names.
+    template<size_t N>
+    std::vector<std::string> buildTreeInfoLines(Character* player, const std::array<SkillTreeData::SkillNode, N>& tree, SkillTreeData::TreeKind kind) {
+        std::vector<std::string> lines;
+        const char* const* tierNames = SkillTreeData::tierNamesFor(kind);
+        for (const auto& node : tree) {
+            int level = player->getSkillLevel(node.name);
+            const auto* prereq = SkillTreeData::findPrerequisiteNode(node);
+            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::kPrerequisiteLevel;
+            float xpProgress = 0.0f;
+            if (player->getSkills().count(node.name)) xpProgress = player->getSkills().at(node.name)->getXPProgress();
+
+            std::stringstream ss;
+            ss << node.name << "|" << level << "|" << SkillTreeData::kTierCaps[node.tier]
+               << "|" << (int)node.branch << "|" << node.tier << "|" << node.prerequisite
+               << "|" << (int)(xpProgress * 100.0f) << "|" << (unlocked ? 1 : 0)
+               << "|" << tierNames[node.tier];
+            lines.push_back(ss.str());
+        }
+        return lines;
+    }
+}
+
+std::vector<std::string> Renderer::getTreeInfo(const std::string& treeId) {
+    if (!player_) return {};
+    using namespace SkillTreeData;
+    if (treeId == "Fire")  return buildTreeInfoLines(player_.get(), kFireTree, TreeKind::ELEMENT);
+    if (treeId == "Water") return buildTreeInfoLines(player_.get(), kWaterTree, TreeKind::ELEMENT);
+    if (treeId == "Wind")  return buildTreeInfoLines(player_.get(), kWindTree, TreeKind::ELEMENT);
+    if (treeId == "Earth") return buildTreeInfoLines(player_.get(), kEarthTree, TreeKind::ELEMENT);
+    if (treeId == "One-Handed") return buildTreeInfoLines(player_.get(), kOneHandedTree, TreeKind::WEAPON);
+    if (treeId == "Two-Handed") return buildTreeInfoLines(player_.get(), kTwoHandedTree, TreeKind::WEAPON);
+    if (treeId == "Ranged")     return buildTreeInfoLines(player_.get(), kRangedTree, TreeKind::WEAPON);
+    if (treeId == "Shield")     return buildTreeInfoLines(player_.get(), kShieldTree, TreeKind::WEAPON);
+    if (treeId == "Smithing")       return buildTreeInfoLines(player_.get(), kSmithingTree, TreeKind::UTILITY);
+    if (treeId == "Lock picking")   return buildTreeInfoLines(player_.get(), kLockpickingTree, TreeKind::UTILITY);
+    if (treeId == "Sneak")          return buildTreeInfoLines(player_.get(), kSneakTree, TreeKind::UTILITY);
+    if (treeId == "Cartographer")   return buildTreeInfoLines(player_.get(), kCartographerTree, TreeKind::UTILITY);
+    if (treeId == "Appraisal")      return buildTreeInfoLines(player_.get(), kAppraisalTree, TreeKind::UTILITY);
+    if (treeId == "Athleticism")    return buildTreeInfoLines(player_.get(), kAthleticismTree, TreeKind::UTILITY);
+    if (treeId == "Transfiguration")return buildTreeInfoLines(player_.get(), kTransfigurationTree, TreeKind::UTILITY);
+    if (treeId == "Support")        return buildTreeInfoLines(player_.get(), kSupportTree, TreeKind::UTILITY);
+    if (treeId == "Summoning")      return buildTreeInfoLines(player_.get(), kSummoningTree, TreeKind::UTILITY);
+    if (treeId == "Enchanting")     return buildTreeInfoLines(player_.get(), kEnchantingTree, TreeKind::UTILITY);
+    if (treeId == "Alteration")     return buildTreeInfoLines(player_.get(), kAlterationTree, TreeKind::UTILITY);
+    return {};
 }
 
 void Renderer::investSkillPoint(const std::string& skillName) {
     if (player_) player_->investPoint(skillName);
 }
 
+namespace {
+    // Fixed display/iteration order for the 6 primary attributes - shared by
+    // getAttributesInfo() and investAttributePoint() so the row order the UI
+    // shows always matches what a tapped "+" button actually invests in.
+    constexpr Attribute kAllAttributes[] = {
+        Attribute::ATTACK, Attribute::DEFENSE, Attribute::CONSTITUTION,
+        Attribute::DEXTERITY, Attribute::INTELLIGENCE, Attribute::LUCK
+    };
+}
+
+int Renderer::getAttributePoints() {
+    return player_ ? player_->getAttributePoints() : 0;
+}
+
+std::vector<std::string> Renderer::getAttributesInfo() {
+    if (!player_) return {};
+    std::vector<std::string> lines;
+    for (auto a : kAllAttributes) {
+        lines.push_back(Character::getAttributeName(a) + "|" + std::to_string(player_->getAttributeValue(a)));
+    }
+    return lines;
+}
+
+void Renderer::investAttributePoint(const std::string& attrName) {
+    if (!player_) return;
+    for (auto a : kAllAttributes) {
+        if (Character::getAttributeName(a) == attrName) {
+            player_->investAttributePoint(a);
+            return;
+        }
+    }
+}
+
+std::vector<std::string> Renderer::getEquipmentSlotsInfo() {
+    if (!player_) return {};
+    static const std::pair<Slot, const char*> kSlots[] = {
+        {Slot::HEAD, "Head"}, {Slot::TORSO, "Chest"}, {Slot::HAND_L, "Gloves"},
+        {Slot::HAND_R, "Weapon"}, {Slot::FINGER_R1, "Ring"}, {Slot::FOOT_R, "Boots"}
+    };
+    std::vector<std::string> lines;
+    for (auto& [slot, label] : kSlots) {
+        auto item = player_->getEquippedItem(slot);
+        lines.push_back(std::string(label) + "|" + (item ? item->getName() : "Empty"));
+    }
+    return lines;
+}
+
+std::string Renderer::getClassSummaryText() {
+    if (!player_) return "";
+    std::stringstream ss;
+    ss << "Level " << player_->getLevel() << "  ·  " << player_->getClassName()
+       << "  ·  " << player_->getOrderName();
+    return ss.str();
+}
+
+std::vector<std::string> Renderer::getForgeMaterialsInfo() {
+    if (!player_) return {};
+    std::vector<std::string> lines;
+    for (int i = 0; i <= (int)MetalType::ADAMANTIUM; ++i) {
+        MetalType type = (MetalType)i;
+        lines.push_back(Materials::getProperties(type).name + "|" + std::to_string(player_->getMetalCount(type)));
+    }
+    return lines;
+}
+
+std::vector<std::string> Renderer::getForgeStonesInfo() {
+    if (!player_) return {};
+    static const char* kNames[] = {"Common", "Uncommon", "Rare", "Legendary"};
+    std::vector<std::string> lines;
+    for (int i = 0; i < 4; ++i) {
+        lines.push_back(std::string(kNames[i]) + "|" + std::to_string(player_->getManaStoneCount((ManaStoneRank)i)));
+    }
+    return lines;
+}
+
+std::string Renderer::getForgeWeaponInfo() {
+    if (!player_) return "No weapon equipped|0|0";
+    auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    if (!weapon) return "No weapon equipped|0|0";
+    std::stringstream ss;
+    ss << weapon->getName() << "|" << (int)weapon->getStats().rawDamage << "|" << (int)weapon->getStats().defense;
+    return ss.str();
+}
+
+bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeIndex) {
+    if (!player_ || state_ != GameState::BASE) return false;
+    if (metalIndex < 0 || metalIndex > (int)MetalType::ADAMANTIUM) return false;
+    if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return false;
+    if (weaponTypeIndex < 0 || weaponTypeIndex > (int)WeaponType::RANGED) return false;
+
+    MetalType metal = (MetalType)metalIndex;
+    ManaStoneRank rank = (ManaStoneRank)stoneRankIndex;
+    WeaponType weaponType = (WeaponType)weaponTypeIndex;
+    // Flat, simple costs - not balance-tuned, just enough to make crafting
+    // actually consume real inventory instead of being free.
+    constexpr int kMetalCost = 3;
+    constexpr int kStoneCost = 1;
+    int goldCost = 100 * (metalIndex + 1);
+
+    if (player_->getMetalCount(metal) < kMetalCost) return false;
+    if (player_->getManaStoneCount(rank) < kStoneCost) return false;
+    if (!player_->spendGold(goldCost)) return false;
+
+    player_->addMetal(metal, -kMetalCost);
+    player_->grantManaStone(rank, -kStoneCost);
+
+    auto newItem = SmithingSystem::createGear(Materials::getProperties(metal).name + " Blade", Slot::HAND_R, metal, kStoneCost, rank, weaponType);
+    // Lands in inventory rather than auto-equipping - the player equips it
+    // explicitly (equipInventoryItem), same as any looted item.
+    player_->addItemToInventory(newItem);
+    player_->addSkillExperience("Smithing", 2.0f);
+    aout << "SMITHING: Crafted " << newItem->getName() << " and added it to inventory." << std::endl;
+    return true;
+}
+
+bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
+    if (!player_ || state_ != GameState::BASE) return false;
+    if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return false;
+
+    auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    if (!weapon) return false;
+
+    ManaStoneRank rank = (ManaStoneRank)stoneRankIndex;
+    constexpr int kStoneCost = 1;
+    int goldCost = 500 * (stoneRankIndex + 1);
+
+    if (player_->getManaStoneCount(rank) < kStoneCost) return false;
+    if (!player_->spendGold(goldCost)) return false;
+
+    player_->grantManaStone(rank, -kStoneCost);
+    SmithingSystem::improveGear(weapon, 1, rank);
+    player_->addSkillExperience("Smithing", 5.0f);
+    aout << "SMITHING: Upgraded " << weapon->getName() << "!" << std::endl;
+    return true;
+}
+
+bool Renderer::equipInventoryItem(int index) {
+    if (!player_) return false;
+    return player_->equipItemFromInventory(index);
+}
+
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
+    // The minimap poller starts ticking in onCreate(), well before character
+    // creation - player_ is null until initializeCharacter() runs, so this must
+    // not touch it (was an unguarded null deref, crashing ~500ms after launch).
+    if (!player_) return env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
+
     jbooleanArray result = env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
     jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
     for (int i = 0; i < MapSystem::GRID_SIZE; ++i) {
@@ -746,6 +1324,9 @@ jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
 }
 
 jobjectArray Renderer::getMapEntities(JNIEnv* env) {
+    // Same as getFogOfWar() above: this is polled before player_ exists too.
+    if (!player_) return (jobjectArray) env->NewObjectArray(0, env->FindClass("java/lang/String"), env->NewStringUTF(""));
+
     // Return player pos and monster pos
     std::vector<std::string> entities;
     entities.push_back("PLAYER|" + std::to_string(playerPos_.x) + "|" + std::to_string(playerPos_.z));
@@ -830,14 +1411,25 @@ void Renderer::initializeCharacter(int order, int gender) {
     Order chosenOrder = (Order)order;
     Gender chosenGender = (Gender)gender;
     player_ = std::make_unique<Character>(chosenOrder, chosenGender);
+    playerGender_ = chosenGender;
     lastKnownPlayerLevel_ = player_->getLevel();
     aout << "INITIALIZE: Character created with Order " << order << " and Gender " << gender << std::endl;
+
+    // Immediately jump to Forest Stage 1 for Test
+    enterStage(1);
 }
 
 void Renderer::enterStage(int stageIndex) {
     state_ = GameState::COMBAT;
     currentStageIndex_ = stageIndex;
     currentWave_ = 1;
+
+    // The enemy always spawns at a fixed world position (0,-5) and the
+    // combat camera frames the midpoint between player and enemy - snap the
+    // player back to a known spot near the terrain center so that midpoint
+    // always has good margin, regardless of where the player wandered to in
+    // BASE mode.
+    playerPos_ = {0, 0, 0};
 
     // Switch Environment Visuals
     EnvironmentType env = EnvironmentType::LUSH_PLAINS;
@@ -863,14 +1455,96 @@ void Renderer::enterStage(int stageIndex) {
 void Renderer::startHordeMode() {
     state_ = GameState::COMBAT;
     currentWave_ = 1;
+    playerPos_ = {0, 0, 0};
     spawnMonster();
     aout << "--- THE GAUNTLET HAS BEGUN (Horde Mode) ---" << std::endl;
 }
 
 void Renderer::returnToBase() {
+    // Record this as the respawn checkpoint before switching state - this is
+    // the last zone the player reached BASE in safely, not wherever they
+    // happen to be fighting when they later die.
+    lastSafeZoneEnv_ = currentZone_.env;
     state_ = GameState::BASE;
     currentMonster_ = nullptr;
     aout << "--- RETURNING TO BASE ---" << std::endl;
+}
+
+void Renderer::enterSubMap() {
+    if (currentZone_.possibleSubMaps.empty()) return;
+    currentSubMapType_ = currentZone_.possibleSubMaps[rand() % currentZone_.possibleSubMaps.size()];
+    inSubMap_ = true;
+    subMapActive_ = false; // entrance consumed until the next stage entry rolls a new one
+
+    static const char* kSubMapNames[] = {"Cave", "Cellar", "Crypt"};
+    aout << "WORLD: Entered the " << kSubMapNames[(int)currentSubMapType_] << "! A guardian blocks the way..." << std::endl;
+
+    spawnMonster(); // escalated to a tougher "guardian" via the inSubMap_ check inside spawnMonster()
+}
+
+void Renderer::exitSubMap() {
+    inSubMap_ = false;
+    currentSubMapType_ = SubMapType::NONE;
+    aout << "WORLD: Sub-map cleared, returning to " << currentZone_.name << "." << std::endl;
+    spawnMonster(); // resume the wave that was paused when the sub-map was entered
+}
+
+void Renderer::handlePlayerDeath() {
+    if (!player_) return;
+    aout << "!!! YOU HAVE FALLEN !!! Respawning at the last safe zone..." << std::endl;
+
+    isMonsterDying_ = false;
+    currentMonster_ = nullptr;
+    inSubMap_ = false;
+    currentSubMapType_ = SubMapType::NONE;
+    subMapActive_ = false;
+
+    // Quest progress lives in QuestManager and isn't touched here, so the
+    // player keeps working the same quest after respawning.
+    currentZone_ = WorldSystem::getZone(lastSafeZoneEnv_);
+    refreshGroundColor();
+    state_ = GameState::BASE;
+    playerPos_ = {0, 0, 0};
+
+    player_->restoreAll();
+    notifyPlayerDied();
+}
+
+// Native->Java hook telling Kotlin to show the death screen (see
+// onPlayerDied() in MainActivity.kt), shared by handlePlayerDeath() and
+// handlePlayerFallDeath() - both have already finished respawning the
+// player at their last safe zone by the time this runs. Mirrors the
+// openShopUI/openForgeUI native->Java hooks used elsewhere for UI triggers
+// driven from engine state.
+void Renderer::notifyPlayerDied() {
+    JNIEnv *env;
+    app_->activity->vm->AttachCurrentThread(&env, nullptr);
+    jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
+    jmethodID methodID = env->GetMethodID(clazz, "onPlayerDied", "()V");
+    if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+}
+
+void Renderer::handlePlayerFallDeath() {
+    if (!player_) return;
+    aout << "!!! YOU FELL INTO THE VOID !!! Respawning at the last safe zone..." << std::endl;
+
+    playerFalling_ = false;
+    playerFallVelocityY_ = 0.0f;
+    playerFallY_ = 0.0f;
+
+    isMonsterDying_ = false;
+    currentMonster_ = nullptr;
+    inSubMap_ = false;
+    currentSubMapType_ = SubMapType::NONE;
+    subMapActive_ = false;
+
+    currentZone_ = WorldSystem::getZone(lastSafeZoneEnv_);
+    refreshGroundColor();
+    state_ = GameState::BASE;
+    playerPos_ = {0, 0, 0};
+
+    player_->restoreAll();
+    notifyPlayerDied();
 }
 
 void Renderer::updateUI() {
@@ -1011,7 +1685,7 @@ void Renderer::initRenderer() {
     PRINT_GL_STRING_AS_LIST(GL_EXTENSIONS);
 
     shader_ = std::unique_ptr<Shader>(
-            Shader::loadShader(vertex, fragment, "inPosition", "inUV", "uMVP"));
+            Shader::loadShader(vertex, fragment, "inPosition", "inUV", "inNormal", "uMVP"));
     assert(shader_);
 
     // Note: there's only one shader in this demo, so I'll activate it here. For a more complex game
@@ -1069,23 +1743,55 @@ void Renderer::createModels() {
         if (cube) models_.push_back(*cube);
     };
 
-    addCube(60, 140, 60);      // MODEL_GROUND (grass green, retinted per-zone in refreshGroundColor)
-    addCube(60, 110, 210);     // MODEL_PLAYER_BODY (Roblox-style blue torso)
+    addCube(60, 140, 60);      // MODEL_GROUND (grass green)
+    addCube(200, 200, 200);    // MODEL_PLAYER_SPRITE (unused)
+    addCube(200, 200, 200);    // MODEL_ENEMY_SPRITE (unused)
+    addCube(200, 200, 200);    // MODEL_TREE_SPRITE (unused)
+    addCube(60, 110, 210);     // MODEL_PLAYER_BODY (blue torso)
     addCube(240, 200, 150);    // MODEL_PLAYER_HEAD (skin tone)
-    addCube(150, 110, 70);     // MODEL_NPC (brown villager block)
-    addCube(90, 100, 90);      // MODEL_PROP (gray-green rock/tree, distinct from NPCs)
-    addCube(190, 40, 40);      // MODEL_ENEMY_BODY (hostile red)
+    addCube(40, 40, 40);       // MODEL_PLAYER_LIMB
+    addCube(150, 110, 70);     // MODEL_NPC_BODY
+    addCube(90, 100, 90);      // MODEL_PROP (placeholder)
+    addCube(101, 67, 33);      // MODEL_PROP_TRUNK
+    addCube(0, 100, 0);        // MODEL_PROP_LEAVES
+    addCube(190, 40, 40);      // MODEL_ENEMY_BODY (red)
     addCube(90, 15, 15);       // MODEL_ENEMY_HEAD (dark red)
-    addCube(230, 230, 230);    // MODEL_PROJECTILE (physical hit, white/steel)
-    addCube(120, 200, 255);    // MODEL_MAGIC_PROJECTILE (spell bolt, cyan)
-    addCube(120, 100, 80);     // MODEL_DUST (debris brown-gray)
-    addCube(255, 215, 0);      // MODEL_LOOT_GOLD (gold)
-    addCube(140, 140, 180);    // MODEL_LOOT_STONE (mana stone blue-gray)
-    addCube(255, 255, 255);    // MODEL_DAMAGE_TEXT (white)
-    addCube(40, 30, 20);       // MODEL_SUBMAP (dark trapdoor wood)
+    addCube(230, 230, 230);    // MODEL_PROJECTILE
+    addCube(120, 200, 255);    // MODEL_MAGIC_PROJECTILE
+    addCube(120, 100, 80);     // MODEL_DUST
+    addCube(255, 215, 0);      // MODEL_LOOT_GOLD
+    addCube(140, 140, 180);    // MODEL_LOOT_STONE
+    addCube(255, 255, 255);    // MODEL_DAMAGE_TEXT
+    addCube(40, 30, 20);       // MODEL_SUBMAP
     addCube(255, 250, 200);    // MODEL_BEAM (level-up light)
 
     refreshGroundColor();
+
+    // --- High-Res 3D Model Loading (from Desktop assets) ---
+    playerModelMale_ = GLBLoader::load(assetManager, "models/warden_male.glb", 55, 110, 195);
+    playerModelFemale_ = GLBLoader::load(assetManager, "models/warden_female.glb", 55, 110, 195);
+    orcModel_ = GLBLoader::load(assetManager, "models/orc.glb", 145, 55, 30);
+    guardianModel_ = GLBLoader::load(assetManager, "models/celestial_guardian.glb", 200, 200, 230);
+    weaponModel_ = GLBLoader::load(assetManager, "models/stonehorn_maul.glb", 120, 120, 130);
+    medievalPropModel_ = GLBLoader::load(assetManager, "models/medieval_prop.glb", 120, 110, 95);
+    forestStageModel_ = GLBLoader::load(assetManager, "models/forest_stage.glb", 70, 120, 60);
+    tundraStageModel_ = GLBLoader::load(assetManager, "models/frozen_tundra_terrain.glb", 210, 225, 235);
+    swampStageModel_ = GLBLoader::load(assetManager, "models/swamplands_terrain.glb", 70, 90, 55);
+
+    // --- Rigged/animated characters (idle clip supplies mesh+skin+texture,
+    // the rest are animation-only clips merged in by shared node index).
+    playerSkeletalMale_ = SkeletalModel::load(assetManager, "models/warden_anim.glb", "idle",
+            {{"walk", "models/warden_walk.glb"},
+             {"run", "models/warden_run.glb"},
+             {"attack", "models/warden_attack.glb"},
+             {"hit", "models/warden_hit.glb"}},
+            55, 110, 195);
+    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_anim.glb", "idle",
+            {{"walk", "models/orc_walk.glb"},
+             {"run", "models/orc_run.glb"},
+             {"attack", "models/orc_attack.glb"},
+             {"hit", "models/orc_hit.glb"}},
+            145, 55, 30);
 }
 
 /*!
@@ -1101,6 +1807,83 @@ void Renderer::refreshGroundColor() {
     auto assetManager = app_->activity->assetManager;
     auto cube = ModelLoader::loadOBJ(assetManager, "cube.obj", tex);
     if (cube) models_[MODEL_GROUND] = *cube;
+}
+
+const Model* Renderer::currentPlayerModel() const {
+    if (playerGender_ == Gender::FEMALE) return playerModelFemale_.get();
+    return playerModelMale_.get();
+}
+
+const Model* Renderer::currentEnemyModel() const {
+    if (currentWave_ >= 3) return guardianModel_.get();
+    return orcModel_.get();
+}
+
+const SkeletalModel* Renderer::currentPlayerSkeletal() const {
+    // Only one animated rig was supplied (Warden); both genders share it
+    // until a separate female animation set exists.
+    return playerSkeletalMale_.get();
+}
+
+const SkeletalModel* Renderer::currentEnemySkeletal() const {
+    if (currentWave_ >= 3) return nullptr; // Celestial Guardian has no rig yet - falls back to its static mesh
+    return orcSkeletalModel_.get();
+}
+
+void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime) {
+    if (!skel) return;
+
+    if (!st.oneShot.empty()) {
+        st.oneShotTime += deltaTime;
+        if (!skel->hasClip(st.oneShot) || st.oneShotTime >= skel->clipDuration(st.oneShot)) {
+            st.oneShot.clear();
+            st.oneShotTime = 0.0f;
+        }
+        return; // let attack/hit-react play to completion before resuming locomotion
+    }
+
+    std::string desired = moving ? (running ? "run" : "walk") : "idle";
+    if (!skel->hasClip(desired)) desired = "idle";
+    if (desired != st.clip) {
+        st.clip = desired;
+        st.time = 0.0f;
+    }
+    st.time += deltaTime;
+}
+
+void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName) {
+    if (skel && skel->hasClip(clipName)) {
+        st.oneShot = clipName;
+        st.oneShotTime = 0.0f;
+    }
+}
+
+float Renderer::forestGroundHeight(float worldX, float worldZ) const {
+    if (currentStageIndex_ != 1 || !forestStageModel_) return 0.0f;
+    float localX = worldX / kForestTerrainScale;
+    float localZ = (worldZ - kForestTerrainWorldZ) / kForestTerrainScale;
+    float groundLocalY = sampleForestGroundHeightLocal(localX, localZ);
+    return groundLocalY * kForestTerrainScale - kForestSurfaceOffset;
+}
+
+// Whether (worldX, worldZ) is still over solid ground for the current stage.
+// forestGroundHeight() alone can't answer this - it clamps its grid sample to
+// the nearest edge cell, so it always returns *some* height even far past the
+// terrain's actual footprint. This checks the real footprint directly.
+bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
+    if (currentStageIndex_ == 1) {
+        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin;
+        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin;
+        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin;
+        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin;
+        return worldX >= minX && worldX <= maxX && worldZ >= minZ && worldZ <= maxZ;
+    }
+    if (currentStageIndex_ == 2 || currentStageIndex_ == 3) {
+        // Both terrains are centered at the world origin (kTundraTerrainWorldZ/
+        // kSwampTerrainWorldZ == 0).
+        return (worldX * worldX + worldZ * worldZ) <= (kOtherStageBoundsRadius * kOtherStageBoundsRadius);
+    }
+    return true; // Hub/menu stages have no terrain edge to fall off of.
 }
 
 void Renderer::handleTap(float x, float y) {
@@ -1130,11 +1913,10 @@ void Renderer::handleTap(float x, float y) {
         handleAttack(false, 0);
 
         // Check for Sub-Map Entrance tap
-        if (subMapActive_) {
+        if (subMapActive_ && !inSubMap_) {
              float portalScreenX = (subMapPos_.x / 10.0f);
              if (fabs(nx - portalScreenX) < 0.2f && ny < 0.0f) {
-                 aout << "WORLD: Entered Sub-Map!" << std::endl;
-                 // Logic to enter cellar/cave
+                 enterSubMap();
              }
         }
     }

@@ -12,7 +12,8 @@ enum class SpellTier {
     SPEARS,
     WAVE,
     NOVA,
-    ULTIMATE
+    ULTIMATE,
+    WARD
 };
 
 struct Spell {
@@ -20,6 +21,11 @@ struct Spell {
     Element element;
     SpellTier tier;
     int level = 1; // Max 10
+    // Wards raise Character::isWardActive_ instead of dealing damage - see
+    // Renderer::handleSpell(). Kept as an explicit flag rather than inferring
+    // from tier==WARD so any future non-elemental defensive spell can reuse
+    // the same cast path.
+    bool isWard = false;
 
     float getManaCost() const {
         switch (tier) {
@@ -30,6 +36,7 @@ struct Spell {
             case SpellTier::WAVE: return 10.0f;
             case SpellTier::NOVA: return 10.0f;
             case SpellTier::ULTIMATE: return 50.0f; // High cost for once-per-battle
+            case SpellTier::WARD: return 5.0f;
             default: return 0;
         }
     }
@@ -44,6 +51,7 @@ struct Spell {
             case SpellTier::WAVE: return 100.0f;
             case SpellTier::NOVA: return 100.0f;
             case SpellTier::ULTIMATE: return 300.0f;
+            case SpellTier::WARD: return 0.0f; // Defensive - no damage
             default: return 0;
         }
     }
