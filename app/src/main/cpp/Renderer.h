@@ -191,6 +191,7 @@ private:
     void handlePlayerFallDeath();
     void notifyPlayerDied();
     bool isPlayerWithinMapBounds(float worldX, float worldZ) const;
+    void clampToMapBounds(Vector3& pos) const;
     // tint multiplies onto the model's sampled texture color (see uTintColor
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});

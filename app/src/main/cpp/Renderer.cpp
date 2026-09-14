@@ -112,51 +112,20 @@ namespace {
     // lands - see playerHitTimer_/monsterHitTimer_ in render().
     constexpr float kHitFlashDuration = 0.2f;
 
-    // kForestHeightGrid, box-blurred (3x3, edge-clamped, applied twice for a
-    // wider effective kernel) and cached on first use. The raw grid has
-    // isolated single/double-cell pits as steep as ~3 world units (tree/
-    // root/rock geometry the offline 35%-floor filter didn't fully strip,
-    // per kForestHeightGrid's own comment) sitting right in the middle of
-    // the player/enemy play corridor (world x=0, z=[-7,5]) - even with
-    // render()'s per-frame follow smoothing, walking across one of those
-    // reads as a real, un-terrain-like pothole because the underlying
-    // *target* height itself lurches, not just how fast it's approached.
-    // Blurring the source data removes that contamination while keeping
-    // the island's genuine large-scale undulation (which spans many cells,
-    // so survives a small kernel mostly intact).
-    const float (&blurredForestHeightGrid())[kForestHeightGridSize][kForestHeightGridSize] {
-        static float blurred[kForestHeightGridSize][kForestHeightGridSize];
-        static bool initialized = false;
-        if (!initialized) {
-            float pass[kForestHeightGridSize][kForestHeightGridSize];
-            auto boxBlur = [](const float src[kForestHeightGridSize][kForestHeightGridSize], float dst[kForestHeightGridSize][kForestHeightGridSize]) {
-                for (int z = 0; z < kForestHeightGridSize; ++z) {
-                    for (int x = 0; x < kForestHeightGridSize; ++x) {
-                        float sum = 0.0f;
-                        int count = 0;
-                        for (int dz = -1; dz <= 1; ++dz) {
-                            for (int dx = -1; dx <= 1; ++dx) {
-                                int sx = std::max(0, std::min(x + dx, kForestHeightGridSize - 1));
-                                int sz = std::max(0, std::min(z + dz, kForestHeightGridSize - 1));
-                                sum += src[sz][sx];
-                                ++count;
-                            }
-                        }
-                        dst[z][x] = sum / count;
-                    }
-                }
-            };
-            boxBlur(kForestHeightGrid, pass);
-            boxBlur(pass, blurred);
-            initialized = true;
-        }
-        return blurred;
-    }
-
-    // Bilinearly samples the (blurred) forest height field at a point in
-    // the terrain's own normalized local space.
+    // Bilinearly samples kForestHeightGrid at a point in the terrain's own
+    // normalized local space.
+    //
+    // A 3x3 box-blur of this grid was tried here to smooth out the pits
+    // noted in kForestHeightGrid's own comment, but it made things worse in
+    // a different way: blurring pulls down the *real* high points too (a
+    // spot that's genuinely on a hill gets averaged with its lower
+    // neighbors), so the character ended up rendering visibly sunk into
+    // the terrain mesh almost everywhere instead of just popping at a few
+    // cells. Sampling the raw grid and relying on render()'s per-frame
+    // follow-smoothing (playerGroundedY_) to soften the transition is more
+    // accurate to what's actually on screen, even though a handful of
+    // cells are still steep.
     float sampleForestGroundHeightLocal(float localX, float localZ) {
-        const auto& grid = blurredForestHeightGrid();
         float gx = (localX - kForestHeightGridX0) / (kForestHeightGridX1 - kForestHeightGridX0) * (kForestHeightGridSize - 1);
         float gz = (localZ - kForestHeightGridZ0) / (kForestHeightGridZ1 - kForestHeightGridZ0) * (kForestHeightGridSize - 1);
         gx = std::max(0.0f, std::min(gx, (float)(kForestHeightGridSize - 1)));
@@ -165,8 +134,8 @@ namespace {
         int x1 = std::min(x0 + 1, kForestHeightGridSize - 1);
         int z1 = std::min(z0 + 1, kForestHeightGridSize - 1);
         float fx = gx - x0, fz = gz - z0;
-        float h00 = grid[z0][x0], h10 = grid[z0][x1];
-        float h01 = grid[z1][x0], h11 = grid[z1][x1];
+        float h00 = kForestHeightGrid[z0][x0], h10 = kForestHeightGrid[z0][x1];
+        float h01 = kForestHeightGrid[z1][x0], h11 = kForestHeightGrid[z1][x1];
         float h0 = h00 + (h10 - h00) * fx;
         float h1 = h01 + (h11 - h01) * fx;
         return h0 + (h1 - h0) * fz;
@@ -380,6 +349,8 @@ void Renderer::render() {
             playerFalling_ = true;
             playerFallVelocityY_ = 0.0f;
             playerFallY_ = playerGroundedY_;
+            aout << "VOID-FALL TRIGGERED at playerPos (" << playerPos_.x << ", " << playerPos_.z
+                 << ") stage=" << currentStageIndex_ << std::endl;
         }
         playerFallVelocityY_ -= kVoidGravity * deltaTime;
         playerFallY_ += playerFallVelocityY_ * deltaTime;
@@ -978,6 +949,7 @@ void Renderer::handleMove(float dx, float dy) {
     if (state_ == GameState::BASE || state_ == GameState::COMBAT) {
         playerPos_.x += dx * 0.1f;
         playerPos_.z += dy * 0.1f;
+        clampToMapBounds(playerPos_);
     }
 }
 
@@ -2139,6 +2111,35 @@ bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
         return (worldX * worldX + worldZ * worldZ) <= (kOtherStageBoundsRadius * kOtherStageBoundsRadius);
     }
     return true; // Hub/menu stages have no terrain edge to fall off of.
+}
+
+// Keeps pos within the same footprint isPlayerWithinMapBounds() checks (with
+// a little inset so floating-point edge cases can't land exactly on the
+// fall-trigger line) so ordinary joystick movement can never walk the player
+// off the island. The isometric camera always keeps the player centered on
+// screen, which hides how close to the actual edge they are - reaching it
+// used to read as a sudden, unexplained "you have fallen" with no warning,
+// which has nothing to do with what Stage 1 is meant to test (combat/
+// leveling, not edge-of-map exploration - see STAGE_1_2.5D_STRESS_TEST.md).
+void Renderer::clampToMapBounds(Vector3& pos) const {
+    constexpr float kClampInset = 0.5f;
+    if (currentStageIndex_ == 1) {
+        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin + kClampInset;
+        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin - kClampInset;
+        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin + kClampInset;
+        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin - kClampInset;
+        pos.x = std::max(minX, std::min(pos.x, maxX));
+        pos.z = std::max(minZ, std::min(pos.z, maxZ));
+    } else if (currentStageIndex_ == 2 || currentStageIndex_ == 3) {
+        float maxRadius = kOtherStageBoundsRadius - kClampInset;
+        float distSq = pos.x * pos.x + pos.z * pos.z;
+        if (distSq > maxRadius * maxRadius) {
+            float dist = sqrtf(distSq);
+            float scale = maxRadius / dist;
+            pos.x *= scale;
+            pos.z *= scale;
+        }
+    }
 }
 
 void Renderer::handleTap(float x, float y) {
