@@ -6,6 +6,7 @@
 #include <vector>
 #include <sstream>
 #include <algorithm>
+#include <cstring>
 #include <android/imagedecoder.h>
 
 #include "AndroidOut.h"
@@ -112,20 +113,77 @@ namespace {
     // lands - see playerHitTimer_/monsterHitTimer_ in render().
     constexpr float kHitFlashDuration = 0.2f;
 
-    // Bilinearly samples kForestHeightGrid at a point in the terrain's own
-    // normalized local space.
+    // kForestHeightGrid, despiked with a 3x3 median filter (edge-clamped,
+    // applied repeatedly to convergence) and cached on first use.
     //
-    // A 3x3 box-blur of this grid was tried here to smooth out the pits
-    // noted in kForestHeightGrid's own comment, but it made things worse in
-    // a different way: blurring pulls down the *real* high points too (a
-    // spot that's genuinely on a hill gets averaged with its lower
+    // A mean box-blur was tried here first to smooth out the pits noted in
+    // kForestHeightGrid's own comment, but it made things worse in a
+    // different way: averaging pulls down the *real* high points too (a
+    // spot that's genuinely on a hill gets diluted by its lower
     // neighbors), so the character ended up rendering visibly sunk into
-    // the terrain mesh almost everywhere instead of just popping at a few
-    // cells. Sampling the raw grid and relying on render()'s per-frame
-    // follow-smoothing (playerGroundedY_) to soften the transition is more
-    // accurate to what's actually on screen, even though a handful of
-    // cells are still steep.
+    // the terrain mesh almost everywhere instead of just popping at the
+    // handful of actually-contaminated cells.
+    //
+    // A median filter doesn't have that problem: for the plateau this grid
+    // mostly is (~1.30 almost everywhere), the 3x3 median around a lone
+    // contaminated cell is whatever its healthy neighbors agree on, not an
+    // average dragged toward the contamination - e.g. the pit at [8][5]
+    // (0.72, surrounded by eight neighbors clustered at ~1.2-1.32) comes
+    // back out at 1.32, fully restored, while a cell genuinely in the
+    // middle of a multi-cell slope/hill keeps reading close to its
+    // original value since its neighbors already agree with it (verified
+    // by hand against the actual grid data: every isolated 1-2-cell pit
+    // fully recovers to its surrounding plateau value, while multi-cell
+    // features like the rise at row 3 col 10 or the highland at row 12
+    // col 1 settle at their own distinct value and hold it exactly -
+    // confirmed stable for 10+ additional passes, not eroding away). One
+    // 3-wide pit (row 9, cols 6-8) needed 6 passes to fully resolve since
+    // enough of its own contaminated neighbors "vote" for each other in
+    // the first couple of passes - repeating to a fixed point (instead of
+    // a hardcoded pass count) is what makes that converge cleanly instead
+    // of leaving a partial dent.
+    const float (&despikedForestHeightGrid())[kForestHeightGridSize][kForestHeightGridSize] {
+        static float despiked[kForestHeightGridSize][kForestHeightGridSize];
+        static bool initialized = false;
+        if (!initialized) {
+            auto median3x3 = [](const float src[kForestHeightGridSize][kForestHeightGridSize], float dst[kForestHeightGridSize][kForestHeightGridSize]) {
+                for (int z = 0; z < kForestHeightGridSize; ++z) {
+                    for (int x = 0; x < kForestHeightGridSize; ++x) {
+                        float window[9];
+                        int count = 0;
+                        for (int dz = -1; dz <= 1; ++dz) {
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                int sx = std::max(0, std::min(x + dx, kForestHeightGridSize - 1));
+                                int sz = std::max(0, std::min(z + dz, kForestHeightGridSize - 1));
+                                window[count++] = src[sz][sx];
+                            }
+                        }
+                        std::sort(window, window + 9);
+                        dst[z][x] = window[4]; // median of 9
+                    }
+                }
+            };
+            float a[kForestHeightGridSize][kForestHeightGridSize];
+            float b[kForestHeightGridSize][kForestHeightGridSize];
+            std::memcpy(a, kForestHeightGrid, sizeof(a));
+            // Fixed-point iteration: keep filtering until a pass changes
+            // nothing (confirmed above to happen by pass 6 for this grid,
+            // capped here so this can never loop indefinitely).
+            for (int pass = 0; pass < 20; ++pass) {
+                median3x3(a, b);
+                if (memcmp(a, b, sizeof(a)) == 0) break;
+                std::memcpy(a, b, sizeof(a));
+            }
+            std::memcpy(despiked, a, sizeof(despiked));
+            initialized = true;
+        }
+        return despiked;
+    }
+
+    // Bilinearly samples the despiked forest height field at a point in the
+    // terrain's own normalized local space.
     float sampleForestGroundHeightLocal(float localX, float localZ) {
+        const auto& grid = despikedForestHeightGrid();
         float gx = (localX - kForestHeightGridX0) / (kForestHeightGridX1 - kForestHeightGridX0) * (kForestHeightGridSize - 1);
         float gz = (localZ - kForestHeightGridZ0) / (kForestHeightGridZ1 - kForestHeightGridZ0) * (kForestHeightGridSize - 1);
         gx = std::max(0.0f, std::min(gx, (float)(kForestHeightGridSize - 1)));
@@ -134,8 +192,8 @@ namespace {
         int x1 = std::min(x0 + 1, kForestHeightGridSize - 1);
         int z1 = std::min(z0 + 1, kForestHeightGridSize - 1);
         float fx = gx - x0, fz = gz - z0;
-        float h00 = kForestHeightGrid[z0][x0], h10 = kForestHeightGrid[z0][x1];
-        float h01 = kForestHeightGrid[z1][x0], h11 = kForestHeightGrid[z1][x1];
+        float h00 = grid[z0][x0], h10 = grid[z0][x1];
+        float h01 = grid[z1][x0], h11 = grid[z1][x1];
         float h0 = h00 + (h10 - h00) * fx;
         float h1 = h01 + (h11 - h01) * fx;
         return h0 + (h1 - h0) * fz;
