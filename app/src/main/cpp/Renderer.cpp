@@ -546,15 +546,34 @@ void Renderer::render() {
             monsterAttackParried_ = false;
             monsterAttackTimer_ = 0;
 
-            auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
-            triggerOneShot(enemyAnim_, currentEnemySkeletal(), "attack");
-            if (result.damage > 0) {
-                player_->takeDamage(result.damage);
-                triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
-                aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
-                     << player_->getHealthPercent() << "% !!!" << std::endl;
+            // Melee range check - this used to land full damage every
+            // cooldown no matter how far playerPos_ had wandered from the
+            // enemy's fixed position, so simply walking away from the
+            // fight didn't stop it: unavoidable "random" damage/death and
+            // a parry window that never lined up with actually being
+            // engaged, both reported as bugs. {0,-5} matches enemyBasePos
+            // in the draw call below - the enemy doesn't move, so this is
+            // the same fixed point regardless of which monster is
+            // currently active (see spawnMonster()'s squad promotion).
+            constexpr Vector3 kEnemyPos = {0.0f, 0.0f, -5.0f};
+            constexpr float kMonsterMeleeRange = 3.0f;
+            float dx = playerPos_.x - kEnemyPos.x;
+            float dz = playerPos_.z - kEnemyPos.z;
+            bool inMeleeRange = (dx * dx + dz * dz) <= (kMonsterMeleeRange * kMonsterMeleeRange);
+
+            if (inMeleeRange) {
+                auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+                triggerOneShot(enemyAnim_, currentEnemySkeletal(), "attack");
+                if (result.damage > 0) {
+                    player_->takeDamage(result.damage);
+                    triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+                    aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+                         << player_->getHealthPercent() << "% !!!" << std::endl;
+                } else {
+                    aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+                }
             } else {
-                aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+                aout << "COMBAT: Monster attack whiffed - player out of melee range." << std::endl;
             }
         }
     }
