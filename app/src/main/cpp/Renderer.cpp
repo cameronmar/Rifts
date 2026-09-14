@@ -2194,10 +2194,24 @@ bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
 void Renderer::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
     if (currentStageIndex_ == 1) {
-        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin + kClampInset;
-        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin - kClampInset;
-        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin + kClampInset;
-        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin - kClampInset;
+        // The forest height grid's outer ring (row/col 0 and 13) is
+        // legitimately rougher than its interior even after despiking in
+        // sampleForestGroundHeightLocal() - it's the island's actual rocky
+        // rim, not noise, so despiking correctly leaves it alone. A small
+        // inset here used to let normal movement walk right along that
+        // rough ring (and the extra kForestBoundsMargin beyond the grid's
+        // own edge besides), which read as jerky vertical movement despite
+        // the height *data* itself being clean. 5 units pulls the walkable
+        // area back to roughly the grid's own interior (verified against
+        // the actual data: rows/cols 2-11 hold to a ~0.08-local-unit
+        // spread vs. the outer ring's ~0.36), while still leaving a
+        // comfortably large ~16x14-unit area around the fixed combat spot
+        // (enemy at z=-5, squad out to z=-6.5).
+        constexpr float kForestClampInset = 5.0f;
+        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin + kForestClampInset;
+        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin - kForestClampInset;
+        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin + kForestClampInset;
+        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin - kForestClampInset;
         pos.x = std::max(minX, std::min(pos.x, maxX));
         pos.z = std::max(minZ, std::min(pos.z, maxZ));
     } else if (currentStageIndex_ == 2 || currentStageIndex_ == 3) {
