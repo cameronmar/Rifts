@@ -726,9 +726,12 @@ class MainActivity : GameActivity() {
         if (index < equipped.size) {
             onSpellClicked(index)
         } else {
-            updateInventoryUI()
-            switchUI(UIState.INVENTORY)
-            Toast.makeText(this, "Select a skill to equip!", Toast.LENGTH_SHORT).show()
+            // An empty slot means there's nothing new to equip until a skill
+            // tree node is actually invested in, so send the player to the
+            // tree picker to do that - not Inventory, which only lets you
+            // reorder/equip skills you already know.
+            switchUI(UIState.SKILL_CATEGORIES)
+            Toast.makeText(this, "Invest a skill point to unlock a new ability!", Toast.LENGTH_SHORT).show()
         }
     }
 
