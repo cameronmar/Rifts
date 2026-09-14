@@ -234,6 +234,20 @@ private:
     int currentWave_;
     int currentStageIndex_;
     Zone currentZone_;
+    // refreshGroundColor() does raw GL calls (glGenTextures/glTexImage2D),
+    // which need the render thread's current EGL context - fine from
+    // handlePlayerDeath()/handlePlayerFallDeath() (already run inside
+    // render()), but enterStage() is also reachable directly from a JNI
+    // call on Android's UI thread (onInitializeCharacter/onPortalClicked in
+    // main.cpp), with no EGL context current there. Calling it from that
+    // thread silently produced an invalid (id-0) texture - invisible while
+    // MODEL_GROUND was a rarely-drawn fallback, but glaring now that it's
+    // the always-on open-world floor (rendered solid black instead of the
+    // zone's ground color). Every call site now just sets this flag;
+    // render() does the actual refreshGroundColor() call itself once, on
+    // the correct thread, same idea as the AttachCurrentThread pattern used
+    // for JNI calls elsewhere in this file (see handleNPCTalk()).
+    bool groundColorDirty_ = false;
 
     std::unique_ptr<Camera> camera_;
     std::unique_ptr<Shader> shader_;

@@ -51,13 +51,31 @@ namespace {
     // the same flat grounding the MODEL_GROUND fallback plane uses, so
     // characters/loot just walk at world y=0 on top of these.
     //
-    // kTundraSurfaceOffset/kSwampSurfaceOffset were computed (not eyeballed
-    // in a live render, since forest's was) from each source glb's Y bounding
-    // box: GLBLoader normalizes every model's lowest point to local y=0, so
-    // the offset that puts the *original* mesh's y=0 (its walkable surface,
-    // per the same near-symmetric-bbox assumption forest's comment makes) at
-    // world y=0 is -minY * (2/height) * scale. If either terrain looks
-    // sunken/floating relative to characters, this is the number to retune.
+    // kTundraSurfaceOffset/kSwampSurfaceOffset: GLBLoader normalizes every
+    // model's lowest point to local y=0 and its highest to local y=2, so
+    // world-placing the model at y=-offset puts *some* reference raw-Y
+    // level at world y=0 - the question is which raw-Y level is actually
+    // "the ground". The original offsets here (0.908161f/0.979259f)
+    // assumed that was raw Y=0 - the same "walkable surface sits at the
+    // source mesh's own origin" assumption that worked for forest, whose
+    // bounding box really is near-symmetric around 0.
+    //
+    // That assumption doesn't hold for these two: became checkable for the
+    // first time this session (tundra/swamp were unreachable before the
+    // open-world stitch, so this was never actually seen in a live
+    // render). Parsed each GLB's real POSITION vertex data directly (not
+    // just the bounding box) to check - swamp is extremely decisive: ~80%
+    // of all ~75k vertices sit in one narrow band at raw Y~=-0.156, a flat
+    // marsh plane, nowhere near raw Y=0 (only reachable by the sparse
+    // reeds/high ground in the long tail above it). Tundra is less sharply
+    // peaked (more genuinely undulating terrain, no single dominant flat
+    // plane) but its vertex mode is still at raw Y~=-0.048, well off 0 too.
+    // Both offsets below are recomputed from each mesh's actual modal
+    // (most common) Y level instead of the raw-Y=0 assumption. If either
+    // still looks off, this is still the number to retune - a proper
+    // per-cell height grid like forest's would need actually sampling the
+    // mesh at many XZ points instead of one global "the ground is here"
+    // constant, which is a bigger undertaking than this fix.
     //
     // kTundraTerrainWorldX/kSwampTerrainWorldX recenter each region off to
     // the side of the forest (radius kOtherStageBoundsRadius each) so all
@@ -67,12 +85,12 @@ namespace {
     // south, unused so far) is how future terrain gets slotted in - see
     // regionAt().
     constexpr float kTundraTerrainScale = 1.75f;
-    constexpr float kTundraSurfaceOffset = 0.908161f * kTundraTerrainScale;
+    constexpr float kTundraSurfaceOffset = 0.605f * kTundraTerrainScale;
     constexpr float kTundraTerrainWorldX = 32.0f;
     constexpr float kTundraTerrainWorldZ = 0.0f;
 
     constexpr float kSwampTerrainScale = 2.5f;
-    constexpr float kSwampSurfaceOffset = 0.979259f * kSwampTerrainScale;
+    constexpr float kSwampSurfaceOffset = 0.305f * kSwampTerrainScale;
     constexpr float kSwampTerrainWorldX = -32.0f;
     constexpr float kSwampTerrainWorldZ = 0.0f;
 
@@ -489,12 +507,28 @@ void Renderer::render() {
     constexpr Vector3 kCameraFollowOffset = {0.0f, 5.0f, 5.0f};
     Vector3 camFocus = playerGroundedPos;
     float camDistanceMul = 1.0f;
-    if (state_ == GameState::COMBAT && currentMonster_) {
+    // state_ stays COMBAT the whole time the player is out in the open
+    // world now (nothing resets it to BASE just from wandering off - see
+    // the open-world stitch), so this used to keep averaging the player's
+    // position with the enemy's fixed (0,-5) even after the player walked
+    // tens of units away into tundra/swamp - the camera would focus on the
+    // empty midpoint of that gap instead of either of them, nowhere near
+    // what's actually on screen. Only do the midpoint framing while
+    // actually in the forest region (where the fixed arena lives); a
+    // player who's wandered out of it gets plain player-following instead,
+    // same as being in BASE.
+    if (state_ == GameState::COMBAT && currentMonster_ && regionAt(playerPos_.x, playerPos_.z) == WorldRegion::FOREST) {
         Vector3 enemyGroundedPos = {0, forestGroundHeight(0, -5), -5};
         camFocus = {(playerGroundedPos.x + enemyGroundedPos.x) * 0.5f,
                     (playerGroundedPos.y + enemyGroundedPos.y) * 0.5f,
                     (playerGroundedPos.z + enemyGroundedPos.z) * 0.5f};
         camDistanceMul = 1.8f;
+    } else if (regionAt(playerPos_.x, playerPos_.z) != WorldRegion::FOREST) {
+        // Tundra/swamp have real tall mountain/rock geometry (unlike
+        // forest's gentler terrain this follow distance was tuned
+        // against), so pull back further while exploring them for more
+        // breathing room against nearby peaks.
+        camDistanceMul = 1.6f;
     }
     camera_->setTarget(camFocus);
     Vector3 camEye = {camFocus.x + kCameraFollowOffset.x * camDistanceMul,
@@ -521,6 +555,13 @@ void Renderer::render() {
 
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    // Deferred from wherever currentZone_ last changed - see groundColorDirty_'s
+    // declaration in Renderer.h for why this can't just run there directly.
+    if (groundColorDirty_) {
+        refreshGroundColor();
+        groundColorDirty_ = false;
+    }
 
     // Update character animation state - locomotion is derived from actual
     // frame-to-frame player displacement (moveInput_ is unused/unwired by the
@@ -708,6 +749,19 @@ void Renderer::render() {
         // can share them - characters/loot used to render at a flat y=0 while
         // this terrain undulates well above that, making them look buried in
         // the ground; forestGroundHeight() below fixes that per-position.
+        // Base world floor, covering the whole open world (kWorldBounds*)
+        // so the walkable gaps *between* forest/tundra/swamp - which have
+        // no terrain mesh of their own - aren't just empty void under the
+        // player's feet. Drawn first/lowest (top surface ~Y=-0.9, matching
+        // the old no-terrain-loaded fallback's positioning below) so the
+        // three real terrain meshes simply draw over/above it wherever
+        // they actually cover the ground.
+        // cube.obj spans -0.5..0.5 per axis, so scale is the *full* extent, not
+        // a half-extent - {92, .., 26} here is what actually reaches every edge
+        // of kWorldBounds (X:[-46,46], Z:[-14,12] centered on this cube's
+        // position z=-1) rather than only half that reach.
+        renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, -1}, {0, 0, 0}, {92, 0.1f, 26});
+
         if (forestStageModel_) {
             renderModel(*forestStageModel_, viewProjection, {0, -kForestSurfaceOffset, kForestTerrainWorldZ}, {0, 0, 0},
                         {kForestTerrainScale, kForestTerrainScale, kForestTerrainScale});
@@ -719,9 +773,6 @@ void Renderer::render() {
         if (swampStageModel_) {
             renderModel(*swampStageModel_, viewProjection, {kSwampTerrainWorldX, -kSwampSurfaceOffset, kSwampTerrainWorldZ}, {0, 0, 0},
                         {kSwampTerrainScale, kSwampTerrainScale, kSwampTerrainScale});
-        }
-        if (!forestStageModel_ && !tundraStageModel_ && !swampStageModel_) {
-            renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
         }
 
         // 1b. Draw Props
@@ -1778,7 +1829,7 @@ void Renderer::enterStage(int stageIndex) {
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
     currentZone_ = WorldSystem::getZone(EnvironmentType::GREEN_FOREST);
-    refreshGroundColor();
+    groundColorDirty_ = true; // see groundColorDirty_'s declaration - enterStage() can run on the UI thread
 
     // Sub-Map Entrance Chance
     subMapActive_ = ((float)rand() / RAND_MAX < currentZone_.subMapChance);
@@ -1847,7 +1898,7 @@ void Renderer::handlePlayerDeath() {
     // Quest progress lives in QuestManager and isn't touched here, so the
     // player keeps working the same quest after respawning.
     currentZone_ = WorldSystem::getZone(lastSafeZoneEnv_);
-    refreshGroundColor();
+    groundColorDirty_ = true;
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
@@ -1886,7 +1937,7 @@ void Renderer::handlePlayerFallDeath() {
     subMapActive_ = false;
 
     currentZone_ = WorldSystem::getZone(lastSafeZoneEnv_);
-    refreshGroundColor();
+    groundColorDirty_ = true;
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
