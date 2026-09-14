@@ -7,6 +7,7 @@
 #include <vector>
 #include <string>
 #include <map>
+#include <mutex>
 
 #include "Model.h"
 #include "Shader.h"
@@ -225,9 +226,9 @@ private:
     std::unique_ptr<Character> player_;
     std::unique_ptr<Monster> currentMonster_;
 
-    // Extra enemies visible alongside currentMonster_ for a wave (Stage 1
-    // doc: enemies "spawn in waves of 1-3") and for Horde Mode's
-    // multi-entity stress test. Only currentMonster_ is the interactive
+    // Extra enemies visible alongside currentMonster_ for a wave - 4
+    // concurrent rigged orcs total (see spawnMonster()) - and for Horde
+    // Mode's multi-entity stress test. Only currentMonster_ is the interactive
     // target - see spawnMonster() for how a wave is rolled and the
     // isMonsterDying_ handling in render() for how the next squad member
     // gets promoted into currentMonster_ once it dies, instead of every
@@ -236,8 +237,19 @@ private:
         std::unique_ptr<Monster> monster;
         MonsterRace race;
         Vector3 pos;
+        // Own idle animation state so 4 concurrent rigged orcs don't all
+        // share one CharacterAnimState and end up perfectly synchronized.
+        CharacterAnimState anim;
     };
     std::vector<SquadMonster> squadMonsters_;
+    // squadMonsters_ is written from the native render thread (spawnMonster()
+    // and the promotion/erase in render()) but also read from getMapEntities(),
+    // which runs on the Android UI thread (Kotlin's periodic minimap-refresh
+    // Handler calls it directly, not through the render loop) - erase()/
+    // push_back() on one thread while the other iterates crashed with a
+    // SIGSEGV in a live playtest. Guards every squadMonsters_ read/write that
+    // isn't purely within a single call already holding it.
+    std::mutex squadMutex_;
 
     JNIEnv* env_;
 
@@ -315,6 +327,16 @@ private:
     bool playerFalling_ = false;
     float playerFallVelocityY_ = 0.0f;
     float playerFallY_ = 0.0f;
+
+    // The forest's ground height field (kForestHeightGrid in Renderer.cpp)
+    // is a coarse 14x14 grid with real jumps between adjacent cells (tree/
+    // rock geometry baked into the same merged surface the grid samples).
+    // Snapping the player's rendered Y straight to forestGroundHeight()
+    // every frame reads as sudden dips/pops as they cross cells - this
+    // holds the smoothed value render() eases toward that raw sample
+    // instead, so the same underlying grid noise reads as a gentle slope.
+    float playerGroundedY_ = 0.0f;
+    bool playerGroundedYInitialized_ = false;
 
     std::vector<Vector3> treePositions_;
     std::map<Element, std::unique_ptr<Model>> elementProjectileModels_;

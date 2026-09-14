@@ -15,7 +15,7 @@ This plan defines the first playable milestone for the 2.5D pivot. The focus is 
 
 ## 👹 Enemies: The Orcs
 - **Race**: `ORC` in `MonsterRace` (`Monster.h`) - the only race with a dedicated rig/mesh (`orc.glb`/`orc_anim.glb`). Every other race shares that same mesh via a color tint, which reads as "a recolored orc" rather than a distinct creature, so this stress test spawns the one race whose name actually matches what's on screen.
-- **Scaling**: Orcs spawn in waves of 1-3 (`squadMonsters_` in `Renderer.h`/`.cpp`).
+- **Scaling**: 4 rigged/animated orcs are on screen per wave at once (`squadMonsters_` in `Renderer.h`/`.cpp`) - one interactive target plus 3 idling nearby, promoted in one at a time as each kill clears.
 - **Visuals**: 3D skeletal model (Warden/Orc rig), not a sprite - see the hybrid note above.
 
 ---

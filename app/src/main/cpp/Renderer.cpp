@@ -312,22 +312,34 @@ void Renderer::render() {
     if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
         playerFalling_ = false;
         playerFallVelocityY_ = 0.0f;
-        playerGroundedPos.y = forestGroundHeight(playerPos_.x, playerPos_.z);
+        float targetGroundY = forestGroundHeight(playerPos_.x, playerPos_.z);
+        if (!playerGroundedYInitialized_) {
+            // First grounded frame (stage entry/respawn) - snap instead of
+            // easing in from the stale/default value.
+            playerGroundedY_ = targetGroundY;
+            playerGroundedYInitialized_ = true;
+        } else {
+            constexpr float kGroundFollowRate = 8.0f; // higher = snappier, lower = smoother
+            playerGroundedY_ += (targetGroundY - playerGroundedY_) * std::min(1.0f, kGroundFollowRate * deltaTime);
+        }
+        playerGroundedPos.y = playerGroundedY_;
     } else {
         // Walked past the terrain edge - start (or continue) free-falling
         // from wherever they were last grounded instead of the ground clamp.
         if (!playerFalling_) {
             playerFalling_ = true;
             playerFallVelocityY_ = 0.0f;
-            playerFallY_ = forestGroundHeight(playerPos_.x, playerPos_.z);
+            playerFallY_ = playerGroundedY_;
         }
         playerFallVelocityY_ -= kVoidGravity * deltaTime;
         playerFallY_ += playerFallVelocityY_ * deltaTime;
         playerGroundedPos.y = playerFallY_;
+        playerGroundedY_ = playerFallY_;
         if (playerFallY_ < kVoidDeathY) {
             handlePlayerFallDeath();
             playerGroundedPos = playerPos_;
-            playerGroundedPos.y = forestGroundHeight(playerPos_.x, playerPos_.z);
+            playerGroundedY_ = forestGroundHeight(playerPos_.x, playerPos_.z);
+            playerGroundedPos.y = playerGroundedY_;
         }
     }
 
@@ -388,6 +400,12 @@ void Renderer::render() {
         bool playerRunning = moveSpeed > 2.5f;
         advanceAnimState(playerAnim_, currentPlayerSkeletal(), playerMoving, playerRunning, deltaTime);
         advanceAnimState(enemyAnim_, currentEnemySkeletal(), false, false, deltaTime);
+        // Squad members idle in place (they're not moving/attacking until
+        // promoted into currentMonster_) but still need their own animation
+        // state advanced so they don't render as a static frozen pose.
+        for (auto& squadMember : squadMonsters_) {
+            advanceAnimState(squadMember.anim, orcSkeletalModel_.get(), false, false, deltaTime);
+        }
     }
 
     // Update Timers & Logic
@@ -407,22 +425,37 @@ void Renderer::render() {
                 // the wave count - clearing one just resumes the wave that
                 // was paused when the player stepped in.
                 exitSubMap();
-            } else if (!squadMonsters_.empty()) {
+            } else {
                 // Promote the next squad member into the active target
                 // instead of spawning a fresh wave - this is what makes a
-                // wave of 2-3 enemies clear one at a time rather than all
-                // at once.
-                currentMonster_ = std::move(squadMonsters_.front().monster);
-                currentMonsterRace_ = squadMonsters_.front().race;
-                squadMonsters_.erase(squadMonsters_.begin());
-            } else {
-                // Waves climb indefinitely (see the class-rotation comment
-                // in spawnMonster()) rather than returning to base after a
-                // fixed count - the Stage 1 stress test needs an
-                // uninterrupted run through wave/kill 18 (level 6) with no
-                // dialogue or base trip breaking the loop.
-                currentWave_++;
-                spawnMonster();
+                // wave of 4 enemies clear one at a time rather than all at
+                // once. Carry its own idle anim state over too, so it keeps
+                // animating smoothly instead of snapping to whatever pose
+                // the just-killed enemy's (unrelated) anim state was in.
+                // Lock scope stays tight around just the squad check/pop -
+                // the no-squad-left branch below calls spawnMonster(), which
+                // takes this same (non-recursive) mutex itself to repopulate
+                // the squad, so it must run after the lock is released.
+                bool promoted = false;
+                {
+                    std::lock_guard<std::mutex> lock(squadMutex_);
+                    if (!squadMonsters_.empty()) {
+                        currentMonster_ = std::move(squadMonsters_.front().monster);
+                        currentMonsterRace_ = squadMonsters_.front().race;
+                        enemyAnim_ = squadMonsters_.front().anim;
+                        squadMonsters_.erase(squadMonsters_.begin());
+                        promoted = true;
+                    }
+                }
+                if (!promoted) {
+                    // Waves climb indefinitely (see the class-rotation
+                    // comment in spawnMonster()) rather than returning to
+                    // base after a fixed count - the Stage 1 stress test
+                    // needs an uninterrupted run through wave/kill 18
+                    // (level 6) with no dialogue or base trip breaking it.
+                    currentWave_++;
+                    spawnMonster();
+                }
             }
         }
     }
@@ -647,11 +680,17 @@ void Renderer::render() {
             }
 
             // 4b. Draw Squad (extra wave members waiting to become the
-            // active target - see spawnMonster()). Always the static Orc
-            // placeholder mesh, race-tinted, no hit-flash/death-shrink
-            // since they aren't attackable yet.
+            // active target - see spawnMonster()). Same rigged/animated Orc
+            // model as currentMonster_ (falling back to the static mesh only
+            // if the rig failed to load), race-tinted, no hit-flash/
+            // death-shrink since they aren't attackable yet.
             for (const auto& squadMember : squadMonsters_) {
-                if (const Model* sMesh = orcModel_.get()) {
+                if (orcSkeletalModel_) {
+                    const std::string& clip = squadMember.anim.oneShot.empty() ? squadMember.anim.clip : squadMember.anim.oneShot;
+                    float time = squadMember.anim.oneShot.empty() ? squadMember.anim.time : squadMember.anim.oneShotTime;
+                    Model skinned = orcSkeletalModel_->buildSkinnedModel(clip, time);
+                    renderModel(skinned, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
+                } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 }
             }
@@ -711,7 +750,13 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
 }
 
 void Renderer::spawnMonster() {
-    if (state_ != GameState::COMBAT) return;
+    // player_ guard: startHordeMode()/enterStage() can be reached (e.g. the
+    // HUD's Gauntlet button/tab) before initializeCharacter() has ever run,
+    // in which case player_ is still null - this used to dereference it
+    // unconditionally a few lines down (Monster's constructor takes
+    // Character&), crashing with a null pointer dereference in
+    // Character::getMaxHealth() via Monster::calculateScaling().
+    if (state_ != GameState::COMBAT || !player_) return;
 
     // Escalating class rotation - Commander/General only start showing up on longer
     // Gauntlet runs, since horde mode's wave count climbs indefinitely.
@@ -741,20 +786,23 @@ void Renderer::spawnMonster() {
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
     currentMonsterRace_ = race;
 
-    // Waves of 1-3 (STAGE_1_2.5D_STRESS_TEST.md) / Horde Mode's multi-entity
-    // stress test: currentMonster_ above is always the interactive target;
-    // any extra headcount stands nearby as squadMonsters_ and gets promoted
-    // into currentMonster_ one at a time as each kill clears (see the
-    // isMonsterDying_ handling in render()). Sub-map guardian fights stay a
-    // single one-off encounter.
-    squadMonsters_.clear();
-    if (!inSubMap_) {
-        static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -5.5f}, {2.5f, 0, -4.5f}};
-        int extraCount = rand() % 3; // 0-2 extras -> wave size 1-3
-        for (int i = 0; i < extraCount; ++i) {
-            Vector3 pos = kSquadOffsets[i];
-            pos.y = forestGroundHeight(pos.x, pos.z);
-            squadMonsters_.push_back({std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos});
+    // 4 concurrent rigged orcs per wave: currentMonster_ above is always the
+    // interactive target; the other 3 stand nearby as squadMonsters_ (fully
+    // rigged/animated, same as currentMonster_ - see the anim advance in
+    // render()) and get promoted into currentMonster_ one at a time as each
+    // kill clears (see the isMonsterDying_ handling in render()). Sub-map
+    // guardian fights stay a single one-off encounter.
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        squadMonsters_.clear();
+        if (!inSubMap_) {
+            static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -5.5f}, {2.5f, 0, -4.5f}, {0.0f, 0, -6.5f}};
+            for (Vector3 pos : kSquadOffsets) {
+                pos.y = forestGroundHeight(pos.x, pos.z);
+                SquadMonster member{std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos};
+                member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
+                squadMonsters_.push_back(std::move(member));
+            }
         }
     }
 
@@ -771,7 +819,12 @@ void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool
 }
 
 void Renderer::processHit(float damage, const std::string& specialEffect, const std::string& skillName, bool isHeavy) {
-    if (!currentMonster_) return;
+    // isMonsterDying_ guard: without it, landing another hit during the
+    // ~1s death animation re-enters the isDead() branch below on an
+    // already-dead monster - re-granting XP/loot/kills every hit and
+    // re-resetting monsterDeathTimer_, which (with fast enough input) can
+    // stall it at 1.0 forever and freeze the wave/squad from ever advancing.
+    if (!currentMonster_ || isMonsterDying_) return;
 
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = kHitFlashDuration;
@@ -1423,8 +1476,15 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     if (currentMonster_) {
         entities.push_back("ENEMY|0|-5");
     }
-    for (const auto& squadMember : squadMonsters_) {
-        entities.push_back("ENEMY|" + std::to_string(squadMember.pos.x) + "|" + std::to_string(squadMember.pos.z));
+    {
+        // squadMonsters_ is written from the render thread (spawnMonster()/
+        // render()) while this runs on the UI thread (Kotlin's minimap
+        // refresh timer calls straight into this JNI method) - must lock
+        // to read it safely. See squadMutex_'s declaration in Renderer.h.
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& squadMember : squadMonsters_) {
+            entities.push_back("ENEMY|" + std::to_string(squadMember.pos.x) + "|" + std::to_string(squadMember.pos.z));
+        }
     }
 
     // If cartographer, add secrets
@@ -1513,6 +1573,10 @@ void Renderer::initializeCharacter(int order, int gender) {
 }
 
 void Renderer::enterStage(int stageIndex) {
+    // Reachable via onPortalClicked() before initializeCharacter() has run
+    // (player_ still null) the same way startHordeMode() is - see the
+    // player_ guard note in spawnMonster().
+    if (!player_) return;
     state_ = GameState::COMBAT;
     currentStageIndex_ = stageIndex;
     currentWave_ = 1;
@@ -1523,6 +1587,7 @@ void Renderer::enterStage(int stageIndex) {
     // always has good margin, regardless of where the player wandered to in
     // BASE mode.
     playerPos_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
     // Switch Environment Visuals
     EnvironmentType env = EnvironmentType::LUSH_PLAINS;
@@ -1546,9 +1611,13 @@ void Renderer::enterStage(int stageIndex) {
 }
 
 void Renderer::startHordeMode() {
+    // See the player_ guard note in spawnMonster() - onGauntletClicked() is
+    // reachable before initializeCharacter() has run.
+    if (!player_) return;
     state_ = GameState::COMBAT;
     currentWave_ = 1;
     playerPos_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
     spawnMonster();
     aout << "--- THE GAUNTLET HAS BEGUN (Horde Mode) ---" << std::endl;
 }
@@ -1560,7 +1629,7 @@ void Renderer::returnToBase() {
     lastSafeZoneEnv_ = currentZone_.env;
     state_ = GameState::BASE;
     currentMonster_ = nullptr;
-    squadMonsters_.clear();
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
     aout << "--- RETURNING TO BASE ---" << std::endl;
 }
 
@@ -1589,7 +1658,7 @@ void Renderer::handlePlayerDeath() {
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
-    squadMonsters_.clear();
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
     inSubMap_ = false;
     currentSubMapType_ = SubMapType::NONE;
     subMapActive_ = false;
@@ -1600,6 +1669,7 @@ void Renderer::handlePlayerDeath() {
     refreshGroundColor();
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
     player_->restoreAll();
     notifyPlayerDied();
@@ -1629,7 +1699,7 @@ void Renderer::handlePlayerFallDeath() {
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
-    squadMonsters_.clear();
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
     inSubMap_ = false;
     currentSubMapType_ = SubMapType::NONE;
     subMapActive_ = false;
@@ -1638,6 +1708,7 @@ void Renderer::handlePlayerFallDeath() {
     refreshGroundColor();
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
     player_->restoreAll();
     notifyPlayerDied();
