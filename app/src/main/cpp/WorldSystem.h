@@ -8,7 +8,8 @@
 enum class EnvironmentType {
     LUSH_PLAINS, GREEN_FOREST, GOLDEN_PLAINS, SANDY_DESERT,
     RED_MUD_CANYON, DESOLATE_DARK_LANDS, FIERY_CITADEL,
-    FOREST_CITY, FROZEN_TUNDRA, BARBARIAN_CAMP, VIKING_TOWN, ETHEREAL_CITY
+    FOREST_CITY, FROZEN_TUNDRA, BARBARIAN_CAMP, VIKING_TOWN, ETHEREAL_CITY,
+    SWAMPLANDS
 };
 
 enum class SubMapType { CAVE, CELLAR, CRYPT, NONE };
@@ -56,7 +57,7 @@ public:
             case EnvironmentType::DESOLATE_DARK_LANDS:
             case EnvironmentType::ETHEREAL_CITY:
                 return ZoneCategory::SACRED_GROUND;
-            default: // GREEN_FOREST, SANDY_DESERT, RED_MUD_CANYON, FIERY_CITADEL, FROZEN_TUNDRA
+            default: // GREEN_FOREST, SANDY_DESERT, RED_MUD_CANYON, FIERY_CITADEL, FROZEN_TUNDRA, SWAMPLANDS
                 return ZoneCategory::WILDERNESS;
         }
     }
@@ -93,6 +94,20 @@ public:
             case EnvironmentType::FIERY_CITADEL:
                 z.name = "Fiery Mountain Citadel"; z.groundColor = {0.8f, 0.2f, 0.1f};
                 z.settlementNPCs = { {"Ignis", NPC::Role::BLACKSMITH}, {"Bane", NPC::Role::QUEST_GIVER, "q_citadel_01"} };
+                break;
+            case EnvironmentType::FROZEN_TUNDRA:
+                // Open-world region east of the forest arena (see
+                // Renderer.cpp's regionAt()/kTundraTerrainWorldX) - no
+                // settlement/props yet, just a real name/color so the
+                // background and any future UI referencing currentZone_
+                // read correctly out here instead of falling through to an
+                // empty default Zone.
+                z.name = "Frozen Tundra"; z.groundColor = {0.75f, 0.85f, 0.95f};
+                break;
+            case EnvironmentType::SWAMPLANDS:
+                // Open-world region west of the forest arena, same
+                // no-settlement-yet treatment as FROZEN_TUNDRA above.
+                z.name = "Swamplands"; z.groundColor = {0.25f, 0.35f, 0.2f};
                 break;
             // ... other environments ...
             default: break;

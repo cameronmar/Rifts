@@ -40,15 +40,16 @@ namespace {
     // covering the full player/enemy play corridor (z=[-5,5]).
     constexpr float kForestTerrainWorldZ = -1.0f;
 
-    // Stage-2 (Frozen Tundra) / stage-3 (Swamplands) terrain transforms.
-    // Unlike the forest island, both source meshes are flat wide discs with
-    // no baked-in decorative geometry, so there's no tree-height constraint
-    // driving scale - it's chosen purely to give a footprint comparable to
-    // the forest terrain's ~20-unit width. Ground here stays flat (no
-    // per-cell height grid like forestGroundHeight()): forestGroundHeight()
-    // already returns 0 for any stage other than 1, which is the same flat
-    // grounding the MODEL_GROUND fallback plane uses, so characters/loot
-    // just walk at world y=0 on top of these.
+    // Open-world regions east (Frozen Tundra) / west (Swamplands) of the
+    // forest arena - see regionAt() below for how a world position maps to
+    // one of these. Unlike the forest island, both source meshes are flat
+    // wide discs with no baked-in decorative geometry, so there's no
+    // tree-height constraint driving scale - it's chosen purely to give a
+    // footprint comparable to the forest terrain's ~20-unit width. Ground
+    // here stays flat (no per-cell height grid like forestGroundHeight()):
+    // forestGroundHeight() returns 0 outside the forest region, which is
+    // the same flat grounding the MODEL_GROUND fallback plane uses, so
+    // characters/loot just walk at world y=0 on top of these.
     //
     // kTundraSurfaceOffset/kSwampSurfaceOffset were computed (not eyeballed
     // in a live render, since forest's was) from each source glb's Y bounding
@@ -57,12 +58,22 @@ namespace {
     // per the same near-symmetric-bbox assumption forest's comment makes) at
     // world y=0 is -minY * (2/height) * scale. If either terrain looks
     // sunken/floating relative to characters, this is the number to retune.
+    //
+    // kTundraTerrainWorldX/kSwampTerrainWorldX recenter each region off to
+    // the side of the forest (radius kOtherStageBoundsRadius each) so all
+    // three terrains coexist in one continuous world without overlapping -
+    // forest spans roughly X:[-13,13], so 32/-32 leaves an ~8-unit walkable
+    // gap on each side. Placing new regions further out along X (or north/
+    // south, unused so far) is how future terrain gets slotted in - see
+    // regionAt().
     constexpr float kTundraTerrainScale = 1.75f;
     constexpr float kTundraSurfaceOffset = 0.908161f * kTundraTerrainScale;
+    constexpr float kTundraTerrainWorldX = 32.0f;
     constexpr float kTundraTerrainWorldZ = 0.0f;
 
     constexpr float kSwampTerrainScale = 2.5f;
     constexpr float kSwampSurfaceOffset = 0.979259f * kSwampTerrainScale;
+    constexpr float kSwampTerrainWorldX = -32.0f;
     constexpr float kSwampTerrainWorldZ = 0.0f;
 
     // Precomputed ground-surface height field for forest_stage.glb, in the
@@ -97,16 +108,29 @@ namespace {
         {1.560f, 1.512f, 1.560f, 1.320f, 1.680f, 1.680f, 1.200f, 1.299f, 1.269f, 1.239f, 1.222f, 1.224f, 1.236f, 1.245f},
     };
 
-    // Off-map "void" bounds, used by Renderer::isPlayerWithinMapBounds() to
-    // decide when the player should start falling instead of being clamped
-    // to the ground (see render()). Forest's box comes straight from
-    // kForestHeightGrid's real extent above (plus a little slack so the
-    // player doesn't trip the void just grazing the terrain edge); tundra/
-    // swamp have no baked geometry to derive real bounds from, so they use a
-    // circular radius sized to match the "~20-unit-wide" footprint the
-    // kTundraTerrainScale/kSwampTerrainScale comment already targets.
-    constexpr float kForestBoundsMargin = 2.0f;
+    // Per-region footprint used by regionAt() below to tell forest/tundra/
+    // swamp apart (forest's own rectangle comes from kForestHeightGrid's
+    // real extent; tundra/swamp have no baked geometry to derive real
+    // bounds from, so they use a circular radius sized to match the
+    // "~20-unit-wide" footprint the kTundraTerrainScale/kSwampTerrainScale
+    // comment already targets).
     constexpr float kOtherStageBoundsRadius = 11.0f;
+
+    // The world as a whole (forest + tundra + swamp + the walkable gaps
+    // between them) - what actually makes the map one continuous Pangea
+    // instead of three separate walled-off zones. isPlayerWithinMapBounds()/
+    // clampToMapBounds() use this single box rather than picking a
+    // per-region shape, so ordinary movement can cross freely between
+    // regions and only trips the void at the outer edge of the whole
+    // landmass. Sized to clear tundra/swamp's outer edges (centered at
+    // +-32, radius 11 -> outer edge at +-43) with a few units of margin;
+    // widen this if a future region (see the terrain-transform comments
+    // above) lands outside it.
+    constexpr float kWorldBoundsMinX = -46.0f;
+    constexpr float kWorldBoundsMaxX = 46.0f;
+    constexpr float kWorldBoundsMinZ = -14.0f;
+    constexpr float kWorldBoundsMaxZ = 12.0f;
+
     constexpr float kVoidDeathY = -15.0f;
     constexpr float kVoidGravity = 9.8f;
     // How long the white hit-flash tint lasts on player/monster after a hit
@@ -197,6 +221,37 @@ namespace {
         float h0 = h00 + (h10 - h00) * fx;
         float h1 = h01 + (h11 - h01) * fx;
         return h0 + (h1 - h0) * fz;
+    }
+
+    enum class WorldRegion { FOREST, TUNDRA, SWAMP, WILDERNESS };
+
+    // Which open-world region a world (x,z) position falls in - forest's
+    // own rectangle, tundra/swamp's circles at their offset centers (see
+    // the terrain-transform comments above), or WILDERNESS for the
+    // walkable gaps between them and anywhere else inside the world bounds.
+    // Checked as a plain ordered sequence rather than anything cleverer, so
+    // adding a future region is "add one more block here, add its Zone
+    // case in WorldSystem::getZone()" - not a rewrite of this function.
+    WorldRegion regionAt(float worldX, float worldZ) {
+        float forestMinX = kForestHeightGridX0 * kForestTerrainScale;
+        float forestMaxX = kForestHeightGridX1 * kForestTerrainScale;
+        float forestMinZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ;
+        float forestMaxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ;
+        if (worldX >= forestMinX && worldX <= forestMaxX && worldZ >= forestMinZ && worldZ <= forestMaxZ) {
+            return WorldRegion::FOREST;
+        }
+
+        float tdx = worldX - kTundraTerrainWorldX, tdz = worldZ - kTundraTerrainWorldZ;
+        if (tdx * tdx + tdz * tdz <= kOtherStageBoundsRadius * kOtherStageBoundsRadius) {
+            return WorldRegion::TUNDRA;
+        }
+
+        float sdx = worldX - kSwampTerrainWorldX, sdz = worldZ - kSwampTerrainWorldZ;
+        if (sdx * sdx + sdz * sdz <= kOtherStageBoundsRadius * kOtherStageBoundsRadius) {
+            return WorldRegion::SWAMP;
+        }
+
+        return WorldRegion::WILDERNESS;
     }
 }
 
@@ -628,9 +683,10 @@ void Renderer::render() {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-        // 1. Draw Ground. Stages 1-3 get their real terrain backdrop; every other
-        // stage/mode falls back to the flat tinted plane (tinted per-Zone by
-        // refreshGroundColor()).
+        // 1. Draw Ground - all three terrains draw every frame now (open
+        // world, not one-stage-at-a-time instancing), each at its own
+        // world position (see the terrain-transform comments at the top of
+        // this file for how forest/tundra/swamp are laid out side by side).
         //
         // forest_stage.glb's source bounding box is Y:[-0.432, 0.432] (near-perfectly
         // symmetric), which strongly suggests the walkable top surface sits at the
@@ -652,16 +708,19 @@ void Renderer::render() {
         // can share them - characters/loot used to render at a flat y=0 while
         // this terrain undulates well above that, making them look buried in
         // the ground; forestGroundHeight() below fixes that per-position.
-        if (currentStageIndex_ == 1 && forestStageModel_) {
+        if (forestStageModel_) {
             renderModel(*forestStageModel_, viewProjection, {0, -kForestSurfaceOffset, kForestTerrainWorldZ}, {0, 0, 0},
                         {kForestTerrainScale, kForestTerrainScale, kForestTerrainScale});
-        } else if (currentStageIndex_ == 2 && tundraStageModel_) {
-            renderModel(*tundraStageModel_, viewProjection, {0, -kTundraSurfaceOffset, kTundraTerrainWorldZ}, {0, 0, 0},
+        }
+        if (tundraStageModel_) {
+            renderModel(*tundraStageModel_, viewProjection, {kTundraTerrainWorldX, -kTundraSurfaceOffset, kTundraTerrainWorldZ}, {0, 0, 0},
                         {kTundraTerrainScale, kTundraTerrainScale, kTundraTerrainScale});
-        } else if (currentStageIndex_ == 3 && swampStageModel_) {
-            renderModel(*swampStageModel_, viewProjection, {0, -kSwampSurfaceOffset, kSwampTerrainWorldZ}, {0, 0, 0},
+        }
+        if (swampStageModel_) {
+            renderModel(*swampStageModel_, viewProjection, {kSwampTerrainWorldX, -kSwampSurfaceOffset, kSwampTerrainWorldZ}, {0, 0, 0},
                         {kSwampTerrainScale, kSwampTerrainScale, kSwampTerrainScale});
-        } else {
+        }
+        if (!forestStageModel_ && !tundraStageModel_ && !swampStageModel_) {
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, 0}, {0, 0, 0}, {50, 0.1f, 50});
         }
 
@@ -1692,30 +1751,33 @@ void Renderer::initializeCharacter(int order, int gender) {
     enterStage(1);
 }
 
+// Resets to the fixed combat arena in the forest region. The world is one
+// continuous open map now (see the terrain-transform/regionAt() comments
+// at the top of this file), not separate teleport-in stages, so
+// `stageIndex` no longer picks between different terrains/zones - kept as
+// a parameter only because both existing call sites (initializeCharacter()
+// and the portal button's onPortalClicked() JNI handler) already always
+// pass 1, and changing either's signature isn't worth it for a value that
+// was never anything else. The portal button's role is now "return to the
+// fight" after wandering off into tundra/swamp, rather than a stage
+// teleport.
 void Renderer::enterStage(int stageIndex) {
     // Reachable via onPortalClicked() before initializeCharacter() has run
     // (player_ still null) the same way startHordeMode() is - see the
     // player_ guard note in spawnMonster().
     if (!player_) return;
     state_ = GameState::COMBAT;
-    currentStageIndex_ = stageIndex;
     currentWave_ = 1;
 
     // The enemy always spawns at a fixed world position (0,-5) and the
     // combat camera frames the midpoint between player and enemy - snap the
     // player back to a known spot near the terrain center so that midpoint
     // always has good margin, regardless of where the player wandered to in
-    // BASE mode.
+    // BASE mode (or how far out into tundra/swamp).
     playerPos_ = {0, 0, 0};
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
-    // Switch Environment Visuals
-    EnvironmentType env = EnvironmentType::LUSH_PLAINS;
-    if (stageIndex == 1) env = EnvironmentType::GREEN_FOREST;
-    else if (stageIndex == 2) env = EnvironmentType::SANDY_DESERT;
-    else if (stageIndex == 3) env = EnvironmentType::FIERY_CITADEL;
-
-    currentZone_ = WorldSystem::getZone(env);
+    currentZone_ = WorldSystem::getZone(EnvironmentType::GREEN_FOREST);
     refreshGroundColor();
 
     // Sub-Map Entrance Chance
@@ -1725,9 +1787,8 @@ void Renderer::enterStage(int stageIndex) {
         aout << "WORLD: A sub-map entrance (Cave/Cellar) has appeared in the distance!" << std::endl;
     }
 
-    Stage stage = StageManager::getStage(stageIndex);
     spawnMonster();
-    aout << "--- ENTERING " << stage.name << " ---" << std::endl;
+    aout << "--- ENTERING " << currentZone_.name << " ---" << std::endl;
 }
 
 void Renderer::startHordeMode() {
@@ -2176,74 +2237,48 @@ void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel,
 }
 
 float Renderer::forestGroundHeight(float worldX, float worldZ) const {
-    if (currentStageIndex_ != 1 || !forestStageModel_) return 0.0f;
+    // Real height data only inside the forest's own footprint (regionAt())
+    // - flat y=0 everywhere else in the open world (tundra, swamp, and the
+    // walkable gaps between regions), same as tundra/swamp always were.
+    if (regionAt(worldX, worldZ) != WorldRegion::FOREST || !forestStageModel_) return 0.0f;
     float localX = worldX / kForestTerrainScale;
     float localZ = (worldZ - kForestTerrainWorldZ) / kForestTerrainScale;
     float groundLocalY = sampleForestGroundHeightLocal(localX, localZ);
     return groundLocalY * kForestTerrainScale - kForestSurfaceOffset;
 }
 
-// Whether (worldX, worldZ) is still over solid ground for the current stage.
-// forestGroundHeight() alone can't answer this - it clamps its grid sample to
-// the nearest edge cell, so it always returns *some* height even far past the
-// terrain's actual footprint. This checks the real footprint directly.
+// Whether (worldX, worldZ) is still within the open world as a whole -
+// forest + tundra + swamp + the walkable gaps between them (kWorldBounds*).
+// Not per-region: the player needs to be able to walk out of forest's own
+// footprint and across the gap to reach tundra/swamp at all, so this is
+// one box around everything rather than "which region's shape contains
+// this point" (that's what regionAt() is for, used for ground height/zone
+// instead).
 bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
-    if (currentStageIndex_ == 1) {
-        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin;
-        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin;
-        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin;
-        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin;
-        return worldX >= minX && worldX <= maxX && worldZ >= minZ && worldZ <= maxZ;
-    }
-    if (currentStageIndex_ == 2 || currentStageIndex_ == 3) {
-        // Both terrains are centered at the world origin (kTundraTerrainWorldZ/
-        // kSwampTerrainWorldZ == 0).
-        return (worldX * worldX + worldZ * worldZ) <= (kOtherStageBoundsRadius * kOtherStageBoundsRadius);
-    }
-    return true; // Hub/menu stages have no terrain edge to fall off of.
+    return worldX >= kWorldBoundsMinX && worldX <= kWorldBoundsMaxX
+        && worldZ >= kWorldBoundsMinZ && worldZ <= kWorldBoundsMaxZ;
 }
 
-// Keeps pos within the same footprint isPlayerWithinMapBounds() checks (with
-// a little inset so floating-point edge cases can't land exactly on the
-// fall-trigger line) so ordinary joystick movement can never walk the player
-// off the island. The isometric camera always keeps the player centered on
-// screen, which hides how close to the actual edge they are - reaching it
-// used to read as a sudden, unexplained "you have fallen" with no warning,
-// which has nothing to do with what Stage 1 is meant to test (combat/
-// leveling, not edge-of-map exploration - see STAGE_1_2.5D_STRESS_TEST.md).
+// Keeps pos within the same box isPlayerWithinMapBounds() checks (with a
+// little inset so floating-point edge cases can't land exactly on the
+// fall-trigger line) so ordinary joystick movement can never walk the
+// player off the edge of the whole landmass. The isometric camera always
+// keeps the player centered on screen, which hides how close to the actual
+// edge they are - reaching it used to read as a sudden, unexplained "you
+// have fallen" with no warning, unrelated to what's actually being tested.
+//
+// This used to also pull forest's own walkable area in by 5 units to avoid
+// its height grid's rougher outer rim (real cliff/rim geometry that
+// despiking in sampleForestGroundHeightLocal() correctly leaves alone) -
+// removed now that the whole point is to walk *through* that rim and the
+// gap beyond it to reach tundra/swamp, not stay clear of it. The rim is
+// only ~2 grid cells (~3-4 world units) deep, so it's a brief strip you
+// cross in transit now rather than a place to lure the player into
+// lingering right at the map's old dead-end edge.
 void Renderer::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
-    if (currentStageIndex_ == 1) {
-        // The forest height grid's outer ring (row/col 0 and 13) is
-        // legitimately rougher than its interior even after despiking in
-        // sampleForestGroundHeightLocal() - it's the island's actual rocky
-        // rim, not noise, so despiking correctly leaves it alone. A small
-        // inset here used to let normal movement walk right along that
-        // rough ring (and the extra kForestBoundsMargin beyond the grid's
-        // own edge besides), which read as jerky vertical movement despite
-        // the height *data* itself being clean. 5 units pulls the walkable
-        // area back to roughly the grid's own interior (verified against
-        // the actual data: rows/cols 2-11 hold to a ~0.08-local-unit
-        // spread vs. the outer ring's ~0.36), while still leaving a
-        // comfortably large ~16x14-unit area around the fixed combat spot
-        // (enemy at z=-5, squad out to z=-6.5).
-        constexpr float kForestClampInset = 5.0f;
-        float minX = kForestHeightGridX0 * kForestTerrainScale - kForestBoundsMargin + kForestClampInset;
-        float maxX = kForestHeightGridX1 * kForestTerrainScale + kForestBoundsMargin - kForestClampInset;
-        float minZ = kForestHeightGridZ0 * kForestTerrainScale + kForestTerrainWorldZ - kForestBoundsMargin + kForestClampInset;
-        float maxZ = kForestHeightGridZ1 * kForestTerrainScale + kForestTerrainWorldZ + kForestBoundsMargin - kForestClampInset;
-        pos.x = std::max(minX, std::min(pos.x, maxX));
-        pos.z = std::max(minZ, std::min(pos.z, maxZ));
-    } else if (currentStageIndex_ == 2 || currentStageIndex_ == 3) {
-        float maxRadius = kOtherStageBoundsRadius - kClampInset;
-        float distSq = pos.x * pos.x + pos.z * pos.z;
-        if (distSq > maxRadius * maxRadius) {
-            float dist = sqrtf(distSq);
-            float scale = maxRadius / dist;
-            pos.x *= scale;
-            pos.z *= scale;
-        }
-    }
+    pos.x = std::max(kWorldBoundsMinX + kClampInset, std::min(pos.x, kWorldBoundsMaxX - kClampInset));
+    pos.z = std::max(kWorldBoundsMinZ + kClampInset, std::min(pos.z, kWorldBoundsMaxZ - kClampInset));
 }
 
 void Renderer::handleTap(float x, float y) {
