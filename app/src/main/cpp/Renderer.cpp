@@ -112,9 +112,51 @@ namespace {
     // lands - see playerHitTimer_/monsterHitTimer_ in render().
     constexpr float kHitFlashDuration = 0.2f;
 
-    // Bilinearly samples kForestHeightGrid at a point in the terrain's own
-    // normalized local space.
+    // kForestHeightGrid, box-blurred (3x3, edge-clamped, applied twice for a
+    // wider effective kernel) and cached on first use. The raw grid has
+    // isolated single/double-cell pits as steep as ~3 world units (tree/
+    // root/rock geometry the offline 35%-floor filter didn't fully strip,
+    // per kForestHeightGrid's own comment) sitting right in the middle of
+    // the player/enemy play corridor (world x=0, z=[-7,5]) - even with
+    // render()'s per-frame follow smoothing, walking across one of those
+    // reads as a real, un-terrain-like pothole because the underlying
+    // *target* height itself lurches, not just how fast it's approached.
+    // Blurring the source data removes that contamination while keeping
+    // the island's genuine large-scale undulation (which spans many cells,
+    // so survives a small kernel mostly intact).
+    const float (&blurredForestHeightGrid())[kForestHeightGridSize][kForestHeightGridSize] {
+        static float blurred[kForestHeightGridSize][kForestHeightGridSize];
+        static bool initialized = false;
+        if (!initialized) {
+            float pass[kForestHeightGridSize][kForestHeightGridSize];
+            auto boxBlur = [](const float src[kForestHeightGridSize][kForestHeightGridSize], float dst[kForestHeightGridSize][kForestHeightGridSize]) {
+                for (int z = 0; z < kForestHeightGridSize; ++z) {
+                    for (int x = 0; x < kForestHeightGridSize; ++x) {
+                        float sum = 0.0f;
+                        int count = 0;
+                        for (int dz = -1; dz <= 1; ++dz) {
+                            for (int dx = -1; dx <= 1; ++dx) {
+                                int sx = std::max(0, std::min(x + dx, kForestHeightGridSize - 1));
+                                int sz = std::max(0, std::min(z + dz, kForestHeightGridSize - 1));
+                                sum += src[sz][sx];
+                                ++count;
+                            }
+                        }
+                        dst[z][x] = sum / count;
+                    }
+                }
+            };
+            boxBlur(kForestHeightGrid, pass);
+            boxBlur(pass, blurred);
+            initialized = true;
+        }
+        return blurred;
+    }
+
+    // Bilinearly samples the (blurred) forest height field at a point in
+    // the terrain's own normalized local space.
     float sampleForestGroundHeightLocal(float localX, float localZ) {
+        const auto& grid = blurredForestHeightGrid();
         float gx = (localX - kForestHeightGridX0) / (kForestHeightGridX1 - kForestHeightGridX0) * (kForestHeightGridSize - 1);
         float gz = (localZ - kForestHeightGridZ0) / (kForestHeightGridZ1 - kForestHeightGridZ0) * (kForestHeightGridSize - 1);
         gx = std::max(0.0f, std::min(gx, (float)(kForestHeightGridSize - 1)));
@@ -123,8 +165,8 @@ namespace {
         int x1 = std::min(x0 + 1, kForestHeightGridSize - 1);
         int z1 = std::min(z0 + 1, kForestHeightGridSize - 1);
         float fx = gx - x0, fz = gz - z0;
-        float h00 = kForestHeightGrid[z0][x0], h10 = kForestHeightGrid[z0][x1];
-        float h01 = kForestHeightGrid[z1][x0], h11 = kForestHeightGrid[z1][x1];
+        float h00 = grid[z0][x0], h10 = grid[z0][x1];
+        float h01 = grid[z1][x0], h11 = grid[z1][x1];
         float h0 = h00 + (h10 - h00) * fx;
         float h1 = h01 + (h11 - h01) * fx;
         return h0 + (h1 - h0) * fz;
@@ -164,7 +206,7 @@ Renderer::Renderer(android_app *pApp) :
         inSubMap_(false),
         currentSubMapType_(SubMapType::NONE),
         lastSafeZoneEnv_(EnvironmentType::LUSH_PLAINS) {
-    initRenderer();
+    onSurfaceCreated();
 }
 
 //! executes glGetString and outputs the result to logcat
@@ -255,6 +297,14 @@ static constexpr float kProjectionNearPlane = -1.f;
 static constexpr float kProjectionFarPlane = 1.f;
 
 Renderer::~Renderer() {
+    onSurfaceDestroyed();
+}
+
+void Renderer::onSurfaceDestroyed() {
+    // Tears down only the EGL surface/context/GPU resources - game state
+    // (player_, currentMonster_, etc.) is untouched, so a later
+    // onSurfaceCreated() picks back up where things left off. See the
+    // onSurfaceCreated()/onSurfaceDestroyed() comment in Renderer.h.
     if (display_ != EGL_NO_DISPLAY) {
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (context_ != EGL_NO_CONTEXT) {
@@ -890,6 +940,7 @@ void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
 }
 
 void Renderer::handleNPCTalk(int npcIndex) {
+    if (!player_) return;
     if (npcIndex >= 0 && npcIndex < currentZone_.settlementNPCs.size()) {
         const auto& npc = currentZone_.settlementNPCs[npcIndex];
         if (npc.role == NPC::Role::QUEST_GIVER) {
@@ -968,6 +1019,7 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 }
 
 void Renderer::handleSpell(int index) {
+    if (!player_) return;
     auto equippedNames = player_->getEquippedSpells();
     if (index >= 0 && index < equippedNames.size()) {
         const Spell* spell = player_->findSpellByName(equippedNames[index]);
@@ -1042,6 +1094,7 @@ void Renderer::handleRoll() {
 }
 
 void Renderer::toggleSpellEquip(const std::string& skillName) {
+    if (!player_) return;
     if (player_->isSpellEquipped(skillName)) {
         player_->unequipSpell(skillName);
         aout << "SKILL TREE: Unequipped " << skillName << std::endl;
@@ -1551,10 +1604,15 @@ void Renderer::joinTestGuild() {
 }
 
 std::string Renderer::getSerializedCharacterData() {
+    // Reachable via the Save button before initializeCharacter() has ever
+    // run (player_ still null) - see the player_ guard note in
+    // spawnMonster() for the same class of bug found the same way.
+    if (!player_) return "";
     return player_->saveData();
 }
 
 void Renderer::loadSerializedCharacterData(const std::string& data) {
+    if (!player_) return;
     player_->loadData(data);
     // Sync so a restored high level doesn't look like a level-up that just happened.
     lastKnownPlayerLevel_ = player_->getLevel();
@@ -1778,7 +1836,7 @@ void Renderer::testMagicSystem() {
     // For now, let's assume we unlocked it via initialization.
 }
 
-void Renderer::initRenderer() {
+void Renderer::onSurfaceCreated() {
     // Choose your render attributes
     constexpr EGLint attribs[] = {
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
@@ -1845,6 +1903,7 @@ void Renderer::initRenderer() {
     // make width and height invalid so it gets updated the first frame in @a updateRenderArea()
     width_ = -1;
     height_ = -1;
+    shaderNeedsNewProjectionMatrix_ = true; // recompute for the new surface/context, even if dimensions end up unchanged
 
     PRINT_GL_STRING(GL_VENDOR);
     PRINT_GL_STRING(GL_RENDERER);

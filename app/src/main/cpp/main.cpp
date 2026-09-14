@@ -496,13 +496,28 @@ Java_com_example_rifts_MainActivity_equipInventoryItem(JNIEnv *env, jobject thiz
 void handle_cmd(android_app *pApp, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
-            pApp->userData = new Renderer(pApp);
+            if (pApp->userData) {
+                // A Renderer already exists from before (APP_CMD_TERM_WINDOW
+                // only tore down its EGL surface, not the object itself -
+                // see onSurfaceDestroyed()) - rebuild just the surface/GL
+                // resources on the new window and keep every bit of existing
+                // game state (player_, currentMonster_, quest progress...)
+                // instead of starting over from a blank Renderer. This used
+                // to unconditionally `new Renderer(pApp)` here, which wiped
+                // all game state on *any* window recreate - including the
+                // harmless ones Android does during normal startup/insets/
+                // IME churn - and produced a black screen with a stale HUD
+                // whenever that raced against a JNI call already in flight
+                // (e.g. initializeCharacter() landing on the old Renderer
+                // just before it got deleted and replaced).
+                reinterpret_cast<Renderer *>(pApp->userData)->onSurfaceCreated();
+            } else {
+                pApp->userData = new Renderer(pApp);
+            }
             break;
         case APP_CMD_TERM_WINDOW:
             if (pApp->userData) {
-                auto *pRenderer = reinterpret_cast<Renderer *>(pApp->userData);
-                pApp->userData = nullptr;
-                delete pRenderer;
+                reinterpret_cast<Renderer *>(pApp->userData)->onSurfaceDestroyed();
             }
             break;
         default: break;
@@ -528,8 +543,14 @@ void android_main(struct android_app *pApp) {
         }
         if (pApp->userData) {
             auto *pRenderer = reinterpret_cast<Renderer *>(pApp->userData);
-            pRenderer->handleInput();
-            pRenderer->render();
+            // Between APP_CMD_TERM_WINDOW and the next APP_CMD_INIT_WINDOW
+            // (or before the very first one), there's a live Renderer but no
+            // EGL surface to draw into - skip the frame rather than issuing
+            // GL calls with no current context.
+            if (pRenderer->hasValidSurface()) {
+                pRenderer->handleInput();
+                pRenderer->render();
+            }
         }
     }
 }

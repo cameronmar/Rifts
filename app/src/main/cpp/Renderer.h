@@ -53,6 +53,21 @@ public:
     Renderer(android_app *pApp);
     virtual ~Renderer();
 
+    // Window/EGL surface lifecycle, driven by main.cpp's handle_cmd() on
+    // APP_CMD_INIT_WINDOW/APP_CMD_TERM_WINDOW. These used to be handled by
+    // destroying and reconstructing the *entire* Renderer - which wiped all
+    // game state (player_, currentMonster_, quest progress, everything) on
+    // every window recreate, including the harmless ones Android does
+    // during normal startup/insets/IME churn that have nothing to do with
+    // the player backgrounding the app. onSurfaceCreated()/
+    // onSurfaceDestroyed() instead rebuild/tear down only the EGL surface,
+    // context, shader and GPU-resident models (which genuinely cannot
+    // survive a context loss and must reload) while every other member -
+    // all actual game state - stays untouched. See main.cpp's handle_cmd().
+    void onSurfaceCreated();
+    void onSurfaceDestroyed();
+    bool hasValidSurface() const { return display_ != EGL_NO_DISPLAY; }
+
     void handleInput();
     void render();
     void updateUI();
@@ -165,7 +180,6 @@ public:
     const Model *currentEnemyModel() const;
 
 private:
-    void initRenderer();
     void updateRenderArea();
     void createModels();
     void refreshGroundColor();
