@@ -460,6 +460,17 @@ class MainActivity : GameActivity() {
                     investSkillPoint(node.name)
                     refreshTreeView()
                 }
+                // Long-press to preview a node's real level/progress before
+                // spending a point on it, instead of only finding out after
+                // the tap-to-invest above already spent one.
+                hex.setOnLongClickListener {
+                    android.app.AlertDialog.Builder(this)
+                        .setTitle(node.name)
+                        .setMessage("${node.tierName} tier\nLevel ${node.level} / ${node.cap}\nProgress to next level: ${node.xpProgress}%")
+                        .setPositiveButton("OK", null)
+                        .show()
+                    true
+                }
 
                 val label = TextView(this)
                 label.layoutParams = LinearLayout.LayoutParams(dp(62), LinearLayout.LayoutParams.WRAP_CONTENT)
