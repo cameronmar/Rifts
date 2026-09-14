@@ -556,7 +556,7 @@ void Renderer::render() {
             // the same fixed point regardless of which monster is
             // currently active (see spawnMonster()'s squad promotion).
             constexpr Vector3 kEnemyPos = {0.0f, 0.0f, -5.0f};
-            constexpr float kMonsterMeleeRange = 3.0f;
+            constexpr float kMonsterMeleeRange = 2.0f;
             float dx = playerPos_.x - kEnemyPos.x;
             float dz = playerPos_.z - kEnemyPos.z;
             bool inMeleeRange = (dx * dx + dz * dz) <= (kMonsterMeleeRange * kMonsterMeleeRange);
@@ -573,7 +573,8 @@ void Renderer::render() {
                     aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
                 }
             } else {
-                aout << "COMBAT: Monster attack whiffed - player out of melee range." << std::endl;
+                aout << "COMBAT: Monster attack whiffed - player out of melee range (dist="
+                     << sqrtf(dx * dx + dz * dz) << ", playerPos=(" << playerPos_.x << "," << playerPos_.z << "))" << std::endl;
             }
         }
     }
