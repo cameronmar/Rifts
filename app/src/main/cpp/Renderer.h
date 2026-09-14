@@ -226,7 +226,7 @@ private:
     std::unique_ptr<Monster> currentMonster_;
 
     // Extra enemies visible alongside currentMonster_ for a wave (Stage 1
-    // doc: Lizard Men "spawn in waves of 1-3") and for Horde Mode's
+    // doc: enemies "spawn in waves of 1-3") and for Horde Mode's
     // multi-entity stress test. Only currentMonster_ is the interactive
     // target - see spawnMonster() for how a wave is rolled and the
     // isMonsterDying_ handling in render() for how the next squad member
@@ -285,7 +285,7 @@ private:
 
     Vector2 moveInput_ = {0, 0};
     Vector3 monsterPos_ = {0, 0, -5};
-    MonsterRace currentMonsterRace_ = MonsterRace::LIZARD_MEN;
+    MonsterRace currentMonsterRace_ = MonsterRace::ORC;
 
     Gender playerGender_ = Gender::MALE;
     std::shared_ptr<Model> playerModelMale_;

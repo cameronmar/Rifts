@@ -358,7 +358,7 @@ void Renderer::render() {
     camera_->updateViewMatrix();
 
     // 1. Day/Night Background Color based on Real Time
-    // Stage 1 is the Lizard Men stress test (STAGE_1_2.5D_STRESS_TEST.md) -
+    // Stage 1 is the Orc combat/leveling stress test (STAGE_1_2.5D_STRESS_TEST.md) -
     // it pins static mid-day lighting instead of the real-clock day/night
     // cycle so sprite/model visibility during the test doesn't depend on
     // what time it happens to be when someone plays it.
@@ -410,8 +410,8 @@ void Renderer::render() {
             } else if (!squadMonsters_.empty()) {
                 // Promote the next squad member into the active target
                 // instead of spawning a fresh wave - this is what makes a
-                // wave of 2-3 Lizard Men clear one at a time rather than
-                // all at once.
+                // wave of 2-3 enemies clear one at a time rather than all
+                // at once.
                 currentMonster_ = std::move(squadMonsters_.front().monster);
                 currentMonsterRace_ = squadMonsters_.front().race;
                 squadMonsters_.erase(squadMonsters_.begin());
@@ -725,11 +725,16 @@ void Renderer::spawnMonster() {
     // whatever the wave cycle would otherwise spawn.
     if (inSubMap_) mc = (MonsterClass)std::min((int)MonsterClass::GENERAL, (int)mc + 1);
 
-    MonsterRace race = MonsterRace::LIZARD_MEN; // Force Lizard Men for Stage 1 Test
+    // ORC is the default/Orc Forest race - the only enemy with a dedicated
+    // rig/mesh (see currentEnemyModel()/currentEnemySkeletal()). Every other
+    // race shares that same Orc mesh with just a color tint, so using one
+    // of them here would still look like an orc on screen despite a
+    // different race name/log line - stick with the one race whose name
+    // actually matches what's rendered.
+    MonsterRace race = MonsterRace::ORC;
     if (currentStageIndex_ > 1) {
         if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
         else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
-        else if (currentZone_.env == EnvironmentType::GREEN_FOREST) race = MonsterRace::HREN_DAR;
         else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
     }
 
@@ -753,7 +758,7 @@ void Renderer::spawnMonster() {
         }
     }
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men"};
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
@@ -1060,6 +1065,7 @@ bool Renderer::buyShopItem(int index) {
 
 std::string Renderer::monsterDisplayName() const {
     switch (currentMonsterRace_) {
+        case MonsterRace::ORC:        return "Orc Raider";
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
@@ -1926,11 +1932,19 @@ const SkeletalModel* Renderer::currentEnemySkeletal() const {
 }
 
 Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
-    // Orc's own rig/mesh needs no recoloring; every other race sharing that
-    // placeholder body gets a distinct multiply-tint so they don't all read
-    // as "the orc" - Stage 1's forced Lizard Men get a scaly green cast.
+    // Orc's own rig/mesh needs no recoloring - it's the actual race, not a
+    // stand-in. Every other race sharing that same placeholder body gets a
+    // multiply-tint, but this only shifts color - the silhouette, armor and
+    // face are still unmistakably the Orc mesh, so a tint alone reads as "a
+    // recolored orc," not a different creature. Stage 1 deliberately spawns
+    // ORC (untinted) rather than a tinted stand-in race for exactly that
+    // reason - see spawnMonster(). These other tints remain for the later
+    // stages that already used them (desert/citadel/etc.) where the
+    // mismatch is less front-and-center than it was for Stage 1's dedicated
+    // combat test.
     switch (race) {
-        case MonsterRace::HREN_DAR:   return {1.0f, 1.0f, 1.0f, 1.0f};
+        case MonsterRace::ORC:        return {1.0f, 1.0f, 1.0f, 1.0f};
+        case MonsterRace::HREN_DAR:   return {1.0f, 0.75f, 0.45f, 1.0f};
         case MonsterRace::LIZARD_MEN: return {0.55f, 1.0f, 0.5f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};

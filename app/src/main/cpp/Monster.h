@@ -3,7 +3,11 @@
 
 #include "GameEnums.h"
 
-enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN };
+// HREN_DAR are Dwarves (fire-affinity, see Monster.cpp), a distinct race
+// from Orcs - ORC is appended at the end rather than inserted so nothing
+// that switches on this enum's ordinal (there isn't any today, but keep it
+// that way) silently shifts.
+enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC };
 
 class Character;
 

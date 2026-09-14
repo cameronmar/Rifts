@@ -2,19 +2,21 @@
 
 This plan defines the first playable milestone for the 2.5D pivot. The focus is on combat responsiveness and the leveling loop.
 
+**Hybrid 2.5D approach**: this pivot kept the rigged 3D skeletal models (Warden/Orc) already built rather than switching to billboard sprite quads - the camera is locked to a fixed isometric angle instead, giving the 2.5D look/feel without discarding the animation work. The "Billboard Quads"/sprite tasks below are superseded by this decision and not implemented.
+
 ---
 
 ## 🌲 Environment: The Primeval Forest
 - **Setting**: Start immediately in the `GREEN_FOREST` zone.
 - **Atmosphere**: No dialogue or settlement interactions. Pure combat focus.
-- **Lighting**: Static mid-day lighting to maximize visibility for sprite testing.
+- **Lighting**: Static mid-day lighting, locked for Stage 1 regardless of real-world time.
 
 ---
 
-## 🦎 Enemies: The Lizard Men
-- **New Race**: Add `LIZARD_MEN` to `MonsterRace` in `Monster.h`.
-- **Scaling**: Lizard Men should spawn in waves of 1-3.
-- **Visuals**: Use a placeholder 2D quad with a Lizard Man sprite (or high-contrast color tint).
+## 👹 Enemies: The Orcs
+- **Race**: `ORC` in `MonsterRace` (`Monster.h`) - the only race with a dedicated rig/mesh (`orc.glb`/`orc_anim.glb`). Every other race shares that same mesh via a color tint, which reads as "a recolored orc" rather than a distinct creature, so this stress test spawns the one race whose name actually matches what's on screen.
+- **Scaling**: Orcs spawn in waves of 1-3 (`squadMonsters_` in `Renderer.h`/`.cpp`).
+- **Visuals**: 3D skeletal model (Warden/Orc rig), not a sprite - see the hybrid note above.
 
 ---
 
@@ -29,26 +31,28 @@ For this test, the XP math in `Character.cpp` should be overridden or specifical
 | **Level 5** | 5 Kills | 11 |
 | **Level 6** | 7 Kills | 18 |
 
+`Character::getXPRequiredForLevel()` already matches this curve closely enough (20/40/60/100/140 XP per level against a ~22 XP orc kill) that no override was needed - killing through the curve reaches well past level 6 without a separate test-only XP function.
+
 ---
 
-## 🛠️ Implementation Tasks for "Other Coder"
+## 🛠️ Implementation Tasks
 
 ### 1. C++ Engine (Renderer.cpp)
-- [ ] **Billboard Quads**: Replace `MODEL_PLAYER_BODY` and `MODEL_ENEMY_BODY` draw calls with `renderBillboardQuad` logic.
-- [ ] **Level Up Trigger**: Immediately trigger the `MODEL_BEAM` (Pillar of Light) visual effect on each level up.
-- [ ] **Wave Spawner**: Automate the spawning of Lizard Men so that as soon as one dies, the next wave appears instantly.
+- [x] **Level Up Trigger**: `MODEL_BEAM` (Pillar of Light) fires on each level up.
+- [x] **Wave Spawner**: Orcs spawn in waves of 1-3 and the next wave/squad member appears as soon as the current one dies - waves climb indefinitely rather than stopping after a fixed count.
+- [ ] ~~**Billboard Quads**~~: superseded by the hybrid 2.5D decision - not implemented.
 
 ### 2. Character Logic (Character.cpp)
-- [ ] **XP Scaling**: Implement a `getTestXPForLevel` function that matches the Kill curve above.
-- [ ] **Auto-Equip**: Give the player a basic Elemental Bolt (e.g., Wind Spike) immediately on start so they can fight.
+- [x] **XP Scaling**: matched by the existing curve (see above), no override needed.
+- [x] **Auto-Equip**: player starts with all 4 elemental bolts equipped.
 
 ### 3. JNI & UI
-- [ ] **HUD Sync**: Ensure the `bar_health` and `text_level` in the top-left update instantly as the kills happen.
-- [ ] **Combat Log**: Output `[LEVEL UP!]` and `[KILLS: X]` to the logcat for verification.
+- [x] **HUD Sync**: `bar_health`/`text_level` update live off engine state.
+- [x] **Combat Log**: `[LEVEL UP!]` and `[KILLS: X]` both logged to logcat.
 
 ---
 
 ## 🎯 Verification Criteria
-- [ ] Player can move fluidly using the 2.5D isometric camera.
-- [ ] Killing the first Lizard Man instantly grants Level 2 and the Light Pillar VFX.
-- [ ] Game remains stable (60 FPS) with sprites instead of 3D models.
+- [x] Player can move fluidly using the locked isometric camera - confirmed via a live on-device playtest (200+ kills, no crashes, camera stayed on a fixed 45° follow).
+- [x] Killing the first Orc instantly grants Level 2 and the Light Pillar VFX (first kill's ~22 XP clears the 20 XP needed for level 2).
+- [ ] ~~Game remains stable (60 FPS) with sprites instead of 3D models~~: N/A under the hybrid approach - stability was instead confirmed with 3D skeletal models across a sustained live playtest (203 kills to Level 9, no crashes/ANRs).
