@@ -543,6 +543,7 @@ void Renderer::render() {
         monsterAttackTimer_ += deltaTime;
         if (monsterAttackTimer_ >= monsterAttackCooldown_) {
             lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            monsterAttackParried_ = false;
             monsterAttackTimer_ = 0;
 
             auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
@@ -1016,9 +1017,20 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 
     long long now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 
-    // Parry Logic: 500ms window around monster attack (5ms was unhittable by human input)
+    // Parry Logic: 150ms window around the monster's attack, one parry per
+    // monster attack. This was a +-500ms window (1s out of every 3s
+    // monsterAttackCooldown_ - a third of the whole fight) with no
+    // per-attack guard, so spamming the attack button reliably triggered
+    // "PERFECT PARRY" - skipping real damage - over and over for what's
+    // really one monster swing, reported as the stagger playing far too
+    // often. +-150ms is still generous for human reflexes (the 5ms this
+    // replaced was the unhittable extreme at the other end) but no longer
+    // covers a third of the fight, and monsterAttackParried_ makes it a
+    // single opportunity per swing instead of every attack landing in the
+    // window counting separately.
     long long diff = std::abs(now - lastMonsterAttackTimeMs_);
-    if (diff <= 500) {
+    if (diff <= 150 && !monsterAttackParried_) {
+        monsterAttackParried_ = true;
         aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
         monsterHitTimer_ = 1.0f; // Stagger effect
         player_->addSkillExperience("Luck", 4.0f);

@@ -297,6 +297,11 @@ private:
     float monsterAttackTimer_;
     float monsterAttackCooldown_;
     long long lastMonsterAttackTimeMs_;
+    // Set false each time a new monster attack lands (see the timer update
+    // in render()) and true the first time handleAttack() parries it - a
+    // guard so spamming the attack button during the parry window can't
+    // trigger the stagger over and over for what's really one attack.
+    bool monsterAttackParried_ = false;
 
     Vector3 playerPos_;
     Vector3 subMapPos_;
