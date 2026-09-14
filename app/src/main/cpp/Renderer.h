@@ -176,7 +176,9 @@ private:
     void handlePlayerFallDeath();
     void notifyPlayerDied();
     bool isPlayerWithinMapBounds(float worldX, float worldZ) const;
-    void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale);
+    // tint multiplies onto the model's sampled texture color (see uTintColor
+    // in the fragment shader); defaults to {1,1,1,1}, a no-op.
+    void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
 
     // --- Skeletal animation: idle/walk/run locomotion plus attack/hit-react
     // one-shots, driven off real gameplay state (frame-to-frame player
@@ -192,6 +194,10 @@ private:
     void triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName);
     const SkeletalModel* currentPlayerSkeletal() const;
     const SkeletalModel* currentEnemySkeletal() const;
+    // Multiply-tint for a race sharing the Orc placeholder body/rig - see
+    // the .cpp for the color table. The active target passes
+    // currentMonsterRace_; squad members pass their own race.
+    Vector4 enemyRaceTint(MonsterRace race) const;
 
     // Ground-surface Y for a world (x,z) position, sampled from the stage-1
     // forest terrain's precomputed height field (see the anonymous namespace
@@ -219,11 +225,26 @@ private:
     std::unique_ptr<Character> player_;
     std::unique_ptr<Monster> currentMonster_;
 
+    // Extra enemies visible alongside currentMonster_ for a wave (Stage 1
+    // doc: Lizard Men "spawn in waves of 1-3") and for Horde Mode's
+    // multi-entity stress test. Only currentMonster_ is the interactive
+    // target - see spawnMonster() for how a wave is rolled and the
+    // isMonsterDying_ handling in render() for how the next squad member
+    // gets promoted into currentMonster_ once it dies, instead of every
+    // kill triggering a fresh spawnMonster() call.
+    struct SquadMonster {
+        std::unique_ptr<Monster> monster;
+        MonsterRace race;
+        Vector3 pos;
+    };
+    std::vector<SquadMonster> squadMonsters_;
+
     JNIEnv* env_;
 
     std::vector<Projectile> activeProjectiles_;
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
+    float playerHitTimer_ = 0.0f;
     float playerLevelUpTimer_;
     int lastKnownPlayerLevel_;
     float dodgeTimer_;

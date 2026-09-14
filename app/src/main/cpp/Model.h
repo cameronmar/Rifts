@@ -21,6 +21,16 @@ union Vector2 {
     float idx[2];
 };
 
+union Vector4 {
+    struct {
+        float x, y, z, w;
+    };
+    struct {
+        float r, g, b, a;
+    };
+    float idx[4];
+};
+
 struct Vertex {
     constexpr Vertex(const Vector3 &inPosition, const Vector2 &inUV, const Vector3 &inNormal = {0, 1, 0})
             : position(inPosition), uv(inUV), normal(inNormal) {}

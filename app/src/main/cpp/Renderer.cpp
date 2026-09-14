@@ -108,6 +108,9 @@ namespace {
     constexpr float kOtherStageBoundsRadius = 11.0f;
     constexpr float kVoidDeathY = -15.0f;
     constexpr float kVoidGravity = 9.8f;
+    // How long the white hit-flash tint lasts on player/monster after a hit
+    // lands - see playerHitTimer_/monsterHitTimer_ in render().
+    constexpr float kHitFlashDuration = 0.2f;
 
     // Bilinearly samples kForestHeightGrid at a point in the terrain's own
     // normalized local space.
@@ -215,6 +218,10 @@ in vec2 fragUV;
 in vec3 fragNormal;
 
 uniform sampler2D uTexture;
+// Multiplied onto the sampled color; {1,1,1,1} (the default every draw
+// resets to) is a no-op. Used for race recoloring on shared placeholder
+// meshes and for hit-flash/status tinting - see Renderer::renderModel().
+uniform vec4 uTintColor;
 
 out vec4 outColor;
 
@@ -225,7 +232,7 @@ void main() {
     vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
     float ndotl = max(dot(n, lightDir), 0.0);
     float lighting = 0.6 + 0.5 * ndotl;
-    outColor = vec4(c.rgb * min(lighting, 1.2), c.a);
+    outColor = vec4(c.rgb * min(lighting, 1.2) * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
 
@@ -328,7 +335,12 @@ void Renderer::render() {
     // back further) instead of tightly following just the player - the
     // enemy is fixed and doesn't move with the camera, so a pure player-
     // follow would frequently push it out of frame.
-    constexpr Vector3 kCameraFollowOffset = {0.0f, 4.2f, 5.0f};
+    //
+    // Locked isometric camera (IMPLEMENTATION_GUIDE_2.5D.md): the eye
+    // offset's y and z components are equal, which puts the camera at a
+    // true fixed 45-degree angle above the follow point in every mode -
+    // only the focus point and pull-back distance move, never the angle.
+    constexpr Vector3 kCameraFollowOffset = {0.0f, 5.0f, 5.0f};
     Vector3 camFocus = playerGroundedPos;
     float camDistanceMul = 1.0f;
     if (state_ == GameState::COMBAT && currentMonster_) {
@@ -346,14 +358,20 @@ void Renderer::render() {
     camera_->updateViewMatrix();
 
     // 1. Day/Night Background Color based on Real Time
-    time_t t_now = time(0);
-    struct tm * now_tm = localtime(&t_now);
-    int hour = (now_tm) ? now_tm->tm_hour : 12;
-
+    // Stage 1 is the Lizard Men stress test (STAGE_1_2.5D_STRESS_TEST.md) -
+    // it pins static mid-day lighting instead of the real-clock day/night
+    // cycle so sprite/model visibility during the test doesn't depend on
+    // what time it happens to be when someone plays it.
     Vector3 bg_color = {0.4f, 0.6f, 0.9f};
-    if (hour >= 17 && hour < 20) bg_color = {0.8f, 0.4f, 0.2f};
-    else if (hour >= 20 || hour < 5) bg_color = {0.05f, 0.05f, 0.1f};
-    else if (hour >= 5 && hour < 7) bg_color = {0.6f, 0.5f, 0.7f};
+    if (currentStageIndex_ != 1) {
+        time_t t_now = time(0);
+        struct tm * now_tm = localtime(&t_now);
+        int hour = (now_tm) ? now_tm->tm_hour : 12;
+
+        if (hour >= 17 && hour < 20) bg_color = {0.8f, 0.4f, 0.2f};
+        else if (hour >= 20 || hour < 5) bg_color = {0.05f, 0.05f, 0.1f};
+        else if (hour >= 5 && hour < 7) bg_color = {0.6f, 0.5f, 0.7f};
+    }
 
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -374,6 +392,7 @@ void Renderer::render() {
 
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
+    if (playerHitTimer_ > 0) playerHitTimer_ -= deltaTime;
     if (playerLevelUpTimer_ > 0) playerLevelUpTimer_ -= deltaTime;
     if (dodgeTimer_ > 0) dodgeTimer_ -= deltaTime;
     if (rollTimer_ > 0) rollTimer_ -= deltaTime;
@@ -388,10 +407,22 @@ void Renderer::render() {
                 // the wave count - clearing one just resumes the wave that
                 // was paused when the player stepped in.
                 exitSubMap();
+            } else if (!squadMonsters_.empty()) {
+                // Promote the next squad member into the active target
+                // instead of spawning a fresh wave - this is what makes a
+                // wave of 2-3 Lizard Men clear one at a time rather than
+                // all at once.
+                currentMonster_ = std::move(squadMonsters_.front().monster);
+                currentMonsterRace_ = squadMonsters_.front().race;
+                squadMonsters_.erase(squadMonsters_.begin());
             } else {
+                // Waves climb indefinitely (see the class-rotation comment
+                // in spawnMonster()) rather than returning to base after a
+                // fixed count - the Stage 1 stress test needs an
+                // uninterrupted run through wave/kill 18 (level 6) with no
+                // dialogue or base trip breaking the loop.
                 currentWave_++;
-                if (currentWave_ > 3) returnToBase();
-                else spawnMonster();
+                spawnMonster();
             }
         }
     }
@@ -530,16 +561,30 @@ void Renderer::render() {
             playerScale = {0.8f, 0.8f, 0.8f};
         }
 
+        // Status/hit tinting - hit-flash (white, brief) takes priority over
+        // a standing status tint (bleed/burn) since it's the more urgent
+        // signal; values above 1.0 blow the channel out toward white once
+        // clamped at the framebuffer (see uTintColor in the fragment shader).
+        Vector4 playerTint = {1.0f, 1.0f, 1.0f, 1.0f};
+        if (playerHitTimer_ > 0.0f) {
+            float flash = playerHitTimer_ / kHitFlashDuration;
+            playerTint = {1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f};
+        } else if (player_ && player_->getEffects().hasEffect(EffectType::BURN)) {
+            playerTint = {1.3f, 0.55f, 0.35f, 1.0f};
+        } else if (player_ && player_->getEffects().hasEffect(EffectType::BLEED)) {
+            playerTint = {1.3f, 0.4f, 0.4f, 1.0f};
+        }
+
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
             const std::string& clip = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
             float time = playerAnim_.oneShot.empty() ? playerAnim_.time : playerAnim_.oneShotTime;
             Model skinned = pSkel->buildSkinnedModel(clip, time);
-            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f});
+            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f}, playerTint);
         } else {
             const Model* pMesh = currentPlayerModel();
             if (pMesh) {
-                renderModel(*pMesh, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f});
+                renderModel(*pMesh, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f}, playerTint);
             } else {
                 // Fallback assembled form
                 renderModel(models_[MODEL_PLAYER_BODY], viewProjection, playerRenderPos, playerRot, playerScale);
@@ -564,15 +609,23 @@ void Renderer::render() {
 
                 Vector3 enemyBasePos = {0, forestGroundHeight(0, -5), -5};
 
+                // Race recolor, boosted toward white while the hit-flash
+                // timer is running - same priority order as playerTint.
+                Vector4 enemyTint = enemyRaceTint(currentMonsterRace_);
+                if (monsterHitTimer_ > 0.0f) {
+                    float flash = monsterHitTimer_ / kHitFlashDuration;
+                    enemyTint = {enemyTint.r + flash * 2.5f, enemyTint.g + flash * 2.5f, enemyTint.b + flash * 2.5f, enemyTint.a};
+                }
+
                 const SkeletalModel* eSkel = currentEnemySkeletal();
                 Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
                 if (eSkel) {
                     const std::string& clip = enemyAnim_.oneShot.empty() ? enemyAnim_.clip : enemyAnim_.oneShot;
                     float time = enemyAnim_.oneShot.empty() ? enemyAnim_.time : enemyAnim_.oneShotTime;
                     Model skinned = eSkel->buildSkinnedModel(clip, time);
-                    renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale);
+                    renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
-                    renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale);
+                    renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
                     // Fallback assembled form
                     float classSize = 1.0f;
@@ -590,6 +643,16 @@ void Renderer::render() {
                     Vector3 enemyHeadPos = enemyPos;
                     enemyHeadPos.y += (enemyScale.y * 0.5f) + 0.4f * deathShrink;
                     renderModel(models_[MODEL_ENEMY_HEAD], viewProjection, enemyHeadPos, {0, 0, 0}, {0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink, 0.8f * pulse * deathShrink});
+                }
+            }
+
+            // 4b. Draw Squad (extra wave members waiting to become the
+            // active target - see spawnMonster()). Always the static Orc
+            // placeholder mesh, race-tinted, no hit-flash/death-shrink
+            // since they aren't attackable yet.
+            for (const auto& squadMember : squadMonsters_) {
+                if (const Model* sMesh = orcModel_.get()) {
+                    renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 }
             }
 
@@ -634,7 +697,7 @@ void Renderer::render() {
     updateUI();
 }
 
-void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale) {
+void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
     float modelMatrix[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
 
@@ -643,6 +706,7 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
 
     shader_->activate();
     shader_->setProjectionMatrix(mvp);
+    shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
     shader_->drawModel(model);
 }
 
@@ -670,12 +734,30 @@ void Renderer::spawnMonster() {
     }
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
+    currentMonsterRace_ = race;
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human"};
+    // Waves of 1-3 (STAGE_1_2.5D_STRESS_TEST.md) / Horde Mode's multi-entity
+    // stress test: currentMonster_ above is always the interactive target;
+    // any extra headcount stands nearby as squadMonsters_ and gets promoted
+    // into currentMonster_ one at a time as each kill clears (see the
+    // isMonsterDying_ handling in render()). Sub-map guardian fights stay a
+    // single one-off encounter.
+    squadMonsters_.clear();
+    if (!inSubMap_) {
+        static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -5.5f}, {2.5f, 0, -4.5f}};
+        int extraCount = rand() % 3; // 0-2 extras -> wave size 1-3
+        for (int i = 0; i < extraCount; ++i) {
+            Vector3 pos = kSquadOffsets[i];
+            pos.y = forestGroundHeight(pos.x, pos.z);
+            squadMonsters_.push_back({std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos});
+        }
+    }
+
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
-         << ") ---" << std::endl;
+         << ", +" << squadMonsters_.size() << " squad) ---" << std::endl;
 }
 
 
@@ -687,7 +769,7 @@ void Renderer::processHit(float damage, const std::string& specialEffect, const 
     if (!currentMonster_) return;
 
     currentMonster_->takeDamage(damage);
-    monsterHitTimer_ = 0.2f; // Flash red for 0.2 seconds
+    monsterHitTimer_ = kHitFlashDuration;
     triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up)
@@ -724,6 +806,7 @@ void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
     auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
     player_->addLoot(drops);
     player_->incrementKills();
+    aout << "[KILLS: " << player_->getMonsterKills() << "]" << std::endl;
 
     int levelBeforeXP = player_->getLevel();
     float xpReward = currentMonster_->getXPReward();
@@ -990,6 +1073,7 @@ void Renderer::applyMonsterAttack() {
     auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
     if (result.damage > 0) {
         player_->takeDamage(result.damage);
+        playerHitTimer_ = kHitFlashDuration;
         aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
              << player_->getHealthPercent() << "% !!!" << std::endl;
     } else {
@@ -1333,6 +1417,9 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     if (currentMonster_) {
         entities.push_back("ENEMY|0|-5");
     }
+    for (const auto& squadMember : squadMonsters_) {
+        entities.push_back("ENEMY|" + std::to_string(squadMember.pos.x) + "|" + std::to_string(squadMember.pos.z));
+    }
 
     // If cartographer, add secrets
     if (player_->hasCartographerSkill()) {
@@ -1467,6 +1554,7 @@ void Renderer::returnToBase() {
     lastSafeZoneEnv_ = currentZone_.env;
     state_ = GameState::BASE;
     currentMonster_ = nullptr;
+    squadMonsters_.clear();
     aout << "--- RETURNING TO BASE ---" << std::endl;
 }
 
@@ -1495,6 +1583,7 @@ void Renderer::handlePlayerDeath() {
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
+    squadMonsters_.clear();
     inSubMap_ = false;
     currentSubMapType_ = SubMapType::NONE;
     subMapActive_ = false;
@@ -1534,6 +1623,7 @@ void Renderer::handlePlayerFallDeath() {
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
+    squadMonsters_.clear();
     inSubMap_ = false;
     currentSubMapType_ = SubMapType::NONE;
     subMapActive_ = false;
@@ -1815,7 +1905,12 @@ const Model* Renderer::currentPlayerModel() const {
 }
 
 const Model* Renderer::currentEnemyModel() const {
-    if (currentWave_ >= 3) return guardianModel_.get();
+    // The Guardian mesh is the sub-map boss's dedicated model - only show it
+    // for that one-off encounter (see enterSubMap()). Every regular-wave
+    // enemy, whatever its MonsterRace, shares the Orc placeholder body and
+    // is recolored via enemyRaceTint() instead, since only Orc/Warden have
+    // dedicated art so far.
+    if (inSubMap_) return guardianModel_.get();
     return orcModel_.get();
 }
 
@@ -1826,8 +1921,24 @@ const SkeletalModel* Renderer::currentPlayerSkeletal() const {
 }
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {
-    if (currentWave_ >= 3) return nullptr; // Celestial Guardian has no rig yet - falls back to its static mesh
+    if (inSubMap_) return nullptr; // Celestial Guardian has no rig yet - falls back to its static mesh
     return orcSkeletalModel_.get();
+}
+
+Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
+    // Orc's own rig/mesh needs no recoloring; every other race sharing that
+    // placeholder body gets a distinct multiply-tint so they don't all read
+    // as "the orc" - Stage 1's forced Lizard Men get a scaly green cast.
+    switch (race) {
+        case MonsterRace::HREN_DAR:   return {1.0f, 1.0f, 1.0f, 1.0f};
+        case MonsterRace::LIZARD_MEN: return {0.55f, 1.0f, 0.5f, 1.0f};
+        case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
+        case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
+        case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
+        case MonsterRace::FALLEN:     return {0.55f, 0.5f, 0.65f, 1.0f};
+        case MonsterRace::ANGELIC:    return {1.0f, 1.0f, 0.75f, 1.0f};
+        default: return {1.0f, 1.0f, 1.0f, 1.0f};
+    }
 }
 
 void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime) {

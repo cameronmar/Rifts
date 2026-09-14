@@ -27,6 +27,12 @@ public:
     void deactivate() const;
     void drawModel(const Model &model) const;
     void setProjectionMatrix(float *projectionMatrix) const;
+    // RGB multiplies the sampled texture color (so {1,1,1} is a no-op);
+    // alpha multiplies the texture's alpha. Values above 1.0 on a channel
+    // are intentional - they blow that channel out toward white/full once
+    // clamped at the framebuffer, which is what gives a hit-flash its
+    // "flash to white" look without a separate blend pass.
+    void setTintColor(float r, float g, float b, float a) const;
 
 private:
     static GLuint loadShader(GLenum shaderType, const std::string &shaderSource);
@@ -36,18 +42,21 @@ private:
             GLint position,
             GLint uv,
             GLint normal,
-            GLint projectionMatrix)
+            GLint projectionMatrix,
+            GLint tintColor)
             : program_(program),
               position_(position),
               uv_(uv),
               normal_(normal),
-              projectionMatrix_(projectionMatrix) {}
+              projectionMatrix_(projectionMatrix),
+              tintColor_(tintColor) {}
 
     GLuint program_;
     GLint position_;
     GLint uv_;
     GLint normal_;
     GLint projectionMatrix_;
+    GLint tintColor_;
 };
 
 #endif //ANDROIDGLINVESTIGATIONS_SHADER_H
