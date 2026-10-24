@@ -615,7 +615,7 @@ class MainActivity : GameActivity() {
 
         startMapUpdates()
 
-        setupJoystick(hud.findViewById(R.id.joystick_zone))
+        setupJoystick(hud.findViewById(R.id.joystick_zone), hud.findViewById(R.id.joystick_knob))
         setupAttackButton(hud.findViewById(R.id.btn_main_attack))
         
         hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellSlotClicked(0) }
@@ -689,17 +689,28 @@ class MainActivity : GameActivity() {
         }
     }
 
-    private fun setupJoystick(zone: View) {
+    // Reports the stick as a unit-circle vector (the engine moves the player
+    // per frame from the latest value, so it only needs to hear about
+    // changes) and slides the knob under the thumb so it reads as a stick.
+    private fun setupJoystick(zone: View, knob: View) {
         zone.setOnTouchListener { v, event ->
-            when (event.action) {
-                MotionEvent.ACTION_MOVE, MotionEvent.ACTION_DOWN -> {
-                    val centerX = v.width / 2f
-                    val centerY = v.height / 2f
-                    val dx = (event.x - centerX) / centerX
-                    val dy = (event.y - centerY) / centerY
-                    onMove(dx.coerceIn(-1f, 1f), dy.coerceIn(-1f, 1f))
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    val radius = v.width / 2f
+                    var dx = (event.x - radius) / radius
+                    var dy = (event.y - v.height / 2f) / radius
+                    val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                    if (len > 1f) { dx /= len; dy /= len }
+                    onMove(dx, dy)
+                    val knobTravel = radius - knob.width / 2f
+                    knob.translationX = dx * knobTravel
+                    knob.translationY = dy * knobTravel
                 }
-                MotionEvent.ACTION_UP -> onMove(0f, 0f)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    onMove(0f, 0f)
+                    knob.translationX = 0f
+                    knob.translationY = 0f
+                }
             }
             true
         }

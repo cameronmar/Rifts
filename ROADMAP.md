@@ -18,12 +18,12 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 
 ## Phase 1: Character & movement
 - [x] Frame rate: was ~20 fps because native code built at -O0 (CPU skinning alone took 38ms/frame). Now -O2 → locked 60 fps, ~8ms of work per frame. A `PERF:` logcat line reports frame/draw/skinning/swap times every 120 frames. (GPU skinning is the next step if character count grows.)
-- [ ] Acceleration/deceleration instead of instant start/stop
-- [ ] Character turns smoothly to face the direction of travel (currently never turns)
-- [ ] Walk vs run by joystick distance, animation speed matched to movement speed (no foot sliding)
-- [ ] Dodge/roll as a real burst of movement in the facing direction
-- [ ] Smoothed camera follow, same fixed isometric angle
-- **Done when:** running around the empty field feels good on the phone
+- [x] Acceleration/deceleration instead of instant start/stop (movement now runs per frame from the stick vector - it used to move only when a touch event arrived, so speed depended on touch sample rate and holding the stick still stopped you)
+- [x] Character turns smoothly (720°/s) to face the direction of travel
+- [x] Walk vs run by joystick distance, animation playback rate matched to ground speed using the clips' measured stride speeds (Warden walk 1.35 m/s, run 4.6 m/s)
+- [x] Dodge (short hop back, or along the stick) and roll (longer burst forward/along the stick) as real movement - no roll animation clip exists yet, it plays the run cycle
+- [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
+- [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
 ## Phase 2: Battle
 - [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)

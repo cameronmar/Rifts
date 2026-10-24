@@ -84,6 +84,10 @@ public:
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
     float clipDuration(const std::string &clipName) const;
+    // Model-space -> normalized-space scale buildSkinnedModel() applies
+    // (fits the character to 2 units tall). Multiply an authored
+    // model-space speed by this (and the draw scale) to get world units.
+    float normScale() const { return normScale_; }
 
 private:
     std::vector<SkinnedVertexSource> baseVertices_;

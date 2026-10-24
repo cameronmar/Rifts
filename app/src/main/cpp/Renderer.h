@@ -8,6 +8,7 @@
 #include <string>
 #include <map>
 #include <mutex>
+#include <atomic>
 
 #include "Model.h"
 #include "Shader.h"
@@ -207,7 +208,15 @@ private:
         std::string oneShot;   // "attack"/"hit" while playing, empty otherwise
         float oneShotTime = 0.0f;
     };
-    void advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime);
+    // playbackRate scales how fast the locomotion clip advances (1 = the
+    // clip's authored speed) - see updatePlayerMovement() for how it's
+    // matched to actual ground speed so feet don't slide.
+    void advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,
+                          float playbackRate = 1.0f);
+    // Joystick -> velocity -> position, facing, and dodge/roll bursts, run
+    // once per frame on the render thread (see the movement block in
+    // render()).
+    void updatePlayerMovement(float deltaTime);
     void triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName);
     const SkeletalModel* currentPlayerSkeletal() const;
     const SkeletalModel* currentEnemySkeletal() const;
@@ -337,7 +346,28 @@ private:
     // never resets QuestManager state.
     EnvironmentType lastSafeZoneEnv_;
 
-    Vector2 moveInput_ = {0, 0};
+    // Latest joystick vector from the UI thread (handleMove()), read by
+    // updatePlayerMovement() on the render thread - atomics so the two
+    // threads never race on a half-written value. Unit-circle clamped, x =
+    // screen right (+world X), y = screen down (+world Z).
+    std::atomic<float> moveInputX_{0.0f};
+    std::atomic<float> moveInputY_{0.0f};
+    // Dodge/roll button presses, queued from the UI thread and started by
+    // updatePlayerMovement() on the next frame.
+    std::atomic<bool> dodgeRequested_{false};
+    std::atomic<bool> rollRequested_{false};
+
+    Vector3 playerVelocity_ = {0, 0, 0};
+    // Facing, in degrees about +Y; 0 = facing +Z (toward the camera), which
+    // is how the Warden rig is authored.
+    float playerYawDeg_ = 0.0f;
+    // Active dodge/roll burst: direction (unit, XZ) and speed while
+    // dodgeTimer_/rollTimer_ count down.
+    Vector3 dashDir_ = {0, 0, 0};
+    float dashSpeed_ = 0.0f;
+    // Smoothed camera focus point (see render()); snaps on the first frame.
+    Vector3 cameraFocus_ = {0, 0, 0};
+    bool cameraFocusInitialized_ = false;
     Vector3 monsterPos_ = {0, 0, -5};
     MonsterRace currentMonsterRace_ = MonsterRace::ORC;
 
@@ -356,7 +386,6 @@ private:
     std::shared_ptr<SkeletalModel> orcSkeletalModel_;
     CharacterAnimState playerAnim_;
     CharacterAnimState enemyAnim_;
-    Vector3 lastFramePlayerPos_ = {0, 0, 0};
 
     // Void-fall physics: once the player wanders past the current stage's
     // terrain edge (isPlayerWithinMapBounds()), they stop being clamped to

@@ -45,6 +45,39 @@ namespace {
     // How long the white hit-flash tint lasts on player/monster after a hit
     // lands - see playerHitTimer_/monsterHitTimer_ in render().
     constexpr float kHitFlashDuration = 0.2f;
+
+    // --- Player movement tuning (see Renderer::updatePlayerMovement()) ---
+    // Uniform draw scale for the rigged player.
+    constexpr float kPlayerDrawScale = 0.95f;
+    // Speeds the Warden walk/run clips were authored at, in model space
+    // (metres/s) - measured offline from the planted foot's backward slide
+    // in warden_walk.glb/warden_run.glb (the clips are in-place, no root
+    // motion). Moving at exactly these speeds (scaled to world units) is
+    // what keeps the feet from sliding; playback rate stretches the clip to
+    // cover speeds in between.
+    constexpr float kWardenWalkSpeedModel = 1.35f;
+    constexpr float kWardenRunSpeedModel = 4.6f;
+    // Stick input: ignore tiny thumb drift, and split the remaining throw
+    // into a walk zone and a run zone so each gait plays near its natural
+    // rate instead of one clip being stretched across every speed.
+    constexpr float kStickDeadzone = 0.12f;
+    constexpr float kWalkRunSplit = 0.55f;
+    // World units/s^2 - reaching full run speed takes ~0.2s, stopping ~0.15s.
+    constexpr float kMoveAcceleration = 28.0f;
+    constexpr float kMoveDeceleration = 36.0f;
+    constexpr float kTurnRateDegPerSec = 720.0f;
+    // Dodge: short, sharp hop (away from facing, or along the stick if it's
+    // held). Roll: longer burst along the stick, or forward.
+    constexpr float kDodgeDuration = 0.18f;
+    constexpr float kDodgeSpeed = 11.0f;
+    constexpr float kDodgeStaminaCost = 30.0f;
+    constexpr float kRollDuration = 0.45f;
+    constexpr float kRollSpeed = 8.0f;
+    constexpr float kRollStaminaCost = 40.0f;
+
+    float yawDegFromDirection(float dirX, float dirZ) {
+        return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
+    }
 }
 
 Renderer::Renderer(android_app *pApp) :
@@ -229,16 +262,8 @@ void Renderer::render() {
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
-    // Camera used to sit fixed at the world origin (eye={0,10,12}, target=
-    // {0,0,0}) framing the *whole* terrain island. That made sense when the
-    // ground was a small flat placeholder cube, but against the real
-    // (~20-unit-wide) forest terrain it meant the ~2-unit-tall player/enemy
-    // were tiny, easy-to-miss specks against a huge backdrop, and if the
-    // player wandered away from the origin they could shrink further or
-    // leave the frame entirely. The camera now follows the player at a much
-    // closer distance, keeping the same isometric look/angle as before but
-    // framing a nearby patch of terrain with the character clearly visible
-    // in it, instead of the whole island from far away.
+    updatePlayerMovement(deltaTime);
+
     Vector3 playerGroundedPos = playerPos_;
     if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
         playerFalling_ = false;
@@ -276,37 +301,45 @@ void Renderer::render() {
         }
     }
 
-    // During combat, frame the midpoint between player and enemy (pulled
-    // back further) instead of tightly following just the player - the
-    // enemy is fixed and doesn't move with the camera, so a pure player-
-    // follow would frequently push it out of frame.
-    //
-    // Locked isometric camera (IMPLEMENTATION_GUIDE_2.5D.md): the eye
-    // offset's y and z components are equal, which puts the camera at a
-    // true fixed 45-degree angle above the follow point in every mode -
-    // only the focus point and pull-back distance move, never the angle.
-    constexpr Vector3 kCameraFollowOffset = {0.0f, 5.0f, 5.0f};
-    Vector3 camFocus = playerGroundedPos;
-    float camDistanceMul = 1.0f;
-    // state_ stays COMBAT while the player roams freely, so only frame the
-    // midpoint while they're actually near the enemy's fixed (0,-5) spot -
-    // averaging with it from across the map focused the camera on empty
-    // ground between them. (Phase 2 replaces the fixed enemy spot.)
+    // Locked isometric camera: the eye offset's y and z components are
+    // equal, a true fixed 45-degree angle above the follow point, at one
+    // constant distance. Near the enemy, the focus leans partway toward it
+    // so both stay on screen - a lean rather than the old midpoint +
+    // zoom-out, which pumped the zoom in and out every time the player
+    // crossed the framing range. (Phase 2 replaces the fixed (0,-5) enemy.)
+    constexpr Vector3 kCameraFollowOffset = {0.0f, 8.0f, 8.0f};
     constexpr float kCombatFramingRange = 10.0f;
+    constexpr float kCombatFramingLean = 0.35f; // 0 = player only, 0.5 = midpoint
+    Vector3 camFocus = playerGroundedPos;
     Vector3 enemyGroundedPos = {0, groundHeight(0, -5), -5};
-    float toEnemyX = playerGroundedPos.x - enemyGroundedPos.x;
-    float toEnemyZ = playerGroundedPos.z - enemyGroundedPos.z;
+    float toEnemyX = enemyGroundedPos.x - playerGroundedPos.x;
+    float toEnemyZ = enemyGroundedPos.z - playerGroundedPos.z;
     if (state_ == GameState::COMBAT && currentMonster_ &&
         toEnemyX * toEnemyX + toEnemyZ * toEnemyZ <= kCombatFramingRange * kCombatFramingRange) {
-        camFocus = {(playerGroundedPos.x + enemyGroundedPos.x) * 0.5f,
-                    (playerGroundedPos.y + enemyGroundedPos.y) * 0.5f,
-                    (playerGroundedPos.z + enemyGroundedPos.z) * 0.5f};
-        camDistanceMul = 1.8f;
+        camFocus.x += toEnemyX * kCombatFramingLean;
+        camFocus.z += toEnemyZ * kCombatFramingLean;
     }
-    camera_->setTarget(camFocus);
-    Vector3 camEye = {camFocus.x + kCameraFollowOffset.x * camDistanceMul,
-                       camFocus.y + kCameraFollowOffset.y * camDistanceMul,
-                       camFocus.z + kCameraFollowOffset.z * camDistanceMul};
+    // Ease the focus point toward its target instead of snapping, so
+    // starting/stopping and the combat lean above glide rather than jolt. Snap on the first frame, while falling, and on
+    // teleports (respawn/stage entry) so the camera doesn't sweep across
+    // the map to catch up.
+    constexpr float kCameraFollowRate = 10.0f; // higher = tighter follow
+    constexpr float kCameraSnapDistance = 15.0f;
+    float focusDx = camFocus.x - cameraFocus_.x, focusDz = camFocus.z - cameraFocus_.z;
+    if (!cameraFocusInitialized_ || playerFalling_ ||
+        focusDx * focusDx + focusDz * focusDz > kCameraSnapDistance * kCameraSnapDistance) {
+        cameraFocus_ = camFocus;
+        cameraFocusInitialized_ = true;
+    } else {
+        float follow = std::min(1.0f, kCameraFollowRate * deltaTime);
+        cameraFocus_.x += (camFocus.x - cameraFocus_.x) * follow;
+        cameraFocus_.y += (camFocus.y - cameraFocus_.y) * follow;
+        cameraFocus_.z += (camFocus.z - cameraFocus_.z) * follow;
+    }
+    camera_->setTarget(cameraFocus_);
+    Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x,
+                       cameraFocus_.y + kCameraFollowOffset.y,
+                       cameraFocus_.z + kCameraFollowOffset.z};
     camera_->setPosition(camEye);
     camera_->updateViewMatrix();
 
@@ -336,17 +369,9 @@ void Renderer::render() {
         groundColorDirty_ = false;
     }
 
-    // Update character animation state - locomotion is derived from actual
-    // frame-to-frame player displacement (moveInput_ is unused/unwired by the
-    // input layer) so it stays correct regardless of what drives movement.
+    // Update enemy animation state (the player's is advanced alongside its
+    // movement in updatePlayerMovement()).
     {
-        float dx = playerPos_.x - lastFramePlayerPos_.x;
-        float dz = playerPos_.z - lastFramePlayerPos_.z;
-        float moveSpeed = (deltaTime > 0.0001f) ? sqrtf(dx * dx + dz * dz) / deltaTime : 0.0f;
-        lastFramePlayerPos_ = playerPos_;
-        bool playerMoving = moveSpeed > 0.05f;
-        bool playerRunning = moveSpeed > 2.5f;
-        advanceAnimState(playerAnim_, currentPlayerSkeletal(), playerMoving, playerRunning, deltaTime);
         advanceAnimState(enemyAnim_, currentEnemySkeletal(), false, false, deltaTime);
         // Squad members idle in place (they're not moving/attacking until
         // promoted into currentMonster_) but still need their own animation
@@ -360,8 +385,6 @@ void Renderer::render() {
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
     if (playerHitTimer_ > 0) playerHitTimer_ -= deltaTime;
     if (playerLevelUpTimer_ > 0) playerLevelUpTimer_ -= deltaTime;
-    if (dodgeTimer_ > 0) dodgeTimer_ -= deltaTime;
-    if (rollTimer_ > 0) rollTimer_ -= deltaTime;
 
     if (isMonsterDying_) {
         monsterDeathTimer_ -= deltaTime;
@@ -504,17 +527,9 @@ void Renderer::render() {
                     {kWorldHalfExtent * 2.0f, kGroundThickness, kWorldHalfExtent * 2.0f});
 
         // 2. Draw Player (Always visible in both states)
-        Vector3 playerRot = {0, 0, 0};
-        Vector3 playerScale = {0.8f, 1.5f, 0.5f};
+        Vector3 playerRot = {0, playerYawDeg_, 0};
+        Vector3 playerScale = {0.8f, 1.5f, 0.5f}; // only used by the no-rig fallback cubes below
         Vector3 playerRenderPos = playerGroundedPos; // computed above, also drives the camera follow
-
-        if (dodgeTimer_ > 0) {
-            playerRenderPos.z -= 1.0f;
-            playerScale.y = 1.0f;
-        } else if (rollTimer_ > 0) {
-            playerRot.x = rollTimer_ * 720.0f;
-            playerScale = {0.8f, 0.8f, 0.8f};
-        }
 
         // Status/hit tinting - hit-flash (white, brief) takes priority over
         // a standing status tint (bleed/burn) since it's the more urgent
@@ -535,7 +550,7 @@ void Renderer::render() {
             const std::string& clip = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
             float time = playerAnim_.oneShot.empty() ? playerAnim_.time : playerAnim_.oneShotTime;
             Model skinned = timedSkin(*pSkel, clip, time);
-            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f}, playerTint);
+            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale}, playerTint);
         } else {
             const Model* pMesh = currentPlayerModel();
             if (pMesh) {
@@ -867,12 +882,129 @@ void Renderer::handleNPCTalk(int npcIndex) {
     }
 }
 
+// Called from the UI thread on every joystick touch event - just records
+// the stick vector. Movement itself happens per frame in
+// updatePlayerMovement(), so speed no longer depends on how often the
+// touchscreen reports events, and holding the stick still keeps moving.
 void Renderer::handleMove(float dx, float dy) {
-    if (state_ == GameState::BASE || state_ == GameState::COMBAT) {
-        playerPos_.x += dx * 0.1f;
-        playerPos_.z += dy * 0.1f;
-        clampToMapBounds(playerPos_);
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len > 1.0f) { dx /= len; dy /= len; } // circular, so diagonals aren't faster
+    moveInputX_.store(dx);
+    moveInputY_.store(dy);
+}
+
+void Renderer::updatePlayerMovement(float deltaTime) {
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    // Authored clip speeds -> world units/s for the rig as actually drawn.
+    float worldPerModelUnit = skel ? skel->normScale() * kPlayerDrawScale : 1.1f;
+    float walkSpeed = kWardenWalkSpeedModel * worldPerModelUnit;
+    float runSpeed = kWardenRunSpeedModel * worldPerModelUnit;
+
+    bool canMove = player_ && (state_ == GameState::BASE || state_ == GameState::COMBAT);
+
+    // Stick -> unit direction + 0..1 throw (rescaled past the deadzone).
+    float sx = moveInputX_.load(), sy = moveInputY_.load();
+    float stickLen = sqrtf(sx * sx + sy * sy);
+    Vector3 stickDir = {0, 0, 0};
+    float stick = 0.0f;
+    if (canMove && stickLen > kStickDeadzone) {
+        stickDir = {sx / stickLen, 0, sy / stickLen};
+        stick = std::min(1.0f, (stickLen - kStickDeadzone) / (1.0f - kStickDeadzone));
     }
+
+    // Start a dodge/roll queued by the UI thread (roll wins if both).
+    bool wantDodge = dodgeRequested_.exchange(false);
+    bool wantRoll = rollRequested_.exchange(false);
+    bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f;
+    if (canMove && !dashing && (wantDodge || wantRoll)) {
+        float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
+        Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
+        // consumeStamina() is what makes stamina an actual dodge/roll gate
+        // (and feeds Athleticism's stamina-depletion XP).
+        if (player_->consumeStamina(wantRoll ? kRollStaminaCost : kDodgeStaminaCost)) {
+            if (wantRoll) {
+                dashDir_ = (stick > 0.0f) ? stickDir : facing;
+                dashSpeed_ = kRollSpeed;
+                rollTimer_ = kRollDuration;
+                playerYawDeg_ = yawDegFromDirection(dashDir_.x, dashDir_.z);
+                aout << "INPUT: Executing Roll!" << std::endl;
+            } else {
+                dashDir_ = (stick > 0.0f) ? stickDir : Vector3{-facing.x, 0, -facing.z};
+                dashSpeed_ = kDodgeSpeed;
+                dodgeTimer_ = kDodgeDuration;
+                player_->addSkillExperience("Luck", 1.0f);
+                aout << "INPUT: Executing Dodge!" << std::endl;
+            }
+            dashing = true;
+        } else {
+            aout << "INPUT: Not enough stamina to " << (wantRoll ? "roll" : "dodge") << "!" << std::endl;
+        }
+    }
+
+    if (dashing) {
+        // Fixed-speed burst; steering is locked until it ends. On the last
+        // frame, trim the carried velocity to run speed so it eases out
+        // through normal deceleration instead of sliding at dash speed.
+        playerVelocity_ = {dashDir_.x * dashSpeed_, 0, dashDir_.z * dashSpeed_};
+        dodgeTimer_ = std::max(0.0f, dodgeTimer_ - deltaTime);
+        rollTimer_ = std::max(0.0f, rollTimer_ - deltaTime);
+        if (dodgeTimer_ <= 0.0f && rollTimer_ <= 0.0f) {
+            float exitSpeed = std::min(dashSpeed_, runSpeed);
+            playerVelocity_ = {dashDir_.x * exitSpeed, 0, dashDir_.z * exitSpeed};
+        }
+    } else {
+        float targetSpeed = 0.0f;
+        if (stick > 0.0f) {
+            if (stick < kWalkRunSplit) {
+                float t = stick / kWalkRunSplit;
+                targetSpeed = walkSpeed * (0.4f + (1.15f - 0.4f) * t);
+            } else {
+                float t = (stick - kWalkRunSplit) / (1.0f - kWalkRunSplit);
+                targetSpeed = runSpeed * (0.8f + (1.0f - 0.8f) * t);
+            }
+        }
+        Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
+        float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
+        float rate = (targetSpeed > currentSpeed) ? kMoveAcceleration : kMoveDeceleration;
+        float diffX = targetVel.x - playerVelocity_.x, diffZ = targetVel.z - playerVelocity_.z;
+        float diffLen = sqrtf(diffX * diffX + diffZ * diffZ);
+        float maxStep = rate * deltaTime;
+        if (diffLen <= maxStep) {
+            playerVelocity_ = targetVel;
+        } else {
+            playerVelocity_.x += diffX / diffLen * maxStep;
+            playerVelocity_.z += diffZ / diffLen * maxStep;
+        }
+
+        // Turn toward the stick (not the velocity) so facing responds as
+        // soon as the thumb moves, at a capped rate so it reads as a turn.
+        if (stick > 0.0f) {
+            float targetYaw = yawDegFromDirection(stickDir.x, stickDir.z);
+            float delta = std::fmod(targetYaw - playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
+            float maxTurn = kTurnRateDegPerSec * deltaTime;
+            playerYawDeg_ += std::max(-maxTurn, std::min(delta, maxTurn));
+            playerYawDeg_ = std::fmod(playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
+        }
+    }
+
+    playerPos_.x += playerVelocity_.x * deltaTime;
+    playerPos_.z += playerVelocity_.z * deltaTime;
+    Vector3 unclamped = playerPos_;
+    clampToMapBounds(playerPos_);
+    if (playerPos_.x != unclamped.x) playerVelocity_.x = 0.0f; // stop pushing into the world edge
+    if (playerPos_.z != unclamped.z) playerVelocity_.z = 0.0f;
+
+    // Locomotion clip + playback rate from actual ground speed: the walk/run
+    // switch sits halfway between the walk zone's top speed and the run
+    // zone's bottom, and the rate stretches each clip to the current speed
+    // so planted feet stay planted.
+    float speed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
+    float gaitSwitchSpeed = (walkSpeed * 1.15f + runSpeed * 0.8f) * 0.5f;
+    bool moving = speed > 0.15f;
+    bool running = speed > gaitSwitchSpeed;
+    float playbackRate = running ? speed / runSpeed : speed / walkSpeed;
+    playbackRate = std::max(0.5f, std::min(playbackRate, 1.6f));
+    advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
 }
 
 void Renderer::handleAttack(bool isHeavy, long long durationMs) {
@@ -970,32 +1102,15 @@ void Renderer::handleSpell(int index) {
     }
 }
 
+// UI-thread button handlers - just queue the request; the burst itself
+// (stamina check, direction, movement) starts on the render thread in
+// updatePlayerMovement().
 void Renderer::handleDodge() {
-    if (!player_) return;
-    // consumeStamina() previously had no caller at all despite the "dodge/roll
-    // gate" comment on it in Character.h - dodge/roll were free and stamina
-    // only ever regenerated. This is what actually makes it a gate, and what
-    // lets Athleticism's stamina-depletion XP (see Character::consumeStamina)
-    // ever fire.
-    constexpr float kDodgeStaminaCost = 30.0f;
-    if (!player_->consumeStamina(kDodgeStaminaCost)) {
-        aout << "INPUT: Not enough stamina to dodge!" << std::endl;
-        return;
-    }
-    aout << "INPUT: Executing Dodge!" << std::endl;
-    dodgeTimer_ = 0.3f; // 0.3s dash
-    player_->addSkillExperience("Luck", 1.0f);
+    dodgeRequested_.store(true);
 }
 
 void Renderer::handleRoll() {
-    if (!player_) return;
-    constexpr float kRollStaminaCost = 40.0f;
-    if (!player_->consumeStamina(kRollStaminaCost)) {
-        aout << "INPUT: Not enough stamina to roll!" << std::endl;
-        return;
-    }
-    aout << "INPUT: Executing Roll!" << std::endl;
-    rollTimer_ = 0.5f; // 0.5s roll
+    rollRequested_.store(true);
 }
 
 void Renderer::toggleSpellEquip(const std::string& skillName) {
@@ -1982,7 +2097,8 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
     }
 }
 
-void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime) {
+void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,
+                                float playbackRate) {
     if (!skel) return;
 
     if (!st.oneShot.empty()) {
@@ -1997,10 +2113,17 @@ void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* ske
     std::string desired = moving ? (running ? "run" : "walk") : "idle";
     if (!skel->hasClip(desired)) desired = "idle";
     if (desired != st.clip) {
+        // Walk<->run carries the stride phase across (same point in the
+        // step cycle, scaled to the new clip's length) so switching gait
+        // doesn't restart the step and hitch the feet.
+        bool gaitSwap = (st.clip == "walk" || st.clip == "run") && (desired == "walk" || desired == "run");
+        float phase = 0.0f;
+        float oldDuration = skel->clipDuration(st.clip);
+        if (gaitSwap && oldDuration > 0.0001f) phase = std::fmod(st.time, oldDuration) / oldDuration;
         st.clip = desired;
-        st.time = 0.0f;
+        st.time = phase * skel->clipDuration(desired);
     }
-    st.time += deltaTime;
+    st.time += deltaTime * playbackRate;
 }
 
 void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName) {
