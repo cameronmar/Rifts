@@ -179,6 +179,18 @@ public:
     const Model *currentPlayerModel() const;
     const Model *currentEnemyModel() const;
 
+    // Ground-surface height grid for a terrain mesh that has no hand-baked
+    // grid like forest's kForestHeightGrid - built from the mesh's own
+    // triangles at load time (buildTerrainHeightField() in Renderer.cpp), in
+    // the model's GLBLoader-normalized local space. Public only so that
+    // file-local builder can name it.
+    struct TerrainHeightField {
+        int size = 0;
+        float minX = 0, maxX = 0, minZ = 0, maxZ = 0;
+        std::vector<float> heights; // size*size, row-major [z][x]
+        bool sample(float localX, float localZ, float& outY) const;
+    };
+
 private:
     void updateRenderArea();
     void createModels();
@@ -215,11 +227,14 @@ private:
     // currentMonsterRace_; squad members pass their own race.
     Vector4 enemyRaceTint(MonsterRace race) const;
 
-    // Ground-surface Y for a world (x,z) position, sampled from the stage-1
-    // forest terrain's precomputed height field (see the anonymous namespace
-    // at the top of Renderer.cpp). Returns 0 outside stage 1 / before the
-    // terrain is loaded, matching the flat MODEL_GROUND plane used there.
-    float forestGroundHeight(float worldX, float worldZ) const;
+    // Ground-surface Y for a world (x,z) position anywhere in the open world:
+    // forest's precomputed grid, tundra/swamp's load-time TerrainHeightFields,
+    // or the base world floor's top surface everywhere else (the walkable
+    // gaps between regions).
+    float groundHeight(float worldX, float worldZ) const;
+
+    TerrainHeightField tundraHeightField_;
+    TerrainHeightField swampHeightField_;
 
     android_app *app_;
     EGLDisplay display_;
@@ -356,7 +371,7 @@ private:
 
     // Void-fall physics: once the player wanders past the current stage's
     // terrain edge (isPlayerWithinMapBounds()), they stop being clamped to
-    // forestGroundHeight() and free-fall under gravity instead. Falling past
+    // groundHeight() and free-fall under gravity instead. Falling past
     // kVoidDeathY (see Renderer.cpp) triggers handlePlayerFallDeath().
     bool playerFalling_ = false;
     float playerFallVelocityY_ = 0.0f;
@@ -365,7 +380,7 @@ private:
     // The forest's ground height field (kForestHeightGrid in Renderer.cpp)
     // is a coarse 14x14 grid with real jumps between adjacent cells (tree/
     // rock geometry baked into the same merged surface the grid samples).
-    // Snapping the player's rendered Y straight to forestGroundHeight()
+    // Snapping the player's rendered Y straight to groundHeight()
     // every frame reads as sudden dips/pops as they cross cells - this
     // holds the smoothed value render() eases toward that raw sample
     // instead, so the same underlying grid noise reads as a gentle slope.

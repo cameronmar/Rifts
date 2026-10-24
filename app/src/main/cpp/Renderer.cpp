@@ -7,6 +7,8 @@
 #include <sstream>
 #include <algorithm>
 #include <cstring>
+#include <cmath>
+#include <limits>
 #include <android/imagedecoder.h>
 
 #include "AndroidOut.h"
@@ -28,7 +30,7 @@
 
 namespace {
     // Stage-1 (Orc Forest) terrain transform - forest_stage.glb is placed at
-    // this position/scale in render(). Shared with forestGroundHeight() below
+    // this position/scale in render(). Shared with groundHeight() below
     // so entity grounding stays in sync with wherever the terrain itself is
     // drawn (see the retuning note by kForestTerrainScale's use in render()).
     constexpr float kForestTerrainScale = 5.0f;
@@ -42,14 +44,14 @@ namespace {
 
     // Open-world regions east (Frozen Tundra) / west (Swamplands) of the
     // forest arena - see regionAt() below for how a world position maps to
-    // one of these. Unlike the forest island, both source meshes are flat
-    // wide discs with no baked-in decorative geometry, so there's no
-    // tree-height constraint driving scale - it's chosen purely to give a
-    // footprint comparable to the forest terrain's ~20-unit width. Ground
-    // here stays flat (no per-cell height grid like forestGroundHeight()):
-    // forestGroundHeight() returns 0 outside the forest region, which is
-    // the same flat grounding the MODEL_GROUND fallback plane uses, so
-    // characters/loot just walk at world y=0 on top of these.
+    // one of these. Unlike the forest island, both source meshes are
+    // square slabs (~21 world units across at these scales, flat underside)
+    // with no tall baked-in trees, so there's no tree-height constraint
+    // driving scale - it's chosen purely to give a footprint comparable to
+    // the forest terrain's ~20-unit width. Their ground isn't flat, though
+    // (tundra's surface spans ~-0.2..0.3 world units, swamp's mounds reach
+    // ~1.2), so groundHeight() samples a per-region TerrainHeightField built
+    // from each mesh at load time - see buildTerrainHeightField().
     //
     // kTundraSurfaceOffset/kSwampSurfaceOffset: GLBLoader normalizes every
     // model's lowest point to local y=0 and its highest to local y=2, so
@@ -105,7 +107,7 @@ namespace {
     // computed offline (per-cell modal height, after filtering out the lower
     // ~35% of the model's Y range to drop underside/root geometry) precisely
     // to solve that: it's what let characters/loot stop rendering underground
-    // relative to the visible terrain (see forestGroundHeight()).
+    // relative to the visible terrain (see groundHeight()).
     constexpr int kForestHeightGridSize = 14;
     constexpr float kForestHeightGridX0 = -2.2099876f, kForestHeightGridX1 = 2.2099876f;
     constexpr float kForestHeightGridZ0 = -1.985684f, kForestHeightGridZ1 = 1.985684f;
@@ -148,6 +150,15 @@ namespace {
     constexpr float kWorldBoundsMaxX = 46.0f;
     constexpr float kWorldBoundsMinZ = -14.0f;
     constexpr float kWorldBoundsMaxZ = 12.0f;
+
+    // Base world floor (MODEL_GROUND, a unit cube scaled flat) under the
+    // whole open world - see its draw call in render(). Its top surface is
+    // what groundHeight() returns in the walkable gaps between regions, so
+    // characters stand on the floor that's actually drawn there instead of
+    // hovering ~1 unit above it at y=0.
+    constexpr float kBaseFloorCenterY = -1.0f;
+    constexpr float kBaseFloorThickness = 0.1f;
+    constexpr float kBaseFloorTopY = kBaseFloorCenterY + kBaseFloorThickness * 0.5f;
 
     constexpr float kVoidDeathY = -15.0f;
     constexpr float kVoidGravity = 9.8f;
@@ -271,6 +282,131 @@ namespace {
 
         return WorldRegion::WILDERNESS;
     }
+
+    // One 3x3 median pass over a size*size grid, ignoring NaN (no-data)
+    // cells - a NaN cell with any data around it takes its neighbors'
+    // median, so repeating this also fills small holes.
+    void medianPass(const std::vector<float>& src, std::vector<float>& dst, int size) {
+        for (int z = 0; z < size; ++z) {
+            for (int x = 0; x < size; ++x) {
+                float window[9];
+                int count = 0;
+                for (int dz = -1; dz <= 1; ++dz) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        int sx = x + dx, sz = z + dz;
+                        if (sx < 0 || sz < 0 || sx >= size || sz >= size) continue;
+                        float v = src[sz * size + sx];
+                        if (!std::isnan(v)) window[count++] = v;
+                    }
+                }
+                if (count == 0) { dst[z * size + x] = NAN; continue; }
+                std::sort(window, window + count);
+                dst[z * size + x] = window[count / 2];
+            }
+        }
+    }
+
+    // Builds a ground height grid from a terrain mesh's own triangles (in
+    // its GLBLoader-normalized local space): every cell center takes the
+    // highest upward-facing surface directly above/below it, then the same
+    // converging 3x3 median used for the forest grid (see
+    // despikedForestHeightGrid()) knocks out lone rocks/reeds so the
+    // player walks through them at ground level instead of popping up onto
+    // their tops - multi-cell mounds/hills survive it and stay walkable.
+    //
+    // "Upward-facing" (normal.y > 0.5) excludes the slabs' flat undersides
+    // and steep rock walls - checked offline against both GLBs before
+    // writing this: tundra settles at ~-0.2..0.3 world units, swamp at
+    // ~0..1.2, against raw rock/tree tops of 1.7 and 3.6.
+    Renderer::TerrainHeightField buildTerrainHeightField(const Model& model) {
+        constexpr int kGridSize = 48;
+        Renderer::TerrainHeightField field;
+        const Vertex* verts = model.getVertexData();
+        const Index* indices = model.getIndexData();
+        size_t vertexCount = model.getVertexCount();
+        size_t indexCount = model.getIndexCount();
+        if (vertexCount == 0 || indexCount < 3) return field;
+
+        field.minX = field.minZ = std::numeric_limits<float>::max();
+        field.maxX = field.maxZ = -std::numeric_limits<float>::max();
+        for (size_t i = 0; i < vertexCount; ++i) {
+            field.minX = std::min(field.minX, verts[i].position.x);
+            field.maxX = std::max(field.maxX, verts[i].position.x);
+            field.minZ = std::min(field.minZ, verts[i].position.z);
+            field.maxZ = std::max(field.maxZ, verts[i].position.z);
+        }
+        field.size = kGridSize;
+        field.heights.assign(kGridSize * kGridSize, NAN);
+        float cellX = (field.maxX - field.minX) / kGridSize;
+        float cellZ = (field.maxZ - field.minZ) / kGridSize;
+
+        for (size_t t = 0; t + 2 < indexCount; t += 3) {
+            const Vector3& a = verts[indices[t]].position;
+            const Vector3& b = verts[indices[t + 1]].position;
+            const Vector3& c = verts[indices[t + 2]].position;
+            float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+            float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+            float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            float len = sqrtf(nx * nx + ny * ny + nz * nz);
+            if (len < 1e-12f || ny / len <= 0.5f) continue;
+
+            float det = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (fabsf(det) < 1e-12f) continue;
+            int x0 = std::max(0, (int) floorf((std::min({a.x, b.x, c.x}) - field.minX) / cellX - 0.5f));
+            int x1 = std::min(kGridSize - 1, (int) ceilf((std::max({a.x, b.x, c.x}) - field.minX) / cellX - 0.5f));
+            int z0 = std::max(0, (int) floorf((std::min({a.z, b.z, c.z}) - field.minZ) / cellZ - 0.5f));
+            int z1 = std::min(kGridSize - 1, (int) ceilf((std::max({a.z, b.z, c.z}) - field.minZ) / cellZ - 0.5f));
+            for (int gz = z0; gz <= z1; ++gz) {
+                float pz = field.minZ + (gz + 0.5f) * cellZ;
+                for (int gx = x0; gx <= x1; ++gx) {
+                    float px = field.minX + (gx + 0.5f) * cellX;
+                    float l1 = ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / det;
+                    float l2 = ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / det;
+                    float l3 = 1.0f - l1 - l2;
+                    if (l1 < -1e-5f || l2 < -1e-5f || l3 < -1e-5f) continue;
+                    float y = l1 * a.y + l2 * b.y + l3 * c.y;
+                    float& cell = field.heights[gz * kGridSize + gx];
+                    if (std::isnan(cell) || y > cell) cell = y;
+                }
+            }
+        }
+
+        // Fixed-point iteration, same as despikedForestHeightGrid(). NaN
+        // never equals itself, so compare cell-by-cell treating NaN==NaN.
+        std::vector<float> next(field.heights.size());
+        for (int pass = 0; pass < 30; ++pass) {
+            medianPass(field.heights, next, kGridSize);
+            bool changed = false;
+            for (size_t i = 0; i < next.size() && !changed; ++i) {
+                bool aNan = std::isnan(field.heights[i]), bNan = std::isnan(next[i]);
+                changed = (aNan != bNan) || (!aNan && field.heights[i] != next[i]);
+            }
+            field.heights.swap(next);
+            if (!changed) break;
+        }
+        return field;
+    }
+}
+
+// Bilinear sample at a point in the terrain's normalized local space.
+// False outside the mesh's footprint (or if no ground was found nearby),
+// so groundHeight() can fall through to the base world floor.
+bool Renderer::TerrainHeightField::sample(float localX, float localZ, float& outY) const {
+    if (size == 0 || localX < minX || localX > maxX || localZ < minZ || localZ > maxZ) return false;
+    float gx = (localX - minX) / (maxX - minX) * size - 0.5f;
+    float gz = (localZ - minZ) / (maxZ - minZ) * size - 0.5f;
+    gx = std::max(0.0f, std::min(gx, (float)(size - 1)));
+    gz = std::max(0.0f, std::min(gz, (float)(size - 1)));
+    int x0 = (int) gx, z0 = (int) gz;
+    int x1 = std::min(x0 + 1, size - 1), z1 = std::min(z0 + 1, size - 1);
+    float fx = gx - x0, fz = gz - z0;
+    float h00 = heights[z0 * size + x0], h10 = heights[z0 * size + x1];
+    float h01 = heights[z1 * size + x0], h11 = heights[z1 * size + x1];
+    if (std::isnan(h00) || std::isnan(h10) || std::isnan(h01) || std::isnan(h11)) return false;
+    float h0 = h00 + (h10 - h00) * fx;
+    float h1 = h01 + (h11 - h01) * fx;
+    outY = h0 + (h1 - h0) * fz;
+    return true;
 }
 
 Renderer::Renderer(android_app *pApp) :
@@ -462,7 +598,7 @@ void Renderer::render() {
     if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
         playerFalling_ = false;
         playerFallVelocityY_ = 0.0f;
-        float targetGroundY = forestGroundHeight(playerPos_.x, playerPos_.z);
+        float targetGroundY = groundHeight(playerPos_.x, playerPos_.z);
         if (!playerGroundedYInitialized_) {
             // First grounded frame (stage entry/respawn) - snap instead of
             // easing in from the stale/default value.
@@ -490,7 +626,7 @@ void Renderer::render() {
         if (playerFallY_ < kVoidDeathY) {
             handlePlayerFallDeath();
             playerGroundedPos = playerPos_;
-            playerGroundedY_ = forestGroundHeight(playerPos_.x, playerPos_.z);
+            playerGroundedY_ = groundHeight(playerPos_.x, playerPos_.z);
             playerGroundedPos.y = playerGroundedY_;
         }
     }
@@ -518,7 +654,7 @@ void Renderer::render() {
     // player who's wandered out of it gets plain player-following instead,
     // same as being in BASE.
     if (state_ == GameState::COMBAT && currentMonster_ && regionAt(playerPos_.x, playerPos_.z) == WorldRegion::FOREST) {
-        Vector3 enemyGroundedPos = {0, forestGroundHeight(0, -5), -5};
+        Vector3 enemyGroundedPos = {0, groundHeight(0, -5), -5};
         camFocus = {(playerGroundedPos.x + enemyGroundedPos.x) * 0.5f,
                     (playerGroundedPos.y + enemyGroundedPos.y) * 0.5f,
                     (playerGroundedPos.z + enemyGroundedPos.z) * 0.5f};
@@ -690,7 +826,7 @@ void Renderer::render() {
         lp.pos.y += lp.vel.y * deltaTime;
         lp.pos.z += lp.vel.z * deltaTime;
         lp.vel.y -= 9.8f * deltaTime; // Gravity
-        float floorY = forestGroundHeight(lp.pos.x, lp.pos.z);
+        float floorY = groundHeight(lp.pos.x, lp.pos.z);
         if (lp.pos.y < floorY) { lp.pos.y = floorY; lp.vel.x *= 0.5f; lp.vel.z *= 0.5f; lp.vel.y = 0; }
         lp.life -= deltaTime;
     }
@@ -745,10 +881,10 @@ void Renderer::render() {
         // them from the isometric camera angle. 5.0 brings the tallest nearby
         // tree down to ~2.1 units, close to character height, while keeping a
         // reasonably sized backdrop. kForestTerrainScale/kForestSurfaceOffset
-        // now live at file scope (top of this file) so forestGroundHeight()
+        // now live at file scope (top of this file) so groundHeight()
         // can share them - characters/loot used to render at a flat y=0 while
         // this terrain undulates well above that, making them look buried in
-        // the ground; forestGroundHeight() below fixes that per-position.
+        // the ground; groundHeight() below fixes that per-position.
         // Base world floor, covering the whole open world (kWorldBounds*)
         // so the walkable gaps *between* forest/tundra/swamp - which have
         // no terrain mesh of their own - aren't just empty void under the
@@ -760,7 +896,7 @@ void Renderer::render() {
         // a half-extent - {92, .., 26} here is what actually reaches every edge
         // of kWorldBounds (X:[-46,46], Z:[-14,12] centered on this cube's
         // position z=-1) rather than only half that reach.
-        renderModel(models_[MODEL_GROUND], viewProjection, {0, -1, -1}, {0, 0, 0}, {92, 0.1f, 26});
+        renderModel(models_[MODEL_GROUND], viewProjection, {0, kBaseFloorCenterY, -1}, {0, 0, 0}, {92, kBaseFloorThickness, 26});
 
         if (forestStageModel_) {
             renderModel(*forestStageModel_, viewProjection, {0, -kForestSurfaceOffset, kForestTerrainWorldZ}, {0, 0, 0},
@@ -785,10 +921,10 @@ void Renderer::render() {
         // a tall thin slab, not a building) planted near the player's path.
         if (currentStageIndex_ == 1 && medievalPropModel_) {
             // GLBLoader anchors every model's feet/base at local y=0, same as
-            // the player/enemy meshes; forestGroundHeight() places that base
+            // the player/enemy meshes; groundHeight() places that base
             // on the actual (undulating) terrain surface at this spot instead
             // of assuming a flat y=0.
-            renderModel(*medievalPropModel_, viewProjection, {-4, forestGroundHeight(-4, -2), -2}, {0, 0, 0}, {1.3f, 1.3f, 1.3f});
+            renderModel(*medievalPropModel_, viewProjection, {-4, groundHeight(-4, -2), -2}, {0, 0, 0}, {1.3f, 1.3f, 1.3f});
         }
 
         // 2. Draw Player (Always visible in both states)
@@ -850,7 +986,7 @@ void Renderer::render() {
                 float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
                 float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
 
-                Vector3 enemyBasePos = {0, forestGroundHeight(0, -5), -5};
+                Vector3 enemyBasePos = {0, groundHeight(0, -5), -5};
 
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
@@ -1008,7 +1144,7 @@ void Renderer::spawnMonster() {
         if (!inSubMap_) {
             static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -5.5f}, {2.5f, 0, -4.5f}, {0.0f, 0, -6.5f}};
             for (Vector3 pos : kSquadOffsets) {
-                pos.y = forestGroundHeight(pos.x, pos.z);
+                pos.y = groundHeight(pos.x, pos.z);
                 SquadMonster member{std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos};
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
@@ -1065,7 +1201,7 @@ void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
     // Spawn Dust Particles - grounded at the monster's actual death spot
     // rather than a flat y, so they don't pop out of thin air above/below
     // the visible (undulating) forest terrain.
-    float deathGroundY = forestGroundHeight(0, -5);
+    float deathGroundY = groundHeight(0, -5);
     for (int i = 0; i < 30; ++i) {
         Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
         activeDust_.push_back({ {0, deathGroundY + 1, -5}, vel, 1.0f });
@@ -2177,6 +2313,21 @@ void Renderer::createModels() {
     forestStageModel_ = GLBLoader::load(assetManager, "models/forest_stage.glb", 70, 120, 60);
     tundraStageModel_ = GLBLoader::load(assetManager, "models/frozen_tundra_terrain.glb", 210, 225, 235);
     swampStageModel_ = GLBLoader::load(assetManager, "models/swamplands_terrain.glb", 70, 90, 55);
+    tundraHeightField_ = tundraStageModel_ ? buildTerrainHeightField(*tundraStageModel_) : TerrainHeightField{};
+    swampHeightField_ = swampStageModel_ ? buildTerrainHeightField(*swampStageModel_) : TerrainHeightField{};
+    auto logHeightRange = [](const char* name, const TerrainHeightField& field, float scale, float surfaceOffset) {
+        float lo = std::numeric_limits<float>::max(), hi = -std::numeric_limits<float>::max();
+        int empty = 0;
+        for (float h : field.heights) {
+            if (std::isnan(h)) { ++empty; continue; }
+            lo = std::min(lo, h); hi = std::max(hi, h);
+        }
+        aout << "TERRAIN: " << name << " height field " << field.size << "x" << field.size
+             << ", world ground y " << (lo * scale - surfaceOffset) << ".." << (hi * scale - surfaceOffset)
+             << ", empty cells " << empty << std::endl;
+    };
+    logHeightRange("tundra", tundraHeightField_, kTundraTerrainScale, kTundraSurfaceOffset);
+    logHeightRange("swamp", swampHeightField_, kSwampTerrainScale, kSwampSurfaceOffset);
 
     // --- Rigged/animated characters (idle clip supplies mesh+skin+texture,
     // the rest are animation-only clips merged in by shared node index).
@@ -2287,15 +2438,27 @@ void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel,
     }
 }
 
-float Renderer::forestGroundHeight(float worldX, float worldZ) const {
-    // Real height data only inside the forest's own footprint (regionAt())
-    // - flat y=0 everywhere else in the open world (tundra, swamp, and the
-    // walkable gaps between regions), same as tundra/swamp always were.
-    if (regionAt(worldX, worldZ) != WorldRegion::FOREST || !forestStageModel_) return 0.0f;
-    float localX = worldX / kForestTerrainScale;
-    float localZ = (worldZ - kForestTerrainWorldZ) / kForestTerrainScale;
-    float groundLocalY = sampleForestGroundHeightLocal(localX, localZ);
-    return groundLocalY * kForestTerrainScale - kForestSurfaceOffset;
+float Renderer::groundHeight(float worldX, float worldZ) const {
+    if (regionAt(worldX, worldZ) == WorldRegion::FOREST && forestStageModel_) {
+        float localX = worldX / kForestTerrainScale;
+        float localZ = (worldZ - kForestTerrainWorldZ) / kForestTerrainScale;
+        float groundLocalY = sampleForestGroundHeightLocal(localX, localZ);
+        return groundLocalY * kForestTerrainScale - kForestSurfaceOffset;
+    }
+    // Tundra/swamp go by their height field's own footprint (the real mesh
+    // extent) rather than regionAt()'s approximate circle, so standing on
+    // the slab's corners still reads the slab, and stepping off its edge
+    // drops onto the base floor exactly where the mesh ends.
+    float localY;
+    if (tundraHeightField_.sample((worldX - kTundraTerrainWorldX) / kTundraTerrainScale,
+                                  (worldZ - kTundraTerrainWorldZ) / kTundraTerrainScale, localY)) {
+        return localY * kTundraTerrainScale - kTundraSurfaceOffset;
+    }
+    if (swampHeightField_.sample((worldX - kSwampTerrainWorldX) / kSwampTerrainScale,
+                                 (worldZ - kSwampTerrainWorldZ) / kSwampTerrainScale, localY)) {
+        return localY * kSwampTerrainScale - kSwampSurfaceOffset;
+    }
+    return kBaseFloorTopY;
 }
 
 // Whether (worldX, worldZ) is still within the open world as a whole -

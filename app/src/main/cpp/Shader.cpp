@@ -161,7 +161,7 @@ void Shader::drawModel(const Model &model) const {
     glBindTexture(GL_TEXTURE_2D, model.getTexture().getTextureID());
 
     // Draw as indexed triangles
-    glDrawElements(GL_TRIANGLES, model.getIndexCount(), GL_UNSIGNED_SHORT, model.getIndexData());
+    glDrawElements(GL_TRIANGLES, model.getIndexCount(), GL_UNSIGNED_INT, model.getIndexData());
 
     glDisableVertexAttribArray(normal_);
     glDisableVertexAttribArray(uv_);
