@@ -84,8 +84,8 @@ namespace {
     // Trailing cloth also streams upward a little.
     constexpr float kCloakLiftRatio = 0.35f;
     // Underdamped spring, so stops and turns swing past and settle.
-    constexpr float kCloakStiffness = 55.0f;
-    constexpr float kCloakDamping = 6.5f;
+    constexpr float kCloakStiffness = 120.0f;
+    constexpr float kCloakDamping = 10.0f;
     // Running flutter: side-to-side ripple, scaled by speed.
     constexpr float kCloakFlutterHz = 1.6f;
     constexpr float kCloakFlutterAmount = 0.035f;
