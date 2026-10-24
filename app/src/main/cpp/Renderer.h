@@ -371,7 +371,17 @@ private:
     // Attack/parry animations requested by handleAttack() (UI thread) -
     // started on the render thread, which owns playerAnim_.
     std::atomic<bool> attackAnimRequested_{false};
+    std::atomic<bool> attackHeavyRequested_{false};
     std::atomic<bool> parryAnimRequested_{false};
+    // The swing in progress: damage/skill locked in when it started, and
+    // which of the clip's impact moments (kAttackImpactTimes) have landed.
+    float strikeDamage_ = 0.0f;
+    std::string strikeSkill_;
+    bool strikeHeavy_ = false;
+    int nextStrike_ = 0;
+    // Deals one sword strike to whatever is in the strike zone in front of
+    // the player - see kStrikeOffset/kStrikeRadius.
+    void performMeleeStrike();
     // Root-motion action in progress (roll/attack): the clip's travel so far
     // and the facing it's applied along (see updatePlayerMovement()).
     Vector3 rootMotionPrev_ = {0, 0, 0};

@@ -24,12 +24,14 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] New Warden from Meshy: rebuilt at 30k tris from the original 2M-tri scan, re-rigged, 9 clips picked from Meshy's library (Idle 1, Casual Walk, Run 3, Roll Dodge 1, Stand Dodge, Double Combo Attack, Hit Reaction 1, Sword Parry Backward, Dying Backwards) - 32 credits
 - [x] Roll and attack driven by the clip's own root motion (the animation's travel moves the player, so feet and path stay in sync); dodge is an in-place evasive lean
 - [x] 0.18s crossfade between every clip change (the engine used to snap instantly between poses)
+- [x] Fixed Warden mesh glitches from the auto-rig: the sword is now rigid to the right hand (it was weighted to the legs/hips and bent like a whip), and triangles fusing the hands/hilt to the cape were cut (they stretched into spikes/panels when the arms moved)
 - [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
 ## Phase 2: Battle
 - [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)
-- [ ] Real range checks both ways - player attacks only land within reach and in front
+- [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving
+- [ ] Enemy body collision - the player can currently walk (and lunge) through orcs
 - [ ] Targeting: lock onto the nearest enemy and face it when attacking
 - [ ] Damage lands on the swing's impact frame, not on the tap
 - [ ] Hit flash, damage numbers, knockback

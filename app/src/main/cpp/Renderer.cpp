@@ -80,6 +80,19 @@ namespace {
     // Fraction of the dodge clip after which stick input can cut it short.
     constexpr float kDodgeCancelableAt = 0.6f;
 
+    // Melee: Double_Combo_Attack's two sword impacts (seconds into the clip,
+    // measured offline as the sword hand's speed peaks), and the point after
+    // the second swing where stick input may cut the ~1.4s recovery short.
+    constexpr float kAttackImpactTimes[] = {0.67f, 1.17f};
+    constexpr int kAttackImpactCount = 2;
+    constexpr float kAttackCancelableAfter = 1.45f;
+    // A strike lands on an enemy inside the strike zone: a circle of
+    // kStrikeRadius centred kStrikeOffset in front of the player - so it
+    // reaches ~2.3 units ahead, covers the flanks at close range, and never
+    // hits anything behind.
+    constexpr float kStrikeOffset = 0.9f;
+    constexpr float kStrikeRadius = 1.4f;
+
     float yawDegFromDirection(float dirX, float dirZ) {
         return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
     }
@@ -978,8 +991,42 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     } else if (canMove && !busy && wantAttack && skel && skel->hasClip("attack")) {
         if (skel->hasRootMotion("attack")) startRootMotionAction("attack");
         else triggerOneShot(playerAnim_, skel, "attack");
+        rootMotionYawDeg_ = playerYawDeg_; // strikes land along this facing either way
+
+        strikeHeavy_ = attackHeavyRequested_.load();
+        float baseDmg = player_->getTotalAttack();
+        strikeDamage_ = strikeHeavy_ ? baseDmg * 2.5f : baseDmg;
+        // Which skill this swing feeds is decided by the equipped weapon's
+        // type (see Item::getWeaponType) - unarmed or an untyped item falls
+        // back to Athleticism.
+        strikeSkill_ = "Athleticism";
+        auto weapon = player_->getEquippedItem(Slot::HAND_R);
+        if (weapon) {
+            switch (weapon->getWeaponType()) {
+                case WeaponType::ONE_HANDED: strikeSkill_ = "One-Handed"; break;
+                case WeaponType::TWO_HANDED: strikeSkill_ = "Two-Handed"; break;
+                case WeaponType::RANGED:     strikeSkill_ = "Ranged"; break;
+                default: break;
+            }
+        }
+        player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
+        nextStrike_ = 0;
+        aout << "COMBAT: " << (strikeHeavy_ ? "Heavy" : "Fast") << " Attack! Damage per strike: " << strikeDamage_ << std::endl;
     } else if (canMove && !busy && wantParry) {
         triggerOneShot(playerAnim_, skel, "parry");
+    }
+
+    if (playerAnim_.oneShot == "attack") {
+        float nextTime = playerAnim_.oneShotTime + deltaTime;
+        while (nextStrike_ < kAttackImpactCount && nextTime >= kAttackImpactTimes[nextStrike_]) {
+            performMeleeStrike();
+            nextStrike_++;
+        }
+        if (stick > 0.0f && playerAnim_.oneShotTime >= kAttackCancelableAfter) {
+            beginCrossfade(playerAnim_); // swings are done - let the player move off
+            playerAnim_.oneShot.clear();
+            playerAnim_.oneShotTime = 0.0f;
+        }
     }
 
     const std::string& current = playerAnim_.oneShot;
@@ -1097,27 +1144,31 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
         return;
     }
 
-    float baseDmg = player_->getTotalAttack();
-    float finalDmg = isHeavy ? baseDmg * 2.5f : baseDmg;
+    // The swing itself starts on the render thread (updatePlayerMovement())
+    // and deals its damage there at the clip's impact moments, to whatever
+    // is in front of the player - this used to fire a homing projectile at
+    // the enemy's spot that hit from anywhere, whichever way the player
+    // faced.
+    attackHeavyRequested_.store(isHeavy);
+    attackAnimRequested_.store(true);
+}
 
-    attackAnimRequested_.store(true); // started on the render thread - see updatePlayerMovement()
-
-    // Which skill this swing feeds is decided by the equipped weapon's type
-    // (see Item::getWeaponType) - unarmed or an untyped item (e.g. gear from
-    // before this system existed) falls back to Athleticism.
-    std::string weaponSkill = "Athleticism";
-    auto weapon = player_->getEquippedItem(Slot::HAND_R);
-    if (weapon) {
-        switch (weapon->getWeaponType()) {
-            case WeaponType::ONE_HANDED: weaponSkill = "One-Handed"; break;
-            case WeaponType::TWO_HANDED: weaponSkill = "Two-Handed"; break;
-            case WeaponType::RANGED:     weaponSkill = "Ranged"; break;
-            default: break;
-        }
+void Renderer::performMeleeStrike() {
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) return;
+    // Enemies hold the fixed spot the draw code uses (Phase 2 makes them move).
+    constexpr Vector3 kEnemyPos = {0.0f, 0.0f, -5.0f};
+    float yawRad = rootMotionYawDeg_ * (3.14159265f / 180.0f);
+    float zoneX = playerPos_.x + sinf(yawRad) * kStrikeOffset;
+    float zoneZ = playerPos_.z + cosf(yawRad) * kStrikeOffset;
+    float dx = kEnemyPos.x - zoneX, dz = kEnemyPos.z - zoneZ;
+    float fromZone = sqrtf(dx * dx + dz * dz);
+    if (fromZone <= kStrikeRadius) {
+        aout << "COMBAT: Sword strike connects (" << fromZone << " from strike zone centre)" << std::endl;
+        processHit(strikeDamage_, "", strikeSkill_, strikeHeavy_);
+    } else {
+        aout << "COMBAT: Sword strike missed - enemy outside the strike zone (" << fromZone
+             << " from its centre, radius " << kStrikeRadius << ")" << std::endl;
     }
-    player_->addCombatSkillExperience(weaponSkill, 1.0f, isHeavy);
-    spawnProjectile(playerPos_, {0, 0, -5}, finalDmg, false, "", Element::NONE, weaponSkill, isHeavy);
-    aout << "COMBAT: " << (isHeavy ? "Heavy" : "Fast") << " Attack! Damage: " << finalDmg << std::endl;
 }
 
 void Renderer::handleSpell(int index) {
