@@ -216,6 +216,15 @@ private:
     // currentMonsterRace_; squad members pass their own race.
     Vector4 enemyRaceTint(MonsterRace race) const;
 
+    // Frame-time profiling, accumulated in render() and logged as a "PERF:"
+    // line every 120 frames (frame/draw/skinning/swap averages).
+    struct FrameStats {
+        double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0;
+        int frames = 0;
+    };
+    FrameStats frameStats_;
+    Model timedSkin(const SkeletalModel& skel, const std::string& clip, float time);
+
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.
     float groundHeight(float worldX, float worldZ) const;

@@ -17,7 +17,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] Verified on device: boots onto a plain green field, player standing on it, edge clamp holds
 
 ## Phase 1: Character & movement
-- [ ] Investigate frame rate first: ~20 fps on the bare plane (vs ~41 with the old terrain) - movement feel can't be tuned on an unsteady frame rate
+- [x] Frame rate: was ~20 fps because native code built at -O0 (CPU skinning alone took 38ms/frame). Now -O2 → locked 60 fps, ~8ms of work per frame. A `PERF:` logcat line reports frame/draw/skinning/swap times every 120 frames. (GPU skinning is the next step if character count grows.)
 - [ ] Acceleration/deceleration instead of instant start/stop
 - [ ] Character turns smoothly to face the direction of travel (currently never turns)
 - [ ] Walk vs run by joystick distance, animation speed matched to movement speed (no foot sliding)

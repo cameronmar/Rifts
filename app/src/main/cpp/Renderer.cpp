@@ -193,10 +193,19 @@ void Renderer::onSurfaceDestroyed() {
 }
 
 void Renderer::render() {
-    static long long lastTime = 0;
-    long long now_ts = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-    float deltaTime = (lastTime == 0) ? 0.016f : (float)(now_ts - lastTime) / 1000.0f;
-    lastTime = now_ts;
+    // steady_clock, not system_clock: system_clock can jump (NTP/user clock
+    // changes) and millisecond resolution alone quantizes a 16.7ms frame to
+    // 16 or 17, which shows up as movement jitter.
+    using PerfClock = std::chrono::steady_clock;
+    static PerfClock::time_point lastFrameStart;
+    static bool hasLastFrame = false;
+    PerfClock::time_point frameStart = PerfClock::now();
+    float deltaTime = hasLastFrame ? std::chrono::duration<float>(frameStart - lastFrameStart).count() : 0.016f;
+    // Clamp so a long stall (app resumed, GC pause) can't teleport anything.
+    deltaTime = std::min(deltaTime, 0.1f);
+    if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
+    lastFrameStart = frameStart;
+    hasLastFrame = true;
 
     if (!player_) {
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -484,6 +493,7 @@ void Renderer::render() {
         }
     }
 
+    PerfClock::time_point drawStart = PerfClock::now();
     if (!models_.empty()) {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
@@ -524,7 +534,7 @@ void Renderer::render() {
         if (pSkel) {
             const std::string& clip = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
             float time = playerAnim_.oneShot.empty() ? playerAnim_.time : playerAnim_.oneShotTime;
-            Model skinned = pSkel->buildSkinnedModel(clip, time);
+            Model skinned = timedSkin(*pSkel, clip, time);
             renderModel(skinned, viewProjection, playerRenderPos, playerRot, {0.95f, 0.95f, 0.95f}, playerTint);
         } else {
             const Model* pMesh = currentPlayerModel();
@@ -567,7 +577,7 @@ void Renderer::render() {
                 if (eSkel) {
                     const std::string& clip = enemyAnim_.oneShot.empty() ? enemyAnim_.clip : enemyAnim_.oneShot;
                     float time = enemyAnim_.oneShot.empty() ? enemyAnim_.time : enemyAnim_.oneShotTime;
-                    Model skinned = eSkel->buildSkinnedModel(clip, time);
+                    Model skinned = timedSkin(*eSkel, clip, time);
                     renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
@@ -600,7 +610,7 @@ void Renderer::render() {
                 if (orcSkeletalModel_) {
                     const std::string& clip = squadMember.anim.oneShot.empty() ? squadMember.anim.clip : squadMember.anim.oneShot;
                     float time = squadMember.anim.oneShot.empty() ? squadMember.anim.time : squadMember.anim.oneShotTime;
-                    Model skinned = orcSkeletalModel_->buildSkinnedModel(clip, time);
+                    Model skinned = timedSkin(*orcSkeletalModel_, clip, time);
                     renderModel(skinned, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
@@ -644,8 +654,29 @@ void Renderer::render() {
         }
     }
 
+    PerfClock::time_point swapStart = PerfClock::now();
     eglSwapBuffers(display_, surface_);
+    PerfClock::time_point swapEnd = PerfClock::now();
     updateUI();
+
+    frameStats_.drawMs += std::chrono::duration<double, std::milli>(swapStart - drawStart).count();
+    frameStats_.swapMs += std::chrono::duration<double, std::milli>(swapEnd - swapStart).count();
+    if (++frameStats_.frames >= 120) {
+        double n = frameStats_.frames;
+        aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
+             << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
+             << "ms) | swap " << frameStats_.swapMs / n << "ms" << std::endl;
+        frameStats_ = FrameStats{};
+    }
+}
+
+// buildSkinnedModel() with its cost added to frameStats_.skinMs, so the
+// PERF line can separate CPU skinning from the rest of the draw.
+Model Renderer::timedSkin(const SkeletalModel& skel, const std::string& clip, float time) {
+    auto start = std::chrono::steady_clock::now();
+    Model skinned = skel.buildSkinnedModel(clip, time);
+    frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    return skinned;
 }
 
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {

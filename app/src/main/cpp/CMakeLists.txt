@@ -22,6 +22,11 @@ add_library(rifts SHARED
         SkeletalModel.cpp)
 
 # Searches for a package provided by the game activity dependency
+# Optimize even in debug builds (debug symbols from -g are kept): the
+# default debug config is -O0, and per-vertex work like CPU skinning ran
+# ~38ms/frame unoptimized - the game was unplayable at ~20fps on device.
+target_compile_options(rifts PRIVATE -O2)
+
 find_package(game-activity REQUIRED CONFIG)
 
 # Forces the linker to keep the JNI entry point for GameActivity
