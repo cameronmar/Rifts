@@ -20,8 +20,10 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] Frame rate: was ~20 fps because native code built at -O0 (CPU skinning alone took 38ms/frame). Now -O2 → locked 60 fps, ~8ms of work per frame. A `PERF:` logcat line reports frame/draw/skinning/swap times every 120 frames. (GPU skinning is the next step if character count grows.)
 - [x] Acceleration/deceleration instead of instant start/stop (movement now runs per frame from the stick vector - it used to move only when a touch event arrived, so speed depended on touch sample rate and holding the stick still stopped you)
 - [x] Character turns smoothly (720°/s) to face the direction of travel
-- [x] Walk vs run by joystick distance, animation playback rate matched to ground speed using the clips' measured stride speeds (Warden walk 1.35 m/s, run 4.6 m/s)
-- [x] Dodge (short hop back, or along the stick) and roll (longer burst forward/along the stick) as real movement - no roll animation clip exists yet, it plays the run cycle
+- [x] Walk vs run by joystick distance, animation playback rate matched to ground speed using the clips' measured stride speeds (Casual Walk 0.75 m/s, Run 3 4.5 m/s)
+- [x] New Warden from Meshy: rebuilt at 30k tris from the original 2M-tri scan, re-rigged, 9 clips picked from Meshy's library (Idle 1, Casual Walk, Run 3, Roll Dodge 1, Stand Dodge, Double Combo Attack, Hit Reaction 1, Sword Parry Backward, Dying Backwards) - 32 credits
+- [x] Roll and attack driven by the clip's own root motion (the animation's travel moves the player, so feet and path stay in sync); dodge is an in-place evasive lean
+- [x] 0.18s crossfade between every clip change (the engine used to snap instantly between poses)
 - [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
@@ -32,7 +34,9 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [ ] Damage lands on the swing's impact frame, not on the tap
 - [ ] Hit flash, damage numbers, knockback
 - [ ] Squad of 3-4 orcs that surround the player without stacking
-- [ ] Re-hook parry/dodge windows, spells as projectiles, XP/level-ups
+- [ ] Re-hook parry/dodge windows (dodge/roll invulnerability frames), spells as projectiles, XP/level-ups
+- [ ] Play the death clip on player death (loaded, not yet triggered)
+- [ ] Attack faces the target instead of the last movement direction
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable
 
 ## Phase 3: Terrain

@@ -51,12 +51,12 @@ namespace {
     constexpr float kPlayerDrawScale = 0.95f;
     // Speeds the Warden walk/run clips were authored at, in model space
     // (metres/s) - measured offline from the planted foot's backward slide
-    // in warden_walk.glb/warden_run.glb (the clips are in-place, no root
-    // motion). Moving at exactly these speeds (scaled to world units) is
-    // what keeps the feet from sliding; playback rate stretches the clip to
-    // cover speeds in between.
-    constexpr float kWardenWalkSpeedModel = 1.35f;
-    constexpr float kWardenRunSpeedModel = 4.6f;
+    // in warden.glb's Casual_Walk/Run_03 (both in-place, no root motion).
+    // Moving at exactly these speeds (scaled to world units) is what keeps
+    // the feet from sliding; playback rate stretches the clip to cover
+    // speeds in between.
+    constexpr float kWardenWalkSpeedModel = 0.75f;
+    constexpr float kWardenRunSpeedModel = 4.5f;
     // Stick input: ignore tiny thumb drift, and split the remaining throw
     // into a walk zone and a run zone so each gait plays near its natural
     // rate instead of one clip being stretched across every speed.
@@ -74,6 +74,11 @@ namespace {
     constexpr float kRollDuration = 0.45f;
     constexpr float kRollSpeed = 8.0f;
     constexpr float kRollStaminaCost = 40.0f;
+
+    // How long clip changes crossfade (see CharacterAnimState::fadeClip).
+    constexpr float kAnimCrossfadeSeconds = 0.18f;
+    // Fraction of the dodge clip after which stick input can cut it short.
+    constexpr float kDodgeCancelableAt = 0.6f;
 
     float yawDegFromDirection(float dirX, float dirZ) {
         return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
@@ -458,7 +463,9 @@ void Renderer::render() {
                 triggerOneShot(enemyAnim_, currentEnemySkeletal(), "attack");
                 if (result.damage > 0) {
                     player_->takeDamage(result.damage);
-                    triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+                    if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") {
+                        triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+                    }
                     aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
                          << player_->getHealthPercent() << "% !!!" << std::endl;
                 } else {
@@ -547,9 +554,7 @@ void Renderer::render() {
 
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
-            const std::string& clip = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
-            float time = playerAnim_.oneShot.empty() ? playerAnim_.time : playerAnim_.oneShotTime;
-            Model skinned = timedSkin(*pSkel, clip, time);
+            Model skinned = skinFor(*pSkel, playerAnim_);
             renderModel(skinned, viewProjection, playerRenderPos, playerRot, {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale}, playerTint);
         } else {
             const Model* pMesh = currentPlayerModel();
@@ -590,9 +595,7 @@ void Renderer::render() {
                 const SkeletalModel* eSkel = currentEnemySkeletal();
                 Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
                 if (eSkel) {
-                    const std::string& clip = enemyAnim_.oneShot.empty() ? enemyAnim_.clip : enemyAnim_.oneShot;
-                    float time = enemyAnim_.oneShot.empty() ? enemyAnim_.time : enemyAnim_.oneShotTime;
-                    Model skinned = timedSkin(*eSkel, clip, time);
+                    Model skinned = skinFor(*eSkel, enemyAnim_);
                     renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
@@ -623,9 +626,7 @@ void Renderer::render() {
             // death-shrink since they aren't attackable yet.
             for (const auto& squadMember : squadMonsters_) {
                 if (orcSkeletalModel_) {
-                    const std::string& clip = squadMember.anim.oneShot.empty() ? squadMember.anim.clip : squadMember.anim.oneShot;
-                    float time = squadMember.anim.oneShot.empty() ? squadMember.anim.time : squadMember.anim.oneShotTime;
-                    Model skinned = timedSkin(*orcSkeletalModel_, clip, time);
+                    Model skinned = skinFor(*orcSkeletalModel_, squadMember.anim);
                     renderModel(skinned, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
@@ -685,11 +686,15 @@ void Renderer::render() {
     }
 }
 
-// buildSkinnedModel() with its cost added to frameStats_.skinMs, so the
-// PERF line can separate CPU skinning from the rest of the draw.
-Model Renderer::timedSkin(const SkeletalModel& skel, const std::string& clip, float time) {
+// buildSkinnedModel() for st's current pose, with its cost added to
+// frameStats_.skinMs so the PERF line can separate CPU skinning from the
+// rest of the draw.
+Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st) {
     auto start = std::chrono::steady_clock::now();
-    Model skinned = skel.buildSkinnedModel(clip, time);
+    const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
+    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    Model skinned = skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return skinned;
 }
@@ -912,39 +917,89 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         stick = std::min(1.0f, (stickLen - kStickDeadzone) / (1.0f - kStickDeadzone));
     }
 
-    // Start a dodge/roll queued by the UI thread (roll wins if both).
+    // Button presses queued by the UI thread (consumed every frame so a
+    // press during another action is dropped rather than buffered).
     bool wantDodge = dodgeRequested_.exchange(false);
     bool wantRoll = rollRequested_.exchange(false);
-    bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f;
-    if (canMove && !dashing && (wantDodge || wantRoll)) {
-        float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
-        Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
+    bool wantAttack = attackAnimRequested_.exchange(false);
+    bool wantParry = parryAnimRequested_.exchange(false);
+
+    // What the current one-shot allows: roll/attack own the player's
+    // movement until they finish (their root motion moves the player), the
+    // dodge holds still until kDodgeCancelableAt, and hit/parry reactions
+    // give way as soon as the stick moves.
+    const std::string& action = playerAnim_.oneShot;
+    float actionDuration = (skel && !action.empty()) ? std::max(0.001f, skel->clipDuration(action)) : 1.0f;
+    bool dodgeLocked = action == "dodge" && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
+    bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f; // fallback bursts when a rig lacks the clip
+    bool busy = action == "roll" || action == "attack" || dodgeLocked || dashing;
+
+    float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
+    auto startRootMotionAction = [&](const char* clipName) {
+        triggerOneShot(playerAnim_, skel, clipName);
+        rootMotionPrev_ = {0, 0, 0};
+        rootMotionYawDeg_ = playerYawDeg_;
+        playerVelocity_ = {0, 0, 0};
+    };
+
+    if (canMove && !busy && (wantRoll || wantDodge)) {
         // consumeStamina() is what makes stamina an actual dodge/roll gate
         // (and feeds Athleticism's stamina-depletion XP).
         if (player_->consumeStamina(wantRoll ? kRollStaminaCost : kDodgeStaminaCost)) {
             if (wantRoll) {
-                dashDir_ = (stick > 0.0f) ? stickDir : facing;
-                dashSpeed_ = kRollSpeed;
-                rollTimer_ = kRollDuration;
-                playerYawDeg_ = yawDegFromDirection(dashDir_.x, dashDir_.z);
+                Vector3 dir = (stick > 0.0f) ? stickDir : facing;
+                playerYawDeg_ = yawDegFromDirection(dir.x, dir.z);
+                if (skel && skel->hasRootMotion("roll")) {
+                    startRootMotionAction("roll");
+                } else {
+                    dashDir_ = dir;
+                    dashSpeed_ = kRollSpeed;
+                    rollTimer_ = kRollDuration;
+                }
                 aout << "INPUT: Executing Roll!" << std::endl;
             } else {
-                dashDir_ = (stick > 0.0f) ? stickDir : Vector3{-facing.x, 0, -facing.z};
-                dashSpeed_ = kDodgeSpeed;
-                dodgeTimer_ = kDodgeDuration;
+                // The dodge clip is an in-place evasive lean, so the player
+                // holds position for it rather than sliding.
+                if (skel && skel->hasClip("dodge")) {
+                    triggerOneShot(playerAnim_, skel, "dodge");
+                    playerVelocity_ = {0, 0, 0};
+                } else {
+                    dashDir_ = (stick > 0.0f) ? stickDir : Vector3{-facing.x, 0, -facing.z};
+                    dashSpeed_ = kDodgeSpeed;
+                    dodgeTimer_ = kDodgeDuration;
+                }
                 player_->addSkillExperience("Luck", 1.0f);
                 aout << "INPUT: Executing Dodge!" << std::endl;
             }
-            dashing = true;
         } else {
             aout << "INPUT: Not enough stamina to " << (wantRoll ? "roll" : "dodge") << "!" << std::endl;
         }
+    } else if (canMove && !busy && wantAttack && skel && skel->hasClip("attack")) {
+        if (skel->hasRootMotion("attack")) startRootMotionAction("attack");
+        else triggerOneShot(playerAnim_, skel, "attack");
+    } else if (canMove && !busy && wantParry) {
+        triggerOneShot(playerAnim_, skel, "parry");
     }
 
-    if (dashing) {
-        // Fixed-speed burst; steering is locked until it ends. On the last
-        // frame, trim the carried velocity to run speed so it eases out
-        // through normal deceleration instead of sliding at dash speed.
+    const std::string& current = playerAnim_.oneShot;
+    dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f;
+    if (skel && !current.empty() && skel->hasRootMotion(current)) {
+        // Root-motion action: move by exactly the clip's own travel this
+        // frame, turned to the facing the action started with - the feet
+        // and the body's path stay in sync by construction.
+        float nextTime = std::min(playerAnim_.oneShotTime + deltaTime, skel->clipDuration(current));
+        Vector3 motion = skel->rootMotion(current, nextTime);
+        float dx = motion.x - rootMotionPrev_.x, dz = motion.z - rootMotionPrev_.z;
+        rootMotionPrev_ = motion;
+        float actionYaw = rootMotionYawDeg_ * (3.14159265f / 180.0f);
+        float c = cosf(actionYaw), s = sinf(actionYaw);
+        // Same yaw rotation Utility::buildModelMatrix() applies to the mesh.
+        playerPos_.x += (c * dx + s * dz) * worldPerModelUnit;
+        playerPos_.z += (-s * dx + c * dz) * worldPerModelUnit;
+        playerVelocity_ = {0, 0, 0};
+    } else if (dashing) {
+        // Fixed-speed burst (only for rigs without a roll/dodge clip).
         playerVelocity_ = {dashDir_.x * dashSpeed_, 0, dashDir_.z * dashSpeed_};
         dodgeTimer_ = std::max(0.0f, dodgeTimer_ - deltaTime);
         rollTimer_ = std::max(0.0f, rollTimer_ - deltaTime);
@@ -953,8 +1008,17 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             playerVelocity_ = {dashDir_.x * exitSpeed, 0, dashDir_.z * exitSpeed};
         }
     } else {
+        bool holdStill = current == "dodge" && playerAnim_.oneShotTime /
+                std::max(0.001f, skel ? skel->clipDuration(current) : 1.0f) < kDodgeCancelableAt;
+        if (stick > 0.0f && !holdStill && (current == "hit" || current == "parry" || current == "dodge")) {
+            // Moving cuts a reaction short (crossfading into locomotion).
+            beginCrossfade(playerAnim_);
+            playerAnim_.oneShot.clear();
+            playerAnim_.oneShotTime = 0.0f;
+        }
+
         float targetSpeed = 0.0f;
-        if (stick > 0.0f) {
+        if (stick > 0.0f && !holdStill) {
             if (stick < kWalkRunSplit) {
                 float t = stick / kWalkRunSplit;
                 targetSpeed = walkSpeed * (0.4f + (1.15f - 0.4f) * t);
@@ -978,7 +1042,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
 
         // Turn toward the stick (not the velocity) so facing responds as
         // soon as the thumb moves, at a capped rate so it reads as a turn.
-        if (stick > 0.0f) {
+        if (stick > 0.0f && !holdStill) {
             float targetYaw = yawDegFromDirection(stickDir.x, stickDir.z);
             float delta = std::fmod(targetYaw - playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
             float maxTurn = kTurnRateDegPerSec * deltaTime;
@@ -1000,7 +1064,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     // so planted feet stay planted.
     float speed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
     float gaitSwitchSpeed = (walkSpeed * 1.15f + runSpeed * 0.8f) * 0.5f;
-    bool moving = speed > 0.15f;
+    bool moving = speed > 0.1f;
     bool running = speed > gaitSwitchSpeed;
     float playbackRate = running ? speed / runSpeed : speed / walkSpeed;
     playbackRate = std::max(0.5f, std::min(playbackRate, 1.6f));
@@ -1027,6 +1091,7 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     if (diff <= 150 && !monsterAttackParried_) {
         monsterAttackParried_ = true;
         aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
+        parryAnimRequested_.store(true);
         monsterHitTimer_ = 1.0f; // Stagger effect
         player_->addSkillExperience("Luck", 4.0f);
         return;
@@ -1035,7 +1100,7 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     float baseDmg = player_->getTotalAttack();
     float finalDmg = isHeavy ? baseDmg * 2.5f : baseDmg;
 
-    triggerOneShot(playerAnim_, currentPlayerSkeletal(), "attack");
+    attackAnimRequested_.store(true); // started on the render thread - see updatePlayerMovement()
 
     // Which skill this swing feeds is decided by the equipped weapon's type
     // (see Item::getWeaponType) - unarmed or an untyped item (e.g. gear from
@@ -2018,12 +2083,20 @@ void Renderer::createModels() {
 
     // --- Rigged/animated characters (idle clip supplies mesh+skin+texture,
     // the rest are animation-only clips merged in by shared node index).
-    playerSkeletalMale_ = SkeletalModel::load(assetManager, "models/warden_anim.glb", "idle",
-            {{"walk", "models/warden_walk.glb"},
-             {"run", "models/warden_run.glb"},
-             {"attack", "models/warden_attack.glb"},
-             {"hit", "models/warden_hit.glb"}},
-            55, 110, 195);
+    // Warden: one Meshy-rigged GLB (30k tris, rebuilt from the original
+    // 2M-tri scan) holding every clip by name. Roll and attack travel in
+    // the animation itself, so their root motion is extracted and applied
+    // to the player in updatePlayerMovement() instead of sliding the mesh.
+    playerSkeletalMale_ = SkeletalModel::load(assetManager, "models/warden.glb", "", {}, 55, 110, 195,
+            {{"idle", "Idle_02"},
+             {"walk", "Casual_Walk"},
+             {"run", "Run_03"},
+             {"roll", "Roll_Dodge_1", true},
+             {"dodge", "Stand_Dodge"},
+             {"attack", "Double_Combo_Attack", true},
+             {"hit", "Hit_Reaction_1"},
+             {"parry", "Sword_Parry_Backward"},
+             {"death", "dying_backwards"}});
     orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_anim.glb", "idle",
             {{"walk", "models/orc_walk.glb"},
              {"run", "models/orc_run.glb"},
@@ -2100,10 +2173,12 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
 void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,
                                 float playbackRate) {
     if (!skel) return;
+    st.fadeRemaining = std::max(0.0f, st.fadeRemaining - deltaTime);
 
     if (!st.oneShot.empty()) {
         st.oneShotTime += deltaTime;
         if (!skel->hasClip(st.oneShot) || st.oneShotTime >= skel->clipDuration(st.oneShot)) {
+            beginCrossfade(st);
             st.oneShot.clear();
             st.oneShotTime = 0.0f;
         }
@@ -2120,6 +2195,7 @@ void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* ske
         float phase = 0.0f;
         float oldDuration = skel->clipDuration(st.clip);
         if (gaitSwap && oldDuration > 0.0001f) phase = std::fmod(st.time, oldDuration) / oldDuration;
+        beginCrossfade(st);
         st.clip = desired;
         st.time = phase * skel->clipDuration(desired);
     }
@@ -2128,9 +2204,16 @@ void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* ske
 
 void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName) {
     if (skel && skel->hasClip(clipName)) {
+        beginCrossfade(st);
         st.oneShot = clipName;
         st.oneShotTime = 0.0f;
     }
+}
+
+void Renderer::beginCrossfade(CharacterAnimState& st) {
+    st.fadeClip = st.oneShot.empty() ? st.clip : st.oneShot;
+    st.fadeTime = st.oneShot.empty() ? st.time : st.oneShotTime;
+    st.fadeRemaining = kAnimCrossfadeSeconds;
 }
 
 // Flat plane for now (ROADMAP.md Phase 0) - every caller already routes

@@ -54,6 +54,21 @@ struct AnimationClip {
     std::string name;
     float duration = 0.0f;
     std::vector<JointTrack> jointTracks; // indexed same as SkeletalModel::joints_
+    // Root motion pulled out of the skeleton root's (Hips) horizontal
+    // translation, as the XZ offset from the clip's first frame in skinned
+    // model space - empty unless the clip was loaded with
+    // extractRootMotion. The root's own track then keeps its first frame's
+    // XZ, so the clip plays in place and the game moves the character by
+    // this curve instead (see SkeletalModel::rootMotion()).
+    std::vector<Vec3Key> rootMotion;
+};
+
+// A clip stored inside the mesh file itself, selected by its glTF animation
+// name - Meshy's multi-action exports put every requested action in one GLB.
+struct EmbeddedClip {
+    std::string clipName;       // name the game refers to it by ("roll")
+    std::string animationName;  // glTF animation name ("Roll_Dodge_1")
+    bool extractRootMotion = false;
 };
 
 // One extra animation-only source file to merge into a SkeletalModel, keyed
@@ -70,17 +85,32 @@ public:
     // are animation-only files sharing the identical node/joint layout (true
     // for every Warden/Orc clip export in this project) - only their
     // animations[0] is read, mesh/skin data is ignored.
+    //
+    // embeddedClips pull further clips out of the mesh file by glTF
+    // animation name (pass an empty meshClipName to skip the animations[0]
+    // clip when every clip is named this way).
     static std::shared_ptr<SkeletalModel> load(
             AAssetManager *assetManager,
             const std::string &meshAssetPath,
             const std::string &meshClipName,
             const std::vector<ClipSource> &extraClips,
-            uint8_t fallbackR = 200, uint8_t fallbackG = 200, uint8_t fallbackB = 200);
+            uint8_t fallbackR = 200, uint8_t fallbackG = 200, uint8_t fallbackB = 200,
+            const std::vector<EmbeddedClip> &embeddedClips = {});
 
     // Computes a CPU-skinned snapshot of the mesh posed at timeSeconds within
     // the named clip (looping). Falls back to the bind pose if the clip is
-    // unknown.
-    Model buildSkinnedModel(const std::string &clipName, float timeSeconds) const;
+    // unknown. With fadeWeight > 0, the pose is crossfaded with fadeClip at
+    // fadeTime (fadeWeight 1 = entirely fadeClip) so clip changes blend
+    // instead of snapping.
+    Model buildSkinnedModel(const std::string &clipName, float timeSeconds,
+                            const std::string &fadeClip = std::string(), float fadeTime = 0.0f,
+                            float fadeWeight = 0.0f) const;
+
+    // Root-motion offset (skinned model space, XZ) at timeSeconds into the
+    // clip, clamped to the clip's length - zero for clips without root
+    // motion. Scale by normScale() and the draw scale for world units.
+    Vector3 rootMotion(const std::string &clipName, float timeSeconds) const;
+    bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
     float clipDuration(const std::string &clipName) const;

@@ -246,13 +246,15 @@ namespace {
         return ok;
     }
 
-    // Extracts animations[0] of `model` into an AnimationClip, keyed by node
-    // index via nodeToJoint (shared across every clip file for a given
-    // character, since Warden/Orc rig exports use identical node ordering).
+    // Extracts animations[animationIndex] of `model` into an AnimationClip,
+    // keyed by node index via nodeToJoint (shared across every clip file for
+    // a given character, since Warden/Orc rig exports use identical node
+    // ordering).
     bool extractClip(const tinygltf::Model &model, const std::map<int, int> &nodeToJoint,
-                      size_t jointCount, const std::string &clipName, AnimationClip &outClip) {
-        if (model.animations.empty()) return false;
-        const tinygltf::Animation &anim = model.animations[0];
+                      size_t jointCount, const std::string &clipName, AnimationClip &outClip,
+                      int animationIndex = 0) {
+        if (animationIndex < 0 || animationIndex >= (int) model.animations.size()) return false;
+        const tinygltf::Animation &anim = model.animations[animationIndex];
 
         outClip.name = clipName;
         outClip.jointTracks.assign(jointCount, JointTrack{});
@@ -299,7 +301,8 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
         const std::string &meshAssetPath,
         const std::string &meshClipName,
         const std::vector<ClipSource> &extraClips,
-        uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB) {
+        uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB,
+        const std::vector<EmbeddedClip> &embeddedClips) {
 
     tinygltf::Model model;
     if (!loadGlb(assetManager, meshAssetPath, model)) return nullptr;
@@ -456,8 +459,42 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
     // --- Animation clips: the mesh file's own clip, plus every extra
     // animation-only file merged in by shared node index.
     AnimationClip meshClip;
-    if (extractClip(model, nodeToJoint, jointCount, meshClipName, meshClip)) {
+    if (!meshClipName.empty() && extractClip(model, nodeToJoint, jointCount, meshClipName, meshClip)) {
         result->clips_[meshClipName] = std::move(meshClip);
+    }
+
+    Mat4 armatureMatrix = Mat4::fromTRS(result->armatureTranslation_, result->armatureRotation_, result->armatureScale_);
+    for (const auto &embedded : embeddedClips) {
+        int animIndex = -1;
+        for (int a = 0; a < (int) model.animations.size(); a++) {
+            if (model.animations[a].name == embedded.animationName) { animIndex = a; break; }
+        }
+        AnimationClip clip;
+        if (animIndex < 0 || !extractClip(model, nodeToJoint, jointCount, embedded.clipName, clip, animIndex)) {
+            aout << "SkeletalModel: " << meshAssetPath << " has no animation named " << embedded.animationName << std::endl;
+            continue;
+        }
+        // Root motion: the skeleton root (joints_[0]) carries the clip's
+        // travel in its horizontal translation. Record that travel from the
+        // first frame (through the armature transform, so it's in skinned
+        // model space) and pin the root's XZ to its bind position, so the
+        // clip plays in place over the character's actual origin - pinning
+        // to the first frame instead would bake in wherever the clip
+        // happens to start (Double_Combo_Attack opens 1.15m behind its rest
+        // spot) as a constant visual offset.
+        if (embedded.extractRootMotion && !clip.jointTracks.empty() && !clip.jointTracks[0].translations.empty()) {
+            auto &keys = clip.jointTracks[0].translations;
+            Vector3 start = keys.front().value;
+            Vector3 bind = result->joints_[0].bindTranslation;
+            for (auto &key : keys) {
+                Vector3 delta = {key.value.x - start.x, 0.0f, key.value.z - start.z};
+                Vector3 motion = armatureMatrix.transformDirection(delta);
+                clip.rootMotion.push_back({key.time, {motion.x, 0.0f, motion.z}});
+                key.value.x = bind.x;
+                key.value.z = bind.z;
+            }
+        }
+        result->clips_[embedded.clipName] = std::move(clip);
     }
 
     for (const auto &src : extraClips) {
@@ -480,28 +517,54 @@ float SkeletalModel::clipDuration(const std::string &clipName) const {
     return it != clips_.end() ? it->second.duration : 0.0f;
 }
 
-Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds) const {
+Vector3 SkeletalModel::rootMotion(const std::string &clipName, float timeSeconds) const {
+    auto it = clips_.find(clipName);
+    if (it == clips_.end() || it->second.rootMotion.empty()) return {0, 0, 0};
+    float time = std::max(0.0f, std::min(timeSeconds, it->second.duration));
+    return sampleVec3Track(it->second.rootMotion, {0, 0, 0}, time);
+}
+
+bool SkeletalModel::hasRootMotion(const std::string &clipName) const {
+    auto it = clips_.find(clipName);
+    return it != clips_.end() && !it->second.rootMotion.empty();
+}
+
+Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds,
+                                       const std::string &fadeClip, float fadeTime, float fadeWeight) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
-    auto clipIt = clips_.find(clipName);
-    const AnimationClip *clip = (clipIt != clips_.end()) ? &clipIt->second : nullptr;
+    auto findClip = [this](const std::string &name) -> const AnimationClip * {
+        auto it = clips_.find(name);
+        return it != clips_.end() ? &it->second : nullptr;
+    };
+    const AnimationClip *clip = findClip(clipName);
+    const AnimationClip *fromClip = (fadeWeight > 0.0f && !fadeClip.empty()) ? findClip(fadeClip) : nullptr;
+
+    // Joint k's local TRS in `c` at `time` (looping), or its bind pose.
+    auto samplePose = [this](const AnimationClip *c, size_t k, float time, Vector3 &t, Quaternion &r, Vector3 &s) {
+        const Joint &j = joints_[k];
+        t = j.bindTranslation; r = j.bindRotation; s = j.bindScale;
+        if (!c || k >= c->jointTracks.size()) return;
+        if (c->duration > 0.0001f) time = std::fmod(std::max(0.0f, time), c->duration);
+        const JointTrack &track = c->jointTracks[k];
+        t = sampleVec3Track(track.translations, t, time);
+        r = sampleQuatTrack(track.rotations, r, time);
+        s = sampleVec3Track(track.scales, s, time);
+    };
 
     for (size_t k = 0; k < jointCount; k++) {
-        const Joint &j = joints_[k];
-        Vector3 t = j.bindTranslation;
-        Quaternion r = j.bindRotation;
-        Vector3 s = j.bindScale;
-
-        if (clip && k < clip->jointTracks.size()) {
-            float time = timeSeconds;
-            if (clip->duration > 0.0001f) time = std::fmod(std::max(0.0f, timeSeconds), clip->duration);
-            const JointTrack &track = clip->jointTracks[k];
-            t = sampleVec3Track(track.translations, t, time);
-            r = sampleQuatTrack(track.rotations, r, time);
-            s = sampleVec3Track(track.scales, s, time);
+        Vector3 t, s;
+        Quaternion r;
+        samplePose(clip, k, timeSeconds, t, r, s);
+        if (fromClip) {
+            Vector3 ft, fs;
+            Quaternion fr;
+            samplePose(fromClip, k, fadeTime, ft, fr, fs);
+            t = lerp(t, ft, fadeWeight);
+            s = lerp(s, fs, fadeWeight);
+            r = nlerp(r, fr, fadeWeight);
         }
-
         localMatrices[k] = Mat4::fromTRS(t, r, s);
     }
 

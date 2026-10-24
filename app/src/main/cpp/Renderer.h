@@ -205,9 +205,19 @@ private:
     struct CharacterAnimState {
         std::string clip = "idle";
         float time = 0.0f;
-        std::string oneShot;   // "attack"/"hit" while playing, empty otherwise
+        std::string oneShot;   // "attack"/"hit"/"roll"/... while playing, empty otherwise
         float oneShotTime = 0.0f;
+        // Crossfade source: the pose being blended away from (its clip,
+        // frozen at the time of the switch) and how much of the fade is
+        // left - so clip changes blend over kAnimCrossfadeSeconds instead
+        // of snapping between poses.
+        std::string fadeClip;
+        float fadeTime = 0.0f;
+        float fadeRemaining = 0.0f;
     };
+    // Freezes st's currently displayed pose as the crossfade source; call
+    // right before changing st's clip or one-shot.
+    static void beginCrossfade(CharacterAnimState& st);
     // playbackRate scales how fast the locomotion clip advances (1 = the
     // clip's authored speed) - see updatePlayerMovement() for how it's
     // matched to actual ground speed so feet don't slide.
@@ -232,7 +242,9 @@ private:
         int frames = 0;
     };
     FrameStats frameStats_;
-    Model timedSkin(const SkeletalModel& skel, const std::string& clip, float time);
+    // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
+    // from the previous pose), timing it into frameStats_.skinMs.
+    Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st);
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.
@@ -356,6 +368,14 @@ private:
     // updatePlayerMovement() on the next frame.
     std::atomic<bool> dodgeRequested_{false};
     std::atomic<bool> rollRequested_{false};
+    // Attack/parry animations requested by handleAttack() (UI thread) -
+    // started on the render thread, which owns playerAnim_.
+    std::atomic<bool> attackAnimRequested_{false};
+    std::atomic<bool> parryAnimRequested_{false};
+    // Root-motion action in progress (roll/attack): the clip's travel so far
+    // and the facing it's applied along (see updatePlayerMovement()).
+    Vector3 rootMotionPrev_ = {0, 0, 0};
+    float rootMotionYawDeg_ = 0.0f;
 
     Vector3 playerVelocity_ = {0, 0, 0};
     // Facing, in degrees about +Y; 0 = facing +Z (toward the camera), which
