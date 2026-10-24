@@ -4,8 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include "Model.h"
-
-class SkeletalModel;
+#include "SkeletalModel.h"
 
 // Where a skinned character is drawn this frame: maps SkeletalModel's raw
 // skinned space into the world exactly the way renderModel() does
@@ -19,49 +18,51 @@ struct ClothFrame {
     Vector3 normOrigin{0, 0, 0}; // SkeletalModel::normOrigin()
 };
 
-// Lightweight cloth for a skinned character's loose cloth (the Warden's
-// cloak). The rig has no cloth bones, so the cloak is driven by a coarse
-// grid of particles wrapped around the body - columns around the waist,
-// rows down to the hem - built from the vertices flagged with a
-// clothWeight. Each frame:
-//   1. every particle's target is where the skinned (rigid) cloak puts it;
-//   2. particles integrate with inertia and gravity, are pulled back toward
-//      their targets (firmly at the waist, loosely at the hem), kept at
-//      their rest spacing from the particle above and beside, and pushed
-//      out of the legs/hips;
-//   3. each cloth vertex is moved by its cell's interpolated
-//      particle-minus-target offset, faded by its clothWeight.
-// The top row is pinned, so the cloak hangs from the waist and swings,
-// trails, and ripples below it instead of moving as one rigid sheet.
+// A deliberately small cloak simulation: a handful of vertical "strands"
+// fanned around the character's back, each a short rope of points pinned
+// at the top of the cloak. Every frame each strand
+//   - follows its pinned root (which rides the skeleton),
+//   - falls under gravity and is dragged by the air - so running streams it
+//     back and up behind the character, and stopping lets it swing down,
+//   - keeps each link at its rest length (follow-the-leader: one pass from
+//     the root down, no iterative solver), and
+//   - is pushed out of a few capsules around the torso and legs, so at
+//     rest it lies along the character's back and legs.
+// The cloak mesh is then bent along the strands like bones: each cloth
+// vertex is rotated and moved with the piece of strand beside it, blended
+// between its two nearest strands, so panels swing up as fabric rather than
+// sliding. ~40 points in total - cheap enough to run every frame on a phone.
 class ClothSim {
 public:
     void init(const SkeletalModel &skel);
     void reset() { simulating_ = false; }
     bool ready() const { return !bindings_.empty(); }
 
-    // positions: this frame's raw skinned positions (modified in place for
-    // cloth vertices). jointOrigins: raw-space joint origins from the same
-    // skinning pass, for leg/hip collision.
-    void step(float deltaTime, std::vector<Vector3> &positions,
+    // positions/normals: this frame's raw skinned mesh (modified in place
+    // for cloth vertices). jointOrigins: raw-space joint origins from the
+    // same skinning pass, for the body collision capsules.
+    void step(float deltaTime, std::vector<Vector3> &positions, std::vector<Vector3> &normals,
               const std::vector<Vector3> &jointOrigins, const ClothFrame &frame);
 
 private:
-    static constexpr int kCols = 12;
-    static constexpr int kRows = 6;
+    static constexpr int kStrands = 7;
+    static constexpr int kPoints = 6; // per strand, [0] = pinned root
 
-    struct Particle {
-        Vector3 pos{0, 0, 0};
-        Vector3 prev{0, 0, 0};
-        Vector3 target{0, 0, 0};
+    struct Strand {
         bool active = false;
-        float restDown = 0.0f; // world distance to the particle above
-        float restSide = 0.0f; // world distance to the next column
+        Vector3 target[kPoints];    // this frame's rigid (skinned) points, raw space
+        Vector3 pos[kPoints];       // simulated points, world space
+        Vector3 vel[kPoints];
+        float restLength[kPoints];  // raw length of link (k-1 -> k)
+        Vector3 prevRootWorld{0, 0, 0};
     };
     struct Binding {
         uint32_t vertex = 0;
-        int cell[4] = {0, 0, 0, 0};
-        float weight[4] = {0, 0, 0, 0};
-        float influence = 0.0f;
+        float influence = 0.0f;     // clothWeight
+        uint8_t strand[2] = {0, 0};
+        float strandWeight[2] = {1, 0};
+        uint8_t segment[2] = {0, 0};
+        float along[2] = {0, 0};    // 0..1 within the segment
     };
     struct Source {
         uint32_t vertex;
@@ -69,20 +70,18 @@ private:
     };
     struct Capsule {
         int jointA, jointB;
-        float radius; // raw (skinned-space) units
+        float radius; // raw units
     };
 
-    static int index(int col, int row) { return row * kCols + col; }
-
-    std::vector<Particle> particles_;
+    Strand strands_[kStrands];
+    std::vector<Source> sources_[kStrands][kPoints];
     std::vector<Binding> bindings_;
-    std::vector<std::vector<Source>> sources_; // per particle
     std::vector<Capsule> colliders_;
-    // Per-frame scratch, kept to avoid reallocating every step.
-    std::vector<std::pair<Vector3, Vector3>> capsuleScratch_;
-    std::vector<Vector3> offsetScratch_;
     bool simulating_ = false;
     Vector3 lastOrigin_{0, 0, 0};
+    float time_ = 0.0f;
+    // Per-frame scratch (no per-frame allocations).
+    std::vector<std::pair<Vector3, Vector3>> capsuleScratch_;
 };
 
 #endif //RIFTS_CLOTHSIM_H

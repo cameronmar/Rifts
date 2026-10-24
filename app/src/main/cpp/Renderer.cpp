@@ -717,7 +717,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
     Model skinned = [&]() {
         if (!cloth || !frame || !cloth->ready()) return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
         skel.skinRaw(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skinPositions_, skinNormals_, &skinJoints_);
-        cloth->step(frameDeltaTime_, skinPositions_, skinJoints_, *frame);
+        cloth->step(frameDeltaTime_, skinPositions_, skinNormals_, skinJoints_, *frame);
         return skel.assembleModel(skinPositions_, skinNormals_);
     }();
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
