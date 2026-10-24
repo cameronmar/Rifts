@@ -55,6 +55,7 @@ Shader *Shader::loadShader(
                     program,
                     projectionMatrixUniformName.c_str());
             GLint tintColorUniform = glGetUniformLocation(program, "uTintColor");
+            GLint emissiveUniform = glGetUniformLocation(program, "uEmissive"); // optional
 
             // Only create a new shader if all the attributes are found.
             if (positionAttribute != -1
@@ -69,7 +70,8 @@ Shader *Shader::loadShader(
                         uvAttribute,
                         normalAttribute,
                         projectionMatrixUniform,
-                        tintColorUniform);
+                        tintColorUniform,
+                        emissiveUniform);
             } else {
                 glDeleteProgram(program);
             }
@@ -174,4 +176,8 @@ void Shader::setProjectionMatrix(float *projectionMatrix) const {
 
 void Shader::setTintColor(float r, float g, float b, float a) const {
     glUniform4f(tintColor_, r, g, b, a);
+}
+
+void Shader::setEmissive(float emissive) const {
+    if (emissive_ != -1) glUniform1f(emissive_, emissive);
 }

@@ -34,6 +34,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] One-handed sword moveset (table-driven, kOneHandedMoves): tap ATK chains Right-hand Sword Slash -> Attack -> Thrust Slash (taps buffer; 0.5s grace after a hit), hold for Jump Attack (2.5x, lunges ~1m); each move's damage lands at its measured impact frame
 - [x] Off-hand cast: Meshy's casts are all right-handed, so Mage Spell Cast is mirrored to the left hand in Blender (tools/warden/merge_clips.py); spells fire from the left hand at the release frame, and a tap during a cast chains another
 - [ ] Spell combos: distinct cast 2 / cast 3 (finisher) clips, mirrored to the left hand
+- [x] Level-up effect: bright flash at the chest, a column of warm light, and a two-ring blast wave across the ground (procedural meshes, unlit shader mode) - replaces the scaled-cube pillar
 - [ ] Movesets for two-handed / unarmed / ranged once those weapons exist
 
 ## Phase 2: Battle

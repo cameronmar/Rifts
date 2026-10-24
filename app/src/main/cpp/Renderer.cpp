@@ -75,6 +75,9 @@ namespace {
     constexpr float kRollSpeed = 8.0f;
     constexpr float kRollStaminaCost = 40.0f;
 
+    // Level-up burst (see drawLevelUpEffect()).
+    constexpr float kLevelUpDuration = 1.6f;
+
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
     // Fraction of the dodge clip after which stick input can cut it short.
@@ -214,6 +217,8 @@ uniform sampler2D uTexture;
 // resets to) is a no-op. Used for race recoloring on shared placeholder
 // meshes and for hit-flash/status tinting - see Renderer::renderModel().
 uniform vec4 uTintColor;
+// 1 = unlit glow for effects (light column, blast wave), 0 = lit.
+uniform float uEmissive;
 
 out vec4 outColor;
 
@@ -223,8 +228,8 @@ void main() {
     vec3 n = normalize(fragNormal);
     vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
     float ndotl = max(dot(n, lightDir), 0.0);
-    float lighting = 0.6 + 0.5 * ndotl;
-    outColor = vec4(c.rgb * min(lighting, 1.2) * uTintColor.rgb, c.a * uTintColor.a);
+    float lighting = mix(min(0.6 + 0.5 * ndotl, 1.2), 1.0, uEmissive);
+    outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
 
@@ -300,7 +305,7 @@ void Renderer::render() {
 
     if (player_->getLevel() > lastKnownPlayerLevel_) {
         lastKnownPlayerLevel_ = player_->getLevel();
-        playerLevelUpTimer_ = 2.0f;
+        playerLevelUpTimer_ = kLevelUpDuration;
     }
 
     if (shaderNeedsNewProjectionMatrix_) {
@@ -727,10 +732,9 @@ void Renderer::render() {
             renderModel(models_[lp.isGold ? MODEL_LOOT_GOLD : MODEL_LOOT_STONE], viewProjection, lp.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
         }
 
-        // 7. Level Up Burst (Diablo-style pillar of light)
+        // 7. Level-up light burst and blast wave
         if (playerLevelUpTimer_ > 0) {
-            float beamScale = playerLevelUpTimer_ * 5.0f;
-            renderModel(models_[MODEL_BEAM], viewProjection, playerPos_, {0,0,0}, {1.0f * beamScale, 10.0f, 1.0f * beamScale}); // Light beam
+            drawLevelUpEffect(viewProjection, playerGroundedPos, kLevelUpDuration - playerLevelUpTimer_);
         }
     }
 
@@ -802,6 +806,114 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
     return skinned;
 }
 
+namespace {
+    // Flat ring in the XZ plane, inner..outer radius (unit outer = scale).
+    Model buildRingModel(float inner, int segments, const std::shared_ptr<TextureAsset>& tex) {
+        std::vector<Vertex> v;
+        std::vector<Index> idx;
+        for (int i = 0; i <= segments; i++) {
+            float a = 6.2831853f * i / segments, c = cosf(a), s = sinf(a);
+            v.emplace_back(Vector3{c * inner, 0, s * inner}, Vector2{0.5f, 0.5f}, Vector3{0, 1, 0});
+            v.emplace_back(Vector3{c, 0, s}, Vector2{0.5f, 0.5f}, Vector3{0, 1, 0});
+        }
+        for (int i = 0; i < segments; i++) {
+            Index a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+            idx.insert(idx.end(), {a, c, b, b, c, d});
+        }
+        return Model(std::move(v), std::move(idx), tex);
+    }
+    // Open cylinder, radius 1, from y=0 to y=1 (both windings so it's
+    // visible from inside and out).
+    Model buildColumnModel(int segments, const std::shared_ptr<TextureAsset>& tex) {
+        std::vector<Vertex> v;
+        std::vector<Index> idx;
+        for (int i = 0; i <= segments; i++) {
+            float a = 6.2831853f * i / segments, c = cosf(a), s = sinf(a);
+            v.emplace_back(Vector3{c, 0, s}, Vector2{0.5f, 0.5f}, Vector3{c, 0, s});
+            v.emplace_back(Vector3{c, 1, s}, Vector2{0.5f, 0.5f}, Vector3{c, 0, s});
+        }
+        for (int i = 0; i < segments; i++) {
+            Index a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+            idx.insert(idx.end(), {a, b, c, b, d, c, a, c, b, b, c, d});
+        }
+        return Model(std::move(v), std::move(idx), tex);
+    }
+    // Low-poly UV sphere, radius 1.
+    Model buildSphereModel(int rings, int segments, const std::shared_ptr<TextureAsset>& tex) {
+        std::vector<Vertex> v;
+        std::vector<Index> idx;
+        for (int r = 0; r <= rings; r++) {
+            float phi = 3.14159265f * r / rings;
+            for (int i = 0; i <= segments; i++) {
+                float a = 6.2831853f * i / segments;
+                Vector3 p{sinf(phi) * cosf(a), cosf(phi), sinf(phi) * sinf(a)};
+                v.emplace_back(p, Vector2{0.5f, 0.5f}, p);
+            }
+        }
+        for (int r = 0; r < rings; r++) {
+            for (int i = 0; i < segments; i++) {
+                Index a = r * (segments + 1) + i, b = a + segments + 1;
+                idx.insert(idx.end(), {a, b, (Index) (a + 1), (Index) (a + 1), b, (Index) (b + 1)});
+            }
+        }
+        return Model(std::move(v), std::move(idx), tex);
+    }
+    float easeOut(float t) { t = std::max(0.0f, std::min(1.0f, t)); return 1.0f - (1.0f - t) * (1.0f - t); }
+}
+
+// Level-up: a bright flash at the chest, a column of light, and two blast
+// rings racing out across the ground. Additive and unlit, so it reads as
+// light rather than geometry; t is seconds since the level up.
+void Renderer::drawLevelUpEffect(const float* viewProj, const Vector3& at, float t) {
+    if (!effectRing_) {
+        auto white = TextureAsset::createSolidColor(255, 255, 255);
+        effectRing_ = std::make_unique<Model>(buildRingModel(0.82f, 48, white));
+        effectColumn_ = std::make_unique<Model>(buildColumnModel(24, white));
+        effectSphere_ = std::make_unique<Model>(buildSphereModel(8, 16, white));
+    }
+    // Normal alpha blending with near-white light: additive blending turned
+    // the gold lime-green over the green ground. Depth writes off so the
+    // layers don't hide each other.
+    glDepthMask(GL_FALSE);
+    auto draw = [&](const Model& m, Vector3 pos, Vector3 scale, Vector4 color) {
+        float model[16], mvp[16];
+        Utility::buildModelMatrix(model, pos, {0, 0, 0}, scale);
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->activate();
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(color.r, color.g, color.b, color.a);
+        shader_->setEmissive(1.0f);
+        shader_->drawModel(m);
+    };
+    const Vector4 gold = {1.0f, 0.93f, 0.7f, 1.0f};   // warm white-gold
+
+    // Flash: a bright core at the chest that swells and fades in 0.35s.
+    if (t < 0.35f) {
+        float k = t / 0.35f;
+        float r = 0.4f + 1.2f * easeOut(k);
+        draw(*effectSphere_, {at.x, at.y + 1.0f, at.z}, {r, r, r}, {gold.r, gold.g, gold.b, 0.9f * (1.0f - k)});
+    }
+    // Column: shoots up, then thins and fades.
+    {
+        float k = t / kLevelUpDuration;
+        float height = 9.0f * easeOut(std::min(1.0f, t / 0.25f));
+        float radius = 0.5f * (1.0f - 0.7f * k);
+        float alpha = 0.55f * (1.0f - k);
+        draw(*effectColumn_, at, {radius, height, radius}, {gold.r, gold.g, gold.b, alpha});
+        draw(*effectColumn_, at, {radius * 0.45f, height, radius * 0.45f}, {1.0f, 1.0f, 0.9f, alpha});
+    }
+    // Blast wave: two rings racing outward, the second a beat later.
+    for (int ring = 0; ring < 2; ring++) {
+        float start = ring * 0.12f, life = 0.7f;
+        float k = (t - start) / life;
+        if (k < 0.0f || k > 1.0f) continue;
+        float radius = 0.4f + 4.2f * easeOut(k);
+        float alpha = (ring == 0 ? 0.85f : 0.55f) * (1.0f - k);
+        draw(*effectRing_, {at.x, at.y + 0.04f, at.z}, {radius, 1.0f, radius}, {gold.r, gold.g, gold.b, alpha});
+    }
+    glDepthMask(GL_TRUE);
+}
+
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
     float modelMatrix[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
@@ -812,6 +924,7 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
     shader_->activate();
     shader_->setProjectionMatrix(mvp);
     shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
+    shader_->setEmissive(0.0f);
     shader_->drawModel(model);
 }
 

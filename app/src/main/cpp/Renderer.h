@@ -198,6 +198,9 @@ private:
     // tint multiplies onto the model's sampled texture color (see uTintColor
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+    // Level-up light burst + blast wave around `at`, t seconds in.
+    void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
+    std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_;
 
     // --- Skeletal animation: idle/walk/run locomotion plus attack/hit-react
     // one-shots, driven off real gameplay state (frame-to-frame player

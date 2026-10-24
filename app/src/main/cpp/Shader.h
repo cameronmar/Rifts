@@ -33,6 +33,8 @@ public:
     // clamped at the framebuffer, which is what gives a hit-flash its
     // "flash to white" look without a separate blend pass.
     void setTintColor(float r, float g, float b, float a) const;
+    // 1 = unlit glow (ignores the light direction, for effects), 0 = normal.
+    void setEmissive(float emissive) const;
 
 private:
     static GLuint loadShader(GLenum shaderType, const std::string &shaderSource);
@@ -43,13 +45,15 @@ private:
             GLint uv,
             GLint normal,
             GLint projectionMatrix,
-            GLint tintColor)
+            GLint tintColor,
+            GLint emissive)
             : program_(program),
               position_(position),
               uv_(uv),
               normal_(normal),
               projectionMatrix_(projectionMatrix),
-              tintColor_(tintColor) {}
+              tintColor_(tintColor),
+              emissive_(emissive) {}
 
     GLuint program_;
     GLint position_;
@@ -57,6 +61,7 @@ private:
     GLint normal_;
     GLint projectionMatrix_;
     GLint tintColor_;
+    GLint emissive_;
 };
 
 #endif //ANDROIDGLINVESTIGATIONS_SHADER_H
