@@ -12,18 +12,18 @@ namespace {
     // Simulation substep (fixed upper bound, so behaviour doesn't depend on
     // frame rate).
     constexpr float kMaxSubstep = 1.0f / 120.0f;
-    // Metres/s^2 and 1/s, scaled to world units at runtime. Air drag is what
-    // makes the cloak fly: at a run (~4.6 m/s) drag against gravity holds
-    // it up at roughly 45 degrees behind the character; at a walk it only
-    // lifts a little.
+    // Metres/s^2 and 1/s, scaled to world units at runtime. Air drag makes
+    // the cloak trail behind movement; kept low so it only lifts a little.
     constexpr float kGravity = 9.8f;
-    constexpr float kAirDrag = 2.3f;
-    // A slight pull back toward the modelled drape, so at rest the cloak
-    // keeps its designed folds instead of hanging dead straight.
-    constexpr float kDrapePull = 1.5f;
-    // Running ripple: small sideways flutter, scaled by speed.
-    constexpr float kFlutterHz = 2.2f;
-    constexpr float kFlutterAccel = 6.0f;
+    constexpr float kAirDrag = 0.9f;
+    // Pull back toward the modelled drape, so it keeps its shape.
+    constexpr float kDrapePull = 6.0f;
+    // Damping relative to the character's own motion - this is what stops
+    // the cloak swinging back and forth like a pendulum: it settles instead.
+    constexpr float kFollowDamping = 9.0f;
+    // Hard limit on how far any piece of the cloak can lean away from its
+    // draped shape, so it can never fly up or fold wildly.
+    constexpr float kMaxLeanDeg = 30.0f;
     // A frame-to-frame jump this far (teleport/respawn) restarts the cloth.
     constexpr float kTeleportDistance = 3.0f;
 
@@ -74,17 +74,10 @@ namespace {
         return add(add(v, mul(t, q.w)), cross(u, t));
     }
 
-    Vector3 closestOnSegment(const Vector3 &p, const Vector3 &a, const Vector3 &b) {
-        Vector3 ab = sub(b, a);
-        float len2 = dot(ab, ab);
-        float t = len2 > 1e-8f ? dot(sub(p, a), ab) / len2 : 0.0f;
-        return add(a, mul(ab, std::max(0.0f, std::min(1.0f, t))));
-    }
 }
 
 void ClothSim::init(const SkeletalModel &skel) {
     bindings_.clear();
-    colliders_.clear();
     simulating_ = false;
     for (int s = 0; s < kStrands; s++) {
         strands_[s] = Strand{};
@@ -170,18 +163,6 @@ void ClothSim::init(const SkeletalModel &skel) {
         if (total > 1e-4f) { b.strandWeight[0] /= total; b.strandWeight[1] /= total; }
         else b.influence = 0.0f;
     }
-
-    // The body the cloak drapes over: torso, a hip band, thighs and shins.
-    auto addCapsule = [&](const char *a, const char *b, float radius) {
-        int ja = skel.jointIndex(a), jb = skel.jointIndex(b);
-        if (ja >= 0 && jb >= 0) colliders_.push_back({ja, jb, radius});
-    };
-    addCapsule("neck", "Hips", 0.15f);
-    addCapsule("LeftUpLeg", "RightUpLeg", 0.13f);
-    addCapsule("LeftUpLeg", "LeftLeg", 0.10f);
-    addCapsule("RightUpLeg", "RightLeg", 0.10f);
-    addCapsule("LeftLeg", "LeftFoot", 0.075f);
-    addCapsule("RightLeg", "RightFoot", 0.075f);
 }
 
 void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vector<Vector3> &normals,
@@ -212,15 +193,8 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         return;
     }
 
-    auto &capsules = capsuleScratch_;
-    capsules.clear();
-    for (const auto &c : colliders_) {
-        capsules.push_back({toWorld(jointOrigins[c.jointA], frame), toWorld(jointOrigins[c.jointB], frame)});
-    }
-
     // 2. Simulate in world space, in fixed-size substeps.
     deltaTime = std::min(deltaTime, 0.1f);
-    time_ += deltaTime;
     int substeps = std::max(1, (int) std::ceil(deltaTime / kMaxSubstep));
     float h = deltaTime / substeps;
     float g = kGravity * frame.scale;
@@ -229,12 +203,10 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         if (!st.active) continue;
         Vector3 rootWorld = toWorld(st.target[0], frame);
         Vector3 targetWorld[kPoints];
-        for (int k = 1; k < kPoints; k++) targetWorld[k] = toWorld(st.target[k], frame);
+        for (int k = 0; k < kPoints; k++) targetWorld[k] = toWorld(st.target[k], frame);
         Vector3 rootVel = mul(sub(rootWorld, st.prevRootWorld), 1.0f / std::max(deltaTime, 1e-4f));
-        float flutter = std::sin(time_ * kFlutterHz * 6.2831853f + s * 1.3f) * kFlutterAccel *
-                        std::min(1.0f, length(rootVel) / (4.6f * frame.scale));
-        // Sideways relative to the character, for the flutter.
-        Vector3 side{std::cos(frame.yawRad), 0.0f, -std::sin(frame.yawRad)};
+        const float cosMax = std::cos(kMaxLeanDeg * 3.14159265f / 180.0f);
+        const float sinMax = std::sin(kMaxLeanDeg * 3.14159265f / 180.0f);
 
         for (int step = 0; step < substeps; step++) {
             float t = (float) (step + 1) / (float) substeps;
@@ -245,24 +217,28 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
                 Vector3 accel{0, -g, 0};
                 accel = add(accel, mul(st.vel[k], -kAirDrag));
                 accel = add(accel, mul(sub(targetWorld[k], st.pos[k]), kDrapePull));
-                accel = add(accel, mul(side, flutter * ((float) k / (kPoints - 1))));
+                accel = add(accel, mul(sub(rootVel, st.vel[k]), kFollowDamping));
                 st.vel[k] = add(st.vel[k], mul(accel, h));
                 st.pos[k] = add(st.pos[k], mul(st.vel[k], h));
             }
-            // Follow-the-leader: each link back to its rest length from
-            // the point above, then out of the body.
+            // Follow-the-leader: each link back to its rest length from the
+            // point above, leaning at most kMaxLeanDeg from the draped shape.
             st.pos[0] = root;
             for (int k = 1; k < kPoints; k++) {
                 Vector3 d = sub(st.pos[k], st.pos[k - 1]);
-                float len = length(d);
+                Vector3 r = sub(targetWorld[k], targetWorld[k - 1]);
+                float len = length(d), rl = length(r);
                 float rest = st.restLength[k] * frame.scale;
-                if (len > 1e-6f) st.pos[k] = add(st.pos[k - 1], mul(d, rest / len));
-                for (size_t c = 0; c < capsules.size(); c++) {
-                    float radius = colliders_[c].radius * frame.scale;
-                    Vector3 q = closestOnSegment(st.pos[k], capsules[c].first, capsules[c].second);
-                    Vector3 out = sub(st.pos[k], q);
-                    float dist = length(out);
-                    if (dist < radius && dist > 1e-6f) st.pos[k] = add(q, mul(out, radius / dist));
+                if (len > 1e-6f && rl > 1e-6f) {
+                    d = mul(d, 1.0f / len);
+                    r = mul(r, 1.0f / rl);
+                    float c = dot(d, r);
+                    if (c < cosMax) {
+                        Vector3 perp = sub(d, mul(r, c));
+                        float pl = length(perp);
+                        d = pl > 1e-6f ? add(mul(r, cosMax), mul(perp, sinMax / pl)) : r;
+                    }
+                    st.pos[k] = add(st.pos[k - 1], mul(d, rest));
                 }
                 st.vel[k] = mul(sub(st.pos[k], prev[k]), 1.0f / h);
             }

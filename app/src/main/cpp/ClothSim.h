@@ -22,12 +22,12 @@ struct ClothFrame {
 // fanned around the character's back, each a short rope of points pinned
 // at the top of the cloak. Every frame each strand
 //   - follows its pinned root (which rides the skeleton),
-//   - falls under gravity and is dragged by the air - so running streams it
-//     back and up behind the character, and stopping lets it swing down,
+//   - falls under gravity and trails slightly behind movement,
+//   - is damped toward the character's own motion so it settles instead
+//     of swinging, and
 //   - keeps each link at its rest length (follow-the-leader: one pass from
-//     the root down, no iterative solver), and
-//   - is pushed out of a few capsules around the torso and legs, so at
-//     rest it lies along the character's back and legs.
+//     the root down, no iterative solver), leaning at most a fixed angle
+//     away from the modelled drape.
 // The cloak mesh is then bent along the strands like bones: each cloth
 // vertex is rotated and moved with the piece of strand beside it, blended
 // between its two nearest strands, so panels swing up as fabric rather than
@@ -39,8 +39,7 @@ public:
     bool ready() const { return !bindings_.empty(); }
 
     // positions/normals: this frame's raw skinned mesh (modified in place
-    // for cloth vertices). jointOrigins: raw-space joint origins from the
-    // same skinning pass, for the body collision capsules.
+    // for cloth vertices). jointOrigins is currently unused.
     void step(float deltaTime, std::vector<Vector3> &positions, std::vector<Vector3> &normals,
               const std::vector<Vector3> &jointOrigins, const ClothFrame &frame);
 
@@ -68,20 +67,12 @@ private:
         uint32_t vertex;
         float weight;
     };
-    struct Capsule {
-        int jointA, jointB;
-        float radius; // raw units
-    };
 
     Strand strands_[kStrands];
     std::vector<Source> sources_[kStrands][kPoints];
     std::vector<Binding> bindings_;
-    std::vector<Capsule> colliders_;
     bool simulating_ = false;
     Vector3 lastOrigin_{0, 0, 0};
-    float time_ = 0.0f;
-    // Per-frame scratch (no per-frame allocations).
-    std::vector<std::pair<Vector3, Vector3>> capsuleScratch_;
 };
 
 #endif //RIFTS_CLOTHSIM_H
