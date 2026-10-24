@@ -17,13 +17,18 @@ namespace {
     constexpr float kGravity = 9.8f;
     constexpr float kAirDrag = 0.9f;
     // Pull back toward the modelled drape, so it keeps its shape.
-    constexpr float kDrapePull = 6.0f;
+    // Stiffer near the shoulders (where a real cloak is held to the body),
+    // looser toward the hem.
+    constexpr float kDrapePullTop = 11.0f;
+    constexpr float kDrapePullHem = 6.5f;
     // Damping relative to the character's own motion - this is what stops
     // the cloak swinging back and forth like a pendulum: it settles instead.
     constexpr float kFollowDamping = 9.0f;
     // Hard limit on how far any piece of the cloak can lean away from its
     // draped shape, so it can never fly up or fold wildly.
-    constexpr float kMaxLeanDeg = 30.0f;
+    // Graded the same way: the upper cloak barely leans, the hem a bit more.
+    constexpr float kMaxLeanDegTop = 12.0f;
+    constexpr float kMaxLeanDegHem = 26.0f;
     // A frame-to-frame jump this far (teleport/respawn) restarts the cloth.
     constexpr float kTeleportDistance = 3.0f;
 
@@ -205,8 +210,14 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         Vector3 targetWorld[kPoints];
         for (int k = 0; k < kPoints; k++) targetWorld[k] = toWorld(st.target[k], frame);
         Vector3 rootVel = mul(sub(rootWorld, st.prevRootWorld), 1.0f / std::max(deltaTime, 1e-4f));
-        const float cosMax = std::cos(kMaxLeanDeg * 3.14159265f / 180.0f);
-        const float sinMax = std::sin(kMaxLeanDeg * 3.14159265f / 180.0f);
+        float cosMax[kPoints], sinMax[kPoints], drapePull[kPoints];
+        for (int k = 1; k < kPoints; k++) {
+            float t = (float) (k - 1) / (float) (kPoints - 2); // 0 under the shoulders, 1 at the hem
+            float lean = (kMaxLeanDegTop + (kMaxLeanDegHem - kMaxLeanDegTop) * t) * 3.14159265f / 180.0f;
+            cosMax[k] = std::cos(lean);
+            sinMax[k] = std::sin(lean);
+            drapePull[k] = kDrapePullTop + (kDrapePullHem - kDrapePullTop) * t;
+        }
 
         for (int step = 0; step < substeps; step++) {
             float t = (float) (step + 1) / (float) substeps;
@@ -216,13 +227,13 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
                 prev[k] = st.pos[k];
                 Vector3 accel{0, -g, 0};
                 accel = add(accel, mul(st.vel[k], -kAirDrag));
-                accel = add(accel, mul(sub(targetWorld[k], st.pos[k]), kDrapePull));
+                accel = add(accel, mul(sub(targetWorld[k], st.pos[k]), drapePull[k]));
                 accel = add(accel, mul(sub(rootVel, st.vel[k]), kFollowDamping));
                 st.vel[k] = add(st.vel[k], mul(accel, h));
                 st.pos[k] = add(st.pos[k], mul(st.vel[k], h));
             }
             // Follow-the-leader: each link back to its rest length from the
-            // point above, leaning at most kMaxLeanDeg from the draped shape.
+            // point above, leaning at most cosMax/sinMax[k] from the draped shape.
             st.pos[0] = root;
             for (int k = 1; k < kPoints; k++) {
                 Vector3 d = sub(st.pos[k], st.pos[k - 1]);
@@ -233,10 +244,10 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
                     d = mul(d, 1.0f / len);
                     r = mul(r, 1.0f / rl);
                     float c = dot(d, r);
-                    if (c < cosMax) {
+                    if (c < cosMax[k]) {
                         Vector3 perp = sub(d, mul(r, c));
                         float pl = length(perp);
-                        d = pl > 1e-6f ? add(mul(r, cosMax), mul(perp, sinMax / pl)) : r;
+                        d = pl > 1e-6f ? add(mul(r, cosMax[k]), mul(perp, sinMax[k] / pl)) : r;
                     }
                     st.pos[k] = add(st.pos[k - 1], mul(d, rest));
                 }
