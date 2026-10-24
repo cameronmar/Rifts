@@ -52,7 +52,17 @@ public:
             std::vector<Index> indices,
             std::shared_ptr<TextureAsset> spTexture)
             : vertices_(std::move(vertices)),
-              indices_(std::move(indices)),
+              indices_(std::make_shared<const std::vector<Index>>(std::move(indices))),
+              spTexture_(std::move(spTexture)) {}
+
+    // Shares an existing index list instead of copying it - CPU-skinned
+    // characters rebuild their Model every frame with the same triangles.
+    inline Model(
+            std::vector<Vertex> vertices,
+            std::shared_ptr<const std::vector<Index>> sharedIndices,
+            std::shared_ptr<TextureAsset> spTexture)
+            : vertices_(std::move(vertices)),
+              indices_(std::move(sharedIndices)),
               spTexture_(std::move(spTexture)) {}
 
     inline const Vertex *getVertexData() const {
@@ -64,11 +74,11 @@ public:
     }
 
     inline const size_t getIndexCount() const {
-        return indices_.size();
+        return indices_->size();
     }
 
     inline const Index *getIndexData() const {
-        return indices_.data();
+        return indices_->data();
     }
 
     inline const TextureAsset &getTexture() const {
@@ -77,7 +87,7 @@ public:
 
 private:
     std::vector<Vertex> vertices_;
-    std::vector<Index> indices_;
+    std::shared_ptr<const std::vector<Index>> indices_;
     std::shared_ptr<TextureAsset> spTexture_;
 };
 

@@ -101,7 +101,10 @@ void ClothSim::init(const SkeletalModel &skel) {
     for (int p = 0; p < kCols * kRows; p++) {
         float total = 0.0f;
         for (const auto &s : sources_[p]) total += s.weight;
-        particles_[p].active = total > 0.5f;
+        // Any cloth at all makes a particle live: dropping sparse cells
+        // made neighbouring vertices interpolate from different corner
+        // sets, which tore the cloak's edges apart as it moved.
+        particles_[p].active = total > 1e-4f;
     }
 
     // Legs and hips push the cloth out, so the cloak drapes around the

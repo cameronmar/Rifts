@@ -26,6 +26,9 @@ add_library(rifts SHARED
 # default debug config is -O0, and per-vertex work like CPU skinning ran
 # ~38ms/frame unoptimized - the game was unplayable at ~20fps on device.
 target_compile_options(rifts PRIVATE -O2)
+# The per-vertex hot loops (CPU skinning, cloth) vectorize much better
+# with -O3 and relaxed float math; nothing there depends on strict IEEE.
+set_source_files_properties(SkeletalModel.cpp ClothSim.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
 
 # Searches for a package provided by the game activity dependency
 find_package(game-activity REQUIRED CONFIG)

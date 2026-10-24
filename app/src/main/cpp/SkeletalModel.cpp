@@ -400,8 +400,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
         result->baseVertices_.push_back(v);
     }
 
-    result->indices_.reserve(indices.size());
-    for (uint32_t idx : indices) result->indices_.push_back((Index) idx);
+    result->indices_ = std::make_shared<const std::vector<Index>>(indices.begin(), indices.end());
 
     result->texture_ = loadBaseColorTexture(model, prim.material);
     if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);

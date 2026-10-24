@@ -141,7 +141,7 @@ public:
 
 private:
     std::vector<SkinnedVertexSource> baseVertices_;
-    std::vector<Index> indices_;
+    std::shared_ptr<const std::vector<Index>> indices_; // shared by every per-frame Model
     std::shared_ptr<TextureAsset> texture_;
 
     std::vector<Joint> joints_;                 // joints_[0] is the skeleton root (Hips)
