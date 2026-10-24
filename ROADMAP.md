@@ -31,7 +31,10 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
 - [x] Sword is a separate resource (`sword.glb`, RightHand joint-local) attached to the hand each frame; starting loadout = one-handed "Warden's Blade" + magic cast from the off (left) hand
-- [ ] Per-weapon movesets (starting with one-handed sword): 3-hit tap combo, hold for heavy, combat stance, off-hand spell-cast animation
+- [x] One-handed sword moveset (table-driven, kOneHandedMoves): tap ATK chains Right-hand Sword Slash -> Attack -> Thrust Slash (taps buffer; 0.5s grace after a hit), hold for Jump Attack (2.5x, lunges ~1m); each move's damage lands at its measured impact frame
+- [x] Off-hand cast: Meshy's casts are all right-handed, so Mage Spell Cast is mirrored to the left hand in Blender (tools/warden/merge_clips.py); spells fire from the left hand at the release frame, and a tap during a cast chains another
+- [ ] Spell combos: distinct cast 2 / cast 3 (finisher) clips, mirrored to the left hand
+- [ ] Movesets for two-handed / unarmed / ranged once those weapons exist
 
 ## Phase 2: Battle
 - [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)

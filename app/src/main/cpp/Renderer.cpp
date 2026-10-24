@@ -80,12 +80,39 @@ namespace {
     // Fraction of the dodge clip after which stick input can cut it short.
     constexpr float kDodgeCancelableAt = 0.6f;
 
-    // Melee: Double_Combo_Attack's two sword impacts (seconds into the clip,
-    // measured offline as the sword hand's speed peaks), and the point after
-    // the second swing where stick input may cut the ~1.4s recovery short.
-    constexpr float kAttackImpactTimes[] = {0.67f, 1.17f};
-    constexpr int kAttackImpactCount = 2;
-    constexpr float kAttackCancelableAfter = 1.45f;
+    // One-handed sword moveset. Tapping ATK chains combo1 -> combo2 ->
+    // combo3; holding it does heavy. Times are seconds into each clip,
+    // measured offline from the sword hand's speed peak (impact) - a tap
+    // during a hit is buffered and the next hit starts at chainAt; moving
+    // the stick cuts the recovery short after cancelAt.
+    struct AttackMove {
+        const char* clip;
+        float impact;
+        float chainAt;   // < 0: last hit, no chain
+        float cancelAt;
+        float damageMul;
+    };
+    constexpr AttackMove kOneHandedMoves[] = {
+        {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
+        {"combo2", 1.08f, 1.30f, 1.40f, 1.1f},   // Attack
+        {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
+        {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
+    };
+    constexpr int kComboLength = 3;
+    constexpr float kComboGrace = 0.5f;
+    constexpr int kHeavyMove = 3;
+
+    // Off-hand spell cast (Mage_Cast_Left, mirrored): the spell leaves the
+    // left hand at kCastRelease; a queued cast chains at kCastChainAt, and
+    // movement cancels the rest after kCastCancelAt.
+    constexpr float kCastRelease = 0.62f;
+    constexpr float kCastChainAt = 0.80f;
+    constexpr float kCastCancelAt = 0.85f;
+
+    bool isAttackClip(const std::string& clip) {
+        for (const auto& m : kOneHandedMoves) if (clip == m.clip) return true;
+        return false;
+    }
     // A strike lands on an enemy inside the strike zone: a circle of
     // kStrikeRadius centred kStrikeOffset in front of the player - so it
     // reaches ~2.3 units ahead, covers the flanks at close range, and never
@@ -1008,7 +1035,9 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     float actionDuration = (skel && !action.empty()) ? std::max(0.001f, skel->clipDuration(action)) : 1.0f;
     bool dodgeLocked = action == "dodge" && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
     bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f; // fallback bursts when a rig lacks the clip
-    bool busy = action == "roll" || action == "attack" || dodgeLocked || dashing;
+    bool attacking = isAttackClip(action);
+    bool casting = action == "cast";
+    bool busy = action == "roll" || attacking || casting || dodgeLocked || dashing;
 
     float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
     Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
@@ -1051,45 +1080,70 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         } else {
             aout << "INPUT: Not enough stamina to " << (wantRoll ? "roll" : "dodge") << "!" << std::endl;
         }
-    } else if (canMove && !busy && wantAttack && skel && skel->hasClip("attack")) {
-        if (skel->hasRootMotion("attack")) startRootMotionAction("attack");
-        else triggerOneShot(playerAnim_, skel, "attack");
-        rootMotionYawDeg_ = playerYawDeg_; // strikes land along this facing either way
-
-        strikeHeavy_ = attackHeavyRequested_.load();
-        float baseDmg = player_->getTotalAttack();
-        strikeDamage_ = strikeHeavy_ ? baseDmg * 2.5f : baseDmg;
-        // Which skill this swing feeds is decided by the equipped weapon's
-        // type (see Item::getWeaponType) - unarmed or an untyped item falls
-        // back to Athleticism.
-        strikeSkill_ = "Athleticism";
-        auto weapon = player_->getEquippedItem(Slot::HAND_R);
-        if (weapon) {
-            switch (weapon->getWeaponType()) {
-                case WeaponType::ONE_HANDED: strikeSkill_ = "One-Handed"; break;
-                case WeaponType::TWO_HANDED: strikeSkill_ = "Two-Handed"; break;
-                case WeaponType::RANGED:     strikeSkill_ = "Ranged"; break;
-                default: break;
-            }
+    } else if (canMove && wantAttack && skel && (!busy || attacking)) {
+        bool heavy = attackHeavyRequested_.load();
+        if (!attacking) {
+            bool continueCombo = !heavy && comboGraceTimer_ > 0.0f && lastMove_ >= 0 && lastMove_ < kComboLength - 1;
+            startMove(heavy ? kHeavyMove : (continueCombo ? lastMove_ + 1 : 0), skel);
+        } else if (!heavy && currentMove_ >= 0 && currentMove_ < kComboLength - 1) {
+            comboQueued_ = true;   // chained when this hit reaches its chainAt
         }
-        player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
-        nextStrike_ = 0;
-        aout << "COMBAT: " << (strikeHeavy_ ? "Heavy" : "Fast") << " Attack! Damage per strike: " << strikeDamage_ << std::endl;
     } else if (canMove && !busy && wantParry) {
         triggerOneShot(playerAnim_, skel, "parry");
     }
 
-    if (playerAnim_.oneShot == "attack") {
-        float nextTime = playerAnim_.oneShotTime + deltaTime;
-        while (nextStrike_ < kAttackImpactCount && nextTime >= kAttackImpactTimes[nextStrike_]) {
-            performMeleeStrike();
-            nextStrike_++;
+    // Off-hand cast: start a queued one when free (or chain it once the
+    // current cast has released its spell).
+    {
+        bool haveCast;
+        { std::lock_guard<std::mutex> lock(castMutex_); haveCast = !castQueue_.empty(); }
+        bool chainCast = casting && castReleased_ && playerAnim_.oneShotTime >= kCastChainAt;
+        if (haveCast && canMove && skel && skel->hasClip("cast") && (!busy || chainCast)) {
+            { std::lock_guard<std::mutex> lock(castMutex_); activeCast_ = castQueue_.front(); castQueue_.erase(castQueue_.begin()); }
+            triggerOneShot(playerAnim_, skel, "cast");
+            castReleased_ = false;
+            playerVelocity_ = {0, 0, 0};
         }
-        if (stick > 0.0f && playerAnim_.oneShotTime >= kAttackCancelableAfter) {
-            beginCrossfade(playerAnim_); // swings are done - let the player move off
+    }
+    if (playerAnim_.oneShot == "cast") {
+        if (!castReleased_ && playerAnim_.oneShotTime + deltaTime >= kCastRelease) {
+            castReleased_ = true;
+            Vector3 castFrom = offhandValid_.load()
+                    ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
+            spawnProjectile(castFrom, {0, 0, -5}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill);
+        }
+        if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= kCastCancelAt) {
+            beginCrossfade(playerAnim_);
             playerAnim_.oneShot.clear();
             playerAnim_.oneShotTime = 0.0f;
         }
+    }
+
+    if (currentMove_ >= 0 && isAttackClip(playerAnim_.oneShot)) {
+        const AttackMove& move = kOneHandedMoves[currentMove_];
+        float nextTime = playerAnim_.oneShotTime + deltaTime;
+        if (!strikeDone_ && nextTime >= move.impact) {
+            performMeleeStrike();
+            strikeDone_ = true;
+        }
+        if (comboQueued_ && strikeDone_ && move.chainAt >= 0.0f && playerAnim_.oneShotTime >= move.chainAt) {
+            startMove(currentMove_ + 1, skel);
+        } else if (stick > 0.0f && playerAnim_.oneShotTime >= move.cancelAt) {
+            beginCrossfade(playerAnim_); // swing is done - let the player move off
+            playerAnim_.oneShot.clear();
+            playerAnim_.oneShotTime = 0.0f;
+            lastMove_ = currentMove_;
+            comboGraceTimer_ = kComboGrace;
+            currentMove_ = -1;
+        }
+    } else {
+        if (currentMove_ >= 0) {   // clip just finished (or was interrupted)
+            lastMove_ = currentMove_;
+            comboGraceTimer_ = kComboGrace;
+        }
+        currentMove_ = -1;
+        comboQueued_ = false;
+        comboGraceTimer_ = std::max(0.0f, comboGraceTimer_ - deltaTime);
     }
 
     const std::string& current = playerAnim_.oneShot;
@@ -1216,6 +1270,35 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     attackAnimRequested_.store(true);
 }
 
+// Starts one move from the one-handed moveset: plays its clip (moving the
+// player by its root motion) and locks in this swing's damage and skill.
+void Renderer::startMove(int move, const SkeletalModel* skel) {
+    const AttackMove& m = kOneHandedMoves[move];
+    if (!skel || !skel->hasClip(m.clip)) return;
+    triggerOneShot(playerAnim_, skel, m.clip);
+    rootMotionPrev_ = {0, 0, 0};
+    rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
+    playerVelocity_ = {0, 0, 0};
+    currentMove_ = move;
+    strikeDone_ = false;
+    comboQueued_ = false;
+    strikeHeavy_ = move == kHeavyMove;
+    strikeDamage_ = player_->getTotalAttack() * m.damageMul;
+    // Which skill the swing feeds comes from the equipped weapon's type
+    // (see Item::getWeaponType); unarmed/untyped falls back to Athleticism.
+    strikeSkill_ = "Athleticism";
+    if (auto weapon = player_->getEquippedItem(Slot::HAND_R)) {
+        switch (weapon->getWeaponType()) {
+            case WeaponType::ONE_HANDED: strikeSkill_ = "One-Handed"; break;
+            case WeaponType::TWO_HANDED: strikeSkill_ = "Two-Handed"; break;
+            case WeaponType::RANGED:     strikeSkill_ = "Ranged"; break;
+            default: break;
+        }
+    }
+    player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
+    aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << std::endl;
+}
+
 void Renderer::performMeleeStrike() {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) return;
     // Enemies hold the fixed spot the draw code uses (Phase 2 makes them move).
@@ -1244,6 +1327,12 @@ void Renderer::handleSpell(int index) {
             return;
         }
 
+        {
+            // One cast may wait while another plays - more taps than that
+            // are ignored rather than spending mana on casts that never fire.
+            std::lock_guard<std::mutex> lock(castMutex_);
+            if (!castQueue_.empty()) return;
+        }
         if (!player_->canCastSpell(*spell)) {
             aout << "COMBAT: Not enough mana to cast " << spell->name << "!" << std::endl;
             return;
@@ -1270,10 +1359,13 @@ void Renderer::handleSpell(int index) {
 
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
             auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell);
-            // Magic is cast from the off (left) hand - the sword hand is busy.
-            Vector3 castFrom = offhandValid_.load()
-                    ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
-            spawnProjectile(castFrom, {0, 0, -5}, result.damage, true, result.specialEffect, spell->element, elementSkill);
+            // Cast from the off (left) hand: the render thread plays the
+            // cast and fires this at the release moment (see the cast block
+            // in updatePlayerMovement()).
+            {
+                std::lock_guard<std::mutex> lock(castMutex_);
+                castQueue_.push_back({result.damage, result.specialEffect, spell->element, elementSkill});
+            }
             aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
         } else {
             aout << "COMBAT: Casting " << spell->name << " (no target)" << std::endl;
@@ -2210,7 +2302,11 @@ void Renderer::createModels() {
              {"run", "Run_03"},
              {"roll", "Roll_Dodge_1", true},
              {"dodge", "Stand_Dodge"},
-             {"attack", "Double_Combo_Attack", true},
+             {"combo1", "Right_Hand_Sword_Slash", true},
+             {"combo2", "Attack", true},
+             {"combo3", "Thrust_Slash", true},
+             {"heavy", "Basic_Jump", true},
+             {"cast", "Mage_Cast_Left"},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}});

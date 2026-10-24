@@ -397,12 +397,35 @@ private:
     std::atomic<bool> attackAnimRequested_{false};
     std::atomic<bool> attackHeavyRequested_{false};
     std::atomic<bool> parryAnimRequested_{false};
-    // The swing in progress: damage/skill locked in when it started, and
-    // which of the clip's impact moments (kAttackImpactTimes) have landed.
+    // The swing in progress (see kOneHandedMoves in Renderer.cpp): which
+    // move, damage/skill locked in when it started, whether its strike has
+    // landed, and a tap buffered to chain into the next combo hit.
+    int currentMove_ = -1;
     float strikeDamage_ = 0.0f;
     std::string strikeSkill_;
     bool strikeHeavy_ = false;
-    int nextStrike_ = 0;
+    bool strikeDone_ = false;
+    bool comboQueued_ = false;
+    // After a combo hit ends, a tap within kComboGrace still continues the
+    // chain (lastMove_ is the hit that ended).
+    int lastMove_ = -1;
+    float comboGraceTimer_ = 0.0f;
+    void startMove(int move, const SkeletalModel* skel);
+
+    // Spells: handleSpell() (UI thread) validates and pays for a cast, then
+    // queues it here; the render thread plays the off-hand cast and fires
+    // the projectile at the release moment. Projectiles used to be pushed
+    // straight from the UI thread while render() iterated them.
+    struct PendingCast {
+        float damage = 0.0f;
+        std::string effect;
+        Element element = Element::NONE;
+        std::string skill;
+    };
+    std::mutex castMutex_;
+    std::vector<PendingCast> castQueue_;   // at most one waiting
+    PendingCast activeCast_;
+    bool castReleased_ = true;
     // Deals one sword strike to whatever is in the strike zone in front of
     // the player - see kStrikeOffset/kStrikeRadius.
     void performMeleeStrike();
