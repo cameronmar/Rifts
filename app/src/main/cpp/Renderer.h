@@ -18,6 +18,7 @@
 #include "GameEnums.h"
 #include "Monster.h"
 #include "SkeletalModel.h"
+#include "ClothSim.h"
 
 struct android_app;
 class Character;
@@ -244,16 +245,16 @@ private:
     FrameStats frameStats_;
     // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
     // from the previous pose), timing it into frameStats_.skinMs.
-    Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st, const Vector3& clothOffset = {0, 0, 0});
-    // Cloak secondary motion: a damped spring (model-local metres) chasing a
-    // target that trails the player's actual motion and turning - see the
-    // end of updatePlayerMovement().
-    Vector3 cloakOffset_ = {0, 0, 0};
-    Vector3 cloakVelocity_ = {0, 0, 0};
-    Vector3 cloakLastPos_ = {0, 0, 0};
-    float cloakLastYawDeg_ = 0.0f;
-    float cloakTime_ = 0.0f;
-    bool cloakInitialized_ = false;
+    // With cloth/frame, the posed mesh runs through that ClothSim before
+    // it's assembled (see ClothSim.h).
+    Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
+                  ClothSim* cloth = nullptr, const ClothFrame* frame = nullptr);
+    // The Warden's cloak (built from warden.glb's cloth-flagged vertices).
+    ClothSim playerCloak_;
+    // This frame's delta, for simulations stepped from the draw code.
+    float frameDeltaTime_ = 0.0f;
+    // Reused every frame by skinFor()'s cloth path (no per-frame allocations).
+    std::vector<Vector3> skinPositions_, skinNormals_, skinJoints_;
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

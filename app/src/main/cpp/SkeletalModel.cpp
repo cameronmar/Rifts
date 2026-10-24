@@ -557,9 +557,22 @@ bool SkeletalModel::hasRootMotion(const std::string &clipName) const {
     return it != clips_.end() && !it->second.rootMotion.empty();
 }
 
+int SkeletalModel::jointIndex(const std::string &name) const {
+    for (size_t k = 0; k < joints_.size(); k++) if (joints_[k].name == name) return (int) k;
+    return -1;
+}
+
 Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds,
-                                       const std::string &fadeClip, float fadeTime, float fadeWeight,
-                                       const Vector3 &clothOffset) const {
+                                       const std::string &fadeClip, float fadeTime, float fadeWeight) const {
+    std::vector<Vector3> positions, normals;
+    skinRaw(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, positions, normals);
+    return assembleModel(positions, normals);
+}
+
+void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
+                            const std::string &fadeClip, float fadeTime, float fadeWeight,
+                            std::vector<Vector3> &positions, std::vector<Vector3> &normals,
+                            std::vector<Vector3> *jointOrigins) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
@@ -611,15 +624,23 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
                                          : Mat4::multiply(worldMatrices[parent], localMatrices[k]);
     }
 
+    if (jointOrigins) {
+        jointOrigins->resize(jointCount);
+        for (size_t k = 0; k < jointCount; k++) {
+            (*jointOrigins)[k] = {worldMatrices[k].m[12], worldMatrices[k].m[13], worldMatrices[k].m[14]};
+        }
+    }
+
     std::vector<Mat4> skinMatrices(jointCount);
     for (size_t k = 0; k < jointCount; k++) {
         Mat4 invBind = Mat4::fromColumnMajor16(&inverseBindMatrices_[k * 16]);
         skinMatrices[k] = Mat4::multiply(worldMatrices[k], invBind);
     }
 
-    std::vector<Vertex> outVertices;
-    outVertices.reserve(baseVertices_.size());
-    for (const auto &src : baseVertices_) {
+    positions.resize(baseVertices_.size());
+    normals.resize(baseVertices_.size());
+    for (size_t i = 0; i < baseVertices_.size(); i++) {
+        const auto &src = baseVertices_[i];
         Vector3 skinnedPos{0, 0, 0};
         Vector3 skinnedNormal{0, 0, 0};
         for (int c = 0; c < 4; c++) {
@@ -632,16 +653,17 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
             skinnedPos.x += p.x * w; skinnedPos.y += p.y * w; skinnedPos.z += p.z * w;
             skinnedNormal.x += n.x * w; skinnedNormal.y += n.y * w; skinnedNormal.z += n.z * w;
         }
+        positions[i] = skinnedPos;
+        normals[i] = skinnedNormal;
+    }
+}
 
-        if (src.clothWeight > 0.0f) {
-            // ^1.5 so the hem swings much more than cloth near the waist,
-            // which bends the cloak instead of sliding it as a sheet.
-            float w = src.clothWeight * std::sqrt(src.clothWeight);
-            skinnedPos.x += clothOffset.x * w;
-            skinnedPos.y += clothOffset.y * w;
-            skinnedPos.z += clothOffset.z * w;
-        }
-
+Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const {
+    std::vector<Vertex> outVertices;
+    outVertices.reserve(baseVertices_.size());
+    for (size_t i = 0; i < baseVertices_.size() && i < positions.size(); i++) {
+        const Vector3 &skinnedPos = positions[i];
+        const Vector3 &skinnedNormal = normals[i];
         float nlen = std::sqrt(skinnedNormal.x * skinnedNormal.x + skinnedNormal.y * skinnedNormal.y + skinnedNormal.z * skinnedNormal.z);
         Vector3 finalNormal = (nlen > 0.0001f)
                 ? Vector3{skinnedNormal.x / nlen, skinnedNormal.y / nlen, skinnedNormal.z / nlen}
@@ -653,7 +675,7 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
                 (skinnedPos.z - normCenterZ_) * normScale_
         };
 
-        outVertices.emplace_back(finalPos, src.uv, finalNormal);
+        outVertices.emplace_back(finalPos, baseVertices_[i].uv, finalNormal);
     }
 
     return Model(std::move(outVertices), indices_, texture_);

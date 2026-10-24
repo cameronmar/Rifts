@@ -26,7 +26,7 @@ struct SkinnedVertexSource {
     float jointWeights[4] = {0, 0, 0, 0};
     // How freely this vertex swings as loose cloth (0 = rides the skeleton
     // only, 1 = fully free hem) - authored into the GLB's COLOR_0 red
-    // channel, scales the clothOffset passed to buildSkinnedModel().
+    // channel; drives ClothSim.
     float clothWeight = 0.0f;
 };
 
@@ -106,13 +106,25 @@ public:
     // unknown. With fadeWeight > 0, the pose is crossfaded with fadeClip at
     // fadeTime (fadeWeight 1 = entirely fadeClip) so clip changes blend
     // instead of snapping.
-    //
-    // clothOffset (skinned model space) displaces cloth vertices on top of
-    // the skeleton by clothWeight^1.5 - secondary motion for loose cloth
-    // (the Warden's cloak) that the rig has no bones for.
     Model buildSkinnedModel(const std::string &clipName, float timeSeconds,
                             const std::string &fadeClip = std::string(), float fadeTime = 0.0f,
-                            float fadeWeight = 0.0f, const Vector3 &clothOffset = {0, 0, 0}) const;
+                            float fadeWeight = 0.0f) const;
+
+    // The two halves of buildSkinnedModel(), for callers that post-process
+    // the posed mesh (ClothSim) before drawing it: skinRaw() poses the mesh
+    // into raw skinned space (before the 2-units-tall normalization) and
+    // optionally reports each joint's origin there; assembleModel() turns
+    // those positions/normals into the normalized, drawable Model.
+    void skinRaw(const std::string &clipName, float timeSeconds,
+                 const std::string &fadeClip, float fadeTime, float fadeWeight,
+                 std::vector<Vector3> &positions, std::vector<Vector3> &normals,
+                 std::vector<Vector3> *jointOrigins = nullptr) const;
+    Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const;
+
+    const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
+    int jointIndex(const std::string &name) const;
+    // Raw skinned space -> normalized model space is (p - normOrigin()) * normScale().
+    Vector3 normOrigin() const { return {normCenterX_, normMinY_, normCenterZ_}; }
 
     // Root-motion offset (skinned model space, XZ) at timeSeconds into the
     // clip, clamped to the clip's length - zero for clips without root

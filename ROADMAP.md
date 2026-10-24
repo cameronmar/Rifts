@@ -26,7 +26,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] 0.18s crossfade between every clip change (the engine used to snap instantly between poses)
 - [x] Fixed Warden mesh glitches from the auto-rig: the sword is now rigid to the right hand (it was weighted to the legs/hips and bent like a whip), and triangles fusing the hands/hilt to the cape were cut (they stretched into spikes/panels when the arms moved)
 - [x] Sword re-seated in a real grip (~52° to the forearm instead of a straight extension of the arm), so wrist rotation shows in every swing
-- [x] Cloak secondary motion: cloth below the waist is flagged in warden.glb (COLOR_0) and hung mostly from the hips; a damped spring trails it behind movement/turning, lifts it as it streams back, swings it past on stops, and adds a running flutter
+- [x] Cloak cloth simulation (ClothSim): a 12x6 particle grid wrapped around the body from waist to hem, pinned at the top, with inertia, gravity, rest-length constraints and leg/hip collision; each cloth vertex follows its cell's offset. Cloth weights in warden.glb are smoothed across the mesh so the cloak blends into the body instead of stretching at a hard edge
 - [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
