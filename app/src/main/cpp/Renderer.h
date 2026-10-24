@@ -255,6 +255,20 @@ private:
     float frameDeltaTime_ = 0.0f;
     // Reused every frame by skinFor()'s cloth path (no per-frame allocations).
     std::vector<Vector3> skinPositions_, skinNormals_, skinJoints_;
+    std::vector<float> skinJointMatrices_; // joint world matrices from the player's last skinning
+
+    // Weapon attachments: meshes authored in a joint's local space, drawn
+    // following that joint every frame. sword.glb = one-handed weapons.
+    std::shared_ptr<Model> swordModel_;
+    int playerRightHandJoint_ = -1;
+    int playerLeftHandJoint_ = -1;
+    // Where the off (left) hand is in the world, for spells to leave from.
+    // Written on the render thread, read by handleSpell() on the UI thread.
+    std::atomic<float> offhandX_{0.0f}, offhandY_{1.0f}, offhandZ_{0.0f};
+    std::atomic<bool> offhandValid_{false};
+    // Builds the attachment for the equipped right-hand weapon in the
+    // player's normalized model space (drawn with the player's transform).
+    bool buildWeaponModel(const SkeletalModel& skel, Model& out);
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

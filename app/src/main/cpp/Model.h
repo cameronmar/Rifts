@@ -85,6 +85,10 @@ public:
         return *spTexture_;
     }
 
+    inline const std::vector<Vertex> &vertices() const { return vertices_; }
+    inline const std::shared_ptr<const std::vector<Index>> &sharedIndices() const { return indices_; }
+    inline const std::shared_ptr<TextureAsset> &sharedTexture() const { return spTexture_; }
+
 private:
     std::vector<Vertex> vertices_;
     std::shared_ptr<const std::vector<Index>> indices_;

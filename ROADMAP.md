@@ -30,6 +30,9 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
+- [x] Sword is a separate resource (`sword.glb`, RightHand joint-local) attached to the hand each frame; starting loadout = one-handed "Warden's Blade" + magic cast from the off (left) hand
+- [ ] Per-weapon movesets (starting with one-handed sword): 3-hit tap combo, hold for heavy, combat stance, off-hand spell-cast animation
+
 ## Phase 2: Battle
 - [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)
 - [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving

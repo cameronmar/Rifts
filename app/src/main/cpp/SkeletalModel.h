@@ -121,7 +121,8 @@ public:
     void skinRaw(const std::string &clipName, float timeSeconds,
                  const std::string &fadeClip, float fadeTime, float fadeWeight,
                  std::vector<Vector3> &positions, std::vector<Vector3> &normals,
-                 std::vector<Vector3> *jointOrigins = nullptr) const;
+                 std::vector<Vector3> *jointOrigins = nullptr,
+                 std::vector<float> *jointMatrices = nullptr) const;
     Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const;
 
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }

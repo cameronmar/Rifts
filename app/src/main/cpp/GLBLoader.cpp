@@ -86,7 +86,8 @@ namespace {
 }
 
 std::shared_ptr<Model> GLBLoader::load(AAssetManager *assetManager, const std::string &assetPath,
-                                        uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB) {
+                                        uint8_t fallbackR, uint8_t fallbackG, uint8_t fallbackB,
+                                        bool normalize) {
     AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
     if (!asset) {
         aout << "GLBLoader: failed to open asset " << assetPath << std::endl;
@@ -157,6 +158,7 @@ std::shared_ptr<Model> GLBLoader::load(AAssetManager *assetManager, const std::s
     float centerX = (minX + maxX) * 0.5f;
     float centerY = (minY + maxY) * 0.5f;
     float centerZ = (minZ + maxZ) * 0.5f;
+    if (!normalize) { scale = 1.0f; centerX = centerZ = 0.0f; minY = 0.0f; }
 
     std::vector<Vertex> vertices;
     vertices.reserve(vertexCount);

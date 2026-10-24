@@ -577,7 +577,8 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
 void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
                             const std::string &fadeClip, float fadeTime, float fadeWeight,
                             std::vector<Vector3> &positions, std::vector<Vector3> &normals,
-                            std::vector<Vector3> *jointOrigins) const {
+                            std::vector<Vector3> *jointOrigins,
+                            std::vector<float> *jointMatrices) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
@@ -629,6 +630,15 @@ void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
                                          : Mat4::multiply(worldMatrices[parent], localMatrices[k]);
     }
 
+    if (jointMatrices) {
+        // Column-major 4x4 per joint, raw skinned space (armature included):
+        // maps a point in the joint's local space - where attachments like
+        // sword.glb are authored - to the posed mesh.
+        jointMatrices->resize(jointCount * 16);
+        for (size_t k = 0; k < jointCount; k++) {
+            std::copy(worldMatrices[k].m, worldMatrices[k].m + 16, jointMatrices->data() + k * 16);
+        }
+    }
     if (jointOrigins) {
         jointOrigins->resize(jointCount);
         for (size_t k = 0; k < jointCount; k++) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Rebuilds warden.glb from the Meshy export. Usage: build.sh <warden_anims.glb> <out.glb> [workdir]
+# Rebuilds warden.glb (+ sword.glb beside it) from the Meshy export.
+# Usage: build.sh <warden_anims.glb> <out.glb> [workdir]
 set -euo pipefail
 B="${BLENDER:-/c/Program Files/Blender Foundation/Blender 5.2/blender.exe}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; IN="$1"; OUT="$2"; T="${3:-$(mktemp -d)}"
@@ -14,5 +15,8 @@ for pass in 1 2; do                                          # measure stretch o
   run fix_stretch.py "$cur" "$T/stretch$pass.json" "$T/5_stretch$pass.glb"
   cur="$T/5_stretch$pass.glb"
 done
-run hem.py "$cur" "$OUT"                                     # loose scraps around the hem
+run hem.py "$cur" "$T/6_hem.glb"                             # loose scraps around the hem
+# The sword becomes its own resource (RightHand joint-local), removed from the body.
+python -I "$HERE/extract_weapon.py" "$T/6_hem.glb" "$(dirname "$OUT")/sword.glb" "$T/sword_verts.json"
+"$B" -b --factory-startup -P "$HERE/remove_verts.py" -- "$T/6_hem.glb" "$T/sword_verts.json" "$OUT" 2>&1 | grep -E "^removing" || true
 run stretch.py "$OUT" "$T/final.json"

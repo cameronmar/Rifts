@@ -21,6 +21,11 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     addMetal(MetalType::IRON, 10);
     addMetal(MetalType::STEEL, 5);
 
+    // Starting loadout: a one-handed sword in the right hand (drawn from
+    // sword.glb, see Renderer's weapon attachment), magic from the off hand.
+    equipItem(SmithingSystem::createGear("Warden's Blade", Slot::HAND_R, MetalType::IRON, 0,
+                                         ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
+
     // Starter elemental bullets so the spell slots (S1-S4) have something to equip
     addSpell(Element::FIRE, SpellTier::BULLET);
     addSpell(Element::WATER, SpellTier::BULLET);

@@ -575,7 +575,24 @@ void Renderer::render() {
             cloakFrame.normOrigin = pSkel->normOrigin();
             Model skinned = skinFor(*pSkel, playerAnim_,
                                     pSkel == playerSkeletalMale_.get() ? &playerCloak_ : nullptr, &cloakFrame);
-            renderModel(skinned, viewProjection, playerRenderPos, playerRot, {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale}, playerTint);
+            Vector3 drawScale = {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale};
+            renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            Model weapon({}, std::vector<Index>{}, nullptr);
+            if (buildWeaponModel(*pSkel, weapon)) {
+                renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            }
+            // Off-hand position in the world, for spells cast from it.
+            if (playerLeftHandJoint_ >= 0 && playerLeftHandJoint_ < (int) skinJoints_.size()) {
+                Vector3 raw = skinJoints_[playerLeftHandJoint_];
+                Vector3 o = pSkel->normOrigin();
+                float s = pSkel->normScale() * kPlayerDrawScale;
+                float lx = (raw.x - o.x) * s, ly = (raw.y - o.y) * s, lz = (raw.z - o.z) * s;
+                float c = cosf(cloakFrame.yawRad), sn = sinf(cloakFrame.yawRad);
+                offhandX_.store(playerRenderPos.x + c * lx + sn * lz);
+                offhandY_.store(playerRenderPos.y + ly);
+                offhandZ_.store(playerRenderPos.z - sn * lx + c * lz);
+                offhandValid_.store(true);
+            }
         } else {
             const Model* pMesh = currentPlayerModel();
             if (pMesh) {
@@ -709,15 +726,49 @@ void Renderer::render() {
 // buildSkinnedModel() for st's current pose, with its cost added to
 // frameStats_.skinMs so the PERF line can separate CPU skinning from the
 // rest of the draw.
+// The equipped right-hand weapon, posed with the hand: its vertices are in
+// the hand joint's local space, so the joint's world matrix from this
+// frame's skinning puts them in the hand, then the same normalization the
+// character mesh gets makes it drawable with the player's transform.
+// One-handed weapons use sword.glb; other types have no model yet.
+bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
+    if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
+    auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
+    if (skinJointMatrices_.size() < (size_t) (playerRightHandJoint_ + 1) * 16) return false;
+    const float* m = &skinJointMatrices_[playerRightHandJoint_ * 16];
+    Vector3 o = skel.normOrigin();
+    float s = skel.normScale();
+    const auto& src = swordModel_->vertices();
+    std::vector<Vertex> verts;
+    verts.reserve(src.size());
+    for (const auto& v : src) {
+        const Vector3& p = v.position;
+        const Vector3& n = v.normal;
+        Vector3 raw = {m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
+                       m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
+                       m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]};
+        Vector3 rn = {m[0] * n.x + m[4] * n.y + m[8] * n.z,
+                      m[1] * n.x + m[5] * n.y + m[9] * n.z,
+                      m[2] * n.x + m[6] * n.y + m[10] * n.z};
+        float len = sqrtf(rn.x * rn.x + rn.y * rn.y + rn.z * rn.z);
+        if (len > 1e-6f) rn = {rn.x / len, rn.y / len, rn.z / len};
+        verts.emplace_back(Vector3{(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s}, v.uv, rn);
+    }
+    out = Model(std::move(verts), swordModel_->sharedIndices(), swordModel_->sharedTexture());
+    return true;
+}
+
 Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, ClothSim* cloth, const ClothFrame* frame) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     Model skinned = [&]() {
-        if (!cloth || !frame || !cloth->ready()) return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
-        skel.skinRaw(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skinPositions_, skinNormals_, &skinJoints_);
-        cloth->step(frameDeltaTime_, skinPositions_, skinNormals_, skinJoints_, *frame);
+        if (!cloth || !frame) return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
+        skel.skinRaw(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skinPositions_, skinNormals_, &skinJoints_,
+                     &skinJointMatrices_);
+        if (cloth->ready()) cloth->step(frameDeltaTime_, skinPositions_, skinNormals_, skinJoints_, *frame);
         return skel.assembleModel(skinPositions_, skinNormals_);
     }();
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1219,7 +1270,10 @@ void Renderer::handleSpell(int index) {
 
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
             auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell);
-            spawnProjectile(playerPos_, {0, 0, -5}, result.damage, true, result.specialEffect, spell->element, elementSkill);
+            // Magic is cast from the off (left) hand - the sword hand is busy.
+            Vector3 castFrom = offhandValid_.load()
+                    ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
+            spawnProjectile(castFrom, {0, 0, -5}, result.damage, true, result.specialEffect, spell->element, elementSkill);
             aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
         } else {
             aout << "COMBAT: Casting " << spell->name << " (no target)" << std::endl;
@@ -2160,7 +2214,14 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}});
-    if (playerSkeletalMale_) playerCloak_.init(*playerSkeletalMale_);
+    if (playerSkeletalMale_) {
+        playerCloak_.init(*playerSkeletalMale_);
+        playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
+        playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");
+    }
+    // Weapons are separate resources now (see buildWeaponModel()), loaded
+    // un-normalized because they're authored in the hand joint's space.
+    swordModel_ = GLBLoader::load(assetManager, "models/sword.glb", 150, 150, 160, false);
     orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_anim.glb", "idle",
             {{"walk", "models/orc_walk.glb"},
              {"run", "models/orc_run.glb"},
