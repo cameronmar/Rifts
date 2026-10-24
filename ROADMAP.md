@@ -1,0 +1,54 @@
+# Rifts: Road Map
+
+The game is being rebuilt in layers, each one solid before the next goes on top:
+**flat world → character & movement → battle → terrain → content.**
+
+The RPG systems and menus (stats, XP, skills, inventory, shop, guilds, quests, fortress) stay wired in and untouched throughout - this rebuild is about the world and how it feels to move and fight in it.
+
+The previous open world (forest/tundra/swamp terrain meshes) is preserved at git tag `pre-reset`.
+
+---
+
+## Phase 0: Reset to a green plane
+- [x] Commit and tag the old world (`pre-reset`)
+- [x] Remove the forest/tundra/swamp terrain meshes, the forest height grid, region logic, and the wilderness floor slab
+- [x] Remove placeholder props, the forest landmark, and trapdoor sub-map spawning
+- [x] One flat green plane at y=0 (80×80), `groundHeight()` always returns 0
+- [x] Verified on device: boots onto a plain green field, player standing on it, edge clamp holds
+
+## Phase 1: Character & movement
+- [ ] Investigate frame rate first: ~20 fps on the bare plane (vs ~41 with the old terrain) - movement feel can't be tuned on an unsteady frame rate
+- [ ] Acceleration/deceleration instead of instant start/stop
+- [ ] Character turns smoothly to face the direction of travel (currently never turns)
+- [ ] Walk vs run by joystick distance, animation speed matched to movement speed (no foot sliding)
+- [ ] Dodge/roll as a real burst of movement in the facing direction
+- [ ] Smoothed camera follow, same fixed isometric angle
+- **Done when:** running around the empty field feels good on the phone
+
+## Phase 2: Battle
+- [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)
+- [ ] Real range checks both ways - player attacks only land within reach and in front
+- [ ] Targeting: lock onto the nearest enemy and face it when attacking
+- [ ] Damage lands on the swing's impact frame, not on the tap
+- [ ] Hit flash, damage numbers, knockback
+- [ ] Squad of 3-4 orcs that surround the player without stacking
+- [ ] Re-hook parry/dodge windows, spells as projectiles, XP/level-ups
+- **Done when:** fighting a squad of orcs on the flat field is fun and readable
+
+## Phase 3: Terrain
+- [ ] One continuous procedural heightmap terrain across the whole world
+- [ ] Forest (centre), tundra, and swamp biomes blending into each other
+- [ ] Mountain ridges as the world's edges instead of an invisible wall
+- [ ] Flattened clearings where fights happen
+- [ ] `groundHeight()` sampled from the same function that builds the mesh (exact grounding)
+
+## Phase 4: Content (Meshy)
+- [ ] One enemy creature per biome (Frost Troll - tundra, Bog Lizardman - swamp), rigged + animated like the orc
+- [ ] Props per biome: trees, rocks, reeds
+- Meshy API key is set as the `MESHY_API_KEY` environment variable. Confirm credit cost before generating anything.
+
+---
+
+## Known UI issues (not yet scheduled)
+- Round HUD button labels wrap mid-word ("D O", "W I", "FI R")
+- Zone name doesn't change by region (moot until Phase 3)

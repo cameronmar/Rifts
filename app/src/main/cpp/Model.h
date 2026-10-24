@@ -40,7 +40,7 @@ struct Vertex {
     Vector3 normal;
 };
 
-// 32-bit, not 16: swamplands_terrain.glb alone has ~75k vertices, past
+// 32-bit, not 16: large meshes (the old swamp terrain had ~75k vertices) go past
 // uint16's 65535 ceiling - truncated indices wired those triangles to the
 // wrong vertices (drawn as GL_UNSIGNED_INT in Shader::drawModel()).
 typedef uint32_t Index;

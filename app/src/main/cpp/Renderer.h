@@ -179,17 +179,6 @@ public:
     const Model *currentPlayerModel() const;
     const Model *currentEnemyModel() const;
 
-    // Ground-surface height grid for a terrain mesh that has no hand-baked
-    // grid like forest's kForestHeightGrid - built from the mesh's own
-    // triangles at load time (buildTerrainHeightField() in Renderer.cpp), in
-    // the model's GLBLoader-normalized local space. Public only so that
-    // file-local builder can name it.
-    struct TerrainHeightField {
-        int size = 0;
-        float minX = 0, maxX = 0, minZ = 0, maxZ = 0;
-        std::vector<float> heights; // size*size, row-major [z][x]
-        bool sample(float localX, float localZ, float& outY) const;
-    };
 
 private:
     void updateRenderArea();
@@ -227,14 +216,9 @@ private:
     // currentMonsterRace_; squad members pass their own race.
     Vector4 enemyRaceTint(MonsterRace race) const;
 
-    // Ground-surface Y for a world (x,z) position anywhere in the open world:
-    // forest's precomputed grid, tundra/swamp's load-time TerrainHeightFields,
-    // or the base world floor's top surface everywhere else (the walkable
-    // gaps between regions).
+    // Ground-surface Y for a world (x,z) position - the single place
+    // characters, loot, and the camera get their ground level from.
     float groundHeight(float worldX, float worldZ) const;
-
-    TerrainHeightField tundraHeightField_;
-    TerrainHeightField swampHeightField_;
 
     android_app *app_;
     EGLDisplay display_;
@@ -354,10 +338,6 @@ private:
     std::shared_ptr<Model> orcModel_;
     std::shared_ptr<Model> guardianModel_;
     std::shared_ptr<Model> weaponModel_;
-    std::shared_ptr<Model> medievalPropModel_; // stage-1 (Orc Forest) ruin/landmark dressing
-    std::shared_ptr<Model> forestStageModel_;  // stage-1 (Orc Forest) terrain backdrop
-    std::shared_ptr<Model> tundraStageModel_;  // stage-2 (Frozen Tundra) terrain backdrop
-    std::shared_ptr<Model> swampStageModel_;   // stage-3 (Swamplands) terrain backdrop
 
     // Rigged/animated Warden + Orc, driven by the per-clip GLBs supplied in
     // 3D Assets/Characters/Warden and 3D Assets/Races/Orc. No separate
@@ -377,17 +357,12 @@ private:
     float playerFallVelocityY_ = 0.0f;
     float playerFallY_ = 0.0f;
 
-    // The forest's ground height field (kForestHeightGrid in Renderer.cpp)
-    // is a coarse 14x14 grid with real jumps between adjacent cells (tree/
-    // rock geometry baked into the same merged surface the grid samples).
-    // Snapping the player's rendered Y straight to groundHeight()
-    // every frame reads as sudden dips/pops as they cross cells - this
-    // holds the smoothed value render() eases toward that raw sample
-    // instead, so the same underlying grid noise reads as a gentle slope.
+    // Smoothed ground Y the player's rendered position eases toward each
+    // frame, so uneven ground reads as a gentle slope instead of
+    // snapping (a no-op on the flat plane; matters again with terrain).
     float playerGroundedY_ = 0.0f;
     bool playerGroundedYInitialized_ = false;
 
-    std::vector<Vector3> treePositions_;
     std::map<Element, std::unique_ptr<Model>> elementProjectileModels_;
 };
 
