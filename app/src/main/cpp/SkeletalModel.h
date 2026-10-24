@@ -24,6 +24,10 @@ struct SkinnedVertexSource {
     Vector3 normal{0, 1, 0};
     uint8_t jointIndices[4] = {0, 0, 0, 0};
     float jointWeights[4] = {0, 0, 0, 0};
+    // How freely this vertex swings as loose cloth (0 = rides the skeleton
+    // only, 1 = fully free hem) - authored into the GLB's COLOR_0 red
+    // channel, scales the clothOffset passed to buildSkinnedModel().
+    float clothWeight = 0.0f;
 };
 
 struct Joint {
@@ -102,9 +106,13 @@ public:
     // unknown. With fadeWeight > 0, the pose is crossfaded with fadeClip at
     // fadeTime (fadeWeight 1 = entirely fadeClip) so clip changes blend
     // instead of snapping.
+    //
+    // clothOffset (skinned model space) displaces cloth vertices on top of
+    // the skeleton by clothWeight^1.5 - secondary motion for loose cloth
+    // (the Warden's cloak) that the rig has no bones for.
     Model buildSkinnedModel(const std::string &clipName, float timeSeconds,
                             const std::string &fadeClip = std::string(), float fadeTime = 0.0f,
-                            float fadeWeight = 0.0f) const;
+                            float fadeWeight = 0.0f, const Vector3 &clothOffset = {0, 0, 0}) const;
 
     // Root-motion offset (skinned model space, XZ) at timeSeconds into the
     // clip, clamped to the clip's length - zero for clips without root

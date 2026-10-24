@@ -156,6 +156,30 @@ namespace {
 
     // Reads JOINTS_0 (VEC4 of UNSIGNED_BYTE or UNSIGNED_SHORT, per glTF spec)
     // into flat uint8 indices - fine since these rigs use exactly 24 joints.
+    // First channel of a color attribute (COLOR_0) as 0..1, whatever its
+    // storage: float, or normalized unsigned byte/short.
+    std::vector<float> readColorRed(const tinygltf::Model &model, int accessorIndex) {
+        std::vector<float> out;
+        if (accessorIndex < 0) return out;
+        const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
+        const tinygltf::BufferView &bv = model.bufferViews[accessor.bufferView];
+        const tinygltf::Buffer &buf = model.buffers[bv.buffer];
+        int stride = accessor.ByteStride(bv);
+        if (stride <= 0) return out;
+        size_t base = bv.byteOffset + accessor.byteOffset;
+        out.resize(accessor.count);
+        for (size_t i = 0; i < accessor.count; i++) {
+            const unsigned char *src = buf.data.data() + base + i * stride;
+            switch (accessor.componentType) {
+                case TINYGLTF_COMPONENT_TYPE_FLOAT: out[i] = *reinterpret_cast<const float *>(src); break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: out[i] = *reinterpret_cast<const uint16_t *>(src) / 65535.0f; break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: out[i] = *src / 255.0f; break;
+                default: out[i] = 0.0f; break;
+            }
+        }
+        return out;
+    }
+
     std::vector<uint8_t> readJointIndices(const tinygltf::Model &model, int accessorIndex) {
         std::vector<uint8_t> out;
         if (accessorIndex < 0) return out;
@@ -329,6 +353,9 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
     auto normalIt = prim.attributes.find("NORMAL");
     if (normalIt != prim.attributes.end()) normals = readFloatAttribute(model, normalIt->second, 3);
     std::vector<uint8_t> jointIndices = readJointIndices(model, jointIt->second);
+    std::vector<float> clothWeights;
+    auto colorIt = prim.attributes.find("COLOR_0");
+    if (colorIt != prim.attributes.end()) clothWeights = readColorRed(model, colorIt->second);
     std::vector<float> weights = readFloatAttribute(model, weightIt->second, 4);
     std::vector<uint32_t> indices = readIndices(model, prim.indices);
 
@@ -369,6 +396,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
             v.jointIndices[c] = jointIndices[i * 4 + c];
             v.jointWeights[c] = weights[i * 4 + c];
         }
+        if (i < clothWeights.size()) v.clothWeight = clothWeights[i];
         result->baseVertices_.push_back(v);
     }
 
@@ -530,7 +558,8 @@ bool SkeletalModel::hasRootMotion(const std::string &clipName) const {
 }
 
 Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds,
-                                       const std::string &fadeClip, float fadeTime, float fadeWeight) const {
+                                       const std::string &fadeClip, float fadeTime, float fadeWeight,
+                                       const Vector3 &clothOffset) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
@@ -602,6 +631,15 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
             Vector3 n = skinMatrices[j].transformDirection(src.normal);
             skinnedPos.x += p.x * w; skinnedPos.y += p.y * w; skinnedPos.z += p.z * w;
             skinnedNormal.x += n.x * w; skinnedNormal.y += n.y * w; skinnedNormal.z += n.z * w;
+        }
+
+        if (src.clothWeight > 0.0f) {
+            // ^1.5 so the hem swings much more than cloth near the waist,
+            // which bends the cloak instead of sliding it as a sheet.
+            float w = src.clothWeight * std::sqrt(src.clothWeight);
+            skinnedPos.x += clothOffset.x * w;
+            skinnedPos.y += clothOffset.y * w;
+            skinnedPos.z += clothOffset.z * w;
         }
 
         float nlen = std::sqrt(skinnedNormal.x * skinnedNormal.x + skinnedNormal.y * skinnedNormal.y + skinnedNormal.z * skinnedNormal.z);

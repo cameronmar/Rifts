@@ -244,7 +244,16 @@ private:
     FrameStats frameStats_;
     // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
     // from the previous pose), timing it into frameStats_.skinMs.
-    Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st);
+    Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st, const Vector3& clothOffset = {0, 0, 0});
+    // Cloak secondary motion: a damped spring (model-local metres) chasing a
+    // target that trails the player's actual motion and turning - see the
+    // end of updatePlayerMovement().
+    Vector3 cloakOffset_ = {0, 0, 0};
+    Vector3 cloakVelocity_ = {0, 0, 0};
+    Vector3 cloakLastPos_ = {0, 0, 0};
+    float cloakLastYawDeg_ = 0.0f;
+    float cloakTime_ = 0.0f;
+    bool cloakInitialized_ = false;
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

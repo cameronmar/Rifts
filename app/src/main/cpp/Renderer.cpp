@@ -75,6 +75,21 @@ namespace {
     constexpr float kRollSpeed = 8.0f;
     constexpr float kRollStaminaCost = 40.0f;
 
+    // Cloak secondary motion (see the end of updatePlayerMovement()).
+    // Trail: metres of hem displacement per world unit/s of motion, capped.
+    constexpr float kCloakTrailPerSpeed = 0.07f;
+    constexpr float kCloakMaxTrail = 0.32f;
+    // Turning: the hem lags the body's rotation (metres per rad/s).
+    constexpr float kCloakTurnLag = 0.07f;
+    // Trailing cloth also streams upward a little.
+    constexpr float kCloakLiftRatio = 0.35f;
+    // Underdamped spring, so stops and turns swing past and settle.
+    constexpr float kCloakStiffness = 55.0f;
+    constexpr float kCloakDamping = 6.5f;
+    // Running flutter: side-to-side ripple, scaled by speed.
+    constexpr float kCloakFlutterHz = 1.6f;
+    constexpr float kCloakFlutterAmount = 0.035f;
+
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
     // Fraction of the dodge clip after which stick input can cut it short.
@@ -567,7 +582,7 @@ void Renderer::render() {
 
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
-            Model skinned = skinFor(*pSkel, playerAnim_);
+            Model skinned = skinFor(*pSkel, playerAnim_, cloakOffset_);
             renderModel(skinned, viewProjection, playerRenderPos, playerRot, {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale}, playerTint);
         } else {
             const Model* pMesh = currentPlayerModel();
@@ -702,12 +717,12 @@ void Renderer::render() {
 // buildSkinnedModel() for st's current pose, with its cost added to
 // frameStats_.skinMs so the PERF line can separate CPU skinning from the
 // rest of the draw.
-Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st) {
+Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, const Vector3& clothOffset) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
-    Model skinned = skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
+    Model skinned = skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight, clothOffset);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return skinned;
 }
@@ -1116,6 +1131,49 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     float playbackRate = running ? speed / runSpeed : speed / walkSpeed;
     playbackRate = std::max(0.5f, std::min(playbackRate, 1.6f));
     advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
+
+    // --- Cloak secondary motion. The rig has no cloak bones, so the cloth
+    // (vertices flagged with a clothWeight in warden.glb) is displaced by a
+    // spring that chases a target trailing the player's real motion - its
+    // actual position change, so root-motion rolls/lunges count too - and
+    // its turning. Worked in the model's local frame (+Z = facing).
+    if (!cloakInitialized_ || deltaTime <= 0.0f) {
+        cloakLastPos_ = playerPos_;
+        cloakLastYawDeg_ = playerYawDeg_;
+        cloakInitialized_ = true;
+        return;
+    }
+    float worldVx = (playerPos_.x - cloakLastPos_.x) / deltaTime;
+    float worldVz = (playerPos_.z - cloakLastPos_.z) / deltaTime;
+    float yawStepDeg = std::fmod(playerYawDeg_ - cloakLastYawDeg_ + 540.0f, 360.0f) - 180.0f;
+    float yawRate = yawStepDeg * (3.14159265f / 180.0f) / deltaTime;
+    cloakLastPos_ = playerPos_;
+    cloakLastYawDeg_ = playerYawDeg_;
+
+    // World -> model-local: the inverse of the yaw rotation the mesh is drawn with.
+    float facingRad = playerYawDeg_ * (3.14159265f / 180.0f); // after this frame's turn/roll
+    float cosYaw = cosf(facingRad), sinYaw = sinf(facingRad);
+    float localVx = cosYaw * worldVx - sinYaw * worldVz;
+    float localVz = sinYaw * worldVx + cosYaw * worldVz;
+    float targetX = -localVx * kCloakTrailPerSpeed - yawRate * kCloakTurnLag;
+    float targetZ = -localVz * kCloakTrailPerSpeed;
+    float trail = sqrtf(targetX * targetX + targetZ * targetZ);
+    if (trail > kCloakMaxTrail) {
+        targetX *= kCloakMaxTrail / trail;
+        targetZ *= kCloakMaxTrail / trail;
+        trail = kCloakMaxTrail;
+    }
+    cloakTime_ += deltaTime;
+    float moveSpeed = sqrtf(worldVx * worldVx + worldVz * worldVz);
+    targetX += sinf(cloakTime_ * kCloakFlutterHz * 6.2831853f) * kCloakFlutterAmount * std::min(1.0f, moveSpeed / runSpeed);
+    float targetY = trail * kCloakLiftRatio;
+
+    cloakVelocity_.x += (kCloakStiffness * (targetX - cloakOffset_.x) - kCloakDamping * cloakVelocity_.x) * deltaTime;
+    cloakVelocity_.y += (kCloakStiffness * (targetY - cloakOffset_.y) - kCloakDamping * cloakVelocity_.y) * deltaTime;
+    cloakVelocity_.z += (kCloakStiffness * (targetZ - cloakOffset_.z) - kCloakDamping * cloakVelocity_.z) * deltaTime;
+    cloakOffset_.x += cloakVelocity_.x * deltaTime;
+    cloakOffset_.y += cloakVelocity_.y * deltaTime;
+    cloakOffset_.z += cloakVelocity_.z * deltaTime;
 }
 
 void Renderer::handleAttack(bool isHeavy, long long durationMs) {

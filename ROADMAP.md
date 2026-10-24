@@ -25,6 +25,8 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 - [x] Roll and attack driven by the clip's own root motion (the animation's travel moves the player, so feet and path stay in sync); dodge is an in-place evasive lean
 - [x] 0.18s crossfade between every clip change (the engine used to snap instantly between poses)
 - [x] Fixed Warden mesh glitches from the auto-rig: the sword is now rigid to the right hand (it was weighted to the legs/hips and bent like a whip), and triangles fusing the hands/hilt to the cape were cut (they stretched into spikes/panels when the arms moved)
+- [x] Sword re-seated in a real grip (~52° to the forearm instead of a straight extension of the arm), so wrist rotation shows in every swing
+- [x] Cloak secondary motion: cloth below the waist is flagged in warden.glb (COLOR_0) and hung mostly from the hips; a damped spring trails it behind movement/turning, lifts it as it streams back, swings it past on stops, and adds a running flutter
 - [x] Smoothed camera follow at one constant distance, same fixed 45° angle; near enemies it leans toward them instead of zooming
 - [ ] **Done when:** running around the empty field feels good on the phone - needs the user's hands-on playtest
 
