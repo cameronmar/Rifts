@@ -201,6 +201,8 @@ private:
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
     std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_;
+    Vector3 levelUpOrigin_ = {0, 0, 0};   // where the blast wave started
+    std::vector<const Monster*> levelUpBlastHit_;   // enemies this blast already hit
 
     // --- Skeletal animation: idle/walk/run locomotion plus attack/hit-react
     // one-shots, driven off real gameplay state (frame-to-frame player

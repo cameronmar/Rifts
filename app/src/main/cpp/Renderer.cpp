@@ -77,6 +77,17 @@ namespace {
 
     // Level-up burst (see drawLevelUpEffect()).
     constexpr float kLevelUpDuration = 1.6f;
+    // The blast wave is also a weak area attack: an enemy within its reach
+    // takes kLevelUpBlastDamage x the player's attack when the leading ring
+    // reaches it.
+    constexpr float kLevelUpWaveLife = 0.7f;
+    constexpr float kLevelUpBlastDamage = 0.5f;
+    // Leading ring's radius t seconds into the level-up (world units).
+    float levelUpWaveRadius(float t) {
+        float k = std::max(0.0f, std::min(1.0f, t / kLevelUpWaveLife));
+        return 0.4f + 4.2f * (1.0f - (1.0f - k) * (1.0f - k));
+    }
+    constexpr float kLevelUpWaveReach = 4.6f;
 
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
@@ -306,6 +317,8 @@ void Renderer::render() {
     if (player_->getLevel() > lastKnownPlayerLevel_) {
         lastKnownPlayerLevel_ = player_->getLevel();
         playerLevelUpTimer_ = kLevelUpDuration;
+        levelUpOrigin_ = playerPos_;
+        levelUpBlastHit_.clear();
     }
 
     if (shaderNeedsNewProjectionMatrix_) {
@@ -435,7 +448,39 @@ void Renderer::render() {
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
     if (playerHitTimer_ > 0) playerHitTimer_ -= deltaTime;
-    if (playerLevelUpTimer_ > 0) playerLevelUpTimer_ -= deltaTime;
+    if (playerLevelUpTimer_ > 0) {
+        playerLevelUpTimer_ -= deltaTime;
+        // Level-up blast: each enemy within reach is hit once, as the
+        // leading ring reaches it.
+        if (state_ == GameState::COMBAT && player_) {
+            float waveRadius = levelUpWaveRadius(kLevelUpDuration - playerLevelUpTimer_);
+            float damage = player_->getTotalAttack() * kLevelUpBlastDamage;
+            auto reached = [&](const Vector3& pos, const Monster* who) {
+                if (std::find(levelUpBlastHit_.begin(), levelUpBlastHit_.end(), who) != levelUpBlastHit_.end()) return false;
+                float dx = pos.x - levelUpOrigin_.x, dz = pos.z - levelUpOrigin_.z;
+                float dist = sqrtf(dx * dx + dz * dz);
+                if (dist > kLevelUpWaveReach || waveRadius < dist) return false;
+                levelUpBlastHit_.push_back(who);
+                return true;
+            };
+            // The active target (at the fixed spot the draw code uses).
+            if (currentMonster_ && !isMonsterDying_ && reached({0.0f, 0.0f, -5.0f}, currentMonster_.get())) {
+                aout << "COMBAT: Level-up blast wave hits for " << damage << std::endl;
+                processHit(damage);
+            }
+            // Waiting squad members flinch and take the damage too, but it
+            // can't finish them - they're not in the fight yet, so a kill
+            // here would skip them out of the wave order.
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            for (auto& member : squadMonsters_) {
+                if (!member.monster || !reached(member.pos, member.monster.get())) continue;
+                float dealt = std::min(damage, std::max(0.0f, member.monster->getHealth() - 1.0f));
+                if (dealt > 0.0f) member.monster->takeDamage(dealt);
+                triggerOneShot(member.anim, orcSkeletalModel_.get(), "hit");
+                aout << "COMBAT: Level-up blast wave hits a squad orc for " << dealt << std::endl;
+            }
+        }
+    }
 
     if (isMonsterDying_) {
         monsterDeathTimer_ -= deltaTime;
@@ -907,7 +952,7 @@ void Renderer::drawLevelUpEffect(const float* viewProj, const Vector3& at, float
         float start = ring * 0.12f, life = 0.7f;
         float k = (t - start) / life;
         if (k < 0.0f || k > 1.0f) continue;
-        float radius = 0.4f + 4.2f * easeOut(k);
+        float radius = levelUpWaveRadius(t - start);
         float alpha = (ring == 0 ? 0.85f : 0.55f) * (1.0f - k);
         draw(*effectRing_, {at.x, at.y + 0.04f, at.z}, {radius, 1.0f, radius}, {gold.r, gold.g, gold.b, alpha});
     }
