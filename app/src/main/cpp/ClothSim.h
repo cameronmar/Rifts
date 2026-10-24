@@ -27,7 +27,8 @@ struct ClothFrame {
 //     of swinging, and
 //   - keeps each link at its rest length (follow-the-leader: one pass from
 //     the root down, no iterative solver), leaning at most a fixed angle
-//     away from the modelled drape.
+//     away from the modelled drape and never sinking closer to the body's
+//     centre line than the drape sits.
 // The cloak mesh is then bent along the strands like bones: each cloth
 // vertex is rotated and moved with the piece of strand beside it, blended
 // between its two nearest strands, so panels swing up as fabric rather than
@@ -39,7 +40,8 @@ public:
     bool ready() const { return !bindings_.empty(); }
 
     // positions/normals: this frame's raw skinned mesh (modified in place
-    // for cloth vertices). jointOrigins is currently unused.
+    // for cloth vertices). jointOrigins: raw-space joint origins from the
+    // same skinning pass (hips/neck give the body line the cloak stays outside).
     void step(float deltaTime, std::vector<Vector3> &positions, std::vector<Vector3> &normals,
               const std::vector<Vector3> &jointOrigins, const ClothFrame &frame);
 
@@ -73,6 +75,7 @@ private:
     std::vector<Binding> bindings_;
     bool simulating_ = false;
     Vector3 lastOrigin_{0, 0, 0};
+    int hipsJoint_ = -1, neckJoint_ = -1;
 };
 
 #endif //RIFTS_CLOTHSIM_H

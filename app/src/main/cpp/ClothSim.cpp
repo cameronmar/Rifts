@@ -19,16 +19,19 @@ namespace {
     // Pull back toward the modelled drape, so it keeps its shape.
     // Stiffer near the shoulders (where a real cloak is held to the body),
     // looser toward the hem.
-    constexpr float kDrapePullTop = 11.0f;
-    constexpr float kDrapePullHem = 6.5f;
+    constexpr float kDrapePullTop = 9.5f;
+    constexpr float kDrapePullHem = 6.0f;
     // Damping relative to the character's own motion - this is what stops
     // the cloak swinging back and forth like a pendulum: it settles instead.
     constexpr float kFollowDamping = 9.0f;
     // Hard limit on how far any piece of the cloak can lean away from its
     // draped shape, so it can never fly up or fold wildly.
     // Graded the same way: the upper cloak barely leans, the hem a bit more.
-    constexpr float kMaxLeanDegTop = 12.0f;
-    constexpr float kMaxLeanDegHem = 26.0f;
+    constexpr float kMaxLeanDegTop = 16.0f;
+    constexpr float kMaxLeanDegHem = 29.0f;
+    // The cloak never gets closer to the body's centre line than this
+    // fraction of where its draped shape sits - keeps it outside the body.
+    constexpr float kMinBodyClearance = 0.97f;
     // A frame-to-frame jump this far (teleport/respawn) restarts the cloth.
     constexpr float kTeleportDistance = 3.0f;
 
@@ -94,6 +97,8 @@ void ClothSim::init(const SkeletalModel &skel) {
     std::vector<Vector3> bindPos, bindNrm, bindJoints;
     skel.skinRaw("", 0.0f, "", 0.0f, 0.0f, bindPos, bindNrm, &bindJoints);
     int hips = skel.jointIndex("Hips");
+    hipsJoint_ = hips;
+    neckJoint_ = skel.jointIndex("neck");
     if (hips < 0) return;
     Vector3 axis = bindJoints[hips];
 
@@ -203,6 +208,14 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
     int substeps = std::max(1, (int) std::ceil(deltaTime / kMaxSubstep));
     float h = deltaTime / substeps;
     float g = kGravity * frame.scale;
+    // The body's centre line, for keeping the cloak outside the body.
+    bool haveBody = hipsJoint_ >= 0 && neckJoint_ >= 0 && neckJoint_ < (int) jointOrigins.size();
+    Vector3 bodyA = haveBody ? toWorld(jointOrigins[hipsJoint_], frame) : Vector3{0, 0, 0};
+    Vector3 bodyB = haveBody ? toWorld(jointOrigins[neckJoint_], frame) : Vector3{0, 0, 0};
+    auto bodyAxisAt = [&](float y) { // point on the hips-neck line at height y (clamped)
+        float t = (bodyB.y - bodyA.y) != 0.0f ? (y - bodyA.y) / (bodyB.y - bodyA.y) : 0.0f;
+        return lerp3(bodyA, bodyB, std::max(0.0f, std::min(1.0f, t)));
+    };
     for (int s = 0; s < kStrands; s++) {
         Strand &st = strands_[s];
         if (!st.active) continue;
@@ -250,6 +263,22 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
                         d = pl > 1e-6f ? add(mul(r, cosMax[k]), mul(perp, sinMax[k] / pl)) : r;
                     }
                     st.pos[k] = add(st.pos[k - 1], mul(d, rest));
+                }
+                if (haveBody) {
+                    // Horizontal distance out from the body's centre line
+                    // may not shrink below the draped shape's: push straight
+                    // back out (gently, no bounce) if it does.
+                    Vector3 axisT = bodyAxisAt(targetWorld[k].y);
+                    Vector3 out = sub(targetWorld[k], axisT);
+                    out.y = 0.0f;
+                    float drapeDist = length(out);
+                    if (drapeDist > 1e-4f) {
+                        out = mul(out, 1.0f / drapeDist);
+                        Vector3 axisP = bodyAxisAt(st.pos[k].y);
+                        float dist = dot(sub(st.pos[k], axisP), out);
+                        float minDist = drapeDist * kMinBodyClearance;
+                        if (dist < minDist) st.pos[k] = add(st.pos[k], mul(out, minDist - dist));
+                    }
                 }
                 st.vel[k] = mul(sub(st.pos[k], prev[k]), 1.0f / h);
             }
