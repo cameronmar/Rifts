@@ -28,6 +28,9 @@ struct SkinnedVertexSource {
     // only, 1 = fully free hem) - authored into the GLB's COLOR_0 red
     // channel; drives ClothSim.
     float clothWeight = 0.0f;
+    // Same idea for loose sleeve fabric (COLOR_0 green channel): sways with
+    // ClothSim's per-arm sleeve spring.
+    float sleeveWeight = 0.0f;
 };
 
 struct Joint {

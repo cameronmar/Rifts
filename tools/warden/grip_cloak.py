@@ -83,10 +83,35 @@ for _ in range(8):
         if pinned[i] or not ns: continue
         nw[i] = 0.5 * w[i] + 0.5 * sum(w[j] for j in ns) / len(ns)
     w = nw
+# Sleeves: loose fabric hanging off each forearm (beyond a tight core round
+# the bone, away from the hand/fingers) gets a sleeve weight in the green
+# channel - the engine sways it with the arm (ClothSim's sleeve springs).
+sleeve = [0.0] * len(mesh.data.vertices)
+for s_ in ("Right", "Left"):
+    fa, _ = bone(s_ + "ForeArm"); hd, hdir = bone(s_ + "Hand")
+    hand_tip = hd + hdir * 0.10
+    limb_gi = {mesh.vertex_groups[s_ + n].index for n in ("Arm", "ForeArm", "Hand")}
+    for v in mesh.data.vertices:
+        if sum(g.weight for g in v.groups if g.group in limb_gi) < 0.5: continue
+        if len(v.groups) == 1 and v.groups[0].group == rh_gi and v.groups[0].weight > 0.99: continue  # sword
+        p = mw @ v.co
+        q, t = intersect_point_line(p, fa, hd)
+        if t < 0.15 or t > 1.15: continue
+        d = (p - (fa + (hd - fa) * max(0, min(1, t)))).length
+        qh, th = intersect_point_line(p, hd, hand_tip); th = max(0, min(1, th))
+        if (p - (hd + (hand_tip - hd) * th)).length < 0.05 and t > 0.85: continue   # palm/fingers
+        sleeve[v.index] = max(0.0, min(1.0, (d - 0.04) / 0.05)) * min(1.0, (t - 0.15) / 0.25)
+nbr_all = [[] for _ in mesh.data.vertices]
+for e in mesh.data.edges:
+    a, b = e.vertices; nbr_all[a].append(b); nbr_all[b].append(a)
+for _ in range(3):
+    sleeve = [0.5 * sleeve[i] + 0.5 * (sum(sleeve[j] for j in ns) / len(ns)) if ns and sleeve[i] + sum(sleeve[j] for j in ns) > 0 else sleeve[i]
+              for i, ns in enumerate(nbr_all)]
+print("sleeve vertices:", sum(1 for x in sleeve if x > 0.02))
 cloth = 0
 for v in mesh.data.vertices:
     wi = w[v.index]
-    col.data[v.index].color = (wi, wi, wi, 1.0)
+    col.data[v.index].color = (wi, sleeve[v.index], 0.0, 1.0)
     if wi > 0.02:
         cloth += 1
         # Hang the cloth mostly from the hips instead of the legs (less

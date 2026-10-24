@@ -156,9 +156,9 @@ namespace {
 
     // Reads JOINTS_0 (VEC4 of UNSIGNED_BYTE or UNSIGNED_SHORT, per glTF spec)
     // into flat uint8 indices - fine since these rigs use exactly 24 joints.
-    // First channel of a color attribute (COLOR_0) as 0..1, whatever its
+    // One channel of a color attribute (COLOR_0) as 0..1, whatever its
     // storage: float, or normalized unsigned byte/short.
-    std::vector<float> readColorRed(const tinygltf::Model &model, int accessorIndex) {
+    std::vector<float> readColorChannel(const tinygltf::Model &model, int accessorIndex, int channel) {
         std::vector<float> out;
         if (accessorIndex < 0) return out;
         const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
@@ -167,13 +167,15 @@ namespace {
         int stride = accessor.ByteStride(bv);
         if (stride <= 0) return out;
         size_t base = bv.byteOffset + accessor.byteOffset;
+        int components = accessor.type == TINYGLTF_TYPE_VEC4 ? 4 : 3;
+        if (channel >= components) return out;
         out.resize(accessor.count);
         for (size_t i = 0; i < accessor.count; i++) {
             const unsigned char *src = buf.data.data() + base + i * stride;
             switch (accessor.componentType) {
-                case TINYGLTF_COMPONENT_TYPE_FLOAT: out[i] = *reinterpret_cast<const float *>(src); break;
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: out[i] = *reinterpret_cast<const uint16_t *>(src) / 65535.0f; break;
-                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: out[i] = *src / 255.0f; break;
+                case TINYGLTF_COMPONENT_TYPE_FLOAT: out[i] = reinterpret_cast<const float *>(src)[channel]; break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT: out[i] = reinterpret_cast<const uint16_t *>(src)[channel] / 65535.0f; break;
+                case TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE: out[i] = src[channel] / 255.0f; break;
                 default: out[i] = 0.0f; break;
             }
         }
@@ -353,9 +355,12 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
     auto normalIt = prim.attributes.find("NORMAL");
     if (normalIt != prim.attributes.end()) normals = readFloatAttribute(model, normalIt->second, 3);
     std::vector<uint8_t> jointIndices = readJointIndices(model, jointIt->second);
-    std::vector<float> clothWeights;
+    std::vector<float> clothWeights, sleeveWeights;
     auto colorIt = prim.attributes.find("COLOR_0");
-    if (colorIt != prim.attributes.end()) clothWeights = readColorRed(model, colorIt->second);
+    if (colorIt != prim.attributes.end()) {
+        clothWeights = readColorChannel(model, colorIt->second, 0);
+        sleeveWeights = readColorChannel(model, colorIt->second, 1);
+    }
     std::vector<float> weights = readFloatAttribute(model, weightIt->second, 4);
     std::vector<uint32_t> indices = readIndices(model, prim.indices);
 
@@ -397,6 +402,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
             v.jointWeights[c] = weights[i * 4 + c];
         }
         if (i < clothWeights.size()) v.clothWeight = clothWeights[i];
+        if (i < sleeveWeights.size()) v.sleeveWeight = sleeveWeights[i];
         result->baseVertices_.push_back(v);
     }
 

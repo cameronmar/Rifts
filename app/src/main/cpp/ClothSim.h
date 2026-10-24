@@ -37,7 +37,7 @@ class ClothSim {
 public:
     void init(const SkeletalModel &skel);
     void reset() { simulating_ = false; }
-    bool ready() const { return !bindings_.empty(); }
+    bool ready() const { return !bindings_.empty() || !sleeves_[0].vertices.empty() || !sleeves_[1].vertices.empty(); }
 
     // positions/normals: this frame's raw skinned mesh (modified in place
     // for cloth vertices). jointOrigins: raw-space joint origins from the
@@ -76,6 +76,18 @@ private:
     bool simulating_ = false;
     Vector3 lastOrigin_{0, 0, 0};
     int hipsJoint_ = -1, neckJoint_ = -1;
+
+    // Sleeves: one damped spring per arm, chasing the forearm's midpoint in
+    // world space; each sleeve vertex is offset by how far the spring lags,
+    // scaled by its sleeveWeight. Cheap, and enough for a short sleeve.
+    struct Sleeve {
+        int foreArmJoint = -1, handJoint = -1;
+        std::vector<std::pair<uint32_t, float>> vertices; // index, sleeveWeight
+        Vector3 pos{0, 0, 0}, vel{0, 0, 0};
+    };
+    Sleeve sleeves_[2];
+    void stepSleeves(float deltaTime, std::vector<Vector3> &positions,
+                     const std::vector<Vector3> &jointOrigins, const ClothFrame &frame, bool reset);
 };
 
 #endif //RIFTS_CLOTHSIM_H

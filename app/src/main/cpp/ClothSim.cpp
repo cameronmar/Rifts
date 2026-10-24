@@ -32,6 +32,12 @@ namespace {
     // The cloak never gets closer to the body's centre line than this
     // fraction of where its draped shape sits - keeps it outside the body.
     constexpr float kMinBodyClearance = 0.97f;
+    // Sleeve springs: slightly underdamped so the fabric trails an arm swing
+    // and settles quickly; the lag is capped so a fast swing can't fling it.
+    constexpr float kSleeveStiffness = 160.0f;
+    constexpr float kSleeveDamping = 17.0f;
+    constexpr float kSleeveMaxLag = 0.12f; // metres
+
     // A frame-to-frame jump this far (teleport/respawn) restarts the cloth.
     constexpr float kTeleportDistance = 3.0f;
 
@@ -166,6 +172,29 @@ void ClothSim::init(const SkeletalModel &skel) {
         st.restLength[0] = 0.0f;
         for (int k = 1; k < kPoints; k++) st.restLength[k] = length(sub(st.target[k], st.target[k - 1]));
     }
+    // Sleeves: group sleeve vertices by which arm they follow.
+    const char *sides[2] = {"Left", "Right"};
+    for (int s = 0; s < 2; s++) {
+        sleeves_[s] = Sleeve{};
+        sleeves_[s].foreArmJoint = skel.jointIndex(std::string(sides[s]) + "ForeArm");
+        sleeves_[s].handJoint = skel.jointIndex(std::string(sides[s]) + "Hand");
+    }
+    for (uint32_t i = 0; i < verts.size(); i++) {
+        const auto &v = verts[i];
+        if (v.sleeveWeight < kMinClothWeight) continue;
+        float sideWeight[2] = {0, 0};
+        for (int c = 0; c < 4; c++) {
+            for (int s = 0; s < 2; s++) {
+                int j = v.jointIndices[c];
+                if (j == sleeves_[s].foreArmJoint || j == sleeves_[s].handJoint) sideWeight[s] += v.jointWeights[c];
+            }
+        }
+        int s = sideWeight[1] > sideWeight[0] ? 1 : 0;
+        if (sideWeight[s] > 0.0f && sleeves_[s].foreArmJoint >= 0 && sleeves_[s].handJoint >= 0) {
+            sleeves_[s].vertices.push_back({i, v.sleeveWeight});
+        }
+    }
+
     // Vertices leaning on a dead strand use only the live one.
     for (auto &b : bindings_) {
         for (int n = 0; n < 2; n++) if (!strands_[b.strand[n]].active) b.strandWeight[n] = 0.0f;
@@ -177,7 +206,13 @@ void ClothSim::init(const SkeletalModel &skel) {
 
 void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vector<Vector3> &normals,
                     const std::vector<Vector3> &jointOrigins, const ClothFrame &frame) {
-    if (bindings_.empty()) return;
+    bool teleported = simulating_ && length(sub(frame.worldOrigin, lastOrigin_)) > kTeleportDistance;
+    // A zero/negative frame time would divide by zero in the velocity
+    // update and turn the whole cloak into NaNs - treat it as "no time
+    // passed" (still bend the mesh to the current state below).
+    bool advance = deltaTime > 1e-5f;
+    stepSleeves(deltaTime, positions, jointOrigins, frame, !simulating_ || teleported || !advance);
+    if (bindings_.empty()) { simulating_ = true; lastOrigin_ = frame.worldOrigin; return; }
 
     // 1. Where the rigid (skinned) cloak puts each strand point this frame.
     for (int s = 0; s < kStrands; s++) {
@@ -191,7 +226,7 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         }
     }
 
-    if (simulating_ && length(sub(frame.worldOrigin, lastOrigin_)) > kTeleportDistance) simulating_ = false;
+    if (teleported) simulating_ = false;
     lastOrigin_ = frame.worldOrigin;
     if (!simulating_) {
         for (auto &st : strands_) {
@@ -205,8 +240,9 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
 
     // 2. Simulate in world space, in fixed-size substeps.
     deltaTime = std::min(deltaTime, 0.1f);
-    int substeps = std::max(1, (int) std::ceil(deltaTime / kMaxSubstep));
-    float h = deltaTime / substeps;
+    if (!advance) deltaTime = 0.0f;
+    int substeps = advance ? std::max(1, (int) std::ceil(deltaTime / kMaxSubstep)) : 0;
+    float h = advance ? deltaTime / substeps : 0.0f;
     float g = kGravity * frame.scale;
     // The body's centre line, for keeping the cloak outside the body.
     bool haveBody = hipsJoint_ >= 0 && neckJoint_ >= 0 && neckJoint_ < (int) jointOrigins.size();
@@ -328,5 +364,29 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         }
         pos = lerp3(pos, newPos, b.influence);
         nrm = lerp3(nrm, newNrm, b.influence);
+    }
+}
+
+void ClothSim::stepSleeves(float deltaTime, std::vector<Vector3> &positions,
+                           const std::vector<Vector3> &jointOrigins, const ClothFrame &frame, bool reset) {
+    for (auto &sl : sleeves_) {
+        if (sl.vertices.empty() || sl.foreArmJoint >= (int) jointOrigins.size() || sl.handJoint >= (int) jointOrigins.size()) continue;
+        Vector3 target = toWorld(mul(add(jointOrigins[sl.foreArmJoint], jointOrigins[sl.handJoint]), 0.5f), frame);
+        if (reset) { sl.pos = target; sl.vel = {0, 0, 0}; continue; }
+        float dt = std::min(deltaTime, 0.1f);
+        int substeps = std::max(1, (int) std::ceil(dt / kMaxSubstep));
+        float h = dt / substeps;
+        for (int i = 0; i < substeps; i++) {
+            Vector3 accel = sub(mul(sub(target, sl.pos), kSleeveStiffness), mul(sl.vel, kSleeveDamping));
+            sl.vel = add(sl.vel, mul(accel, h));
+            sl.pos = add(sl.pos, mul(sl.vel, h));
+        }
+        Vector3 lag = sub(sl.pos, target);
+        float maxLag = kSleeveMaxLag * frame.scale;
+        float len = length(lag);
+        if (len > maxLag) { lag = mul(lag, maxLag / len); sl.pos = add(target, lag); }
+        Vector3 rawLag = toRaw(add(frame.worldOrigin, lag), frame);
+        rawLag = sub(rawLag, frame.normOrigin);
+        for (const auto &v : sl.vertices) positions[v.first] = add(positions[v.first], mul(rawLag, v.second));
     }
 }
