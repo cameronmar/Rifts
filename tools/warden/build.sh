@@ -4,7 +4,7 @@
 set -euo pipefail
 B="${BLENDER:-/c/Program Files/Blender Foundation/Blender 5.2/blender.exe}"
 HERE="$(cd "$(dirname "$0")" && pwd)"; IN="$1"; OUT="$2"; T="${3:-$(mktemp -d)}"
-run() { "$B" -b --factory-startup -P "$HERE/$1" -- "${@:2}" 2>&1 | grep -E "^(sword|small|true|cut|cloth|sleeve|welded|removed|stretched|smoothed|hem|TOTAL|selected)" || true; }
+run() { "$B" -b --factory-startup -P "$HERE/$1" -- "${@:2}" 2>&1 | grep -E "^(sword|small|true|cut|cloth|sleeve|welded|removed|stretched|smoothed|hem|TOTAL|selected|blended|undersuit)" || true; }
 run fix_sword.py   "$IN"           "$T/1_sword.glb" 0.045   # sword rigid to RightHand
 run arm_fix.py     "$T/1_sword.glb" "$T/2_arm.glb"           # only sleeves/hands follow arms; cape -> torso
 run grip_cloak.py  "$T/2_arm.glb"   "$T/3_grip.glb" 55       # sword grip + cloth (R) / sleeve (G) weights
@@ -15,8 +15,14 @@ for pass in 1 2; do                                          # measure stretch o
   run fix_stretch.py "$cur" "$T/stretch$pass.json" "$T/5_stretch$pass.glb"
   cur="$T/5_stretch$pass.glb"
 done
+for pass in 1 2; do                                          # soften remaining hard seams (no cuts)
+  run stretch.py     "$cur" "$T/seam$pass.json"
+  run blend_seams.py "$cur" "$T/seam$pass.json" "$T/5_seam$pass.glb"
+  cur="$T/5_seam$pass.glb"
+done
 run hem.py "$cur" "$T/6_hem.glb"                             # loose scraps around the hem
 # The sword becomes its own resource (RightHand joint-local), removed from the body.
 python -I "$HERE/extract_weapon.py" "$T/6_hem.glb" "$(dirname "$OUT")/sword.glb" "$T/sword_verts.json"
-"$B" -b --factory-startup -P "$HERE/remove_verts.py" -- "$T/6_hem.glb" "$T/sword_verts.json" "$OUT" 2>&1 | grep -E "^removing" || true
+"$B" -b --factory-startup -P "$HERE/remove_verts.py" -- "$T/6_hem.glb" "$T/sword_verts.json" "$T/7_nosword.glb" 2>&1 | grep -E "^removing" || true
+run undersuit.py "$T/7_nosword.glb" "$OUT"                   # dark inner body so gaps never show background
 run stretch.py "$OUT" "$T/final.json"

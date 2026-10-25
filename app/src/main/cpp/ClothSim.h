@@ -76,6 +76,7 @@ private:
     bool simulating_ = false;
     Vector3 lastOrigin_{0, 0, 0};
     int hipsJoint_ = -1, neckJoint_ = -1;
+    float time_ = 0.0f;   // drives the hem gust ripple
 
     // Sleeves: one damped spring per arm, chasing the forearm's midpoint in
     // world space; each sleeve vertex is offset by how far the spring lags,

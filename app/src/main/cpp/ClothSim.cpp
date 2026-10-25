@@ -28,7 +28,15 @@ namespace {
     // draped shape, so it can never fly up or fold wildly.
     // Graded the same way: the upper cloak barely leans, the hem a bit more.
     constexpr float kMaxLeanDegTop = 16.0f;
-    constexpr float kMaxLeanDegHem = 29.0f;
+    constexpr float kMaxLeanDegHem = 33.0f;
+    // Wind on the lower cloak while moving (bottom half only, scaled by
+    // speed up to a run): pushed back against the motion, lifted a little,
+    // with a gentle gust ripple that travels down the strands.
+    constexpr float kHemWind = 7.0f;
+    constexpr float kHemLift = 2.0f;
+    constexpr float kHemGust = 3.5f;
+    constexpr float kHemGustHz = 1.7f;
+    constexpr float kRunSpeed = 4.6f;   // m/s, Warden's run
     // The cloak never gets closer to the body's centre line than this
     // fraction of where its draped shape sits - keeps it outside the body.
     constexpr float kMinBodyClearance = 0.97f;
@@ -242,6 +250,7 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
     deltaTime = std::min(deltaTime, 0.1f);
     if (!advance) deltaTime = 0.0f;
     int substeps = advance ? std::max(1, (int) std::ceil(deltaTime / kMaxSubstep)) : 0;
+    time_ += deltaTime;
     float h = advance ? deltaTime / substeps : 0.0f;
     float g = kGravity * frame.scale;
     // The body's centre line, for keeping the cloak outside the body.
@@ -259,6 +268,11 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
         Vector3 targetWorld[kPoints];
         for (int k = 0; k < kPoints; k++) targetWorld[k] = toWorld(st.target[k], frame);
         Vector3 rootVel = mul(sub(rootWorld, st.prevRootWorld), 1.0f / std::max(deltaTime, 1e-4f));
+        // Wind direction for the hem: opposite the horizontal motion.
+        float hSpeed = std::sqrt(rootVel.x * rootVel.x + rootVel.z * rootVel.z);
+        float hemWind = std::min(1.0f, hSpeed / (kRunSpeed * frame.scale));
+        Vector3 windBack = hSpeed > 1e-4f ? Vector3{-rootVel.x / hSpeed, 0.0f, -rootVel.z / hSpeed} : Vector3{0, 0, 0};
+        Vector3 windSide = {-windBack.z, 0.0f, windBack.x};
         float cosMax[kPoints], sinMax[kPoints], drapePull[kPoints];
         for (int k = 1; k < kPoints; k++) {
             float t = (float) (k - 1) / (float) (kPoints - 2); // 0 under the shoulders, 1 at the hem
@@ -278,6 +292,13 @@ void ClothSim::step(float deltaTime, std::vector<Vector3> &positions, std::vecto
                 accel = add(accel, mul(st.vel[k], -kAirDrag));
                 accel = add(accel, mul(sub(targetWorld[k], st.pos[k]), drapePull[k]));
                 accel = add(accel, mul(sub(rootVel, st.vel[k]), kFollowDamping));
+                if (hemWind > 0.0f && k >= 2) {
+                    float hem = (float) (k - 1) / (float) (kPoints - 2);   // 0.2 .. 1 over the lower strand
+                    float gust = std::sin(time_ * kHemGustHz * 6.2831853f + s * 1.7f - k * 0.6f);
+                    accel = add(accel, mul(windBack, kHemWind * hemWind * hem * frame.scale));
+                    accel.y += kHemLift * hemWind * hem * frame.scale;
+                    accel = add(accel, mul(windSide, kHemGust * hemWind * hem * gust * frame.scale));
+                }
                 st.vel[k] = add(st.vel[k], mul(accel, h));
                 st.pos[k] = add(st.pos[k], mul(st.vel[k], h));
             }

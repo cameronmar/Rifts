@@ -62,7 +62,11 @@ for v in region:
     for gi, w in W[v].items(): mesh.vertex_groups[gi].add([v], w, 'REPLACE')
 print("smoothed weights on", len(region), "vertices")
 
-# 2. Across parts: cut the faces using those edges (scan fused separate surfaces).
+# 2. Across parts: cut the faces using those edges (scan fused separate
+# surfaces) - unless NO_CUT is set, in which case blend_seams.py softens
+# them instead (cuts leave see-through gaps; measured worse on the sleeves).
+import os
+if os.environ.get("NO_CUT"): bad_cross = set()
 bm = bmesh.new(); bm.from_mesh(mesh.data); bm.edges.ensure_lookup_table()
 key = {frozenset(e): i for i, e in enumerate(edges)}
 doomed = set()
