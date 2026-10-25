@@ -709,8 +709,7 @@ void Renderer::render() {
                 const SkeletalModel* eSkel = currentEnemySkeletal();
                 Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
                 if (eSkel) {
-                    Model skinned = skinFor(*eSkel, enemyAnim_);
-                    renderModel(skinned, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
+                    drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -740,8 +739,8 @@ void Renderer::render() {
             // death-shrink since they aren't attackable yet.
             for (const auto& squadMember : squadMonsters_) {
                 if (orcSkeletalModel_) {
-                    Model skinned = skinFor(*orcSkeletalModel_, squadMember.anim);
-                    renderModel(skinned, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
+                    drawSkinned(*orcSkeletalModel_, squadMember.anim, viewProjection, squadMember.pos, {0, 0, 0},
+                                {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 }
@@ -849,6 +848,21 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
     }();
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     return skinned;
+}
+
+void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
+                           Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    auto start = std::chrono::steady_clock::now();
+    const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
+    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_);
+    float modelMatrix[16], mvp[16];
+    Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint);
+    frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
 }
 
 namespace {
@@ -2384,6 +2398,10 @@ void Renderer::onSurfaceCreated() {
 
     // Note: there's only one shader in this demo, so I'll activate it here. For a more complex game
     // you'll want to track the active shader and activate/deactivate it as necessary
+    // Fresh context: the old one's buffers died with it.
+    gpuSkinner_.contextLost();
+    if (!gpuSkinner_.init(fragment)) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
+
     shader_->activate();
 
     // setup any other gl related global states

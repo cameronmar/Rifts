@@ -20,6 +20,7 @@ add_library(rifts SHARED
         ModelLoader.cpp
         GLBLoader.cpp
         SkeletalModel.cpp
+        GpuSkinning.cpp
         ClothSim.cpp)
 
 # Optimize even in debug builds (debug symbols from -g are kept): the

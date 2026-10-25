@@ -12,16 +12,19 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 2. **Orc** - rebuilt the same clean way
 3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
 4. More enemies, then more characters
-5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope)
+5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png)
+
+6. **Placeholder content** so the systems can be built against real data: a starter set of equippable gear (the Warden gear pieces plus a few variants with stats), items/materials, and skills with icons for the skill web
 
 Each step is merged to master once it is tested on the phone at 60 fps. Monthly Meshy credits (reset ~20 Nov, unused ones expire) may be spent on this work.
 
 ---
 
 ## Warden Reforged
-A clean, modular Warden built for animation, replacing the patched scan.
-- [ ] **GPU skinning** - bone matrices to the vertex shader, mesh uploaded once (CPU skinning is ~10ms of the 16.6ms frame)
-- [ ] **Multi-mesh characters** - body, armour, head, cape and sword as separate meshes posed by one skeleton
+A clean, modular Warden built for animation, replacing the patched scan. **Gear is equippable, so it is never part of the character model**: the player is a rigged base body (plain fitted base suit), and every gear piece (coat/cape, chest armour, hood, bracers/shield generator, boots, weapons) is its own file, weighted to the base body's skeleton and drawn only when equipped.
+- [x] **GPU skinning** - bone matrices to the vertex shader, mesh uploaded once (GpuSkinning.cpp). Enemies/squad use it now: draw 11.4 -> 5.2ms, skinning 9.7 -> 4.4ms per frame on the phone (the rest is the current Warden's CPU cloth path, which goes with the new model)
+- [ ] **Equipment rendering** - base body + equipped gear pieces, all posed by one skeleton; pieces swap with the inventory
+- [ ] **Gear fitting** - the geared Warden is generated in the same A-pose as the base body, aligned to it, and cut into pieces (whatever lies outside the body); each piece takes its weights from the body
 - [ ] **Normal maps** in the shader - detail baked from the high-poly source instead of geometry
 - [ ] **Clean source** - Warden regenerated from the concept art in A-pose with empty hands, auto-rigged, animation picks re-applied
 - [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed

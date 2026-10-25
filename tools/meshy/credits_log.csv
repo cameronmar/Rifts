@@ -1,0 +1,10 @@
+time,endpoint,task_id,label,status,credits
+2026-10-25 17:58,/v1/image-to-image,01a171a2-e14c-70f5-b98b-a8e19ce506bc,base_v2.png,SUCCEEDED,9
+time,endpoint,task_id,label,status,credits
+2026-10-25 17:58,/v1/image-to-image,01a171a2-e14f-7753-a608-365dc436e5bb,base_v1.png,SUCCEEDED,9
+2026-10-25 17:59,/v1/image-to-image,01a171a3-b090-7123-b2ce-ce818ba9a157,geared_v1.png,SUCCEEDED,9
+2026-10-25 18:01,/v1/image-to-3d,01a171a4-8198-77ff-aee9-03583c86b530,geared3d,SUCCEEDED,15
+2026-10-25 18:01,/v1/image-to-3d,01a171a4-815d-76b1-9319-974d491873ae,body3d,SUCCEEDED,15
+2026-10-25 18:02,/v1/rigging,01a171a6-d14f-71dc-8ef7-a5fa9d7bd806,rig 01a171a4,SUCCEEDED,5
+2026-10-25 18:03,/v1/animations,01a171a7-bce0-737c-b314-0116a096563c,"anim 4,240,86,129",SUCCEEDED,12
+2026-10-25 18:03,/v1/animations,01a171a7-bce0-7750-aeb3-f8388a298b5b,"anim 11,30,15,159,156,92,179,148,189,219",SUCCEEDED,30

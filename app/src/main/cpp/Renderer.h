@@ -12,6 +12,7 @@
 
 #include "Model.h"
 #include "Shader.h"
+#include "GpuSkinning.h"
 #include "Camera.h"
 #include "Transform.h"
 #include "WorldSystem.h"
@@ -254,6 +255,12 @@ private:
     // it's assembled (see ClothSim.h).
     Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
                   ClothSim* cloth = nullptr, const ClothFrame* frame = nullptr);
+    // Draws skel in st's pose, skinned on the GPU when it can be (bone
+    // matrices only - see GpuSkinner), else through skinFor()'s CPU path.
+    void drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
+                     Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
+    GpuSkinner gpuSkinner_;
+    std::vector<float> gpuBones_; // reused per draw
     // The Warden's cloak (built from warden.glb's cloth-flagged vertices).
     ClothSim playerCloak_;
     // This frame's delta, for simulations stepped from the draw code.

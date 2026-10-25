@@ -1,0 +1,120 @@
+"""Meshy API helper for Rifts content. Every task's credit cost is appended
+to credits_log.csv next to this file.
+
+Usage (MESHY_API_KEY in env):
+  python meshy.py balance
+  python meshy.py image <out.png> --prompt "..." [--ref a.png ...] [--aspect 3:4]
+  python meshy.py model <out_dir> --image img.png [--polys 15000] [--pose a-pose] [--texture-prompt "..."]
+  python meshy.py rig <out_dir> --task <image-to-3d task id> [--height 1.8]
+  python meshy.py anim <out.glb> --rig <rig task id> --actions 0,30,15
+"""
+import argparse, base64, csv, io, json, os, sys, time, urllib.error, urllib.request
+
+API = "https://api.meshy.ai/openapi"
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOG = os.path.join(HERE, "credits_log.csv")
+
+
+def call(method, path, body=None):
+    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
+                                 headers={"Authorization": "Bearer " + os.environ["MESHY_API_KEY"],
+                                          "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=180) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        sys.exit("Meshy %s %s -> %d: %s" % (method, path, e.code, e.read().decode(errors="replace")[:500]))
+
+
+def data_uri(path, max_side=1536):
+    from PIL import Image
+    im = Image.open(path).convert("RGB")
+    im.thumbnail((max_side, max_side))
+    buf = io.BytesIO(); im.save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
+def wait(path, tid, label):
+    """Polls a task to completion, logs its credits, returns the task."""
+    while True:
+        t = call("GET", "%s/%s" % (path, tid))
+        if t["status"] in ("SUCCEEDED", "FAILED", "CANCELED"):
+            break
+        time.sleep(10)
+    new = not os.path.exists(LOG)
+    with open(LOG, "a", newline="") as f:
+        w = csv.writer(f)
+        if new: w.writerow(["time", "endpoint", "task_id", "label", "status", "credits"])
+        w.writerow([time.strftime("%Y-%m-%d %H:%M"), path, tid, label, t["status"], t.get("consumed_credits", "")])
+    print(label, t["status"], "credits", t.get("consumed_credits"), flush=True)
+    if t["status"] != "SUCCEEDED":
+        print(json.dumps(t.get("task_error")), file=sys.stderr)
+    return t
+
+
+def fetch(url, dst):
+    os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
+    urllib.request.urlretrieve(url, dst)
+    return dst
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd"); ap.add_argument("out", nargs="?")
+    ap.add_argument("--prompt"); ap.add_argument("--ref", action="append", default=[])
+    ap.add_argument("--aspect", default="3:4"); ap.add_argument("--image")
+    ap.add_argument("--polys", type=int, default=15000); ap.add_argument("--pose", default="a-pose")
+    ap.add_argument("--texture-prompt"); ap.add_argument("--task"); ap.add_argument("--rig")
+    ap.add_argument("--height", type=float, default=1.8); ap.add_argument("--actions")
+    a = ap.parse_args()
+
+    if a.cmd == "balance":
+        print(call("GET", "/v1/balance"))
+    elif a.cmd == "image":
+        if a.ref:
+            body = {"ai_model": "nano-banana-pro", "prompt": a.prompt, "reference_image_urls": [data_uri(r) for r in a.ref],
+                    "aspect_ratio": a.aspect}
+            path = "/v1/image-to-image"
+        else:
+            body = {"ai_model": "nano-banana-pro", "prompt": a.prompt, "aspect_ratio": a.aspect}
+            path = "/v1/text-to-image"
+        tid = call("POST", path, body)["result"]
+        t = wait(path, tid, os.path.basename(a.out))
+        if t["status"] == "SUCCEEDED":
+            fetch(t["image_urls"][0], a.out); print("saved", a.out, "task", tid)
+    elif a.cmd == "model":
+        # Smart Topology: clean game topology at the target count; PBR adds the normal map.
+        body = {"image_url": data_uri(a.image, 2048), "model_type": "smart-topology", "target_polycount": a.polys,
+                "pose_mode": a.pose, "should_texture": True, "enable_pbr": True, "texture_resolution": "2k",
+                "multi_view_thumbnails": True}
+        if a.texture_prompt: body["texture_prompt"] = a.texture_prompt
+        tid = call("POST", "/v1/image-to-3d", body)["result"]
+        t = wait("/v1/image-to-3d", tid, os.path.basename(a.out.rstrip("/\\")))
+        if t["status"] == "SUCCEEDED":
+            fetch(t["model_urls"]["glb"], os.path.join(a.out, "model.glb"))
+            for k, u in (t.get("texture_urls") or [{}])[0].items():
+                fetch(u, os.path.join(a.out, "tex_%s.png" % k))
+            for k, u in (t.get("thumbnail_urls") or {}).items():
+                fetch(u, os.path.join(a.out, "view_%s.png" % k))
+            json.dump(t, open(os.path.join(a.out, "task.json"), "w"), indent=1)
+            print("saved", a.out, "task", tid)
+    elif a.cmd == "rig":
+        tid = call("POST", "/v1/rigging", {"input_task_id": a.task, "height_meters": a.height})["result"]
+        t = wait("/v1/rigging", tid, "rig " + a.task[:8])
+        if t["status"] == "SUCCEEDED":
+            fetch(t["result"]["rigged_character_glb_url"], os.path.join(a.out, "rigged.glb"))
+            json.dump(t, open(os.path.join(a.out, "rig_task.json"), "w"), indent=1)
+            print("saved", a.out, "rig task", tid)
+    elif a.cmd == "anim":
+        ids = [int(x) for x in a.actions.split(",")]
+        body = {"rig_task_id": a.rig, "action_ids": ids} if len(ids) > 1 else {"rig_task_id": a.rig, "action_id": ids[0]}
+        tid = call("POST", "/v1/animations", body)["result"]
+        t = wait("/v1/animations", tid, "anim " + a.actions)
+        if t["status"] == "SUCCEEDED":
+            fetch(t["result"]["animation_glb_url"], a.out); print("saved", a.out, "task", tid)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

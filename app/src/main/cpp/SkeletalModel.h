@@ -125,6 +125,18 @@ public:
                  std::vector<float> *jointMatrices = nullptr) const;
     Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const;
 
+    // Just the pose, for GPU skinning: one column-major 4x4 per joint
+    // (joint world matrix x inverse bind) mapping bind-pose vertices to the
+    // posed mesh in raw skinned space. Same optional outputs as skinRaw().
+    void poseSkinMatrices(const std::string &clipName, float timeSeconds,
+                          const std::string &fadeClip, float fadeTime, float fadeWeight,
+                          std::vector<float> &skinMatrices16,
+                          std::vector<Vector3> *jointOrigins = nullptr,
+                          std::vector<float> *jointMatrices = nullptr) const;
+    size_t jointCount() const { return joints_.size(); }
+    const std::shared_ptr<const std::vector<Index>> &sharedIndices() const { return indices_; }
+    const std::shared_ptr<TextureAsset> &texture() const { return texture_; }
+
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
     int jointIndex(const std::string &name) const;
     // Raw skinned space -> normalized model space is (p - normOrigin()) * normScale().

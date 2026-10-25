@@ -574,11 +574,11 @@ Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSe
     return assembleModel(positions, normals);
 }
 
-void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
-                            const std::string &fadeClip, float fadeTime, float fadeWeight,
-                            std::vector<Vector3> &positions, std::vector<Vector3> &normals,
-                            std::vector<Vector3> *jointOrigins,
-                            std::vector<float> *jointMatrices) const {
+void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeconds,
+                                     const std::string &fadeClip, float fadeTime, float fadeWeight,
+                                     std::vector<float> &skinMatrices16,
+                                     std::vector<Vector3> *jointOrigins,
+                                     std::vector<float> *jointMatrices) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
@@ -646,11 +646,24 @@ void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
         }
     }
 
-    std::vector<Mat4> skinMatrices(jointCount);
+    skinMatrices16.resize(jointCount * 16);
     for (size_t k = 0; k < jointCount; k++) {
         Mat4 invBind = Mat4::fromColumnMajor16(&inverseBindMatrices_[k * 16]);
-        skinMatrices[k] = Mat4::multiply(worldMatrices[k], invBind);
+        Mat4 skin = Mat4::multiply(worldMatrices[k], invBind);
+        std::copy(skin.m, skin.m + 16, skinMatrices16.data() + k * 16);
     }
+}
+
+void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
+                            const std::string &fadeClip, float fadeTime, float fadeWeight,
+                            std::vector<Vector3> &positions, std::vector<Vector3> &normals,
+                            std::vector<Vector3> *jointOrigins,
+                            std::vector<float> *jointMatrices) const {
+    size_t jointCount = joints_.size();
+    std::vector<float> skin16;
+    poseSkinMatrices(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, skin16, jointOrigins, jointMatrices);
+    std::vector<Mat4> skinMatrices(jointCount);
+    for (size_t k = 0; k < jointCount; k++) skinMatrices[k] = Mat4::fromColumnMajor16(&skin16[k * 16]);
 
     positions.resize(baseVertices_.size());
     normals.resize(baseVertices_.size());
