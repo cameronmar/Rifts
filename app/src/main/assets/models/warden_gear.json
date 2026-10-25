@@ -6,8 +6,8 @@
    "file": "warden_torso.glb",
    "slot": "TORSO",
    "coverBit": 0,
-   "vertices": 3603,
-   "triangles": 4685
+   "vertices": 3602,
+   "triangles": 4684
   },
   "forearm_l": {
    "file": "warden_forearm_l.glb",
@@ -34,15 +34,15 @@
    "file": "warden_boots.glb",
    "slot": "FOOT_R",
    "coverBit": 4,
-   "vertices": 1739,
-   "triangles": 2617
+   "vertices": 1743,
+   "triangles": 2619
   },
   "cloak": {
    "file": "warden_cloak.glb",
    "slot": "CLOAK",
    "coverBit": 5,
    "vertices": 4856,
-   "triangles": 5713
+   "triangles": 5712
   }
  }
 }

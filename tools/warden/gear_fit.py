@@ -34,6 +34,7 @@ SLOTS = {"torso": "TORSO", "forearm_l": "FOREARM_L", "forearm_r": "FOREARM_R",
          "legs": "LEG_L", "boots": "FOOT_R", "cloak": "CLOAK"}
 HEAD_JOINTS = {"Head", "neck", "head_end", "headfront"}
 TORSO_JOINTS = {"Hips", "Spine", "Spine01", "Spine02", "neck", "Head", "LeftShoulder", "RightShoulder"}
+SPINE_JOINTS = {"Hips", "Spine", "Spine01", "Spine02", "neck"}
 CLOAK_CLEAR = 0.007     # behind the back, anything this far off the body is cloak
 BOOT_TOP = 0.46         # boots end below this height (m)
 
@@ -247,14 +248,21 @@ for k, name in enumerate(PIECES):
     mw = obj.matrix_world
     pts = [mw @ v.co for v in obj.data.vertices]
     for g in body.vertex_groups: obj.vertex_groups.new(name=g.name)
-    top = max(p.z for p in pts)
     for i, p in enumerate(pts):
-        w = body_weights_at(p, TORSO_JOINTS if name == "cloak" else None)
+        # A cloak hangs from the neck and spine; the shoulder bones swing
+        # hard whenever an arm lifts and would drag its drapes across the chest.
+        w = body_weights_at(p, SPINE_JOINTS if name == "cloak" else None)
         for gname, gw in w.items(): obj.vertex_groups[gname].add([i], gw, 'REPLACE')
     if name == "cloak":
-        # Cape weight: pinned at the shoulders, free toward the hem.
+        # Cape weight: pinned at the shoulders, free toward the hem - and only
+        # behind the body: the side drapes in front ride the body instead of
+        # being swung across it by the strands fanned around the back.
         sh = blo.z + (bhi.z - blo.z) * 0.80
-        set_colors(obj, lambda i: (max(0.0, min(1.0, (sh - pts[i].z) / 0.9)) if True else 0, 0, 0, 1))
+        def cape(i):
+            down = max(0.0, min(1.0, (sh - pts[i].z) / 0.9))
+            front = (pts[i] - bc).dot(forward)            # > 0: in front of the body's centre
+            return down * max(0.0, min(1.0, 1.0 - front / 0.06))
+        set_colors(obj, lambda i: (cape(i), 0, 0, 1))
     else:
         set_colors(obj, lambda i: (0, 0, 0, 1))
     obj.parent = arm
