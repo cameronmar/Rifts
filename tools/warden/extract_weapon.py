@@ -3,11 +3,14 @@ RightHand joint-local space (so the engine attaches it to the hand bone),
 and writes the vertex indices of the removed geometry for the Blender step
 that deletes it from the character.
 
-Usage: python extract_weapon.py <warden.glb> <sword.glb> <sword_verts.json>
+Usage: python extract_weapon.py <warden.glb> <sword.glb> <sword_verts.json> [skin_uvs.json]
+(skin_uvs.json from skin_verts.py: the fingers fused to the grip stay on
+the body, where hands.py replaces them with a solid fist.)
 """
 import json, struct, sys
 
 src, dst, verts_json = sys.argv[1:4]
+skin_uv = {tuple(p) for p in json.load(open(sys.argv[4]))} if len(sys.argv) > 4 else set()
 b = open(src, 'rb').read()
 jl = struct.unpack('<I', b[12:16])[0]
 j = json.loads(b[20:20 + jl])
@@ -28,6 +31,7 @@ def acc(i):
 prim = j['meshes'][0]['primitives'][0]
 A = prim['attributes']
 P, Nrm, UV = acc(A['POSITION']), acc(A['NORMAL']), acc(A['TEXCOORD_0'])
+skin_v = {v for v, t in enumerate(UV) if (round(t[0], 4), round(t[1], 4)) in skin_uv}
 J, W = acc(A['JOINTS_0']), acc(A['WEIGHTS_0'])
 I = acc(prim['indices'])
 skin = j['skins'][0]
@@ -35,7 +39,7 @@ hand = [k for k, ni in enumerate(skin['joints']) if j['nodes'][ni]['name'] == 'R
 ibm = acc(skin['inverseBindMatrices'])[hand]          # column-major 4x4
 
 def rigid(v):
-    return any(J[v][c] == hand and W[v][c] > 0.999 for c in range(4))
+    return v not in skin_v and any(J[v][c] == hand and W[v][c] > 0.999 for c in range(4))
 
 # Connected pieces made only of rigid-to-hand vertices.
 tris = [I[t:t + 3] for t in range(0, len(I), 3)]

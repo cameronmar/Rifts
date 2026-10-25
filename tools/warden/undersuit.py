@@ -49,6 +49,12 @@ SEGMENTS = [  # bone, from, to
 RING, INSET = 12, 0.78
 bm = bmesh.new(); bm.from_mesh(mesh.data)
 uvl = bm.loops.layers.uv.active
+# New loops default to white, which the engine reads as full cape (R) and
+# sleeve (G) cloth weight - the cloth sim would swing this geometry around.
+col = bm.loops.layers.color.active
+def rigid(face):
+    if col is not None:
+        for loop in face.loops: loop[col] = (0.0, 0.0, 0.0, 1.0)
 dl = bm.verts.layers.deform.verify()
 groups = {g.name: g.index for g in mesh.vertex_groups}
 added = 0
@@ -81,12 +87,14 @@ for bone, a, b in SEGMENTS:
         for k in range(RING):
             k2 = (k + 1) % RING
             f = bm.faces.new((r0[k], r0[k2], r1[k2], r1[k]))
+            rigid(f)
             for loop, uv in zip(f.loops, (ring_uv[ri][k], ring_uv[ri][k2], ring_uv[ri + 1][k2], ring_uv[ri + 1][k])):
                 loop[uvl].uv = uv
             added += 1
     # Cap both ends so the tube is closed.
     for ring, uvs in ((rings[0], ring_uv[0]), (rings[-1], ring_uv[-1])):
         f = bm.faces.new(ring)
+        rigid(f)
         for loop, uv in zip(f.loops, uvs): loop[uvl].uv = uv
         added += 1
 bm.to_mesh(mesh.data); bm.free()

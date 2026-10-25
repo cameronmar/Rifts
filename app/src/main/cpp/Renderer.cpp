@@ -322,7 +322,7 @@ void Renderer::render() {
     }
 
     if (shaderNeedsNewProjectionMatrix_) {
-        camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.1f, 100.0f);
+        camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.5f, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -2295,18 +2295,38 @@ void Renderer::onSurfaceCreated() {
             EGL_DEPTH_SIZE, 24,
             EGL_NONE
     };
+    // 4x MSAA: without it the scanned Warden's thin slivers and dark edges
+    // crawl and blink between frames (reads as glitching and pin-holes).
+    // Nearly free on tile-based phone GPUs; falls back if unsupported.
+    constexpr EGLint msaaAttribs[] = {
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_BLUE_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_RED_SIZE, 8,
+            EGL_DEPTH_SIZE, 24,
+            EGL_SAMPLE_BUFFERS, 1,
+            EGL_SAMPLES, 4,
+            EGL_NONE
+    };
 
     // The default display is probably what you want on Android
     auto display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglInitialize(display, nullptr, nullptr);
 
     // figure out how many configs there are
-    EGLint numConfigs;
-    eglChooseConfig(display, attribs, nullptr, 0, &numConfigs);
+    EGLint numConfigs = 0;
+    const EGLint *chosenAttribs = msaaAttribs;
+    eglChooseConfig(display, chosenAttribs, nullptr, 0, &numConfigs);
+    if (numConfigs <= 0) {
+        chosenAttribs = attribs;
+        eglChooseConfig(display, chosenAttribs, nullptr, 0, &numConfigs);
+    }
+    aout << "MSAA " << (chosenAttribs == msaaAttribs ? "4x" : "off") << std::endl;
 
     // get the list of configurations
     std::unique_ptr<EGLConfig[]> supportedConfigs(new EGLConfig[numConfigs]);
-    eglChooseConfig(display, attribs, supportedConfigs.get(), numConfigs, &numConfigs);
+    eglChooseConfig(display, chosenAttribs, supportedConfigs.get(), numConfigs, &numConfigs);
 
     // Find a config we like.
     // Could likely just grab the first if we don't care about anything else in the config.
