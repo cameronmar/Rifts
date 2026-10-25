@@ -29,7 +29,7 @@ class MainActivity : GameActivity() {
     private lateinit var characterView: FrameLayout
     private lateinit var forgeView: FrameLayout
     private lateinit var shopView: LinearLayout
-    private lateinit var fortressHqView: LinearLayout
+    private lateinit var fortressHqView: FrameLayout
     private lateinit var skillTreeView: FrameLayout
     private lateinit var skillCategoriesView: FrameLayout
     private lateinit var treeView: FrameLayout
@@ -88,7 +88,7 @@ class MainActivity : GameActivity() {
         shopView = layoutInflater.inflate(R.layout.shop_ui, root, false) as LinearLayout
         root.addView(shopView)
 
-        fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as LinearLayout
+        fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as FrameLayout
         root.addView(fortressHqView)
 
         skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as FrameLayout
@@ -145,6 +145,7 @@ class MainActivity : GameActivity() {
         setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE)
         runOnUiThread {
             if (state == UIState.SKILL_CATEGORIES && previous != state) refreshSkillWeb()
+            if (state == UIState.FORTRESS_HQ && previous != state) refreshHqHeader()
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
             characterView.visibility = if (state == UIState.CHARACTER) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
@@ -203,82 +204,115 @@ class MainActivity : GameActivity() {
         }
     }
 
+    // --- Fortress HQ: Sanctum Prime's command table ---
+
+    // The six holo stations, as fractions of the command-table art
+    // (hq_command.jpg, 1536x1024): left, top, right, bottom.
+    private data class HqStation(val id: String, val title: String, val box: FloatArray)
+    private val hqStations = listOf(
+        HqStation("horde", "Quell the Horde", floatArrayOf(395f, 205f, 560f, 425f)),
+        HqStation("guild", "Guild Hall", floatArrayOf(680f, 130f, 845f, 365f)),
+        HqStation("mines", "Mines", floatArrayOf(950f, 205f, 1110f, 430f)),
+        HqStation("missions", "Missions", floatArrayOf(360f, 485f, 560f, 715f)),
+        HqStation("rank", "Rank & Honours", floatArrayOf(665f, 575f, 860f, 790f)),
+        HqStation("squad", "Squad", floatArrayOf(960f, 490f, 1160f, 715f)),
+    )
+    private val hqHotspots = HashMap<String, View>()
+    private var hqSelected = ""
+
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
-
-        // Hex nodes are styled LinearLayouts (see HqHexNode in styles.xml), not
-        // <Button>s - the label lives on a child TextView, not the node itself.
-        val content = fortressHqView.findViewById<TextView>(R.id.text_hq_content)
-        val tabMines = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_mines)
-        val tabMissions = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_missions)
-        val tabHorde = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_horde)
-        val tabRank = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_rank)
-        val tabGuild = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_guild)
-        val tabSquad = fortressHqView.findViewById<LinearLayout>(R.id.btn_hq_squad)
-        val infoTabs = listOf(tabMines, tabMissions, tabRank, tabGuild, tabSquad)
-
-        fun activateTab(tab: LinearLayout) {
-            for (t in infoTabs) {
-                t.setBackgroundResource(if (t == tab) R.drawable.hex_node_active else R.drawable.hex_node_selector)
-            }
+        val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
+        for (st in hqStations) {
+            val spot = View(this)
+            spot.isClickable = true
+            spot.contentDescription = st.title
+            spot.setOnClickListener { selectHqStation(st.id) }
+            layer.addView(spot, FrameLayout.LayoutParams(1, 1))
+            hqHotspots[st.id] = spot
         }
-
-        tabMines.setOnClickListener {
-            activateTab(tabMines)
-            content.text = getMinesInfoText()
-            content.setOnClickListener {
-                hireIronMiner()
-                content.text = getMinesInfoText()
-            }
-        }
-
-        tabMissions.setOnClickListener {
-            activateTab(tabMissions)
-            content.text = getMissionsInfoText()
-            content.setOnClickListener {
-                dispatchFirstMission()
-                content.text = getMissionsInfoText()
-            }
-        }
-
-        // Not an info tab - jumps straight into horde combat, same as the HUD's gauntlet button.
-        tabHorde.setOnClickListener {
-            onGauntletClicked()
-            switchUI(UIState.HUD)
-        }
-
-        tabRank.setOnClickListener {
-            activateTab(tabRank)
-            content.text = getRankInfoText()
-            content.setOnClickListener(null)
-        }
-
-        tabGuild.setOnClickListener {
-            activateTab(tabGuild)
-            val guildName = getGuildName()
-            if (guildName == "") {
-                content.text = "--- GUILD HQ ---\nYou are not in a guild.\n\n[TAP TO JOIN TEST GUILD]"
-                content.setOnClickListener {
-                    joinTestGuild()
-                    tabGuild.performClick()
+        // The whole command table is shown below the header, in the space
+        // left of the station panel; the stations' boxes follow the art.
+        val art = fortressHqView.findViewById<ImageView>(R.id.hq_backdrop)
+        art.scaleType = ImageView.ScaleType.MATRIX
+        art.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
+            val w = (r - l).toFloat(); val h = (b - tp).toFloat()
+            if (w <= 0f || h <= 0f) return@addOnLayoutChangeListener
+            val dpx = resources.displayMetrics.density
+            val top = 62f * dpx
+            val scale = (h - top) / 1024f
+            val area = w - 320f * dpx
+            val ox = maxOf(0f, (area - 1536f * scale) / 2f)
+            val oy = top
+            v.post {
+                art.imageMatrix = android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(ox, oy) }
+                for (st in hqStations) {
+                    val spot = hqHotspots[st.id] ?: continue
+                    val lp = spot.layoutParams as FrameLayout.LayoutParams
+                    lp.leftMargin = (ox + st.box[0] * scale).toInt()
+                    lp.topMargin = (oy + st.box[1] * scale).toInt()
+                    lp.width = ((st.box[2] - st.box[0]) * scale).toInt()
+                    lp.height = ((st.box[3] - st.box[1]) * scale).toInt()
+                    spot.layoutParams = lp
                 }
-            } else {
-                val title = getGuildTitle()
-                content.text = "--- GUILD HQ ---\nGuild: $guildName\nTitle: $title\n\n- Leader: +5% All Stats\n- Warrior: +3% ATK/DEF\n- Admin: +20% Passive Income\n\n[RESEARCH TECH] [GUILD RAIDS] [BATTLE ROYALE]"
-                content.setOnClickListener(null)
             }
         }
+    }
 
-        tabSquad.setOnClickListener {
-            activateTab(tabSquad)
-            content.text = getSquadInfoText()
-            content.setOnClickListener {
-                recruitTestSquadMember()
-                content.text = getSquadInfoText()
-            }
+    // The station texts predate the panel: drop their "--- TITLE ---" lines
+    // (the panel has a title) and "[TAP TO ...]" prompts (it has a button).
+    private fun hqText(raw: String) = raw.lines()
+        .filterNot { it.trim().startsWith("---") || it.trim().startsWith("[TAP") }
+        .joinToString("
+").trim()
+
+    private fun refreshHqHeader() {
+        fortressHqView.findViewById<TextView>(R.id.hq_gold).text = "Gold: ${getPlayerGold()}"
+        if (hqSelected.isNotEmpty()) selectHqStation(hqSelected)
+    }
+
+    private fun selectHqStation(id: String) {
+        hqSelected = id
+        val st = hqStations.first { it.id == id }
+        for ((sid, spot) in hqHotspots) {
+            spot.setBackgroundResource(if (sid == id) R.drawable.hq_card_glow else 0)
         }
-
-        activateTab(tabMines)
+        val panel = fortressHqView.findViewById<View>(R.id.hq_panel)
+        fortressHqView.findViewById<View>(R.id.hq_hint).visibility = View.GONE
+        if (panel.visibility != View.VISIBLE) {
+            panel.visibility = View.VISIBLE
+            panel.translationX = 60f * resources.displayMetrics.density
+            panel.alpha = 0f
+            panel.animate().translationX(0f).alpha(1f).setDuration(220).start()
+        }
+        panel.findViewById<TextView>(R.id.hq_panel_title).text = st.title.uppercase()
+        val content = panel.findViewById<TextView>(R.id.text_hq_content)
+        val action = panel.findViewById<Button>(R.id.hq_action)
+        fun act(label: String?, run: (() -> Unit)?) {
+            action.visibility = if (label == null) View.GONE else View.VISIBLE
+            action.text = label ?: ""
+            action.setOnClickListener { run?.invoke(); refreshHqHeader() }
+        }
+        when (id) {
+            "horde" -> {
+                content.text = "Orc warbands gather beyond the station's reach.\n\nTake the fight to them: an endless gauntlet of waves, each harder than the last. Every fallen foe pays in gold, experience and loot."
+                act("BEGIN THE GAUNTLET") { onGauntletClicked(); switchUI(UIState.HUD) }
+            }
+            "guild" -> {
+                val guildName = getGuildName()
+                if (guildName.isEmpty()) {
+                    content.text = "You stand with no guild.\n\nGuilds share research, raid together and lend their members standing in the Order."
+                    act("JOIN A GUILD") { joinTestGuild() }
+                } else {
+                    content.text = "Guild: $guildName\nYour title: ${getGuildTitle()}\n\nLeader: +5% all stats\nWarrior: +3% attack and defence\nAdmin: +20% passive income\n\nResearch, raids and the battle royale open as the guild grows."
+                    act(null, null)
+                }
+            }
+            "mines" -> { content.text = hqText(getMinesInfoText()); act("HIRE IRON MINER") { hireIronMiner() } }
+            "missions" -> { content.text = hqText(getMissionsInfoText()); act("DISPATCH MISSION") { dispatchFirstMission() } }
+            "rank" -> { content.text = hqText(getRankInfoText()); act(null, null) }
+            "squad" -> { content.text = hqText(getSquadInfoText()); act("RECRUIT") { recruitTestSquadMember() } }
+        }
     }
 
     private fun setupShop() {
