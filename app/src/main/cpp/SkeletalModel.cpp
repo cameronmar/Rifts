@@ -6,6 +6,7 @@
 // GLBLoader.cpp already defines TINYGLTF_IMPLEMENTATION in the same binary,
 // so this translation unit only needs the declarations.
 #include "ThirdParty/tiny_gltf.h"
+#include "ThirdParty/json.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -355,11 +356,12 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
     auto normalIt = prim.attributes.find("NORMAL");
     if (normalIt != prim.attributes.end()) normals = readFloatAttribute(model, normalIt->second, 3);
     std::vector<uint8_t> jointIndices = readJointIndices(model, jointIt->second);
-    std::vector<float> clothWeights, sleeveWeights;
+    std::vector<float> clothWeights, sleeveWeights, coverMasks;
     auto colorIt = prim.attributes.find("COLOR_0");
     if (colorIt != prim.attributes.end()) {
         clothWeights = readColorChannel(model, colorIt->second, 0);
         sleeveWeights = readColorChannel(model, colorIt->second, 1);
+        coverMasks = readColorChannel(model, colorIt->second, 2);
     }
     std::vector<float> weights = readFloatAttribute(model, weightIt->second, 4);
     std::vector<uint32_t> indices = readIndices(model, prim.indices);
@@ -403,6 +405,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
         }
         if (i < clothWeights.size()) v.clothWeight = clothWeights[i];
         if (i < sleeveWeights.size()) v.sleeveWeight = sleeveWeights[i];
+        if (i < coverMasks.size()) v.coverMask = (uint8_t) std::lround(std::max(0.0f, std::min(1.0f, coverMasks[i])) * 255.0f);
         result->baseVertices_.push_back(v);
     }
 
@@ -567,6 +570,29 @@ int SkeletalModel::jointIndex(const std::string &name) const {
     return -1;
 }
 
+bool SkeletalModel::loadSockets(AAssetManager *assetManager, const std::string &assetPath) {
+    AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
+    if (!asset) return false;
+    std::string text((const char *) AAsset_getBuffer(asset), AAsset_getLength(asset));
+    AAsset_close(asset);
+    auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) {
+        aout << "Sockets: can't parse " << assetPath << std::endl;
+        return false;
+    }
+    for (auto it = doc.begin(); it != doc.end(); ++it) {
+        const auto &s = it.value();
+        if (!s.contains("joint") || !s.contains("matrix") || s["matrix"].size() != 16) continue;
+        Socket sock;
+        sock.joint = jointIndex(s["joint"].get<std::string>());
+        if (sock.joint < 0) continue;
+        for (int k = 0; k < 16; k++) sock.matrix[k] = s["matrix"][k].get<float>();
+        sockets_[it.key()] = sock;
+    }
+    aout << "Sockets: " << sockets_.size() << " from " << assetPath << std::endl;
+    return !sockets_.empty();
+}
+
 Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds,
                                        const std::string &fadeClip, float fadeTime, float fadeWeight) const {
     std::vector<Vector3> positions, normals;
@@ -659,9 +685,14 @@ void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
                             std::vector<Vector3> &positions, std::vector<Vector3> &normals,
                             std::vector<Vector3> *jointOrigins,
                             std::vector<float> *jointMatrices) const {
-    size_t jointCount = joints_.size();
     std::vector<float> skin16;
     poseSkinMatrices(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, skin16, jointOrigins, jointMatrices);
+    skinWith(skin16, positions, normals);
+}
+
+void SkeletalModel::skinWith(const std::vector<float> &skin16,
+                             std::vector<Vector3> &positions, std::vector<Vector3> &normals) const {
+    size_t jointCount = skin16.size() / 16;
     std::vector<Mat4> skinMatrices(jointCount);
     for (size_t k = 0; k < jointCount; k++) skinMatrices[k] = Mat4::fromColumnMajor16(&skin16[k * 16]);
 
@@ -687,6 +718,11 @@ void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
 }
 
 Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const {
+    return assembleModel(positions, normals, normOrigin(), normScale_);
+}
+
+Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals,
+                                   Vector3 origin, float scale) const {
     std::vector<Vertex> outVertices;
     outVertices.reserve(baseVertices_.size());
     for (size_t i = 0; i < baseVertices_.size() && i < positions.size(); i++) {
@@ -698,9 +734,9 @@ Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const 
                 : Vector3{0, 1, 0};
 
         Vector3 finalPos{
-                (skinnedPos.x - normCenterX_) * normScale_,
-                (skinnedPos.y - normMinY_) * normScale_,
-                (skinnedPos.z - normCenterZ_) * normScale_
+                (skinnedPos.x - origin.x) * scale,
+                (skinnedPos.y - origin.y) * scale,
+                (skinnedPos.z - origin.z) * scale
         };
 
         outVertices.emplace_back(finalPos, baseVertices_[i].uv, finalNormal);

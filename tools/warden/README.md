@@ -25,3 +25,20 @@ Geometry these steps add is coloured black: white vertex colour would read as fu
 Animation clips are merged in beforehand with `merge_clips.py` (input: `warden_anims2.glb`).
 
 `stretch.py` alone is the audit: run it on any warden.glb to see edges stretching >2x / >4x by body region.
+
+## Reforged pipeline (current Warden, 2026-10-25)
+
+The patched-scan pipeline above is kept for reference; the Warden is now built clean:
+
+1. `tools/meshy/meshy.py image` - A-pose concept of the base body (plain base layer, empty hands), then the
+   same person in the same pose and framing wearing the gear (both via image-to-image).
+2. `meshy.py model` (Smart Topology, A-pose, PBR) for both; `meshy.py rig` the base body; `meshy.py anim`
+   the clip picks (two batches, max 10 each).
+3. `merge_clips.py` - merge clip batches into one file, mirror the cast to the off hand.
+4. `build_reforged.sh` - `gear_fit.py` cuts the geared model into equippable pieces fitted to the body
+   (head/face dropped, split by nearest bone, cloak = what hangs off the back), copies body weights onto
+   each piece, records which body each piece covers (COLOR_0 blue bits); `grip_hand.py` closes the sword
+   hand around a grip (length-preserving finger bend) and writes the weapon socket.
+5. Weapons: `weapon_convention.py` - grip centre at the origin, blade +Y, edge +Z, metres; held through
+   the socket, so any weapon fits any rig.
+

@@ -105,9 +105,9 @@ void GpuSkinner::contextLost() {
     meshes_.clear();
 }
 
-const GpuSkinner::Mesh *GpuSkinner::meshFor(const SkeletalModel &skel) {
+GpuSkinner::Mesh &GpuSkinner::meshFor(const SkeletalModel &skel) {
     auto it = meshes_.find(&skel);
-    if (it != meshes_.end()) return &it->second;
+    if (it != meshes_.end()) return it->second;
 
     const auto &src = skel.vertices();
     std::vector<GpuVertex> verts(src.size());
@@ -128,22 +128,42 @@ const GpuSkinner::Mesh *GpuSkinner::meshFor(const SkeletalModel &skel) {
     glGenBuffers(1, &m.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(GpuVertex), verts.data(), GL_STATIC_DRAW);
-    const auto &idx = *skel.sharedIndices();
-    glGenBuffers(1, &m.ibo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(Index), idx.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
+    return meshes_[&skel] = m;
+}
+
+const GpuSkinner::Indices &GpuSkinner::indicesFor(const SkeletalModel &skel, Mesh &mesh, uint32_t hideMask) {
+    auto it = mesh.byMask.find(hideMask);
+    if (it != mesh.byMask.end()) return it->second;
+    // Built once per combination of worn gear (equipment changes are rare).
+    const auto &all = *skel.sharedIndices();
+    const auto &src = skel.vertices();
+    std::vector<Index> kept;
+    kept.reserve(all.size());
+    for (size_t t = 0; t + 2 < all.size(); t += 3) {
+        bool hidden = hideMask != 0;
+        for (int k = 0; k < 3 && hidden; k++) {
+            Index v = all[t + k];
+            hidden = v < src.size() && (src[v].coverMask & hideMask) != 0;
+        }
+        if (!hidden) kept.insert(kept.end(), {all[t], all[t + 1], all[t + 2]});
+    }
+    Indices out;
+    glGenBuffers(1, &out.ibo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, out.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, kept.size() * sizeof(Index), kept.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-    m.indexCount = (GLsizei) idx.size();
-    return &(meshes_[&skel] = m);
+    out.count = (GLsizei) kept.size();
+    return mesh.byMask[hideMask] = out;
 }
 
 bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
-                      Vector3 normOrigin, float normScale, Vector4 tint, float emissive) {
+                      Vector3 normOrigin, float normScale, Vector4 tint, float emissive, uint32_t hideMask) {
     size_t joints = skel.jointCount();
     if (!program_ || joints == 0 || joints > (size_t) kMaxJoints || skinMatrices16.size() < joints * 16 || !skel.texture())
         return false;
-    const Mesh *m = meshFor(skel);
+    Mesh &m = meshFor(skel);
+    const Indices &idx = indicesFor(skel, m, hideMask);
 
     glUseProgram(program_);
     glUniformMatrix4fv(uMVP_, 1, GL_FALSE, mvp);
@@ -153,8 +173,8 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
 
-    glBindBuffer(GL_ARRAY_BUFFER, m->vbo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->ibo);
+    glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx.ibo);
     const GLsizei stride = sizeof(GpuVertex);
     glVertexAttribPointer(aPosition_, 3, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, position));
     glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, uv));
@@ -166,7 +186,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, skel.texture()->getTextureID());
-    glDrawElements(GL_TRIANGLES, m->indexCount, GL_UNSIGNED_INT, nullptr);
+    glDrawElements(GL_TRIANGLES, idx.count, GL_UNSIGNED_INT, nullptr);
 
     for (GLint a : attribs) glDisableVertexAttribArray(a);
     glBindBuffer(GL_ARRAY_BUFFER, 0);

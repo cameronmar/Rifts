@@ -12,7 +12,9 @@ enum class Slot {
     HEAD, NECKLACE, EARRING_L, EARRING_R, SHOULDER_L, SHOULDER_R,
     TORSO, FOREARM_L, FOREARM_R, HAND_L, HAND_R,
     FINGER_L1, FINGER_L2, FINGER_L3, FINGER_R1, FINGER_R2, FINGER_R3,
-    WAIST, LEG_L, LEG_R, SHIN_L, SHIN_R, FOOT_L, FOOT_R
+    WAIST, LEG_L, LEG_R, SHIN_L, SHIN_R, FOOT_L, FOOT_R,
+    // Appended, not inserted: saves store slots by number.
+    CLOAK
 };
 
 struct ItemStats {

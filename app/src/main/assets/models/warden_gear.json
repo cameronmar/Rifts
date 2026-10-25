@@ -1,0 +1,48 @@
+{
+ "character": "warden",
+ "body": "warden_body.glb",
+ "pieces": {
+  "torso": {
+   "file": "warden_torso.glb",
+   "slot": "TORSO",
+   "coverBit": 0,
+   "vertices": 3603,
+   "triangles": 4685
+  },
+  "forearm_l": {
+   "file": "warden_forearm_l.glb",
+   "slot": "FOREARM_L",
+   "coverBit": 1,
+   "vertices": 2034,
+   "triangles": 2887
+  },
+  "forearm_r": {
+   "file": "warden_forearm_r.glb",
+   "slot": "FOREARM_R",
+   "coverBit": 2,
+   "vertices": 1276,
+   "triangles": 1891
+  },
+  "legs": {
+   "file": "warden_legs.glb",
+   "slot": "LEG_L",
+   "coverBit": 3,
+   "vertices": 1656,
+   "triangles": 2252
+  },
+  "boots": {
+   "file": "warden_boots.glb",
+   "slot": "FOOT_R",
+   "coverBit": 4,
+   "vertices": 1739,
+   "triangles": 2617
+  },
+  "cloak": {
+   "file": "warden_cloak.glb",
+   "slot": "CLOAK",
+   "coverBit": 5,
+   "vertices": 4856,
+   "triangles": 5713
+  }
+ }
+}

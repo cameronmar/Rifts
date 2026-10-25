@@ -19,6 +19,7 @@
 #include "GameEnums.h"
 #include "Monster.h"
 #include "SkeletalModel.h"
+#include "Item.h"
 #include "ClothSim.h"
 
 struct android_app;
@@ -257,8 +258,31 @@ private:
                   ClothSim* cloth = nullptr, const ClothFrame* frame = nullptr);
     // Draws skel in st's pose, skinned on the GPU when it can be (bone
     // matrices only - see GpuSkinner), else through skinFor()'s CPU path.
+    // jointOrigins/jointMatrices: same optional outputs as skinRaw().
+    // hideMask: body triangles covered by worn gear pieces (see GpuSkinner).
     void drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
-                     Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
+                     Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
+                     std::vector<Vector3>* jointOrigins = nullptr, std::vector<float>* jointMatrices = nullptr,
+                     uint32_t hideMask = 0);
+
+    // Equippable gear drawn on the player's body: one skinned mesh per piece,
+    // sharing the body's skeleton, shown while an item is worn in its slot
+    // (tools/warden/gear_fit.py builds them and models/<name>_gear.json).
+    struct GearPiece {
+        std::string name;
+        Slot slot = Slot::TORSO;
+        uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
+        std::shared_ptr<SkeletalModel> model;
+        bool cloth = false;         // the cloak: CPU-skinned through gearCloak_
+    };
+    std::vector<GearPiece> playerGear_;
+    ClothSim gearCloak_;
+    std::vector<Vector3> gearPositions_, gearNormals_;
+    void loadGear(AAssetManager* assetManager, const std::string& manifestPath);
+    // Worn pieces drawn after the body (whose pose is in gpuBones_).
+    void drawPlayerGear(const SkeletalModel& body, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale,
+                        Vector4 tint, const ClothFrame& cloakFrame);
+    uint32_t wornGearMask() const;
     GpuSkinner gpuSkinner_;
     std::vector<float> gpuBones_; // reused per draw
     // The Warden's cloak (built from warden.glb's cloth-flagged vertices).

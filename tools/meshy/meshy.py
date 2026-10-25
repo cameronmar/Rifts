@@ -41,11 +41,12 @@ def wait(path, tid, label):
         if t["status"] in ("SUCCEEDED", "FAILED", "CANCELED"):
             break
         time.sleep(10)
-    new = not os.path.exists(LOG)
+    # One write per row: several tasks often finish at once in parallel runs.
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="\n").writerow(
+        [time.strftime("%Y-%m-%d %H:%M"), path, tid, label, t["status"], t.get("consumed_credits", "")])
     with open(LOG, "a", newline="") as f:
-        w = csv.writer(f)
-        if new: w.writerow(["time", "endpoint", "task_id", "label", "status", "credits"])
-        w.writerow([time.strftime("%Y-%m-%d %H:%M"), path, tid, label, t["status"], t.get("consumed_credits", "")])
+        f.write(buf.getvalue())
     print(label, t["status"], "credits", t.get("consumed_credits"), flush=True)
     if t["status"] != "SUCCEEDED":
         print(json.dumps(t.get("task_error")), file=sys.stderr)

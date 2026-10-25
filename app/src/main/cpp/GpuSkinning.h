@@ -32,17 +32,24 @@ public:
     // Draws skel posed by skinMatrices16 (from SkeletalModel::poseSkinMatrices).
     // mvp is the full model-view-projection for the draw; normOrigin/
     // normScale map raw skinned space to the normalized model space the
-    // CPU path produces, so both paths line up exactly. False if this
-    // skeleton can't use the GPU path (too many joints / not initialized).
+    // CPU path produces, so both paths line up exactly. hideMask: triangles
+    // whose three vertices are all covered (SkinnedVertexSource::coverMask)
+    // by a worn gear piece in this mask are skipped. False if this skeleton
+    // can't use the GPU path (too many joints / not initialized).
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
-              Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f);
+              Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0);
 
 private:
-    struct Mesh {
-        GLuint vbo = 0, ibo = 0;
-        GLsizei indexCount = 0;
+    struct Indices {
+        GLuint ibo = 0;
+        GLsizei count = 0;
     };
-    const Mesh *meshFor(const SkeletalModel &skel);
+    struct Mesh {
+        GLuint vbo = 0;
+        std::unordered_map<uint32_t, Indices> byMask; // 0 = every triangle
+    };
+    Mesh &meshFor(const SkeletalModel &skel);
+    const Indices &indicesFor(const SkeletalModel &skel, Mesh &mesh, uint32_t hideMask);
 
     GLuint program_ = 0;
     GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aJoints_ = -1, aWeights_ = -1;

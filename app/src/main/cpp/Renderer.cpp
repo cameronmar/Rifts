@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "ThirdParty/json.hpp"
 
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <GLES3/gl3.h>
@@ -650,10 +651,16 @@ void Renderer::render() {
             cloakFrame.yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
             cloakFrame.scale = pSkel->normScale() * kPlayerDrawScale;
             cloakFrame.normOrigin = pSkel->normOrigin();
-            Model skinned = skinFor(*pSkel, playerAnim_,
-                                    pSkel == playerSkeletalMale_.get() ? &playerCloak_ : nullptr, &cloakFrame);
             Vector3 drawScale = {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale};
-            renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
+                // Cloth moves vertices after skinning, so this one is CPU-skinned.
+                Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame);
+                renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            } else {
+                drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
+                            &skinJoints_, &skinJointMatrices_, wornGearMask());
+                drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
+            }
             Model weapon({}, std::vector<Index>{}, nullptr);
             if (buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
@@ -810,8 +817,14 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
-    if (skinJointMatrices_.size() < (size_t) (playerRightHandJoint_ + 1) * 16) return false;
-    const float* m = &skinJointMatrices_[playerRightHandJoint_ * 16];
+    // With a grip socket the weapon is in the shared weapon convention and
+    // sits at jointWorld * socket; without one it is authored joint-local.
+    const Socket* grip = skel.socket("RightHand");
+    int joint = grip ? grip->joint : playerRightHandJoint_;
+    if (skinJointMatrices_.size() < (size_t) (joint + 1) * 16) return false;
+    float m[16];
+    if (grip) Utility::multiplyMatrices(m, &skinJointMatrices_[joint * 16], grip->matrix);
+    else std::copy(&skinJointMatrices_[joint * 16], &skinJointMatrices_[joint * 16] + 16, m);
     Vector3 o = skel.normOrigin();
     float s = skel.normScale();
     const auto& src = swordModel_->vertices();
@@ -851,18 +864,79 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
 }
 
 void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
-                           Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+                           Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
+                           std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
+                           uint32_t hideMask) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
-    skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_);
+    skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices);
     float modelMatrix[16], mvp[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
-    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint);
+    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
+}
+
+uint32_t Renderer::wornGearMask() const {
+    uint32_t mask = 0;
+    if (!player_) return mask;
+    for (const auto& g : playerGear_) if (player_->getEquippedItem(g.slot)) mask |= 1u << g.coverBit;
+    return mask;
+}
+
+void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale,
+                              Vector4 tint, const ClothFrame& cloakFrame) {
+    if (!player_ || playerGear_.empty()) return;
+    auto start = std::chrono::steady_clock::now();
+    float modelMatrix[16], mvp[16];
+    Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    for (const auto& g : playerGear_) {
+        if (!g.model || !player_->getEquippedItem(g.slot)) continue;
+        if (g.cloth && gearCloak_.ready()) {
+            // Posed by the body, then the cloak sim swings it (CPU path).
+            g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
+            gearCloak_.step(frameDeltaTime_, gearPositions_, gearNormals_, skinJoints_, cloakFrame);
+            renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
+                        viewProj, pos, rot, scale, tint);
+        } else if (!gpuSkinner_.draw(*g.model, gpuBones_, mvp, body.normOrigin(), body.normScale(), tint)) {
+            g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
+            renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
+                        viewProj, pos, rot, scale, tint);
+        }
+    }
+    frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath) {
+    playerGear_.clear();
+    AAsset* asset = AAssetManager_open(assetManager, manifestPath.c_str(), AASSET_MODE_BUFFER);
+    if (!asset) return;
+    std::string text((const char*) AAsset_getBuffer(asset), AAsset_getLength(asset));
+    AAsset_close(asset);
+    auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_discarded() || !doc.contains("pieces")) return;
+    static const std::map<std::string, Slot> kSlotNames = {
+        {"TORSO", Slot::TORSO}, {"FOREARM_L", Slot::FOREARM_L}, {"FOREARM_R", Slot::FOREARM_R},
+        {"LEG_L", Slot::LEG_L}, {"FOOT_R", Slot::FOOT_R}, {"CLOAK", Slot::CLOAK}, {"HEAD", Slot::HEAD}};
+    for (auto it = doc["pieces"].begin(); it != doc["pieces"].end(); ++it) {
+        const auto& p = it.value();
+        auto slot = kSlotNames.find(p.value("slot", std::string()));
+        if (slot == kSlotNames.end()) continue;
+        GearPiece g;
+        g.name = it.key();
+        g.slot = slot->second;
+        g.coverBit = p.value("coverBit", 0);
+        g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
+        g.cloth = g.slot == Slot::CLOAK;
+        if (!g.model) continue;
+        if (g.cloth) gearCloak_.init(*g.model);
+        playerGear_.push_back(g);
+    }
+    aout << "Gear: " << playerGear_.size() << " pieces from " << manifestPath << std::endl;
 }
 
 namespace {
@@ -1863,8 +1937,9 @@ void Renderer::investAttributePoint(const std::string& attrName) {
 std::vector<std::string> Renderer::getEquipmentSlotsInfo() {
     if (!player_) return {};
     static const std::pair<Slot, const char*> kSlots[] = {
-        {Slot::HEAD, "Head"}, {Slot::TORSO, "Chest"}, {Slot::HAND_L, "Gloves"},
-        {Slot::HAND_R, "Weapon"}, {Slot::FINGER_R1, "Ring"}, {Slot::FOOT_R, "Boots"}
+        {Slot::HEAD, "Head"}, {Slot::CLOAK, "Cloak"}, {Slot::TORSO, "Chest"},
+        {Slot::FOREARM_L, "Left Bracer"}, {Slot::FOREARM_R, "Right Bracer"}, {Slot::LEG_L, "Legs"},
+        {Slot::FOOT_R, "Boots"}, {Slot::HAND_R, "Weapon"}, {Slot::FINGER_R1, "Ring"}
     };
     std::vector<std::string> lines;
     for (auto& [slot, label] : kSlots) {
@@ -2507,6 +2582,8 @@ void Renderer::createModels() {
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}});
     if (playerSkeletalMale_) {
+        playerSkeletalMale_->loadSockets(assetManager, "models/warden_sockets.json");
+        loadGear(assetManager, "models/warden_gear.json");
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");

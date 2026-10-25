@@ -21,3 +21,4 @@ local.properties
 
 # Manually-kept milestone APK snapshots - build artifacts, not source.
 /builds/
+__pycache__/

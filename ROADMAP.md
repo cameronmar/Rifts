@@ -12,7 +12,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 2. **Orc** - rebuilt the same clean way
 3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
 4. More enemies, then more characters
-5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png)
+5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png). Every spell has an icon; selecting a spell in the web equips it into the HUD spell slots, which show the equipped spells' icons instead of the fixed FIR/WAT/WIN/EAR buttons
 
 6. **Placeholder content** so the systems can be built against real data: a starter set of equippable gear (the Warden gear pieces plus a few variants with stats), items/materials, and skills with icons for the skill web
 
@@ -23,10 +23,11 @@ Each step is merged to master once it is tested on the phone at 60 fps. Monthly 
 ## Warden Reforged
 A clean, modular Warden built for animation, replacing the patched scan. **Gear is equippable, so it is never part of the character model**: the player is a rigged base body (plain fitted base suit), and every gear piece (coat/cape, chest armour, hood, bracers/shield generator, boots, weapons) is its own file, weighted to the base body's skeleton and drawn only when equipped.
 - [x] **GPU skinning** - bone matrices to the vertex shader, mesh uploaded once (GpuSkinning.cpp). Enemies/squad use it now: draw 11.4 -> 5.2ms, skinning 9.7 -> 4.4ms per frame on the phone (the rest is the current Warden's CPU cloth path, which goes with the new model)
-- [ ] **Equipment rendering** - base body + equipped gear pieces, all posed by one skeleton; pieces swap with the inventory
-- [ ] **Gear fitting** - the geared Warden is generated in the same A-pose as the base body, aligned to it, and cut into pieces (whatever lies outside the body); each piece takes its weights from the body
+- [x] **Equipment rendering** - base body + worn gear pieces (cloak+hood, cuirass, both bracers - shield generator on the left - leggings, boots), posed by one skeleton on the GPU; body under worn gear isn't drawn; a piece shows while an item is in its slot (new CLOAK slot; old saves get the Warden set once)
+- [x] **Gear fitting** - tools/warden/gear_fit.py: geared Warden generated in the same A-pose, registered on the face, cut into pieces, weights copied from the body
 - [ ] **Normal maps** in the shader - detail baked from the high-poly source instead of geometry
-- [ ] **Clean source** - Warden regenerated from the concept art in A-pose with empty hands, auto-rigged, animation picks re-applied
+- [x] **Clean source** - Nathaniel (Warden order) regenerated in A-pose: base body 12.6k tris, geared 25k; rigged; all 14 clip picks re-applied (cast mirrored)
+- [x] **Sword grip** - the sword hand is curled into a real grip; weapons attach through a hand socket (any weapon, any rig); new Warden longsword (Meshy)
 - [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed
 - [ ] **New cape** - a clean sheet built for ClothSim
 - [ ] **60 fps guard** - every change measured with the PERF log on the phone before it is kept
@@ -65,7 +66,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 ## Phase 2: Battle
 - [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)
 - [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving
-- [ ] Enemy body collision - the player can currently walk (and lunge) through orcs
+- [ ] **Bodies hold space**: capsule collision between the player and enemies (no walking or lunging through orcs, orcs don't stack)
+- [ ] **Sword never passes through its wielder**: an audit runs every clip and measures blade penetration of the body capsules; fixed by the grip angle and per-clip wrist corrections
 - [ ] Targeting: lock onto the nearest enemy and face it when attacking
 - [ ] Damage lands on the swing's impact frame, not on the tap
 - [ ] Hit flash, damage numbers, knockback

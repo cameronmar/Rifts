@@ -523,6 +523,12 @@ public:
     PersonalityStats& getPersonality() { return personality_; }
     QuestManager& getQuestManager() { return questManager_; }
 
+    // The Warden's starting gear (placeholder stats): each piece is drawn by
+    // its slot from the character's gear manifest (models/<name>_gear.json).
+    // Fills empty slots; anything already worn there goes to the inventory.
+    static constexpr int kGearVersion = 1;
+    void grantWardenSet();
+
     std::string saveData() const {
         std::stringstream ss;
         ss << level_ << "|" << experience_ << "|" << gold_ << "|" << reputation_.getReputation() << "|" << monsterKills_ << "|" << lastUpdateTimestamp_
@@ -561,6 +567,7 @@ public:
             ss << invItem->serialize();
             first = false;
         }
+        ss << "|gear" << kGearVersion;
         return ss.str();
     }
 
@@ -627,6 +634,10 @@ public:
                 if (loadedItem) inventory_.push_back(loadedItem);
             }
         }
+        // Saves from before the equippable Warden gear set get it once.
+        int gearVersion = 0;
+        if (std::getline(ss, item, '|') && item.rfind("gear", 0) == 0) gearVersion = std::stoi(item.substr(4));
+        if (gearVersion < kGearVersion) grantWardenSet();
 
         recalculateStats();
         calculateOfflineEarnings(); // Apply earnings after loading last known time

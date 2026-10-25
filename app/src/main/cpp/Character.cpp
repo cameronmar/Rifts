@@ -25,6 +25,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     // sword.glb, see Renderer's weapon attachment), magic from the off hand.
     equipItem(SmithingSystem::createGear("Warden's Blade", Slot::HAND_R, MetalType::IRON, 0,
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
+    grantWardenSet();
 
     // Starter elemental bullets so the spell slots (S1-S4) have something to equip
     addSpell(Element::FIRE, SpellTier::BULLET);
@@ -410,4 +411,23 @@ std::vector<std::string> Character::getInventoryItemNames() const {
         names.push_back(item->getName() + "|" + std::to_string((int)item->getSlot()));
     }
     return names;
+}
+
+void Character::grantWardenSet() {
+    struct Piece { const char *name; Slot slot; MetalType metal; float block; };
+    static const Piece kSet[] = {
+        {"Warden's Hooded Cloak", Slot::CLOAK, MetalType::IRON, 0.0f},
+        {"Warden Cuirass", Slot::TORSO, MetalType::STEEL, 0.0f},
+        {"Shield-Generator Bracer", Slot::FOREARM_L, MetalType::STEEL, 0.08f},
+        {"Warden Bracer", Slot::FOREARM_R, MetalType::IRON, 0.0f},
+        {"Warden Leggings", Slot::LEG_L, MetalType::IRON, 0.0f},
+        {"Warden Boots", Slot::FOOT_R, MetalType::IRON, 0.0f},
+    };
+    for (const auto &p : kSet) {
+        auto item = SmithingSystem::createGear(p.name, p.slot, p.metal, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+        item->getStats().blockChanceBonus = p.block;
+        if (getEquippedItem(p.slot)) inventory_.push_back(item);
+        else equipment_[p.slot] = item;
+    }
+    recalculateStats();
 }

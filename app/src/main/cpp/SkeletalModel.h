@@ -31,6 +31,10 @@ struct SkinnedVertexSource {
     // Same idea for loose sleeve fabric (COLOR_0 green channel): sways with
     // ClothSim's per-arm sleeve spring.
     float sleeveWeight = 0.0f;
+    // Which equippable gear pieces cover this vertex (bit k = piece k of the
+    // character's gear manifest) - COLOR_0 blue, written by gear_fit.py.
+    // Covered body isn't drawn while that piece is worn.
+    uint8_t coverMask = 0;
 };
 
 struct Joint {
@@ -85,6 +89,16 @@ struct ClipSource {
     std::string assetPath;
 };
 
+// Where a held item attaches: a transform in one joint's local space
+// (column-major 4x4). Weapons are authored with their grip at the origin,
+// blade +Y, edge +Z, in metres (tools/warden/weapon_convention.py), and
+// drawn at jointWorld(joint) * matrix - so any weapon fits any rig that
+// defines the socket (tools/warden/grip_hand.py writes them).
+struct Socket {
+    int joint = -1;
+    float matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+};
+
 class SkeletalModel {
 public:
     // meshAssetPath supplies the mesh, skin, bind pose, texture, and its own
@@ -124,6 +138,14 @@ public:
                  std::vector<Vector3> *jointOrigins = nullptr,
                  std::vector<float> *jointMatrices = nullptr) const;
     Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const;
+    // Same, normalized with another model's origin/scale - gear pieces are
+    // posed by their wearer's skeleton and must line up with its body.
+    Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals,
+                        Vector3 normOrigin, float normScale) const;
+    // Skins this mesh with skin matrices from poseSkinMatrices() - its own or,
+    // for gear, the wearer's (gear shares the wearer's joints and bind pose).
+    void skinWith(const std::vector<float> &skinMatrices16,
+                  std::vector<Vector3> &positions, std::vector<Vector3> &normals) const;
 
     // Just the pose, for GPU skinning: one column-major 4x4 per joint
     // (joint world matrix x inverse bind) mapping bind-pose vertices to the
@@ -139,6 +161,13 @@ public:
 
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
     int jointIndex(const std::string &name) const;
+    // Reads {"name": {"joint": "RightHand", "matrix": [16 floats]}, ...};
+    // false (and no sockets) if the asset is missing or malformed.
+    bool loadSockets(AAssetManager *assetManager, const std::string &assetPath);
+    const Socket *socket(const std::string &name) const {
+        auto it = sockets_.find(name);
+        return it != sockets_.end() ? &it->second : nullptr;
+    }
     // Raw skinned space -> normalized model space is (p - normOrigin()) * normScale().
     Vector3 normOrigin() const { return {normCenterX_, normMinY_, normCenterZ_}; }
 
@@ -182,6 +211,7 @@ private:
     float normCenterX_ = 0.0f, normMinY_ = 0.0f, normCenterZ_ = 0.0f;
 
     std::map<std::string, AnimationClip> clips_;
+    std::map<std::string, Socket> sockets_;
 };
 
 #endif //RIFTS_SKELETALMODEL_H
