@@ -59,6 +59,22 @@ def fetch(url, dst):
     return dst
 
 
+def generate_image(out, prompt, refs=(), aspect="1:1"):
+    """Text-to-image (or image-to-image with refs) with nano-banana-pro; saves to out."""
+    if refs:
+        body = {"ai_model": "nano-banana-pro", "prompt": prompt, "reference_image_urls": [data_uri(r) for r in refs],
+                "aspect_ratio": aspect}
+        path = "/v1/image-to-image"
+    else:
+        body = {"ai_model": "nano-banana-pro", "prompt": prompt, "aspect_ratio": aspect}
+        path = "/v1/text-to-image"
+    tid = call("POST", path, body)["result"]
+    t = wait(path, tid, os.path.basename(out))
+    if t["status"] == "SUCCEEDED":
+        fetch(t["image_urls"][0], out); print("saved", out, "task", tid)
+    return t["status"] == "SUCCEEDED"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd"); ap.add_argument("out", nargs="?")
@@ -72,17 +88,7 @@ def main():
     if a.cmd == "balance":
         print(call("GET", "/v1/balance"))
     elif a.cmd == "image":
-        if a.ref:
-            body = {"ai_model": "nano-banana-pro", "prompt": a.prompt, "reference_image_urls": [data_uri(r) for r in a.ref],
-                    "aspect_ratio": a.aspect}
-            path = "/v1/image-to-image"
-        else:
-            body = {"ai_model": "nano-banana-pro", "prompt": a.prompt, "aspect_ratio": a.aspect}
-            path = "/v1/text-to-image"
-        tid = call("POST", path, body)["result"]
-        t = wait(path, tid, os.path.basename(a.out))
-        if t["status"] == "SUCCEEDED":
-            fetch(t["image_urls"][0], a.out); print("saved", a.out, "task", tid)
+        generate_image(a.out, a.prompt, a.ref, a.aspect)
     elif a.cmd == "model":
         # Smart Topology: clean game topology at the target count; PBR adds the normal map.
         body = {"image_url": data_uri(a.image, 2048), "model_type": "smart-topology", "target_polycount": a.polys,

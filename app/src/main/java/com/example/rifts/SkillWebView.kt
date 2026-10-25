@@ -147,17 +147,26 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         // Centre emblem.
         fill.color = Color.parseColor("#1B1B24")
         canvas.drawCircle(cx, cy, 70f * s, fill)
+        // The socket ring's centre is solid, so it goes under the icon.
         drawSocket(canvas, cx, cy, 70f * s)
-        text.color = Color.parseColor("#E3B85C")
-        text.textSize = 26f * s
-        canvas.drawText("RIFTS", cx, cy + 9f * s, text)
+        val emblem = iconFile("center_emblem")
+        if (emblem != null) drawIconDisc(canvas, emblem, cx, cy, 54f * s)
+        else {
+            text.color = Color.parseColor("#E3B85C")
+            text.textSize = 26f * s
+            canvas.drawText("RIFTS", cx, cy + 9f * s, text)
+        }
 
         // Category hubs and labels.
         for ((cat, hx, hy) in hubs) {
             val x = toScreenX(hx)
             val y = toScreenY(hy)
             fill.color = withAlpha(cat.color, 230)
-            canvas.drawCircle(x, y, 14f * s, fill)
+            val hubIcon = iconFile("element_" + cat.name.lowercase())
+            if (hubIcon != null) {
+                canvas.drawCircle(x, y, 24f * s, fill)
+                drawIconDisc(canvas, hubIcon, x, y, 22f * s)
+            } else canvas.drawCircle(x, y, 14f * s, fill)
             // Label just outside the hub, along its spoke, so neighbouring
             // categories' labels don't run into each other.
             val len = max(1f, hypot(hx, hy))
@@ -184,17 +193,12 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             fill.color = withAlpha(color, 110)
             canvas.drawCircle(x, y, r * 1.45f, fill)
         }
-        fill.color = Color.parseColor("#14151B")
-        canvas.drawCircle(x, y, r * 0.86f, fill)
-
+        drawSocket(canvas, x, y, r, if (n.unlocked) 255 else 120)
         val icon = iconFor(n.name)
         bmpPaint.alpha = if (n.unlocked) 255 else 90
         if (icon != null) {
-            canvas.save()
-            val clip = Path().apply { addCircle(x, y, r * 0.8f, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            canvas.drawBitmap(icon, null, RectF(x - r * 0.8f, y - r * 0.8f, x + r * 0.8f, y + r * 0.8f), bmpPaint)
-            canvas.restore()
+            drawIconDisc(canvas, icon, x, y, r * 0.74f)
+            bmpPaint.alpha = 255
         } else {
             fill.color = withAlpha(color, if (n.unlocked) 200 else 60)
             canvas.drawCircle(x, y, r * 0.62f, fill)
@@ -202,7 +206,6 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             text.textSize = 18f * s
             canvas.drawText(initials(n.name), x, y + 6f * s, text)
         }
-        drawSocket(canvas, x, y, r, if (n.unlocked) 255 else 120)
         if (n.mastered) {
             webPaint.color = Color.parseColor("#F4DDA0")
             webPaint.strokeWidth = max(1.5f, 3f * s)
@@ -225,6 +228,13 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         }
     }
 
+    private fun drawIconDisc(canvas: Canvas, icon: Bitmap, x: Float, y: Float, r: Float) {
+        canvas.save()
+        canvas.clipPath(Path().apply { addCircle(x, y, r, Path.Direction.CW) })
+        canvas.drawBitmap(icon, null, RectF(x - r, y - r, x + r, y + r), bmpPaint)
+        canvas.restore()
+    }
+
     private fun drawSocket(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int = 255) {
         val b = socket ?: return
         bmpPaint.alpha = alpha
@@ -235,9 +245,11 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     private fun initials(name: String) =
         name.split(" ", "-").filter { it.isNotEmpty() && it[0].isUpperCase() }.take(2).joinToString("") { it.take(1) }
 
-    private fun iconFor(name: String): Bitmap? = icons.getOrPut(name) {
+    private fun iconFor(name: String): Bitmap? = iconFile(slug(name))
+
+    private fun iconFile(file: String): Bitmap? = icons.getOrPut(file) {
         try {
-            context.assets.open("icons/skills/${slug(name)}.png").use { BitmapFactory.decodeStream(it) }
+            context.assets.open("icons/skills/$file.png").use { BitmapFactory.decodeStream(it) }
         } catch (e: Exception) {
             null
         }

@@ -17,3 +17,6 @@ time,endpoint,task_id,label,status,credits
 2026-10-25 19:09,/v1/image-to-3d,01a171e4-30f3-77ba-a8f5-23a97e97a224,cleaver3d,SUCCEEDED,15
 2026-10-25 19:09,/v1/rigging,01a171e4-2f79-7771-8b9e-b7a4348cce72,rig 01a171e1,SUCCEEDED,5
 2026-10-25 19:11,/v1/animations,01a171e4-c7f0-76e6-9cda-525119f6a7a6,"anim 335,112,15,237,128,238,179,189,88",SUCCEEDED,27
+2026-10-25 20:52,/v1/text-to-image,01a17242-dbd4-765b-9940-4e8b2f9176f8,sheet_fire.png,SUCCEEDED,9
+2026-10-25 20:54,/v1/text-to-image,01a17244-2ad0-7635-8b79-63f09d78617c,sheet_motifs.png,SUCCEEDED,9
+2026-10-25 20:54,/v1/text-to-image,01a17244-2ad6-747d-8488-ced1c7570953,sheet_water.png,SUCCEEDED,9

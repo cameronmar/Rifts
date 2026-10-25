@@ -16,7 +16,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] Skill web (SkillWebView): all 135 skills on one web around a central emblem - four elements (3 branches each), weapon and utility chains - pan, pinch/double-tap zoom, tap for a card with Invest and Equip-to-slot 1-4
    - [x] Spells come from the element trees: unlocked offensive nodes are castable (tier 0 bullet up to the ultimate), each element's first defensive node is its ward; spell power follows node level. HUD slots show the equipped spell (icon, or initials until icons exist)
    - [x] Menus pause the world (the battle used to carry on behind them)
-   - [ ] Skill icons (Meshy sheets) 
+   - [x] Skill icons: 140 icons from five Meshy 4x4 sheets (45 credits, tools/ui/gen_skill_icons.py) - 15 per element + element emblems, weapon/utility chain motifs with bronze-to-radiant rank rings, the RIFTS centre emblem; shown on the web, its hubs and the HUD spell slots
 
 6. **Placeholder content** so the systems can be built against real data: a starter set of equippable gear (the Warden gear pieces plus a few variants with stats), items/materials, and skills with icons for the skill web
 

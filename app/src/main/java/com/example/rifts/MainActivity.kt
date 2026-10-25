@@ -859,12 +859,17 @@ class MainActivity : GameActivity() {
         if (slotShowing[index] == (spell ?: "")) return
         slotShowing[index] = spell ?: ""
         val icon = spell?.let { skillIcon(it) }
+        val ring = resources.getDrawable(R.drawable.circle_button_spell, theme)
         if (icon != null) {
+            // Ring underneath, the spell's icon inside it.
             button.text = ""
-            button.foreground = android.graphics.drawable.InsetDrawable(
-                android.graphics.drawable.BitmapDrawable(resources, icon), (6 * resources.displayMetrics.density).toInt())
+            val inset = (7 * resources.displayMetrics.density).toInt()
+            val iconDrawable = androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(resources, icon).apply { isCircular = true }
+            button.background = android.graphics.drawable.LayerDrawable(arrayOf(ring, iconDrawable)).apply {
+                setLayerInset(1, inset, inset, inset, inset)
+            }
         } else {
-            button.foreground = null
+            button.background = ring
             button.text = spell?.split(" ")?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.take(1) } ?: "S${index + 1}"
         }
     }
