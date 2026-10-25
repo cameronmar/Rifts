@@ -7,6 +7,28 @@ The RPG systems and menus (stats, XP, skills, inventory, shop, guilds, quests, f
 
 The previous open world (forest/tundra/swamp terrain meshes) is preserved at git tag `pre-reset`.
 
+## Work order (set 2026-10-25)
+1. **Warden Reforged** - the Warden completely fixed (below)
+2. **Orc** - rebuilt the same clean way
+3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
+4. More enemies, then more characters
+5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope)
+
+Each step is merged to master once it is tested on the phone at 60 fps. Monthly Meshy credits (reset ~20 Nov, unused ones expire) may be spent on this work.
+
+---
+
+## Warden Reforged
+A clean, modular Warden built for animation, replacing the patched scan.
+- [ ] **GPU skinning** - bone matrices to the vertex shader, mesh uploaded once (CPU skinning is ~10ms of the 16.6ms frame)
+- [ ] **Multi-mesh characters** - body, armour, head, cape and sword as separate meshes posed by one skeleton
+- [ ] **Normal maps** in the shader - detail baked from the high-poly source instead of geometry
+- [ ] **Clean source** - Warden regenerated from the concept art in A-pose with empty hands, auto-rigged, animation picks re-applied
+- [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed
+- [ ] **New cape** - a clean sheet built for ClothSim
+- [ ] **60 fps guard** - every change measured with the PERF log on the phone before it is kept
+- **Done when:** idle and every animation look clean on the phone - no holes, shards, stretching or clipping
+
 ---
 
 ## Phase 0: Reset to a green plane
