@@ -10,6 +10,8 @@ copy thigh/hip weights; in a swing those edges tear open by up to a metre
              vertices close to the arm bones (the sleeves); further out it
              fades to nothing (the flanks). Pauldrons, above, are untouched.
   forearm_*  only that side's arm chain may move a bracer.
+  every piece: loose islands under 30 triangles (floor flecks under the
+             cloak, bridge fragments, specks at the hood) are dropped.
 
 Removed weight goes to the spine joint at the vertex's height (torso) or
 to that side's forearm (bracer).
@@ -128,6 +130,36 @@ def smooth_weights(g, path, in_region, iterations=12):
           % (path.split("/")[-1], sum(region)))
 
 
+def drop_islands(path, min_tris=30):
+    g = Glb(path); prim = g.json["meshes"][0]["primitives"][0]
+    P = g.read(prim["attributes"]["POSITION"]); idx = g.read(prim["indices"])
+    weld = {}
+    key = [weld.setdefault(tuple(round(x, 5) for x in p), len(weld)) for p in P]
+    par = list(range(len(weld)))
+
+    def root(a):
+        while par[a] != a:
+            par[a] = par[par[a]]; a = par[a]
+        return a
+    for t in range(0, len(idx) - 2, 3):
+        a, b, c = (key[v] for v in idx[t:t + 3])
+        par[root(a)] = root(b); par[root(b)] = root(c)
+    count = {}
+    for t in range(0, len(idx) - 2, 3):
+        r = root(key[idx[t]]); count[r] = count.get(r, 0) + 1
+    keep = []
+    for t in range(0, len(idx) - 2, 3):
+        if count[root(key[idx[t]])] >= min_tris: keep += idx[t:t + 3]
+    if len(keep) == len(idx): return
+    a, n, fmt, off, st = g._layout(prim["indices"])
+    for k, v in enumerate(keep):
+        struct.pack_into("<" + fmt, g.bin, off + k * st, v)
+    a["count"] = len(keep)
+    a.pop("min", None); a.pop("max", None)
+    g.save(path)
+    print("fix_gear_weights: %s - dropped %d island triangles" % (path.split("/")[-1], (len(idx) - len(keep)) // 3))
+
+
 def main():
     out = sys.argv[1].rstrip("/"); name = sys.argv[2] if len(sys.argv) > 2 else "warden"
     g = Glb("%s/%s_torso.glb" % (out, name)); J = g.json
@@ -171,6 +203,9 @@ def main():
         fix("%s/%s_forearm_%s.glb" % (out, name, tag),
             lambda p, joint, chain=chain: 1.0 if joint in chain else 0.0,
             lambda p, side=side: side + "ForeArm")
+    import json
+    for piece in json.load(open("%s/%s_gear.json" % (out, name)))["pieces"].values():
+        drop_islands("%s/%s" % (out, piece["file"]))
 
 
 if __name__ == "__main__":
