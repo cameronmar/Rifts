@@ -319,6 +319,9 @@ private:
     // Lizardman: lean, human-sized, a serrated bone blade.
     std::shared_ptr<SkeletalModel> lizardSkeletalModel_;
     std::shared_ptr<Model> lizardWeaponModel_;
+    // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
+    std::shared_ptr<SkeletalModel> fallenSkeletalModel_;
+    std::shared_ptr<Model> fallenWeaponModel_;
     // What an enemy looks like and how big it is, by race and rank.
     struct EnemyKind {
         const SkeletalModel* skel = nullptr;

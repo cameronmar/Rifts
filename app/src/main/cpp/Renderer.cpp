@@ -714,7 +714,7 @@ void Renderer::render() {
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held))
+                    if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
@@ -751,7 +751,7 @@ void Renderer::render() {
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
                                 scale, enemyRaceTint(squadMember.race), nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (kind.weapon && buildHeldModel(*kind.skel, enemyJointMatrices_, *kind.weapon, held))
+                    if (kind.weapon && buildHeldModel(*kind.skel, enemyJointMatrices_, *kind.weapon, held, &squadMember.anim))
                         renderModel(held, viewProjection, squadMember.pos, rot, scale, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
@@ -1341,6 +1341,9 @@ void Renderer::spawnMonster() {
         else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
         else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
     }
+    // Commander and General waves are led by one of the Fallen; its warband stays orc.
+    MonsterRace squadRace = race;
+    if (fallenSkeletalModel_ && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
     currentMonsterRace_ = race;
@@ -1368,7 +1371,7 @@ void Renderer::spawnMonster() {
                 Vector3 pos = {enemyPos_.x + off.x, 0.0f, enemyPos_.z + off.z};
                 clampToMapBounds(pos);
                 pos.y = groundHeight(pos.x, pos.z);
-                SquadMonster member{std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos};
+                SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), squadRace, pos};
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
             }
@@ -2901,6 +2904,18 @@ void Renderer::createModels() {
              {"taunt", "Zombie_Scream"}});
     if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, "models/lizardman_sockets.json");
     lizardWeaponModel_ = GLBLoader::load(assetManager, "models/lizard_blade.glb", 220, 210, 190, false);
+    fallenSkeletalModel_ = SkeletalModel::load(assetManager, "models/fallen.glb", "", {}, 40, 35, 50,
+            {{"idle", "Idle_02"},
+             {"walk", "Monster_Walk"},
+             {"run", "Run_03"},
+             {"attack", "Right_Hand_Sword_Slash"},
+             {"attack2", "Attack"},
+             {"attack3", "Thrust_Slash"},
+             {"hit", "Hit_Reaction_1"},
+             {"death", "dying_backwards"},
+             {"taunt", "Zombie_Scream"}});
+    if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, "models/fallen_sockets.json");
+    fallenWeaponModel_ = GLBLoader::load(assetManager, "models/fallen_blade.glb", 40, 35, 50, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
 }
 
@@ -2946,6 +2961,8 @@ const SkeletalModel* Renderer::currentEnemySkeletal() const {
 }
 
 Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const {
+    if (race == MonsterRace::FALLEN && fallenSkeletalModel_)
+        return {fallenSkeletalModel_.get(), fallenWeaponModel_.get(), 2.0f, 1.6f};
     if (race == MonsterRace::LIZARD_MEN && lizardSkeletalModel_)
         return {lizardSkeletalModel_.get(), lizardWeaponModel_.get(), 0.97f, 0.8f};
     if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
@@ -2976,7 +2993,7 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
-        case MonsterRace::FALLEN:     return {0.55f, 0.5f, 0.65f, 1.0f};
+        case MonsterRace::FALLEN:     return fallenSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.55f, 0.5f, 0.65f, 1.0f};
         case MonsterRace::ANGELIC:    return {1.0f, 1.0f, 0.75f, 1.0f};
         default: return {1.0f, 1.0f, 1.0f, 1.0f};
     }

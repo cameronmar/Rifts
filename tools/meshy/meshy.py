@@ -45,8 +45,21 @@ def wait(path, tid, label):
     buf = io.StringIO()
     csv.writer(buf, lineterminator="\n").writerow(
         [time.strftime("%Y-%m-%d %H:%M"), path, tid, label, t["status"], t.get("consumed_credits", "")])
-    with open(LOG, "a", newline="") as f:
-        f.write(buf.getvalue())
+    # Windows append isn't atomic across processes - hold a lock file while writing.
+    lock = LOG + ".lock"
+    for _ in range(100):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL); break
+        except FileExistsError:
+            time.sleep(0.1)
+    else:
+        fd = None
+    try:
+        with open(LOG, "a", newline="") as f:
+            f.write(buf.getvalue())
+    finally:
+        if fd is not None:
+            os.close(fd); os.remove(lock)
     print(label, t["status"], "credits", t.get("consumed_credits"), flush=True)
     if t["status"] != "SUCCEEDED":
         print(json.dumps(t.get("task_error")), file=sys.stderr)

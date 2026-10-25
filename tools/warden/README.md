@@ -42,3 +42,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 5. Weapons: `weapon_convention.py` - grip centre at the origin, blade +Y, edge +Z, metres; held through
    the socket, so any weapon fits any rig.
 
+6. Enemies follow the same steps (concept, model, rig, anim, `grip_hand.py`, `weapon_convention.py`,
+   `strip_textures.py`). Winged rigs (the Fallen): `wing_weights.py` moves everything behind the back
+   plane onto the chest/hips so folded wings ride the torso instead of the arms and thighs.
+   `sword_audit.py` then checks every clip; per-clip wrist corrections go in the sockets file's
+   `clipAdjust`, keyed by the engine's one-shot names (attack3, hit, death, taunt...).
