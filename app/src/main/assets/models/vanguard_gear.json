@@ -6,8 +6,8 @@
    "file": "vanguard_torso.glb",
    "slot": "TORSO",
    "coverBit": 8,
-   "vertices": 5439,
-   "triangles": 6839
+   "vertices": 5647,
+   "triangles": 7210
   },
   "forearm_l": {
    "file": "vanguard_forearm_l.glb",
@@ -27,22 +27,22 @@
    "file": "vanguard_legs.glb",
    "slot": "LEG_L",
    "coverBit": 11,
-   "vertices": 2044,
-   "triangles": 2613
+   "vertices": 2385,
+   "triangles": 3116
   },
   "boots": {
    "file": "vanguard_boots.glb",
    "slot": "FOOT_R",
    "coverBit": 12,
-   "vertices": 2297,
-   "triangles": 3024
+   "vertices": 2345,
+   "triangles": 3184
   },
   "cloak": {
    "file": "vanguard_cloak.glb",
    "slot": "CLOAK",
    "coverBit": 13,
-   "vertices": 2922,
-   "triangles": 3092
+   "vertices": 1910,
+   "triangles": 2008
   }
  },
  "set": "vanguard"

@@ -203,6 +203,18 @@ def main():
         fix("%s/%s_forearm_%s.glb" % (out, name, tag),
             lambda p, joint, chain=chain: 1.0 if joint in chain else 0.0,
             lambda p, side=side: side + "ForeArm")
+    # Skirt panels (gambeson, tassets) that hang between the thighs belong to
+    # neither leg: above the knees, the more evenly a vertex sits between the
+    # two thigh bones, the more of its thigh weight moves to the hips.
+    knee_y = max(pos["LeftLeg"][1], pos["RightLeg"][1])
+    thigh = {s: (pos[s + "UpLeg"], pos[s + "Leg"]) for s in ("Left", "Right")}
+
+    def skirt_factor(p, joint):
+        if joint not in ("LeftUpLeg", "RightUpLeg") or p[1] <= knee_y: return 1.0
+        gap = abs(seg_dist(p, *thigh["Left"]) - seg_dist(p, *thigh["Right"]))
+        return min(1.0, gap / 0.08)
+
+    fix("%s/%s_legs.glb" % (out, name), skirt_factor, lambda p: "Hips")
     import json
     for piece in json.load(open("%s/%s_gear.json" % (out, name)))["pieces"].values():
         drop_islands("%s/%s" % (out, piece["file"]))

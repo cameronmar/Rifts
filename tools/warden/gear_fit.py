@@ -109,11 +109,17 @@ def nearest(p):
 
 ARM_JOINTS = {"LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"}
 neck_z = (arm.matrix_world @ arm.data.bones["neck"].head_local).z
-piece_of = []
+piece_of, alt_of, dist_of = [], [], []
 for p in GW:
     loc, nrm, face, dist, vid = nearest(p)
     j = body_dom[vid]
     behind = (p - loc).dot(forward) < -0.005
+    dist_of.append(dist)
+    alt_of.append("forearm_l" if j in ("LeftForeArm", "LeftHand") else "forearm_r" if j in ("RightForeArm", "RightHand")
+                  else "boots" if p.z < blo.z + BOOT_TOP and j not in TORSO_JOINTS
+                  else "legs" if j in ("LeftUpLeg", "RightUpLeg", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot",
+                                       "LeftToeBase", "RightToeBase")
+                  else None if j in HEAD_JOINTS else "torso")
     if j in HEAD_JOINTS:
         # Around the head only the lowered hood is gear: it sits behind the
         # head or rings the neck. Face, hair and beard come from the body.
@@ -134,6 +140,7 @@ for p in GW:
 
 # Faces go to their vertices' majority piece; then small islands of a piece
 # inside another are absorbed by their neighbours (a few passes).
+# (alt_of: each vertex's piece if it weren't cloak - see the colour pass.)
 gm = geared.data
 face_piece = []
 for poly in gm.polygons:
@@ -149,6 +156,83 @@ for _ in range(4):
         if nb and face_piece[f.index] not in nb:
             face_piece[f.index] = max(set(nb), key=nb.count); changed += 1
     if not changed: break
+
+# Where the cloak lies flush on the armour (shoulders, calves) the distance
+# test flips face to face and the cut comes out saw-toothed. If the cloak's
+# colour sets it apart from the armour (a crimson cloak over steel - not the
+# all-black Warden set), relabel that ambiguous band by colour: faces
+# sample the base-colour texture under their UVs and a nearest-neighbour
+# vote against confidently-placed faces decides cloak or not.
+def face_colours():
+    img = None
+    for m in geared.data.materials:
+        for n in (m.node_tree.nodes if m and m.use_nodes else []):
+            if n.type == 'BSDF_PRINCIPLED' and n.inputs['Base Color'].is_linked:
+                src = n.inputs['Base Color'].links[0].from_node
+                if src.type == 'TEX_IMAGE' and src.image: img = src.image
+    if not img: return None
+    w, h = img.size
+    px = img.pixels[:]
+    uv = gm.uv_layers.active.data
+    out = []
+    for poly in gm.polygons:
+        acc = [0.0, 0.0, 0.0]
+        for li in poly.loop_indices:
+            u, v = uv[li].uv
+            x = min(w - 1, max(0, int(u % 1.0 * w))); y = min(h - 1, max(0, int(v % 1.0 * h)))
+            o = 4 * (y * w + x)
+            for c in range(3): acc[c] += px[o + c]
+        n = len(poly.loop_indices)
+        r, g, b = (a / n for a in acc)
+        # Hue tells cloth from armour better than brightness (shadowed folds).
+        out.append([r - g, r - b, g - b, 0.3 * (r + g + b) / 3])
+    return out
+
+
+cols = face_colours()
+if cols:
+    fdist = [max(dist_of[v] for v in poly.vertices) for poly in gm.polygons]
+    sure_cloak = [i for i, fp in enumerate(face_piece) if fp == "cloak" and fdist[i] > 0.03]
+    sure_rest = [i for i, fp in enumerate(face_piece) if fp not in ("cloak", None) and fdist[i] < 0.004]
+    # One direction in colour space from the armour's mean to the cloak's,
+    # split halfway between the two medians along it - medians, because
+    # the "sure" samples include some of the very faces being fixed.
+    def mean(ids): return [sum(cols[i][k] for i in ids) / len(ids) for k in range(4)]
+    mc, mr = mean(sure_cloak), mean(sure_rest)
+    axis = [a - b for a, b in zip(mc, mr)]
+    proj = lambda c: sum(a * b for a, b in zip(c, axis))
+    pc = sorted(proj(cols[i]) for i in sure_cloak); pr = sorted(proj(cols[i]) for i in sure_rest)
+    thr = (pc[len(pc) // 2] + pr[len(pr) // 2]) / 2
+    is_cloak = lambda c: proj(c) > thr
+    # The armour side must be clean; the "cloak" side may hold some armour
+    # (steel backs sitting clear of the body), which is what this fixes.
+    rest_ok = sum(1 for v in pr if v <= thr) / len(pr)
+    cloak_ok = sum(1 for v in pc if v > thr) / len(pc)
+    acc = rest_ok if cloak_ok > 0.5 else 0.0
+    print("gear: cloak colour separation %.2f (cloak side %.2f)" % (acc, cloak_ok))
+    if acc > 0.95:
+        moved = 0
+        for i, poly in enumerate(gm.polygons):
+            fp = face_piece[i]
+            if fp is None or fp in ("forearm_l", "forearm_r"): continue
+            c = is_cloak(cols[i])
+            if c and fp != "cloak" and fdist[i] <= 0.06:
+                face_piece[i] = "cloak"; moved += 1
+            elif not c and fp == "cloak":
+                votes = {}
+                for v in poly.vertices: votes[alt_of[v]] = votes.get(alt_of[v], 0) + 1
+                face_piece[i] = max(votes, key=votes.get); moved += 1
+        # Smooth the new edge: a face takes its neighbours' majority.
+        for _ in range(3):
+            nxt = list(face_piece)
+            for f in bm.faces:
+                nb = [face_piece[l.link_loop_radial_next.face.index] for l in f.loops if l.link_loop_radial_next.face != f]
+                if not nb: continue
+                best = max(set(nb), key=nb.count)
+                if nb.count(best) >= 2 and best != face_piece[f.index] and (best == "cloak" or face_piece[f.index] == "cloak"):
+                    nxt[f.index] = best
+            face_piece = nxt
+        print("gear: %d faces relabelled by colour" % moved)
 bm.free()
 counts = {k: face_piece.count(k) for k in PIECES + [None]}
 print("gear: faces per piece", counts)
