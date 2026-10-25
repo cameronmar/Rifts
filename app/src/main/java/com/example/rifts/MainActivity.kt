@@ -263,8 +263,7 @@ class MainActivity : GameActivity() {
     // (the panel has a title) and "[TAP TO ...]" prompts (it has a button).
     private fun hqText(raw: String) = raw.lines()
         .filterNot { it.trim().startsWith("---") || it.trim().startsWith("[TAP") }
-        .joinToString("
-").trim()
+        .joinToString("\n").trim()
 
     private fun refreshHqHeader() {
         fortressHqView.findViewById<TextView>(R.id.hq_gold).text = "Gold: ${getPlayerGold()}"
