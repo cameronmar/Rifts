@@ -44,8 +44,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] **Normal maps** in the shader - Meshy's normal maps on the body and every gear piece, tangents built at load; identical textures shared (gear pieces load the colour/normal maps once, not six times)
 - [x] **Clean source** - Nathaniel (Warden order) regenerated in A-pose: base body 12.6k tris, geared 25k; rigged; all 14 clip picks re-applied (cast mirrored)
 - [x] **Sword grip** - the sword hand is curled into a real grip; weapons attach through a hand socket (any weapon, any rig); new Warden longsword (Meshy)
-- [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed
-- [ ] **New cape** - a clean sheet built for ClothSim
+- [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed. (So far: Meshy Smart Topology at a fixed budget, body under worn gear not drawn, stretch audited per clip with gear_stretch.py - a custom remesh only if lower counts are needed)
+- [x] **New cape** - a clean sheet built for ClothSim: each set's cloak is its own gear piece with cape weights, swung by its own cloth sim, hanging only behind him (the old fused cape is gone)
 - [x] **60 fps guard** - every change measured with the PERF log on the phone before it is kept (loop rule; Warden in full gear + 4 enemies: draw ~2.5-3.5 ms, locked 60 fps)
 - **Done when:** idle and every animation look clean on the phone - no holes, shards, stretching or clipping
 
@@ -90,7 +90,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Squad of 3-4 orcs that surround the player without stacking: the squad takes slots on a ring around the player and walks to them; the next one steps in when the engaged orc falls
 - [x] Dodge/roll invulnerability: an orc swing landing in the first 60-70% of a dodge/roll misses
 - [x] Parry window re-hook: attack in the last 0.35 s of an enemy's wind-up (its lock-on ring flashes) parries - the Warden's parry clip, no damage, the enemy staggers 1.6 s, "Parried" popup; mashing attack never parries
-- [ ] Spells as projectiles, XP/level-up pacing
+- [x] Spells as projectiles: each cast fires its spell from the left hand at the release frame, aimed at the engaged enemy
+- [ ] XP/level-up pacing and enemy damage balance - waiting on your call (see the results log)
 - [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
 - [x] Attack faces the target instead of the last movement direction (within 4.5 units)
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable
