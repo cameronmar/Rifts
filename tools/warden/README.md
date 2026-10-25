@@ -47,3 +47,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    plane onto the chest/hips so folded wings ride the torso instead of the arms and thighs.
    `sword_audit.py` then checks every clip; per-clip wrist corrections go in the sockets file's
    `clipAdjust`, keyed by the engine's one-shot names (attack3, hit, death, taunt...).
+7. Gear seams: `gear_stretch.py <body.glb> <piece.glb>` skins a gear piece with the body's clips and
+   reports how far its edges tear (metres). `fix_gear_weights.py` (run by build_reforged.sh) drops the
+   stray weights gear copies from the A-pose body (arm weights on the cuirass flanks, thigh weights on
+   the bracers), cuts the elbow-to-waist bridge Meshy fused into the geared model, and smooths the
+   armpit seam. Torso worst tear +0.80 m -> +0.14 m, bracers +1.0 m -> +0.09 m.

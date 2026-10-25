@@ -24,6 +24,9 @@ for f in "$T"/${NAME}_*.glb; do
     case "$(basename "$f")" in ${NAME}_body.glb|${NAME}_forearm_r.glb) ;; *) cp "$f" "$OUT/";; esac
 done
 cp "$T/gear.json" "$OUT/${NAME}_gear.json"
+# Stray weights copied from the A-pose body (elbows at the waist, hands at the
+# thighs) tear gear open in swings - drop them; audit with gear_stretch.py.
+python "$HERE/fix_gear_weights.py" "$OUT" "$NAME"
 # Per-clip wrist corrections (found with sword_audit.py) ride in the socket file.
 if [ -f "$HERE/${NAME}_clip_adjust.json" ]; then
     python - "$OUT/${NAME}_sockets.json" "$HERE/${NAME}_clip_adjust.json" <<'PY'
