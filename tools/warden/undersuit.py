@@ -19,60 +19,76 @@ mwi = mw.inverted()
 verts_w = [mw @ v.co for v in mesh.data.vertices]
 bvh = BVHTree.FromPolygons(verts_w, [list(p.vertices) for p in mesh.data.polygons])
 
-# Darkest texel -> UV for the suit.
-img = [i for i in bpy.data.images if i.size[0] > 0][0]
-W, H = img.size; px = [0.0] * (W * H * 4); img.pixels.foreach_get(px)
-best, buv = 9, (0.5, 0.5)
-for y in range(0, H, 8):
-    for x in range(0, W, 8):
-        k = (y * W + x) * 4; l = px[k] + px[k + 1] + px[k + 2]
-        if px[k + 3] > 0.99 and l < best: best, buv = l, ((x + 0.5) / W, (y + 0.5) / H)
-print("suit texel luminance %.3f at uv %s" % (best / 3, buv))
+# Each suit vertex copies the UV of the clothing surface nearest to it, so the
+# suit is the same colour as what's over it (hair over the head, cloth over
+# the body) instead of a flat black that shows wherever it peeks out.
+uv_src = mesh.data.uv_layers.active.data
+poly_uv = {}
+def nearest_uv(p):
+    loc, nrm, idx, dist = bvh.find_nearest(p)
+    if idx is None: return (0.5, 0.5)
+    poly = mesh.data.polygons[idx]
+    best, buv = 9, None
+    for li in poly.loop_indices:
+        d = (verts_w[mesh.data.loops[li].vertex_index] - loc).length
+        if d < best: best, buv = d, uv_src[li].uv.copy()
+    return tuple(buv)
 
 def head(b): return aw @ arm.data.bones[b].head_local
+def tail(b, scale=1.0):
+    bb = arm.data.bones[b]; h = aw @ bb.head_local; t = aw @ bb.tail_local
+    return h + (t - h).normalized() * scale
 SEGMENTS = [  # bone, from, to
-    ("Spine02", "Hips", "Spine01"), ("Spine01", "Spine01", "Spine"), ("Spine", "Spine", "neck"),
-    ("LeftArm", "LeftArm", "LeftForeArm"), ("LeftForeArm", "LeftForeArm", "LeftHand"),
-    ("RightArm", "RightArm", "RightForeArm"), ("RightForeArm", "RightForeArm", "RightHand"),
-    ("LeftUpLeg", "LeftUpLeg", "LeftLeg"), ("LeftLeg", "LeftLeg", "LeftFoot"),
-    ("RightUpLeg", "RightUpLeg", "RightLeg"), ("RightLeg", "RightLeg", "RightFoot"),
+    ("Spine02", head("Hips"), head("Spine01")), ("Spine01", head("Spine01"), head("Spine")), ("Spine", head("Spine"), head("neck")),
+    ("neck", head("neck"), head("Head")), ("Head", head("Head"), head("Head") + Vector((0, 0, 0.2))),
+    ("LeftArm", head("LeftArm"), head("LeftForeArm")), ("LeftForeArm", head("LeftForeArm"), head("LeftHand")),
+    ("RightArm", head("RightArm"), head("RightForeArm")), ("RightForeArm", head("RightForeArm"), head("RightHand")),
+    ("LeftUpLeg", head("LeftUpLeg"), head("LeftLeg")), ("LeftLeg", head("LeftLeg"), head("LeftFoot")),
+    ("RightUpLeg", head("RightUpLeg"), head("RightLeg")), ("RightLeg", head("RightLeg"), head("RightFoot")),
 ]
-RING = 10
+RING, INSET = 12, 0.78
 bm = bmesh.new(); bm.from_mesh(mesh.data)
 uvl = bm.loops.layers.uv.active
 dl = bm.verts.layers.deform.verify()
 groups = {g.name: g.index for g in mesh.vertex_groups}
 added = 0
-for bone, a_name, b_name in SEGMENTS:
-    a, b = head(a_name), head(b_name)
+for bone, a, b in SEGMENTS:
     axis = (b - a); L = axis.length
     if L < 1e-4: continue
     axis.normalize()
     side = axis.cross(Vector((0, 0, 1)) if abs(axis.z) < 0.9 else Vector((1, 0, 0))).normalized()
     up = axis.cross(side).normalized()
-    rings = []
-    for t in (0.0, 0.5, 1.0):
+    rings, ring_uv = [], []
+    for t in (0.08, 0.5, 0.92):
         c = a + (b - a) * t
-        # Radius: 85% of the nearest clothing surface around this point.
-        dists = []
-        for k in range(8):
-            ang = 2 * math.pi * k / 8
-            d = (side * math.cos(ang) + up * math.sin(ang))
-            hit = bvh.ray_cast(c, d, 0.5)
-            if hit[0] is not None: dists.append(hit[3])
-        r = 0.85 * (sorted(dists)[len(dists) // 2] if dists else 0.05)
-        r = max(0.02, min(r, 0.16))
-        ring = []
+        near = bvh.find_nearest(c)[3] or 0.05
+        ring, uvs = [], []
         for k in range(RING):
             ang = 2 * math.pi * k / RING
-            p = c + (side * math.cos(ang) + up * math.sin(ang)) * r
-            v = bm.verts.new(mwi @ p); v[dl][groups[bone]] = 1.0; ring.append(v)
-        rings.append(ring)
-    for r0, r1 in zip(rings, rings[1:]):
+            d = (side * math.cos(ang) + up * math.sin(ang))
+            # Conform to the clothing in this direction: a fraction of the
+            # distance to the first surface hit (torsos are flat, not round).
+            hit = bvh.ray_cast(c, d, 0.4)
+            # Capped relative to the nearest surface, so a ray escaping through
+            # a gap can't inflate the tube out past the clothing.
+            r = INSET * min(hit[3] if hit[0] is not None else near, 1.5 * near)
+            p = c + d * max(0.012, min(r, 0.2))
+            v = bm.verts.new(mwi @ p); v[dl][groups[bone]] = 1.0
+            ring.append(v); uvs.append(nearest_uv(p))
+        rings.append(ring); ring_uv.append(uvs)
+    for ri in range(len(rings) - 1):
+        r0, r1 = rings[ri], rings[ri + 1]
         for k in range(RING):
-            f = bm.faces.new((r0[k], r0[(k + 1) % RING], r1[(k + 1) % RING], r1[k]))
-            for loop in f.loops: loop[uvl].uv = buv
+            k2 = (k + 1) % RING
+            f = bm.faces.new((r0[k], r0[k2], r1[k2], r1[k]))
+            for loop, uv in zip(f.loops, (ring_uv[ri][k], ring_uv[ri][k2], ring_uv[ri + 1][k2], ring_uv[ri + 1][k])):
+                loop[uvl].uv = uv
             added += 1
+    # Cap both ends so the tube is closed.
+    for ring, uvs in ((rings[0], ring_uv[0]), (rings[-1], ring_uv[-1])):
+        f = bm.faces.new(ring)
+        for loop, uv in zip(f.loops, uvs): loop[uvl].uv = uv
+        added += 1
 bm.to_mesh(mesh.data); bm.free()
 mesh.data.update()
 print("undersuit faces added:", added)

@@ -42,9 +42,9 @@ namespace {
     constexpr float kMinBodyClearance = 0.97f;
     // Sleeve springs: slightly underdamped so the fabric trails an arm swing
     // and settles quickly; the lag is capped so a fast swing can't fling it.
-    constexpr float kSleeveStiffness = 160.0f;
-    constexpr float kSleeveDamping = 17.0f;
-    constexpr float kSleeveMaxLag = 0.12f; // metres
+    constexpr float kSleeveStiffness = 320.0f;
+    constexpr float kSleeveDamping = 26.0f;
+    constexpr float kSleeveMaxLag = 0.03f; // metres - more stretches the sleeve into a sheet on fast swings
 
     // A frame-to-frame jump this far (teleport/respawn) restarts the cloth.
     constexpr float kTeleportDistance = 3.0f;
