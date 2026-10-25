@@ -13,6 +13,8 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
 4. More enemies, then more characters
    - [x] Orc Captain (your lore's next rank): the taller, muscular orc, 2.7 m rig, same 9 clips, its own war axe; leads every Captain-class wave (every 5th) at a larger size and reach
+   - [x] Lizardman (your lore: glossy black scales, black eyes, tail, tribal wrappings): human-sized, 9 clips (slashes, monster walk, scream as its notice taunt), serrated bone blade; leads a Lizard-Men warband every 4th wave
+   - [x] Enemy kinds: model, weapon, draw size and reach/body size chosen by race and rank (orc foot soldier, orc captain, lizardman), used by drawing, AI reach and collisions
    - [x] Weapon files stripped to their base-colour texture (21 MB -> 1.2 MB; tools/warden/strip_textures.py)
 5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png). Every spell has an icon; selecting a spell in the web equips it into the HUD spell slots, which show the equipped spells' icons instead of the fixed FIR/WAT/WIN/EAR buttons
    - [x] Skill web (SkillWebView): all 135 skills on one web around a central emblem - four elements (3 branches each), weapon and utility chains - pan, pinch/double-tap zoom, tap for a card with Invest and Equip-to-slot 1-4

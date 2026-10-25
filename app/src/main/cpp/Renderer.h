@@ -316,10 +316,20 @@ private:
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
     std::shared_ptr<SkeletalModel> captainSkeletalModel_;
     std::shared_ptr<Model> captainWeaponModel_;
-    bool engagedIsCaptain() const;
-    // Engaged enemy's size relative to a foot soldier (draw scale, reach, body).
-    float engagedSize() const { return engagedIsCaptain() ? 1.12f : 1.0f; }
-    const Model* engagedWeapon() const { return engagedIsCaptain() ? captainWeaponModel_.get() : orcWeaponModel_.get(); }
+    // Lizardman: lean, human-sized, a serrated bone blade.
+    std::shared_ptr<SkeletalModel> lizardSkeletalModel_;
+    std::shared_ptr<Model> lizardWeaponModel_;
+    // What an enemy looks like and how big it is, by race and rank.
+    struct EnemyKind {
+        const SkeletalModel* skel = nullptr;
+        const Model* weapon = nullptr;
+        float drawScale = 1.0f;
+        float size = 1.0f; // reach / attack distance / body, relative to an orc foot soldier
+    };
+    EnemyKind kindFor(MonsterRace race, MonsterClass cls) const;
+    EnemyKind engagedKind() const;
+    float engagedSize() const { return engagedKind().size; }
+    const Model* engagedWeapon() const { return engagedKind().weapon; }
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
 
     // Ground-surface Y for a world (x,z) position - the single place

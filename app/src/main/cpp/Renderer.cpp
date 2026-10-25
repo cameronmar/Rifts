@@ -503,7 +503,7 @@ void Renderer::render() {
                 if (!member.monster || !reached(member.pos, member.monster.get())) continue;
                 float dealt = std::min(damage, std::max(0.0f, member.monster->getHealth() - 1.0f));
                 if (dealt > 0.0f) member.monster->takeDamage(dealt);
-                triggerOneShot(member.anim, orcSkeletalModel_.get(), "hit");
+                triggerOneShot(member.anim, kindFor(member.race, MonsterClass::FOOT_SOLDIER).skel, "hit");
                 aout << "COMBAT: Level-up blast wave hits a squad orc for " << dealt << std::endl;
             }
         }
@@ -708,7 +708,7 @@ void Renderer::render() {
                 }
 
                 const SkeletalModel* eSkel = currentEnemySkeletal();
-                float s = (eSkel ? kOrcDrawScale * engagedSize() : 1.0f) * deathShrink * pulse;
+                float s = (eSkel ? engagedKind().drawScale : 1.0f) * deathShrink * pulse;
                 Vector3 enemyPulseScale = {s, s, s};
                 if (eSkel) {
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
@@ -744,13 +744,14 @@ void Renderer::render() {
             // if the rig failed to load), race-tinted, no hit-flash/
             // death-shrink since they aren't attackable yet.
             for (const auto& squadMember : squadMonsters_) {
-                if (orcSkeletalModel_) {
+                EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
+                if (kind.skel) {
                     Vector3 rot = {0, squadMember.yawDeg, 0};
-                    Vector3 scale = {kOrcDrawScale, kOrcDrawScale, kOrcDrawScale};
-                    drawSkinned(*orcSkeletalModel_, squadMember.anim, viewProjection, squadMember.pos, rot,
+                    Vector3 scale = {kind.drawScale, kind.drawScale, kind.drawScale};
+                    drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
                                 scale, enemyRaceTint(squadMember.race), nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (orcWeaponModel_ && buildHeldModel(*orcSkeletalModel_, enemyJointMatrices_, *orcWeaponModel_, held))
+                    if (kind.weapon && buildHeldModel(*kind.skel, enemyJointMatrices_, *kind.weapon, held))
                         renderModel(held, viewProjection, squadMember.pos, rot, scale, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
@@ -1060,7 +1061,7 @@ void Renderer::updateEnemies(float deltaTime) {
                 }
                 m.yawDeg = turnToward(m.yawDeg, faceYaw, kOrcTurnRateDegPerSec * deltaTime);
             }
-            advanceAnimState(m.anim, orcSkeletalModel_.get(), moving, false, deltaTime);
+            advanceAnimState(m.anim, kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel, moving, false, deltaTime);
         }
     }
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
@@ -1071,13 +1072,15 @@ void Renderer::resolveBodyCollisions() {
     // orcs (they are far heavier), orcs push each other apart evenly. A few
     // passes settle a crowd.
     std::vector<Vector3*> orcs;
-    if (currentMonster_ && !isMonsterDying_) orcs.push_back(&enemyPos_);
+    std::vector<float> radius;
+    if (currentMonster_ && !isMonsterDying_) { orcs.push_back(&enemyPos_); radius.push_back(kOrcBodyRadius * engagedSize()); }
     std::lock_guard<std::mutex> lock(squadMutex_);
-    for (auto& m : squadMonsters_) orcs.push_back(&m.pos);
+    for (auto& m : squadMonsters_) { orcs.push_back(&m.pos); radius.push_back(kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size); }
     for (int pass = 0; pass < 3; pass++) {
-        for (Vector3* o : orcs) {
+        for (size_t k = 0; k < orcs.size(); k++) {
+            Vector3* o = orcs[k];
             float dx = playerPos_.x - o->x, dz = playerPos_.z - o->z;
-            float d = sqrtf(dx * dx + dz * dz), minD = kPlayerBodyRadius + kOrcBodyRadius;
+            float d = sqrtf(dx * dx + dz * dz), minD = kPlayerBodyRadius + radius[k];
             if (d >= minD) continue;
             if (d < 1e-4f) { dx = 0.0f; dz = 1.0f; d = 1.0f; }
             playerPos_.x = o->x + dx / d * minD;
@@ -1086,7 +1089,7 @@ void Renderer::resolveBodyCollisions() {
         for (size_t a = 0; a < orcs.size(); a++) {
             for (size_t b = a + 1; b < orcs.size(); b++) {
                 float dx = orcs[b]->x - orcs[a]->x, dz = orcs[b]->z - orcs[a]->z;
-                float d = sqrtf(dx * dx + dz * dz), minD = kOrcBodyRadius * 2.0f;
+                float d = sqrtf(dx * dx + dz * dz), minD = radius[a] + radius[b];
                 if (d >= minD) continue;
                 if (d < 1e-4f) { dx = 1.0f; dz = 0.0f; d = 1.0f; }
                 float push = (minD - d) * 0.5f;
@@ -1331,6 +1334,8 @@ void Renderer::spawnMonster() {
     // different race name/log line - stick with the one race whose name
     // actually matches what's rendered.
     MonsterRace race = MonsterRace::ORC;
+    // Every 4th wave is a Lizard-Men warband (they have their own rig now).
+    if (lizardSkeletalModel_ && currentWave_ % 4 == 0 && mc < MonsterClass::CAPTAIN) race = MonsterRace::LIZARD_MEN;
     if (currentStageIndex_ > 1) {
         if (currentZone_.env == EnvironmentType::SANDY_DESERT) race = MonsterRace::CAEL_HARAN;
         else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
@@ -2884,6 +2889,18 @@ void Renderer::createModels() {
     captainSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_captain.glb", "", {}, 145, 55, 30, orcClips);
     if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, "models/orc_captain_sockets.json");
     captainWeaponModel_ = GLBLoader::load(assetManager, "models/orc_waraxe.glb", 120, 110, 100, false);
+    lizardSkeletalModel_ = SkeletalModel::load(assetManager, "models/lizardman.glb", "", {}, 40, 40, 40,
+            {{"idle", "Idle_02"},
+             {"walk", "Monster_Walk"},
+             {"run", "Run_03"},
+             {"attack", "Right_Hand_Sword_Slash"},
+             {"attack2", "Attack"},
+             {"attack3", "Thrust_Slash"},
+             {"hit", "Hit_Reaction_1"},
+             {"death", "dying_backwards"},
+             {"taunt", "Zombie_Scream"}});
+    if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, "models/lizardman_sockets.json");
+    lizardWeaponModel_ = GLBLoader::load(assetManager, "models/lizard_blade.glb", 220, 210, 190, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
 }
 
@@ -2925,13 +2942,20 @@ const SkeletalModel* Renderer::currentPlayerSkeletal() const {
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {
     if (inSubMap_) return nullptr; // Celestial Guardian has no rig yet - falls back to its static mesh
-    if (engagedIsCaptain()) return captainSkeletalModel_.get();
-    return orcSkeletalModel_.get();
+    return engagedKind().skel;
 }
 
-bool Renderer::engagedIsCaptain() const {
-    return captainSkeletalModel_ && captainWeaponModel_ && currentMonster_ && !inSubMap_ &&
-           currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN;
+Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const {
+    if (race == MonsterRace::LIZARD_MEN && lizardSkeletalModel_)
+        return {lizardSkeletalModel_.get(), lizardWeaponModel_.get(), 0.97f, 0.8f};
+    if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
+        return {captainSkeletalModel_.get(), captainWeaponModel_.get(), kOrcDrawScale * 1.12f, 1.12f};
+    return {orcSkeletalModel_.get(), orcWeaponModel_.get(), kOrcDrawScale, 1.0f};
+}
+
+Renderer::EnemyKind Renderer::engagedKind() const {
+    if (!currentMonster_ || inSubMap_) return kindFor(MonsterRace::ORC, MonsterClass::FOOT_SOLDIER);
+    return kindFor(currentMonsterRace_, currentMonster_->getMonsterClass());
 }
 
 Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
@@ -2948,7 +2972,7 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
     switch (race) {
         case MonsterRace::ORC:        return {1.0f, 1.0f, 1.0f, 1.0f};
         case MonsterRace::HREN_DAR:   return {1.0f, 0.75f, 0.45f, 1.0f};
-        case MonsterRace::LIZARD_MEN: return {0.55f, 1.0f, 0.5f, 1.0f};
+        case MonsterRace::LIZARD_MEN: return lizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.55f, 1.0f, 0.5f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};

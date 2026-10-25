@@ -26,3 +26,10 @@ time,endpoint,task_id,label,status,credits
 2026-10-25 21:50,/v1/image-to-3d,01a17277-63dc-7204-bdb0-644470c5337d,waraxe3d,SUCCEEDED,15
 2026-10-25 21:51,/v1/rigging,01a17278-9f9d-752a-9ec2-9583bde16cf8,rig 01a17276,SUCCEEDED,5
 2026-10-25 21:52,/v1/animations,01a17279-37d9-7659-8d1b-605cbccb64fa,"anim 335,112,15,237,128,238,179,189,88",SUCCEEDED,27
+2026-10-25 22:05,/v1/text-to-image,01a17285-1ea3-71c8-af7f-0f1c0b1b536b,blade.png,SUCCEEDED,9
+2026-10-25 22:05,/v1/text-to-image,01a17285-1ea3-72ce-b41f-b2ab652deb74,liz_v2.png,SUCCEEDED,9
+2026-10-25 22:05,/v1/text-to-image,01a17285-1ea4-73e6-b99b-9d2c1ef42c99,liz_v1.png,SUCCEEDED,9
+2026-10-25 22:06,/v1/image-to-3d,01a17285-e5e8-7355-bd0c-33ae49debd3e,blade3d,SUCCEEDED,15
+2026-10-25 22:06,/v1/image-to-3d,01a17285-e63f-77be-81c8-dafd1c3f2727,liz3d,SUCCEEDED,15
+2026-10-25 22:07,/v1/rigging,01a17286-e297-73bd-b970-03fae25d8012,rig 01a17285,SUCCEEDED,5
+2026-10-25 22:08,/v1/animations,01a17287-7515-751d-86a4-a4f4dca9af70,"anim 11,112,15,219,4,240,179,189,386",SUCCEEDED,27
