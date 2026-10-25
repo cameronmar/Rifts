@@ -364,6 +364,7 @@ private:
         // Own idle animation state so 4 concurrent rigged orcs don't all
         // share one CharacterAnimState and end up perfectly synchronized.
         CharacterAnimState anim;
+        float yawDeg = 180.0f;
     };
     std::vector<SquadMonster> squadMonsters_;
     // squadMonsters_ is written from the native render thread (spawnMonster()
@@ -405,6 +406,25 @@ private:
 
     float monsterAttackTimer_;
     float monsterAttackCooldown_;
+
+    // The engaged enemy moves and fights (Phase 2): it notices the player,
+    // taunts, closes in, and swings - damage lands on the swing's impact
+    // frame. The squad circles the player in its own slots meanwhile. All
+    // bodies are circles on the ground that can't overlap.
+    enum class EnemyAI { Idle, Notice, Chase, Attack, Recover };
+    Vector3 enemyPos_{0.0f, 0.0f, -5.0f};
+    float enemyYawDeg_ = 180.0f;
+    EnemyAI enemyAI_ = EnemyAI::Idle;
+    float enemyAITimer_ = 0.0f;
+    int enemyAttackVariant_ = 0;
+    bool enemyStrikeDone_ = true;
+    bool squadAlerted_ = false;
+    void updateEnemies(float deltaTime);
+    // The player falls with the death clip before respawning (input and
+    // enemy attacks stop meanwhile).
+    bool playerDying_ = false;
+    float playerDyingTimer_ = 0.0f;
+    void resolveBodyCollisions();
     long long lastMonsterAttackTimeMs_;
     // Set false each time a new monster attack lands (see the timer update
     // in render()) and true the first time handleAttack() parries it - a

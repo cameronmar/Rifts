@@ -50,6 +50,22 @@ namespace {
     // --- Player movement tuning (see Renderer::updatePlayerMovement()) ---
     // Uniform draw scale for the rigged player.
     constexpr float kPlayerDrawScale = 0.95f;
+    // Characters are normalized to 2 units tall; the orc foot soldier is
+    // ~8 ft against the Warden's ~6 ft.
+    constexpr float kOrcDrawScale = 1.25f;
+    // Enemy movement and reach (world units; the Warden is ~1.9 tall).
+    constexpr float kOrcWalkSpeed = 1.5f;
+    constexpr float kOrcRunSpeed = 3.6f;
+    constexpr float kOrcTurnRateDegPerSec = 300.0f;
+    constexpr float kOrcNoticeRange = 9.0f;
+    constexpr float kOrcAttackStart = 1.9f;      // starts a swing inside this distance
+    constexpr float kOrcReach = 2.6f;            // the swing connects inside this...
+    constexpr float kOrcReachCos = 0.35f;        // ...and within ~70 deg of its facing
+    constexpr float kOrcImpactFraction = 0.5f;   // impact point in an attack clip
+    constexpr float kSquadRingRadius = 3.6f;
+    // Bodies on the ground (radius, world units).
+    constexpr float kPlayerBodyRadius = 0.45f;
+    constexpr float kOrcBodyRadius = 0.65f;
     // Speeds the Warden walk/run clips were authored at, in model space
     // (metres/s) - measured offline from the planted foot's backward slide
     // in warden.glb's Casual_Walk/Run_03 (both in-place, no root motion).
@@ -137,6 +153,12 @@ namespace {
 
     float yawDegFromDirection(float dirX, float dirZ) {
         return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
+    }
+    // Turns yaw toward target by at most maxStep degrees.
+    float turnToward(float yaw, float target, float maxStep) {
+        float delta = std::fmod(target - yaw + 540.0f, 360.0f) - 180.0f;
+        yaw += std::max(-maxStep, std::min(delta, maxStep));
+        return std::fmod(yaw + 540.0f, 360.0f) - 180.0f;
     }
 }
 
@@ -311,7 +333,18 @@ void Renderer::render() {
     }
 
     player_->update(deltaTime);
-    if (player_->isDead()) handlePlayerDeath();
+    if (player_->isDead()) {
+        const SkeletalModel* skel = currentPlayerSkeletal();
+        if (!playerDying_ && skel && skel->hasClip("death")) {
+            playerDying_ = true;
+            playerDyingTimer_ = skel->clipDuration("death") + 0.8f;
+            triggerOneShot(playerAnim_, skel, "death");
+            playerVelocity_ = {0, 0, 0};
+        } else if (!playerDying_ || (playerDyingTimer_ -= deltaTime) <= 0.0f) {
+            playerDying_ = false;
+            handlePlayerDeath();
+        }
+    }
     player_->getMap().updateFog(playerPos_);
     updateRenderArea();
 
@@ -376,7 +409,7 @@ void Renderer::render() {
     constexpr float kCombatFramingRange = 10.0f;
     constexpr float kCombatFramingLean = 0.35f; // 0 = player only, 0.5 = midpoint
     Vector3 camFocus = playerGroundedPos;
-    Vector3 enemyGroundedPos = {0, groundHeight(0, -5), -5};
+    Vector3 enemyGroundedPos = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z};
     float toEnemyX = enemyGroundedPos.x - playerGroundedPos.x;
     float toEnemyZ = enemyGroundedPos.z - playerGroundedPos.z;
     if (state_ == GameState::COMBAT && currentMonster_ &&
@@ -436,15 +469,7 @@ void Renderer::render() {
 
     // Update enemy animation state (the player's is advanced alongside its
     // movement in updatePlayerMovement()).
-    {
-        advanceAnimState(enemyAnim_, currentEnemySkeletal(), false, false, deltaTime);
-        // Squad members idle in place (they're not moving/attacking until
-        // promoted into currentMonster_) but still need their own animation
-        // state advanced so they don't render as a static frozen pose.
-        for (auto& squadMember : squadMonsters_) {
-            advanceAnimState(squadMember.anim, orcSkeletalModel_.get(), false, false, deltaTime);
-        }
-    }
+    updateEnemies(deltaTime);
 
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
@@ -465,7 +490,7 @@ void Renderer::render() {
                 return true;
             };
             // The active target (at the fixed spot the draw code uses).
-            if (currentMonster_ && !isMonsterDying_ && reached({0.0f, 0.0f, -5.0f}, currentMonster_.get())) {
+            if (currentMonster_ && !isMonsterDying_ && reached(enemyPos_, currentMonster_.get())) {
                 aout << "COMBAT: Level-up blast wave hits for " << damage << std::endl;
                 processHit(damage);
             }
@@ -511,6 +536,10 @@ void Renderer::render() {
                         currentMonster_ = std::move(squadMonsters_.front().monster);
                         currentMonsterRace_ = squadMonsters_.front().race;
                         enemyAnim_ = squadMonsters_.front().anim;
+                        enemyPos_ = squadMonsters_.front().pos;
+                        enemyYawDeg_ = squadMonsters_.front().yawDeg;
+                        enemyAI_ = EnemyAI::Chase;
+                        enemyStrikeDone_ = true;
                         squadMonsters_.erase(squadMonsters_.begin());
                         promoted = true;
                     }
@@ -524,48 +553,6 @@ void Renderer::render() {
                     currentWave_++;
                     spawnMonster();
                 }
-            }
-        }
-    }
-
-    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
-        monsterAttackTimer_ += deltaTime;
-        if (monsterAttackTimer_ >= monsterAttackCooldown_) {
-            lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-            monsterAttackParried_ = false;
-            monsterAttackTimer_ = 0;
-
-            // Melee range check - this used to land full damage every
-            // cooldown no matter how far playerPos_ had wandered from the
-            // enemy's fixed position, so simply walking away from the
-            // fight didn't stop it: unavoidable "random" damage/death and
-            // a parry window that never lined up with actually being
-            // engaged, both reported as bugs. {0,-5} matches enemyBasePos
-            // in the draw call below - the enemy doesn't move, so this is
-            // the same fixed point regardless of which monster is
-            // currently active (see spawnMonster()'s squad promotion).
-            constexpr Vector3 kEnemyPos = {0.0f, 0.0f, -5.0f};
-            constexpr float kMonsterMeleeRange = 2.0f;
-            float dx = playerPos_.x - kEnemyPos.x;
-            float dz = playerPos_.z - kEnemyPos.z;
-            bool inMeleeRange = (dx * dx + dz * dz) <= (kMonsterMeleeRange * kMonsterMeleeRange);
-
-            if (inMeleeRange) {
-                auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
-                triggerOneShot(enemyAnim_, currentEnemySkeletal(), "attack");
-                if (result.damage > 0) {
-                    player_->takeDamage(result.damage);
-                    if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") {
-                        triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
-                    }
-                    aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
-                         << player_->getHealthPercent() << "% !!!" << std::endl;
-                } else {
-                    aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
-                }
-            } else {
-                aout << "COMBAT: Monster attack whiffed - player out of melee range (dist="
-                     << sqrtf(dx * dx + dz * dz) << ", playerPos=(" << playerPos_.x << "," << playerPos_.z << "))" << std::endl;
             }
         }
     }
@@ -700,10 +687,14 @@ void Renderer::render() {
         } else {
             // 4. Draw Enemy (Combat Mode)
             if (currentMonster_) {
-                float pulse = (monsterHitTimer_ > 0) ? 1.2f : 1.0f;
-                float deathShrink = isMonsterDying_ ? monsterDeathTimer_ : 1.0f;
+                const SkeletalModel* eSkelDraw = currentEnemySkeletal();
+                // Rigged enemies show hits and death with clips; only the
+                // fallback meshes pulse and shrink.
+                float pulse = (monsterHitTimer_ > 0 && !eSkelDraw) ? 1.2f : 1.0f;
+                float deathShrink = (isMonsterDying_ && !eSkelDraw) ? monsterDeathTimer_ : 1.0f;
 
-                Vector3 enemyBasePos = {0, groundHeight(0, -5), -5};
+                Vector3 enemyBasePos = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z};
+                Vector3 enemyRot = {0, enemyYawDeg_, 0};
 
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
@@ -714,13 +705,14 @@ void Renderer::render() {
                 }
 
                 const SkeletalModel* eSkel = currentEnemySkeletal();
-                Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
+                float s = (eSkel ? kOrcDrawScale : 1.0f) * deathShrink * pulse;
+                Vector3 enemyPulseScale = {s, s, s};
                 if (eSkel) {
-                    drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint,
+                    drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
                     if (orcWeaponModel_ && buildHeldModel(*eSkel, enemyJointMatrices_, *orcWeaponModel_, held))
-                        renderModel(held, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
+                        renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -750,12 +742,13 @@ void Renderer::render() {
             // death-shrink since they aren't attackable yet.
             for (const auto& squadMember : squadMonsters_) {
                 if (orcSkeletalModel_) {
-                    drawSkinned(*orcSkeletalModel_, squadMember.anim, viewProjection, squadMember.pos, {0, 0, 0},
-                                {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race), nullptr, &enemyJointMatrices_);
+                    Vector3 rot = {0, squadMember.yawDeg, 0};
+                    Vector3 scale = {kOrcDrawScale, kOrcDrawScale, kOrcDrawScale};
+                    drawSkinned(*orcSkeletalModel_, squadMember.anim, viewProjection, squadMember.pos, rot,
+                                scale, enemyRaceTint(squadMember.race), nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
                     if (orcWeaponModel_ && buildHeldModel(*orcSkeletalModel_, enemyJointMatrices_, *orcWeaponModel_, held))
-                        renderModel(held, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f},
-                                    enemyRaceTint(squadMember.race));
+                        renderModel(held, viewProjection, squadMember.pos, rot, scale, enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 }
@@ -889,6 +882,161 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
+}
+
+void Renderer::updateEnemies(float deltaTime) {
+    const SkeletalModel* eSkel = currentEnemySkeletal();
+    bool fighting = state_ == GameState::COMBAT && currentMonster_ && player_ && !playerDying_;
+    bool enemyMoving = false, enemyRunning = false;
+
+    if (fighting && !isMonsterDying_) {
+        float dx = playerPos_.x - enemyPos_.x, dz = playerPos_.z - enemyPos_.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        float toPlayerYaw = yawDegFromDirection(dx, dz);
+        bool reacting = enemyAnim_.oneShot == "hit";
+        if (reacting && enemyAI_ == EnemyAI::Attack) {
+            // A hit interrupts the swing: no damage from it.
+            enemyStrikeDone_ = true;
+            enemyAI_ = EnemyAI::Recover;
+            enemyAITimer_ = 0.4f;
+        }
+        switch (enemyAI_) {
+            case EnemyAI::Idle:
+                if (dist < kOrcNoticeRange) {
+                    enemyAI_ = EnemyAI::Notice;
+                    squadAlerted_ = true;
+                    triggerOneShot(enemyAnim_, eSkel, "taunt");
+                }
+                break;
+            case EnemyAI::Notice:
+                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+                if (enemyAnim_.oneShot.empty()) enemyAI_ = EnemyAI::Chase;
+                break;
+            case EnemyAI::Chase:
+                if (reacting) break;
+                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+                if (dist > kOrcAttackStart) {
+                    enemyRunning = dist > 7.0f;
+                    float step = (enemyRunning ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
+                    step = std::min(step, dist - kOrcAttackStart * 0.9f);
+                    enemyPos_.x += dx / dist * step;
+                    enemyPos_.z += dz / dist * step;
+                    enemyMoving = true;
+                } else {
+                    static const char* kSwings[] = {"attack", "attack2", "attack3"};
+                    const char* swing = kSwings[enemyAttackVariant_++ % 3];
+                    if (!eSkel || !eSkel->hasClip(swing)) swing = "attack";
+                    triggerOneShot(enemyAnim_, eSkel, swing);
+                    enemyStrikeDone_ = false;
+                    enemyAI_ = EnemyAI::Attack;
+                }
+                break;
+            case EnemyAI::Attack: {
+                // Small tracking turn during the wind-up only.
+                float impact = (eSkel && !enemyAnim_.oneShot.empty())
+                        ? eSkel->clipDuration(enemyAnim_.oneShot) * kOrcImpactFraction : 0.5f;
+                if (enemyAnim_.oneShotTime < impact * 0.7f)
+                    enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
+                if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact) {
+                    enemyStrikeDone_ = true;
+                    lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now().time_since_epoch()).count();
+                    monsterAttackParried_ = false;
+                    float yawRad = enemyYawDeg_ * (3.14159265f / 180.0f);
+                    float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
+                    if (dist <= kOrcReach && facing >= kOrcReachCos) {
+                        auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+                        if (result.damage > 0) {
+                            player_->takeDamage(result.damage);
+                            playerHitTimer_ = kHitFlashDuration;
+                            if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
+                                triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+                            aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+                                 << player_->getHealthPercent() << "% !!!" << std::endl;
+                        } else {
+                            aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+                        }
+                    } else {
+                        aout << "COMBAT: Orc swing missed (dist " << dist << ")" << std::endl;
+                    }
+                }
+                if (enemyAnim_.oneShot.empty()) {
+                    enemyAI_ = EnemyAI::Recover;
+                    enemyAITimer_ = 0.8f + (rand() % 60) / 100.0f;
+                }
+                break;
+            }
+            case EnemyAI::Recover:
+                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+                enemyAITimer_ -= deltaTime;
+                if (enemyAITimer_ <= 0.0f && !reacting) enemyAI_ = EnemyAI::Chase;
+                break;
+        }
+    }
+    advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime);
+
+    // Squad: once the fight starts, each orc takes a slot on a ring around
+    // the player (spread away from the engaged orc) and walks to it.
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        int n = (int) squadMonsters_.size();
+        float baseYaw = yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
+        for (int i = 0; i < n; i++) {
+            auto& m = squadMonsters_[i];
+            bool moving = false;
+            if (fighting && squadAlerted_ && m.anim.oneShot.empty()) {
+                float slotYaw = (baseYaw + 360.0f * (i + 1) / (n + 1)) * (3.14159265f / 180.0f);
+                float tx = playerPos_.x + sinf(slotYaw) * kSquadRingRadius;
+                float tz = playerPos_.z + cosf(slotYaw) * kSquadRingRadius;
+                float dx = tx - m.pos.x, dz = tz - m.pos.z;
+                float d = sqrtf(dx * dx + dz * dz);
+                float faceYaw = yawDegFromDirection(playerPos_.x - m.pos.x, playerPos_.z - m.pos.z);
+                if (d > 0.35f) {
+                    float step = std::min(kOrcWalkSpeed * deltaTime, d);
+                    m.pos.x += dx / d * step;
+                    m.pos.z += dz / d * step;
+                    moving = true;
+                    if (d > 1.5f) faceYaw = yawDegFromDirection(dx, dz);
+                }
+                m.yawDeg = turnToward(m.yawDeg, faceYaw, kOrcTurnRateDegPerSec * deltaTime);
+            }
+            advanceAnimState(m.anim, orcSkeletalModel_.get(), moving, false, deltaTime);
+        }
+    }
+    if (state_ == GameState::COMBAT) resolveBodyCollisions();
+}
+
+void Renderer::resolveBodyCollisions() {
+    // Every body is a circle on the ground. The player is pushed out of
+    // orcs (they are far heavier), orcs push each other apart evenly. A few
+    // passes settle a crowd.
+    std::vector<Vector3*> orcs;
+    if (currentMonster_ && !isMonsterDying_) orcs.push_back(&enemyPos_);
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& m : squadMonsters_) orcs.push_back(&m.pos);
+    for (int pass = 0; pass < 3; pass++) {
+        for (Vector3* o : orcs) {
+            float dx = playerPos_.x - o->x, dz = playerPos_.z - o->z;
+            float d = sqrtf(dx * dx + dz * dz), minD = kPlayerBodyRadius + kOrcBodyRadius;
+            if (d >= minD) continue;
+            if (d < 1e-4f) { dx = 0.0f; dz = 1.0f; d = 1.0f; }
+            playerPos_.x = o->x + dx / d * minD;
+            playerPos_.z = o->z + dz / d * minD;
+        }
+        for (size_t a = 0; a < orcs.size(); a++) {
+            for (size_t b = a + 1; b < orcs.size(); b++) {
+                float dx = orcs[b]->x - orcs[a]->x, dz = orcs[b]->z - orcs[a]->z;
+                float d = sqrtf(dx * dx + dz * dz), minD = kOrcBodyRadius * 2.0f;
+                if (d >= minD) continue;
+                if (d < 1e-4f) { dx = 1.0f; dz = 0.0f; d = 1.0f; }
+                float push = (minD - d) * 0.5f;
+                orcs[a]->x -= dx / d * push; orcs[a]->z -= dz / d * push;
+                orcs[b]->x += dx / d * push; orcs[b]->z += dz / d * push;
+            }
+        }
+    }
+    clampToMapBounds(playerPos_);
+    for (Vector3* o : orcs) clampToMapBounds(*o);
 }
 
 uint32_t Renderer::wornGearMask() const {
@@ -1108,6 +1256,14 @@ void Renderer::spawnMonster() {
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
     currentMonsterRace_ = race;
+    // The wave gathers a few strides ahead of wherever the player stands.
+    enemyPos_ = {playerPos_.x, 0.0f, playerPos_.z - 7.0f};
+    clampToMapBounds(enemyPos_);
+    enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
+    enemyYawDeg_ = 0.0f;   // facing the player (+Z)
+    enemyAI_ = EnemyAI::Idle;
+    enemyStrikeDone_ = true;
+    squadAlerted_ = false;
 
     // 4 concurrent rigged orcs per wave: currentMonster_ above is always the
     // interactive target; the other 3 stand nearby as squadMonsters_ (fully
@@ -1119,8 +1275,10 @@ void Renderer::spawnMonster() {
         std::lock_guard<std::mutex> lock(squadMutex_);
         squadMonsters_.clear();
         if (!inSubMap_) {
-            static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -5.5f}, {2.5f, 0, -4.5f}, {0.0f, 0, -6.5f}};
-            for (Vector3 pos : kSquadOffsets) {
+            static constexpr Vector3 kSquadOffsets[] = {{-2.5f, 0, -0.5f}, {2.5f, 0, 0.5f}, {0.0f, 0, -1.5f}};
+            for (Vector3 off : kSquadOffsets) {
+                Vector3 pos = {enemyPos_.x + off.x, 0.0f, enemyPos_.z + off.z};
+                clampToMapBounds(pos);
                 pos.y = groundHeight(pos.x, pos.z);
                 SquadMonster member{std::make_unique<Monster>(race, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), race, pos};
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
@@ -1154,7 +1312,7 @@ void Renderer::processHit(float damage, const std::string& specialEffect, const 
     triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up)
-    activeDamageTexts_.push_back({damage, {0.0f, 2.5f, -5.0f}, 1.0f, true});
+    activeDamageTexts_.push_back({damage, {enemyPos_.x, enemyPos_.y + 2.5f, enemyPos_.z}, 1.0f, true});
 
     if (!specialEffect.empty()) aout << "COMBAT: " << specialEffect << std::endl;
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
@@ -1165,6 +1323,11 @@ void Renderer::processHit(float damage, const std::string& specialEffect, const 
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
         isMonsterDying_ = true;
         monsterDeathTimer_ = 1.0f;
+        // Rigged enemies fall with their death clip and are removed when it ends.
+        if (const SkeletalModel* eSkel = currentEnemySkeletal(); eSkel && eSkel->hasClip("death")) {
+            triggerOneShot(enemyAnim_, eSkel, "death");
+            monsterDeathTimer_ = std::max(1.0f, eSkel->clipDuration("death") + 0.4f);
+        }
 
         grantKillRewards(skillName, isHeavy);
     }
@@ -1178,10 +1341,10 @@ void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
     // Spawn Dust Particles - grounded at the monster's actual death spot
     // rather than a flat y, so they don't pop out of thin air above/below
     // the visible (undulating) forest terrain.
-    float deathGroundY = groundHeight(0, -5);
+    float deathGroundY = groundHeight(enemyPos_.x, enemyPos_.z);
     for (int i = 0; i < 30; ++i) {
         Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
-        activeDust_.push_back({ {0, deathGroundY + 1, -5}, vel, 1.0f });
+        activeDust_.push_back({ {enemyPos_.x, deathGroundY + 1, enemyPos_.z}, vel, 1.0f });
     }
 
     auto drops = LootSystem::generateLoot(*currentMonster_, player_->getLuckLevel(), player_->getAppraisalLevel());
@@ -1264,6 +1427,13 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     float worldPerModelUnit = skel ? skel->normScale() * kPlayerDrawScale : 1.1f;
     float walkSpeed = kWardenWalkSpeedModel * worldPerModelUnit;
     float runSpeed = kWardenRunSpeedModel * worldPerModelUnit;
+    if (playerDying_) {
+        // Hold the last frame of the fall instead of standing back up.
+        if (skel && playerAnim_.oneShot == "death" &&
+            playerAnim_.oneShotTime + deltaTime >= skel->clipDuration("death") - 0.05f) return;
+        advanceAnimState(playerAnim_, skel, false, false, deltaTime);
+        return;
+    }
 
     bool canMove = player_ && (state_ == GameState::BASE || state_ == GameState::COMBAT);
 
@@ -1367,7 +1537,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             castReleased_ = true;
             Vector3 castFrom = offhandValid_.load()
                     ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
-            spawnProjectile(castFrom, {0, 0, -5}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill);
+            spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill);
         }
         if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= kCastCancelAt) {
             beginCrossfade(playerAnim_);
@@ -1493,7 +1663,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
 }
 
 void Renderer::handleAttack(bool isHeavy, long long durationMs) {
-    if (state_ != GameState::COMBAT || !currentMonster_) return;
+    if (state_ != GameState::COMBAT || !currentMonster_ || playerDying_) return;
 
     long long now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
 
@@ -1534,6 +1704,10 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     if (!skel || !skel->hasClip(m.clip)) return;
     triggerOneShot(playerAnim_, skel, m.clip);
     rootMotionPrev_ = {0, 0, 0};
+    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+        if (dx * dx + dz * dz < 4.5f * 4.5f) playerYawDeg_ = yawDegFromDirection(dx, dz);
+    }
     rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
     playerVelocity_ = {0, 0, 0};
     currentMove_ = move;
@@ -1558,8 +1732,7 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
 
 void Renderer::performMeleeStrike() {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) return;
-    // Enemies hold the fixed spot the draw code uses (Phase 2 makes them move).
-    constexpr Vector3 kEnemyPos = {0.0f, 0.0f, -5.0f};
+    const Vector3 kEnemyPos = enemyPos_;
     float yawRad = rootMotionYawDeg_ * (3.14159265f / 180.0f);
     float zoneX = playerPos_.x + sinf(yawRad) * kStrikeOffset;
     float zoneZ = playerPos_.z + cosf(yawRad) * kStrikeOffset;
@@ -2079,7 +2252,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     std::vector<std::string> entities;
     entities.push_back("PLAYER|" + std::to_string(playerPos_.x) + "|" + std::to_string(playerPos_.z));
     if (currentMonster_) {
-        entities.push_back("ENEMY|0|-5");
+        entities.push_back("ENEMY|" + std::to_string(enemyPos_.x) + "|" + std::to_string(enemyPos_.z));
     }
     {
         // squadMonsters_ is written from the render thread (spawnMonster()/

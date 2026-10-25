@@ -64,17 +64,17 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [ ] Movesets for two-handed / unarmed / ranged once those weapons exist
 
 ## Phase 2: Battle
-- [ ] Enemy AI states: idle → notice → chase → attack → hit-react → death (enemies are currently frozen at a fixed spot)
+- [x] Enemy AI states: idle → notice (chest-pound taunt) → chase (walk, run when far) → attack (three axe swings; damage on the impact frame, only in reach and in front) → recover; a hit interrupts the swing; death clip
 - [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving
-- [ ] **Bodies hold space**: capsule collision between the player and enemies (no walking or lunging through orcs, orcs don't stack)
+- [x] **Bodies hold space**: every body is a circle on the ground; the player is pushed out of orcs (also during rolls/lunges), orcs push each other apart
 - [ ] **Sword never passes through its wielder**: an audit runs every clip and measures blade penetration of the body capsules; fixed by the grip angle and per-clip wrist corrections
 - [ ] Targeting: lock onto the nearest enemy and face it when attacking
-- [ ] Damage lands on the swing's impact frame, not on the tap
+- [x] Damage lands on the swing's impact frame, not on the tap (player and orcs)
 - [ ] Hit flash, damage numbers, knockback
-- [ ] Squad of 3-4 orcs that surround the player without stacking
+- [x] Squad of 3-4 orcs that surround the player without stacking: the squad takes slots on a ring around the player and walks to them; the next one steps in when the engaged orc falls
 - [ ] Re-hook parry/dodge windows (dodge/roll invulnerability frames), spells as projectiles, XP/level-ups
-- [ ] Play the death clip on player death (loaded, not yet triggered)
-- [ ] Attack faces the target instead of the last movement direction
+- [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
+- [x] Attack faces the target instead of the last movement direction (within 4.5 units)
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable
 
 ## Phase 3: Terrain
