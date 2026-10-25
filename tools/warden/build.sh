@@ -20,10 +20,12 @@ for pass in 1 2; do                                          # soften remaining 
   run blend_seams.py "$cur" "$T/seam$pass.json" "$T/5_seam$pass.glb"
   cur="$T/5_seam$pass.glb"
 done
-run split_limbs.py "$cur" "$T/5_split.glb"; cur="$T/5_split.glb"   # hands/sleeves no longer share weights with the thighs
 run hem.py "$cur" "$T/6_hem.glb"                             # loose scraps around the hem
 # The sword becomes its own resource (RightHand joint-local), removed from the body.
 python -I "$HERE/extract_weapon.py" "$T/6_hem.glb" "$(dirname "$OUT")/sword.glb" "$T/sword_verts.json"
 "$B" -b --factory-startup -P "$HERE/remove_verts.py" -- "$T/6_hem.glb" "$T/sword_verts.json" "$T/7_nosword.glb" 2>&1 | grep -E "^removing" || true
-run undersuit.py "$T/7_nosword.glb" "$OUT"                   # dark inner body so gaps never show background
+# After the sword is out: split_limbs makes some hand vertices 100% RightHand,
+# which extract_weapon would otherwise mistake for sword.
+run split_limbs.py "$T/7_nosword.glb" "$T/8_split.glb"       # hands/sleeves no longer share weights with the thighs
+run undersuit.py "$T/8_split.glb" "$OUT"                   # dark inner body so gaps never show background
 run stretch.py "$OUT" "$T/final.json"
