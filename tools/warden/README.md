@@ -44,7 +44,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 
 6. Enemies follow the same steps (concept, model, rig, anim, `grip_hand.py`, `weapon_convention.py`,
    `strip_textures.py`). Winged rigs (the Fallen): `wing_weights.py` moves everything behind the back
-   plane onto the chest/hips so folded wings ride the torso instead of the arms and thighs.
+   plane onto the chest/hips so folded wings ride the torso instead of the arms and thighs
+   (--limbs also catches wings spread out past the arms: anything beyond a body-part radius of every bone).
    `sword_audit.py` then checks every clip; per-clip wrist corrections go in the sockets file's
    `clipAdjust`, keyed by the engine's one-shot names (attack3, hit, death, taunt...).
 7. Gear seams: `gear_stretch.py <body.glb> <piece.glb>` skins a gear piece with the body's clips and

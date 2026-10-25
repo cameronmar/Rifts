@@ -2036,6 +2036,9 @@ std::string Renderer::monsterDisplayName() const {
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
         case MonsterRace::ANGELIC:    return "Celestial Guardian";
+        case MonsterRace::FALLEN:
+            return currentMonster_ && currentMonster_->getMonsterClass() >= MonsterClass::GENERAL && sythaelSkeletalModel_
+                   ? "Sythael, General of the Fallen" : "Fallen";
         default: return "Rift Invader";
     }
 }
@@ -2955,6 +2958,18 @@ void Renderer::createModels() {
              {"taunt", "Zombie_Scream"}});
     if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, "models/fallen_sockets.json");
     fallenWeaponModel_ = GLBLoader::load(assetManager, "models/fallen_blade.glb", 40, 35, 50, false);
+    sythaelSkeletalModel_ = SkeletalModel::load(assetManager, "models/sythael.glb", "", {}, 40, 35, 50,
+            {{"idle", "Idle_02"},
+             {"walk", "Monster_Walk"},
+             {"run", "Run_03"},
+             {"attack", "Right_Hand_Sword_Slash"},
+             {"attack2", "Attack"},
+             {"attack3", "Thrust_Slash"},
+             {"hit", "Hit_Reaction_1"},
+             {"death", "dying_backwards"},
+             {"taunt", "Zombie_Scream"}});
+    if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, "models/sythael_sockets.json");
+    sythaelWeaponModel_ = GLBLoader::load(assetManager, "models/sythael_blade.glb", 60, 55, 70, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
 }
 
@@ -3000,6 +3015,8 @@ const SkeletalModel* Renderer::currentEnemySkeletal() const {
 }
 
 Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const {
+    if (race == MonsterRace::FALLEN && cls >= MonsterClass::GENERAL && sythaelSkeletalModel_)
+        return {sythaelSkeletalModel_.get(), sythaelWeaponModel_.get(), 2.0f * 13.0f / 12.0f, 1.75f};
     if (race == MonsterRace::FALLEN && fallenSkeletalModel_)
         return {fallenSkeletalModel_.get(), fallenWeaponModel_.get(), 2.0f, 1.6f};
     if (race == MonsterRace::LIZARD_MEN && lizardSkeletalModel_)
