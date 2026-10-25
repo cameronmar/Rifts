@@ -1,10 +1,12 @@
 """Merges the animations of extra Meshy clip GLBs (same rig) into a base
 GLB, optionally adding a left/right-mirrored copy of named clips.
-Usage: blender -b -P merge_clips.py -- <base.glb> <out.glb> <clips.glb> [mirror:SrcName=NewName ...]"""
+drop:Name removes a clip (e.g. a right-handed source once it is mirrored).
+Usage: blender -b -P merge_clips.py -- <base.glb> <out.glb> <clips.glb> [mirror:SrcName=NewName ...] [drop:Name ...]"""
 import bpy, sys
 argv = sys.argv[sys.argv.index("--") + 1:]
 base, out, extra = argv[0], argv[1], argv[2]
 mirrors = [a.split(":", 1)[1].split("=") for a in argv[3:] if a.startswith("mirror:")]
+drops = [a.split(":", 1)[1] for a in argv[3:] if a.startswith("drop:")]
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=base)
 sc = bpy.context.scene
@@ -48,6 +50,9 @@ for src_name, new_name in mirrors:
     bpy.ops.object.mode_set(mode='OBJECT')
     arm.animation_data.action = None
     print("mirrored", src_name, "->", new_name, f1 - f0 + 1, "frames")
+for name in drops:
+    a = bpy.data.actions.get(name)
+    if a: bpy.data.actions.remove(a); print("dropped", name)
 bpy.ops.export_scene.gltf(filepath=out, export_format='GLB', export_image_format='JPEG', export_jpeg_quality=90,
                           export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
                           export_yup=True, export_draco_mesh_compression_enable=False)

@@ -136,12 +136,27 @@ namespace {
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
 
-    // Off-hand spell cast (Mage_Cast_Left, mirrored): the spell leaves the
-    // left hand at kCastRelease; a queued cast chains at kCastChainAt, and
-    // movement cancels the rest after kCastCancelAt.
-    constexpr float kCastRelease = 0.62f;
-    constexpr float kCastChainAt = 0.80f;
-    constexpr float kCastCancelAt = 0.85f;
+    // Off-hand spell combo (Meshy casts mirrored to the left hand): each
+    // cast releases its spell at `release` (clip seconds); a cast queued
+    // during it chains into the next step at `chainAt`, and movement
+    // cancels the rest after `cancelAt`. The finisher doesn't chain - the
+    // next cast starts the combo over. Long clips play faster (`rate`).
+    struct CastStep {
+        const char* clip;
+        float release, chainAt, cancelAt;
+        float rate;
+        float damageScale;
+    };
+    constexpr CastStep kCastCombo[] = {
+            {"cast",  0.62f, 0.80f, 0.85f, 1.0f, 1.0f},   // Mage Spell Cast: quick off-hand flick
+            {"cast2", 1.42f, 1.75f, 1.85f, 1.5f, 1.2f},   // lunging two-handed push
+            {"cast3", 1.67f, -1.0f, 2.00f, 1.3f, 1.6f},   // finisher: gathers low, rises, releases
+    };
+    constexpr int kCastComboLength = 3;
+
+    bool isCastClip(const std::string& clip) {
+        return clip == "cast" || clip == "cast2" || clip == "cast3";
+    }
 
     bool isAttackClip(const std::string& clip) {
         for (const auto& m : kOneHandedMoves) if (clip == m.clip) return true;
@@ -1575,7 +1590,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     bool dodgeLocked = action == "dodge" && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
     bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f; // fallback bursts when a rig lacks the clip
     bool attacking = isAttackClip(action);
-    bool casting = action == "cast";
+    bool casting = isCastClip(action);
     bool busy = action == "roll" || attacking || casting || dodgeLocked || dashing;
 
     float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
@@ -1638,22 +1653,30 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     {
         bool haveCast;
         { std::lock_guard<std::mutex> lock(castMutex_); haveCast = !castQueue_.empty(); }
-        bool chainCast = casting && castReleased_ && playerAnim_.oneShotTime >= kCastChainAt;
+        const CastStep& now = kCastCombo[castStep_];
+        bool chainCast = casting && castReleased_ && now.chainAt >= 0.0f && playerAnim_.oneShotTime >= now.chainAt;
         if (haveCast && canMove && skel && skel->hasClip("cast") && (!busy || chainCast)) {
             { std::lock_guard<std::mutex> lock(castMutex_); activeCast_ = castQueue_.front(); castQueue_.erase(castQueue_.begin()); }
-            triggerOneShot(playerAnim_, skel, "cast");
+            int step = chainCast ? castStep_ + 1 : 0;
+            if (step >= kCastComboLength || !skel->hasClip(kCastCombo[step].clip)) step = 0;
+            castStep_ = step;
+            triggerOneShot(playerAnim_, skel, kCastCombo[step].clip);
+            playerAnim_.oneShotRate = kCastCombo[step].rate;
+            activeCast_.damage *= kCastCombo[step].damageScale;
+            aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << kCastCombo[step].clip << ")" << std::endl;
             castReleased_ = false;
             playerVelocity_ = {0, 0, 0};
         }
     }
-    if (playerAnim_.oneShot == "cast") {
-        if (!castReleased_ && playerAnim_.oneShotTime + deltaTime >= kCastRelease) {
+    if (isCastClip(playerAnim_.oneShot)) {
+        const CastStep& cast = kCastCombo[castStep_];
+        if (!castReleased_ && playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= cast.release) {
             castReleased_ = true;
             Vector3 castFrom = offhandValid_.load()
                     ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
             spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill);
         }
-        if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= kCastCancelAt) {
+        if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= cast.cancelAt) {
             beginCrossfade(playerAnim_);
             playerAnim_.oneShot.clear();
             playerAnim_.oneShotTime = 0.0f;
@@ -2875,6 +2898,8 @@ void Renderer::createModels() {
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
              {"cast", "Mage_Cast_Left"},
+             {"cast2", "Mage_Cast2_Left"},
+             {"cast3", "Mage_Cast3_Left"},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}});
@@ -3019,7 +3044,7 @@ void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* ske
     st.fadeRemaining = std::max(0.0f, st.fadeRemaining - deltaTime);
 
     if (!st.oneShot.empty()) {
-        st.oneShotTime += deltaTime;
+        st.oneShotTime += deltaTime * st.oneShotRate;
         if (!skel->hasClip(st.oneShot) || st.oneShotTime >= skel->clipDuration(st.oneShot)) {
             beginCrossfade(st);
             st.oneShot.clear();
@@ -3050,6 +3075,7 @@ void Renderer::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel,
         beginCrossfade(st);
         st.oneShot = clipName;
         st.oneShotTime = 0.0f;
+        st.oneShotRate = 1.0f;
     }
 }
 

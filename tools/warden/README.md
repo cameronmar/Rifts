@@ -55,3 +55,6 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 8. Normal maps: `add_normal_map.py` embeds Meshy's tex_normal.png as the material's normalTexture
    (build_reforged.sh does it when BODY_NORMAL / GEAR_NORMAL are set). The engine builds tangents at
    load and the skinned shader applies the map; identical embedded images share one GPU texture.
+9. New clips on a finished character: `meshy.py anim` on the body's rig, `merge_clips.py` into the rig
+   source (mirror:/drop:), then `add_clips.py <warden.glb> <merged.glb> <out.glb> Clip...` copies just
+   those clips into the shipped file (joints matched by name; rest poses must match - it checks).

@@ -216,7 +216,8 @@ private:
         std::string clip = "idle";
         float time = 0.0f;
         std::string oneShot;   // "attack"/"hit"/"roll"/... while playing, empty otherwise
-        float oneShotTime = 0.0f;
+        float oneShotTime = 0.0f;   // clip time
+        float oneShotRate = 1.0f;   // clip seconds per real second (reset by triggerOneShot)
         // Crossfade source: the pose being blended away from (its clip,
         // frozen at the time of the switch) and how much of the fade is
         // left - so clip changes blend over kAnimCrossfadeSeconds instead
@@ -532,6 +533,7 @@ private:
     std::vector<PendingCast> castQueue_;   // at most one waiting
     PendingCast activeCast_;
     bool castReleased_ = true;
+    int castStep_ = 0;   // which cast of the spell combo is playing (see kCastCombo)
     // Deals one sword strike to whatever is in the strike zone in front of
     // the player - see kStrikeOffset/kStrikeRadius.
     void performMeleeStrike();

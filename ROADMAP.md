@@ -75,7 +75,7 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Sword is a separate resource (`sword.glb`, RightHand joint-local) attached to the hand each frame; starting loadout = one-handed "Warden's Blade" + magic cast from the off (left) hand
 - [x] One-handed sword moveset (table-driven, kOneHandedMoves): tap ATK chains Right-hand Sword Slash -> Attack -> Thrust Slash (taps buffer; 0.5s grace after a hit), hold for Jump Attack (2.5x, lunges ~1m); each move's damage lands at its measured impact frame
 - [x] Off-hand cast: Meshy's casts are all right-handed, so Mage Spell Cast is mirrored to the left hand in Blender (tools/warden/merge_clips.py); spells fire from the left hand at the release frame, and a tap during a cast chains another
-- [ ] Spell combos: distinct cast 2 / cast 3 (finisher) clips, mirrored to the left hand
+- [x] Spell combos: casting during a cast chains cast 1 (quick flick) -> cast 2 (lunging two-handed push, x1.2) -> cast 3 finisher (gathers low, rises, releases, x1.6); Meshy clips mirrored to the left hand, sped up to keep the pace (15 credits)
 - [x] Level-up effect: bright flash at the chest, a column of warm light, and a two-ring blast wave across the ground (procedural meshes, unlit shader mode) - replaces the scaled-cube pillar. The blast wave is a weak AOE: each enemy within ~4.6 units takes 0.5x attack as the leading ring reaches it (waiting squad orcs flinch but can't be killed by it)
 - [ ] Movesets for two-handed / unarmed / ranged once those weapons exist
 
@@ -113,8 +113,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] UI art kit generated in Meshy from the menu concepts (tools/ui/gen_ui_kit.py, ~108 credits) and cut into 9-patches (tools/ui/make_ninepatch.py): panel frame, title plaque, gold/steel buttons, tabs, slots, sockets, HUD plate, minimap frame, joystick ring, attack button
 - [x] Theme: AppCompat (MaterialComponents was painting every button purple), Cinzel font, antique gold palette, press-down button animation, menus open with a staggered tilt-and-rise
 - [x] HUD, inventory, forge, character, skill tree, pause, title restyled
-- [ ] Item / material / skill icons (Meshy batch) - forge mana stones and inventory items are still text/placeholder shapes
-- [ ] Skill-tree hex nodes and Fortress HQ screen still use the old shapes
+- [x] Item / material / skill icons (Meshy batch) - 140 skill icons + 16 item icons (see the skill web and inventory)
+- [x] Skill-tree hex nodes and Fortress HQ screen still use the old shapes - replaced by the skill web and the Sanctum Prime command table
 
 ## Known UI issues (not yet scheduled)
 - Zone name doesn't change by region (moot until Phase 3)
