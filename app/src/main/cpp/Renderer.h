@@ -174,7 +174,7 @@ public:
     void handleTap(float x, float y);
 
     struct DamageText {
-        float damage;       // < 0: a dodge ("Dodged")
+        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried")
         Vector3 pos;
         float timer;
         bool active = true;
@@ -467,12 +467,14 @@ private:
     bool playerDying_ = false;
     float playerDyingTimer_ = 0.0f;
     void resolveBodyCollisions();
-    long long lastMonsterAttackTimeMs_;
-    // Set false each time a new monster attack lands (see the timer update
-    // in render()) and true the first time handleAttack() parries it - a
-    // guard so spamming the attack button during the parry window can't
-    // trigger the stagger over and over for what's really one attack.
-    bool monsterAttackParried_ = false;
+    // Parry: the render thread opens the window for the last moments of
+    // the engaged enemy's wind-up (in reach); an attack press inside it
+    // (handleAttack(), UI thread) parries that swing - one press per swing,
+    // a press outside it is an ordinary attack.
+    std::atomic<bool> parryWindowOpen_{false};
+    std::atomic<bool> parryPending_{false};
+    // When attack was last pressed (UI thread): mashing doesn't parry.
+    long long lastAttackPressMs_ = 0;
 
     Vector3 playerPos_;
     Vector3 subMapPos_;

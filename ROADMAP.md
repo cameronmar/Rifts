@@ -89,7 +89,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Hit flash, damage numbers, knockback: floating numbers (gold dealt, red taken, "Dodged") drawn by an Android overlay from engine-projected positions; hits shove the orc back (heavy more), orc hits shove the player
 - [x] Squad of 3-4 orcs that surround the player without stacking: the squad takes slots on a ring around the player and walks to them; the next one steps in when the engaged orc falls
 - [x] Dodge/roll invulnerability: an orc swing landing in the first 60-70% of a dodge/roll misses
-- [ ] Parry window re-hook, spells as projectiles, XP/level-up pacing
+- [x] Parry window re-hook: attack in the last 0.35 s of an enemy's wind-up (its lock-on ring flashes) parries - the Warden's parry clip, no damage, the enemy staggers 1.6 s, "Parried" popup; mashing attack never parries
+- [ ] Spells as projectiles, XP/level-up pacing
 - [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
 - [x] Attack faces the target instead of the last movement direction (within 4.5 units)
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable

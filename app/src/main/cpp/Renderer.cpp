@@ -62,6 +62,9 @@ namespace {
     constexpr float kOrcReach = 2.6f;            // the swing connects inside this...
     constexpr float kOrcReachCos = 0.35f;        // ...and within ~70 deg of its facing
     constexpr float kOrcImpactFraction = 0.5f;   // impact point in an attack clip
+    constexpr float kParryWindow = 0.35f;        // seconds before an enemy swing lands that a press parries it
+    constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
+    constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSquadRingRadius = 3.6f;
     // Bodies on the ground (radius, world units).
     constexpr float kPlayerBodyRadius = 0.45f;
@@ -186,7 +189,6 @@ Renderer::Renderer(android_app *pApp) :
         isMonsterDying_(false),
         monsterAttackTimer_(0.0f),
         monsterAttackCooldown_(3.0f),
-        lastMonsterAttackTimeMs_(0),
         // Center of the world plane.
         playerPos_({0, 0, 0}),
         subMapActive_(false),
@@ -930,7 +932,9 @@ void Renderer::updateEnemies(float deltaTime) {
     const SkeletalModel* eSkel = currentEnemySkeletal();
     bool fighting = state_ == GameState::COMBAT && currentMonster_ && player_ && !playerDying_;
     bool enemyMoving = false, enemyRunning = false;
+    bool parryOpen = false;
 
+    if (!parryOpen) parryWindowOpen_.store(false);
     if (fighting && !isMonsterDying_) {
         float dx = playerPos_.x - enemyPos_.x, dz = playerPos_.z - enemyPos_.z;
         float dist = sqrtf(dx * dx + dz * dz);
@@ -970,6 +974,7 @@ void Renderer::updateEnemies(float deltaTime) {
                     if (!eSkel || !eSkel->hasClip(swing)) swing = "attack";
                     triggerOneShot(enemyAnim_, eSkel, swing);
                     enemyStrikeDone_ = false;
+                    parryPending_.store(false);
                     enemyAI_ = EnemyAI::Attack;
                 }
                 break;
@@ -979,11 +984,22 @@ void Renderer::updateEnemies(float deltaTime) {
                         ? eSkel->clipDuration(enemyAnim_.oneShot) * kOrcImpactFraction : 0.5f;
                 if (enemyAnim_.oneShotTime < impact * 0.7f)
                     enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
+                parryOpen = !enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact - kParryWindow &&
+                            dist <= kOrcReach * engagedSize();
+                if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact && parryPending_.exchange(false)) {
+                    // Parried: the blow is turned aside and the enemy staggers.
+                    enemyStrikeDone_ = true;
+                    triggerOneShot(enemyAnim_, eSkel, "hit");
+                    monsterHitTimer_ = kHitFlashDuration;
+                    enemyAI_ = EnemyAI::Recover;
+                    enemyAITimer_ = kParryStagger;
+                    activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+                    player_->addSkillExperience("Luck", 4.0f);
+                    aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
+                    break;
+                }
                 if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact) {
                     enemyStrikeDone_ = true;
-                    lastMonsterAttackTimeMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(
-                            std::chrono::system_clock::now().time_since_epoch()).count();
-                    monsterAttackParried_ = false;
                     float yawRad = enemyYawDeg_ * (3.14159265f / 180.0f);
                     float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
                     // Rolling or side-stepping through the swing avoids it.
@@ -1027,6 +1043,7 @@ void Renderer::updateEnemies(float deltaTime) {
                 if (enemyAITimer_ <= 0.0f && !reacting) enemyAI_ = EnemyAI::Chase;
                 break;
         }
+        parryWindowOpen_.store(parryOpen);
     }
     if (fighting && !isMonsterDying_) {
         enemyPos_.x += enemyKnock_.x * deltaTime;
@@ -1227,13 +1244,17 @@ void Renderer::drawLockOnRing(const float* viewProj, float timeSeconds) {
     }
     float pulse = 1.0f + 0.06f * sinf(timeSeconds * 4.0f);
     float r = 0.6f * kOrcDrawScale * engagedSize() * pulse;
+    // Its swing is about to land: the ring flashes - the parry cue.
+    bool parryCue = parryWindowOpen_.load();
+    if (parryCue) r *= 1.15f;
     float model[16], mvp[16];
     Utility::buildModelMatrix(model, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.03f, enemyPos_.z}, {0, 0, 0}, {r, 1.0f, r});
     Utility::multiplyMatrices(mvp, viewProj, model);
     glDepthMask(GL_FALSE);
     shader_->activate();
     shader_->setProjectionMatrix(mvp);
-    shader_->setTintColor(1.0f, 0.82f, 0.45f, 0.6f);
+    if (parryCue) shader_->setTintColor(1.0f, 0.97f, 0.85f, 0.95f);
+    else shader_->setTintColor(1.0f, 0.82f, 0.45f, 0.6f);
     shader_->setEmissive(1.0f);
     shader_->drawModel(*effectRing_);
     glDepthMask(GL_TRUE);
@@ -1606,8 +1627,10 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         } else if (!heavy && currentMove_ >= 0 && currentMove_ < kComboLength - 1) {
             comboQueued_ = true;   // chained when this hit reaches its chainAt
         }
-    } else if (canMove && !busy && wantParry) {
+    } else if (canMove && wantParry && skel && (!busy || attacking)) {
+        // A parry cuts a swing short.
         triggerOneShot(playerAnim_, skel, "parry");
+        comboQueued_ = false;
     }
 
     // Off-hand cast: start a queued one when free (or chain it once the
@@ -1756,26 +1779,17 @@ void Renderer::updatePlayerMovement(float deltaTime) {
 void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     if (state_ != GameState::COMBAT || !currentMonster_ || playerDying_) return;
 
-    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-
-    // Parry Logic: 150ms window around the monster's attack, one parry per
-    // monster attack. This was a +-500ms window (1s out of every 3s
-    // monsterAttackCooldown_ - a third of the whole fight) with no
-    // per-attack guard, so spamming the attack button reliably triggered
-    // "PERFECT PARRY" - skipping real damage - over and over for what's
-    // really one monster swing, reported as the stagger playing far too
-    // often. +-150ms is still generous for human reflexes (the 5ms this
-    // replaced was the unhittable extreme at the other end) but no longer
-    // covers a third of the fight, and monsterAttackParried_ makes it a
-    // single opportunity per swing instead of every attack landing in the
-    // window counting separately.
-    long long diff = std::abs(now - lastMonsterAttackTimeMs_);
-    if (diff <= 150 && !monsterAttackParried_) {
-        monsterAttackParried_ = true;
-        aout << "!!! PERFECT PARRY !!! Monster Staggered!" << std::endl;
-        parryAnimRequested_.store(true);
-        monsterHitTimer_ = 1.0f; // Stagger effect
-        player_->addSkillExperience("Luck", 4.0f);
+    // Parry: a press in the last moments of the engaged enemy's wind-up
+    // (the window the render thread keeps open, lock-on ring flashing)
+    // turns that swing aside - resolved at its impact moment. It has to be
+    // a deliberate press: one that follows another within kParryMashMs is
+    // just another swing, so mashing attack never parries.
+    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+    bool deliberate = now - lastAttackPressMs_ > kParryMashMs;
+    lastAttackPressMs_ = now;
+    if (deliberate && parryWindowOpen_.load()) {
+        if (!parryPending_.exchange(true)) parryAnimRequested_.store(true);
         return;
     }
 

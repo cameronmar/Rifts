@@ -10,7 +10,7 @@ import android.view.View
  * Floating combat numbers over the game view. Every frame it asks the engine
  * for this frame's popups (already projected to screen pixels: x, y, damage,
  * age 0..1, onPlayer) and draws them rising and fading - gold for damage
- * dealt, red for damage taken, "Dodged" for an avoided swing.
+ * dealt, red for damage taken, "Dodged" / "Parried" for an avoided swing.
  */
 class DamagePopupView(context: Context, private val source: () -> FloatArray?) : View(context) {
 
@@ -51,7 +51,11 @@ class DamagePopupView(context: Context, private val source: () -> FloatArray?) :
             i += 5
             val alpha = (255 * (1f - age * age)).toInt().coerceIn(0, 255)
             val pop = if (age < 0.15f) 0.75f + age / 0.15f * 0.35f else 1.1f - (age - 0.15f) * 0.15f
-            val text = if (dmg < 0f) "Dodged" else dmg.toInt().coerceAtLeast(1).toString()
+            val text = when {
+                dmg < -1.5f -> "Parried"
+                dmg < 0f -> "Dodged"
+                else -> dmg.toInt().coerceAtLeast(1).toString()
+            }
             paint.textSize = (if (dmg < 0f) 15f else 20f) * density * pop
             outline.textSize = paint.textSize
             paint.color = when {
