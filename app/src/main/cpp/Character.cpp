@@ -27,20 +27,15 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
     grantWardenSet();
 
-    // Starter elemental bullets so the spell slots (S1-S4) have something to equip
-    addSpell(Element::FIRE, SpellTier::BULLET);
-    addSpell(Element::WATER, SpellTier::BULLET);
-    addSpell(Element::WIND, SpellTier::BULLET);
-    addSpell(Element::EARTH, SpellTier::BULLET);
-    // Auto-equip them so the battle demo's S1-S4 buttons are live from the first frame.
-    equipSpell("Fire Bullet");
-    equipSpell("Water Bullet");
-    equipSpell("Wind Bullet");
-    equipSpell("Earth Bullet");
+    // Spells come from the element trees (see syncTreeSpells()); the four
+    // tier-0 offensive spells start known and equipped in the HUD slots.
+    syncTreeSpells();
+    equipSpell(SkillTreeData::kFireTree[0].name);
+    equipSpell(SkillTreeData::kWaterTree[0].name);
+    equipSpell(SkillTreeData::kWindTree[0].name);
+    equipSpell(SkillTreeData::kEarthTree[0].name);
 
-    // Known but NOT auto-equipped - all 4 slots are already full above, so
-    // the player has to unequip one of the starter bullets (inventory screen)
-    // to make room for Ward, same as any other spell swap.
+    // Known but not equipped - all 4 slots are full above.
     addWardSpell();
 
     recalculateStats();
@@ -264,6 +259,7 @@ void Character::investPoint(const std::string& name) {
 
     if (skills_[name]->levelUp()) {
         skillPoints_--;
+        syncTreeSpells();
         checkLightUnlock();
         checkTierTitles();
         recalculateStats();
@@ -430,4 +426,42 @@ void Character::grantWardenSet() {
         else equipment_[p.slot] = item;
     }
     recalculateStats();
+}
+
+void Character::syncTreeSpells() {
+    using namespace SkillTreeData;
+    struct ElementTree { const std::array<SkillNode, 15>* nodes; Element element; };
+    const ElementTree trees[] = {{&kFireTree, Element::FIRE}, {&kWaterTree, Element::WATER},
+                                 {&kWindTree, Element::WIND}, {&kEarthTree, Element::EARTH}};
+    static const SpellTier kOffensiveTiers[5] = {SpellTier::BULLET, SpellTier::BOLT, SpellTier::SPIKES,
+                                                 SpellTier::WAVE, SpellTier::ULTIMATE};
+    for (const auto& tree : trees) {
+        for (const auto& node : *tree.nodes) {
+            bool offensive = node.branch == Branch::OFFENSIVE;
+            bool ward = node.branch == Branch::DEFENSIVE && node.tier == 0;
+            if (!offensive && !ward) continue;
+            const SkillNode* prereq = findPrerequisiteNode(node);
+            if (prereq && getSkillLevel(prereq->name) < kPrerequisiteLevel) continue;   // still locked
+            // Node level 1..cap -> spell level 1..10.
+            int level = 1 + (std::max(1, getSkillLevel(node.name)) - 1) * 9 / std::max(1, kTierCaps[node.tier] - 1);
+            Spell* existing = nullptr;
+            for (auto& s : spells_[tree.element]) if (s.name == node.name) existing = &s;
+            if (existing) { existing->level = level; continue; }
+            Spell s;
+            s.name = node.name;
+            s.element = tree.element;
+            s.tier = ward ? SpellTier::WARD : kOffensiveTiers[node.tier];
+            s.isWard = ward;
+            s.level = level;
+            spells_[tree.element].push_back(s);
+        }
+    }
+}
+
+bool Character::setSpellSlot(int slot, const std::string& spellName) {
+    if (slot < 0 || slot >= 4 || !findSpellByName(spellName)) return false;
+    unequipSpell(spellName);
+    if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
+    else equippedSpellNames_.push_back(spellName);
+    return true;
 }

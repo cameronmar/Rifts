@@ -160,6 +160,22 @@ Java_com_example_rifts_MainActivity_onRollClicked(JNIEnv *env, jobject thiz) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setWorldPaused(JNIEnv *env, jobject thiz, jboolean paused) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->setWorldPaused(paused);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_setSpellSlot(JNIEnv *env, jobject thiz, jint slot, jstring spell_name) {
+    bool ok = false;
+    if (g_pApp && g_pApp->userData) {
+        const char *nativeName = env->GetStringUTFChars(spell_name, 0);
+        ok = reinterpret_cast<Renderer *>(g_pApp->userData)->setSpellSlot(slot, nativeName);
+        env->ReleaseStringUTFChars(spell_name, nativeName);
+    }
+    return ok;
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_toggleSpellEquip(JNIEnv *env, jobject thiz, jstring skill_name) {
     if (g_pApp && g_pApp->userData) {
         const char *nativeName = env->GetStringUTFChars(skill_name, 0);

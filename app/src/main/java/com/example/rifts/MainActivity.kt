@@ -94,7 +94,7 @@ class MainActivity : GameActivity() {
         skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as FrameLayout
         root.addView(skillTreeView)
 
-        skillCategoriesView = layoutInflater.inflate(R.layout.skill_categories_ui, root, false) as FrameLayout
+        skillCategoriesView = layoutInflater.inflate(R.layout.skill_web_ui, root, false) as FrameLayout
         root.addView(skillCategoriesView)
 
         treeView = layoutInflater.inflate(R.layout.tree_view_ui, root, false) as FrameLayout
@@ -141,7 +141,10 @@ class MainActivity : GameActivity() {
     private fun switchUI(state: UIState) {
         val previous = currentUIState
         currentUIState = state
+        // Menus freeze the battle behind them; only the HUD and dialogue run it.
+        setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE)
         runOnUiThread {
+            if (state == UIState.SKILL_CATEGORIES && previous != state) refreshSkillWeb()
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
             characterView.visibility = if (state == UIState.CHARACTER) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
@@ -375,21 +378,97 @@ class MainActivity : GameActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
+    // --- Skill web (replaces the category tiles; see SkillWebView) ---
+
+    private val elementTrees = listOf("Fire" to "#E8572A", "Water" to "#3A8EE6", "Wind" to "#7FD1B9", "Earth" to "#B08A5A")
+
     private fun setupSkillCategories() {
-        skillCategoriesView.findViewById<Button>(R.id.btn_close_skill_categories).setOnClickListener { switchUI(UIState.HUD) }
-        skillCategoriesView.findViewById<Button>(R.id.btn_open_legacy_skills).setOnClickListener {
+        val web = skillCategoriesView.findViewById<SkillWebView>(R.id.skill_web)
+        skillCategoriesView.findViewById<Button>(R.id.btn_close_skill_web).setOnClickListener { switchUI(UIState.HUD) }
+        skillCategoriesView.findViewById<Button>(R.id.btn_skill_web_list).setOnClickListener {
             refreshSkillTree()
             switchUI(UIState.SKILLS)
         }
-        skillCategoriesView.findViewById<View>(R.id.category_fire).setOnClickListener { openTree("Fire") }
-        skillCategoriesView.findViewById<View>(R.id.category_water).setOnClickListener { openTree("Water") }
-        skillCategoriesView.findViewById<View>(R.id.category_wind).setOnClickListener { openTree("Wind") }
-        skillCategoriesView.findViewById<View>(R.id.category_earth).setOnClickListener { openTree("Earth") }
-        skillCategoriesView.findViewById<View>(R.id.category_weapons).setOnClickListener {
-            openSubtreePicker("WEAPONS", weaponSkills)
+        web.onNodeSelected = { node -> showSkillCard(node) }
+        skillCategoriesView.findViewById<Button>(R.id.card_invest).setOnClickListener {
+            val node = web.selected ?: return@setOnClickListener
+            investSkillPoint(node.name)
+            refreshSkillWeb()
         }
-        skillCategoriesView.findViewById<View>(R.id.category_utility).setOnClickListener {
-            openSubtreePicker("UTILITY", utilitySkills)
+        val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4)
+        for ((i, id) in slotIds.withIndex()) {
+            skillCategoriesView.findViewById<Button>(id).setOnClickListener {
+                val node = web.selected ?: return@setOnClickListener
+                if (setSpellSlot(i, node.name)) {
+                    Toast.makeText(this, "${node.name} equipped to slot ${i + 1}", Toast.LENGTH_SHORT).show()
+                    refreshSkillWeb()
+                }
+            }
+        }
+    }
+
+    private fun treeNodes(treeId: String, category: String, element: Boolean, equipped: Array<String>): List<SkillWebView.Node> =
+        (getTreeInfo(treeId) ?: emptyArray()).mapNotNull { line ->
+            val p = line.split("|")
+            if (p.size < 9) return@mapNotNull null
+            val branch = p[3].toIntOrNull() ?: 0
+            val tier = p[4].toIntOrNull() ?: 0
+            SkillWebView.Node(treeId, category, p[0], p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0, branch, tier,
+                p[6].toIntOrNull() ?: 0, p[7] == "1", p[8], element && (branch == 0 || (branch == 1 && tier == 0)))
+                .also { it.slot = equipped.indexOf(it.name) }
+        }
+
+    private fun refreshSkillWeb() {
+        val web = skillCategoriesView.findViewById<SkillWebView>(R.id.skill_web)
+        skillCategoriesView.findViewById<TextView>(R.id.text_web_points).text = getSkillTreeHeaderText()
+        val equipped = getEquippedSpells() ?: emptyArray()
+        val cats = mutableListOf<SkillWebView.Category>()
+        for ((tree, color) in elementTrees) {
+            val nodes = treeNodes(tree, tree, true, equipped)
+            cats.add(SkillWebView.Category(tree, android.graphics.Color.parseColor(color),
+                nodes.groupBy { it.branch }.toSortedMap().values.toList()))
+        }
+        cats.add(SkillWebView.Category("Weapons", android.graphics.Color.parseColor("#C8CCD4"),
+            weaponSkills.map { treeNodes(it.second, "Weapons", false, equipped) }))
+        cats.add(SkillWebView.Category("Utility", android.graphics.Color.parseColor("#E3B85C"),
+            utilitySkills.map { treeNodes(it.second, "Utility", false, equipped) }))
+        web.setData(cats)
+        showSkillCard(web.selected)
+    }
+
+    private val branchNames = listOf("Offensive", "Defensive", "Passive")
+
+    private fun showSkillCard(node: SkillWebView.Node?) {
+        val card = skillCategoriesView.findViewById<View>(R.id.skill_web_card)
+        val hint = skillCategoriesView.findViewById<View>(R.id.text_web_hint)
+        if (node == null) {
+            card.visibility = View.GONE
+            hint.visibility = View.VISIBLE
+            return
+        }
+        card.visibility = View.VISIBLE
+        hint.visibility = View.GONE
+        card.findViewById<TextView>(R.id.card_name).text = node.name
+        val kind = if (node.category in elementTrees.map { it.first }) "${node.tree} · ${branchNames.getOrElse(node.branch) { "" }}" else node.tree
+        val status = when {
+            !node.unlocked -> "Locked - raise the previous skill to 5"
+            node.mastered -> "Mastered"
+            else -> "Level ${node.level} / ${node.cap}"
+        }
+        val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in slot ${node.slot + 1}" else "  ·  Spell") else ""
+        card.findViewById<TextView>(R.id.card_sub).text = "$kind · ${node.tierName}  ·  $status$spell"
+        card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
+        card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
+        card.findViewById<View>(R.id.card_slots).visibility = if (node.isSpell && node.unlocked) View.VISIBLE else View.GONE
+        card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
+    }
+
+    private val skillIconCache = HashMap<String, android.graphics.Bitmap?>()
+    private fun skillIcon(name: String): android.graphics.Bitmap? = skillIconCache.getOrPut(name) {
+        try {
+            assets.open("icons/skills/${SkillWebView.slug(name)}.png").use { android.graphics.BitmapFactory.decodeStream(it) }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -773,6 +852,23 @@ class MainActivity : GameActivity() {
         }
     }
 
+    // A HUD spell button shows its spell's icon (the spell's initials until
+    // the icon exists); an empty slot shows its number.
+    private val slotShowing = arrayOfNulls<String>(4)
+    private fun showSpellInSlot(button: Button, spell: String?, index: Int) {
+        if (slotShowing[index] == (spell ?: "")) return
+        slotShowing[index] = spell ?: ""
+        val icon = spell?.let { skillIcon(it) }
+        if (icon != null) {
+            button.text = ""
+            button.foreground = android.graphics.drawable.InsetDrawable(
+                android.graphics.drawable.BitmapDrawable(resources, icon), (6 * resources.displayMetrics.density).toInt())
+        } else {
+            button.foreground = null
+            button.text = spell?.split(" ")?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.take(1) } ?: "S${index + 1}"
+        }
+    }
+
     private fun onSpellSlotClicked(index: Int) {
         val equipped = getEquippedSpells() ?: emptyArray()
         if (index < equipped.size) {
@@ -877,6 +973,8 @@ class MainActivity : GameActivity() {
     private external fun onDodgeClicked()
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
+    private external fun setSpellSlot(slot: Int, spellName: String): Boolean
+    private external fun setWorldPaused(paused: Boolean)
     private external fun getEquippedSpells(): Array<String>?
     private external fun areSpellSlotsFull(): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
@@ -1244,10 +1342,7 @@ class MainActivity : GameActivity() {
             val s3 = findViewById<Button>(R.id.btn_spell_3)
             val s4 = findViewById<Button>(R.id.btn_spell_4)
             
-            s1.text = if (equipped.size > 0) equipped[0].take(3) else "S1"
-            s2.text = if (equipped.size > 1) equipped[1].take(3) else "S2"
-            s3.text = if (equipped.size > 2) equipped[2].take(3) else "S3"
-            s4.text = if (equipped.size > 3) equipped[3].take(3) else "S4"
+            for ((i, button) in listOf(s1, s2, s3, s4).withIndex()) showSpellInSlot(button, equipped.getOrNull(i), i)
 
             val dialogue = findViewById<TextView>(R.id.text_dialogue)
             val prefix = when(questStatus) {

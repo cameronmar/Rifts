@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The skill web: every tree on one pannable, zoomable web (SkillWebView),
+     a header with skill points, and a detail card for the selected node -
+     invest a point, and for spells, place it in a HUD spell slot. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/skill_web_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF0B0C11"
+    android:visibility="gone">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/screen_backdrop_ornate" />
+
+    <com.example.rifts.SkillWebView
+        android:id="@+id/skill_web"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="10dp"
+        android:background="@drawable/header_banner"
+        android:paddingLeft="14dp"
+        android:paddingRight="8dp">
+
+        <TextView
+            android:id="@+id/text_web_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:fontFamily="@font/cinzel"
+            android:text="SKILL WEB"
+            android:textColor="@color/rifts_gold"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/text_web_points"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_centerVertical="true"
+            android:layout_marginLeft="16dp"
+            android:layout_toRightOf="@id/text_web_title"
+            android:textColor="@color/rifts_text"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btn_close_skill_web"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_alignParentRight="true"
+            android:layout_centerVertical="true"
+            android:background="@drawable/pause_row_button"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:text="CLOSE"
+            android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@+id/btn_skill_web_list"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_centerVertical="true"
+            android:layout_marginRight="8dp"
+            android:layout_toLeftOf="@id/btn_close_skill_web"
+            android:background="@drawable/pause_row_button"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="LIST"
+            android:textColor="@color/rifts_text" />
+    </RelativeLayout>
+
+    <TextView
+        android:id="@+id/text_web_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="12dp"
+        android:text="Drag to explore · pinch or double-tap to zoom · tap a skill"
+        android:textColor="@color/rifts_text_dim"
+        android:textSize="11sp" />
+
+    <LinearLayout
+        android:id="@+id/skill_web_card"
+        android:layout_width="560dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/ui_panel_small"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/card_icon"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/ui_socket_ring"
+            android:padding="8dp"
+            android:scaleType="fitCenter" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/card_name"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/cinzel"
+                android:textColor="@color/rifts_gold_light"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/card_sub"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textColor="@color/rifts_text_dim"
+                android:textSize="11sp" />
+
+            <ProgressBar
+                android:id="@+id/card_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="6dp"
+                android:layout_marginTop="5dp"
+                android:max="100"
+                android:progressDrawable="@drawable/hud_bar_mana" />
+
+            <LinearLayout
+                android:id="@+id/card_slots"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginRight="6dp"
+                    android:text="EQUIP TO"
+                    android:textColor="@color/rifts_text_dim"
+                    android:textSize="10sp" />
+
+                <Button android:id="@+id/card_slot_1" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="1" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+                <Button android:id="@+id/card_slot_2" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="2" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+                <Button android:id="@+id/card_slot_3" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="3" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+                <Button android:id="@+id/card_slot_4" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="4" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/card_invest"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:layout_marginLeft="10dp"
+            android:background="@drawable/ui_button_gold_small"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
+            android:text="INVEST"
+            android:textColor="@color/rifts_text" />
+    </LinearLayout>
+</FrameLayout>

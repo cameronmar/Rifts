@@ -102,6 +102,7 @@ public:
     void handleDodge();
     void handleRoll();
     void toggleSpellEquip(const std::string& skillName);
+    bool setSpellSlot(int slot, const std::string& spellName);
     void buyMap();
 
     jbooleanArray getFogOfWar(JNIEnv* env);
@@ -421,6 +422,12 @@ private:
     bool enemyStrikeDone_ = true;
     bool squadAlerted_ = false;
     void updateEnemies(float deltaTime);
+    // Full-screen menus pause the world (set from the UI thread): the
+    // simulation runs with zero elapsed time, drawing carries on.
+    std::atomic<bool> worldPaused_{false};
+public:
+    void setWorldPaused(bool paused) { worldPaused_.store(paused); }
+private:
     // The player falls with the death clip before respawning (input and
     // enemy attacks stop meanwhile).
     bool playerDying_ = false;

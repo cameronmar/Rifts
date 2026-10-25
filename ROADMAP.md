@@ -13,6 +13,10 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
 4. More enemies, then more characters
 5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png). Every spell has an icon; selecting a spell in the web equips it into the HUD spell slots, which show the equipped spells' icons instead of the fixed FIR/WAT/WIN/EAR buttons
+   - [x] Skill web (SkillWebView): all 135 skills on one web around a central emblem - four elements (3 branches each), weapon and utility chains - pan, pinch/double-tap zoom, tap for a card with Invest and Equip-to-slot 1-4
+   - [x] Spells come from the element trees: unlocked offensive nodes are castable (tier 0 bullet up to the ultimate), each element's first defensive node is its ward; spell power follows node level. HUD slots show the equipped spell (icon, or initials until icons exist)
+   - [x] Menus pause the world (the battle used to carry on behind them)
+   - [ ] Skill icons (Meshy sheets) 
 
 6. **Placeholder content** so the systems can be built against real data: a starter set of equippable gear (the Warden gear pieces plus a few variants with stats), items/materials, and skills with icons for the skill web
 

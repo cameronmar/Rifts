@@ -78,6 +78,14 @@ public:
     bool isSpellEquipped(const std::string& skillName) const;
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
     bool areSpellSlotsFull() const { return equippedSpellNames_.size() >= 4; }
+    // Puts a known spell into HUD slot 0-3 (replacing what was there, moving
+    // it out of any other slot first). False if the spell isn't known.
+    bool setSpellSlot(int slot, const std::string& spellName);
+    // The element trees' castable nodes are the spells: every unlocked
+    // offensive node (tier 0 a bullet, rising to the ultimate) and each
+    // element's first defensive node (its ward). Spell level follows the
+    // node's level. Called whenever skill levels change.
+    void syncTreeSpells();
 
     std::vector<std::string> getKnownSpellNames() const {
         std::vector<std::string> names;
@@ -634,6 +642,7 @@ public:
                 if (loadedItem) inventory_.push_back(loadedItem);
             }
         }
+        syncTreeSpells();
         // Saves from before the equippable Warden gear set get it once.
         int gearVersion = 0;
         if (std::getline(ss, item, '|') && item.rfind("gear", 0) == 0) gearVersion = std::stoi(item.substr(4));

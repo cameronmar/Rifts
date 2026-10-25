@@ -320,6 +320,7 @@ void Renderer::render() {
     float deltaTime = hasLastFrame ? std::chrono::duration<float>(frameStart - lastFrameStart).count() : 0.016f;
     // Clamp so a long stall (app resumed, GC pause) can't teleport anything.
     deltaTime = std::min(deltaTime, 0.1f);
+    if (worldPaused_.load()) deltaTime = 0.0f;
     if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
     lastFrameStart = frameStart;
     hasLastFrame = true;
@@ -1835,6 +1836,10 @@ void Renderer::handleDodge() {
 
 void Renderer::handleRoll() {
     rollRequested_.store(true);
+}
+
+bool Renderer::setSpellSlot(int slot, const std::string& spellName) {
+    return player_ && player_->setSpellSlot(slot, spellName);
 }
 
 void Renderer::toggleSpellEquip(const std::string& skillName) {
