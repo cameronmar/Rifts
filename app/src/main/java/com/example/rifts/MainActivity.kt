@@ -496,6 +496,22 @@ class MainActivity : GameActivity() {
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
     }
 
+    private val itemIconCache = HashMap<String, android.graphics.Bitmap?>()
+    // assets/icons/items/<slug>.png by item name; generic loot falls back by keyword.
+    private fun itemIcon(name: String): android.graphics.Bitmap? = itemIconCache.getOrPut(name) {
+        val candidates = listOf(SkillWebView.slug(name)) + when {
+            name.contains("Stone") -> listOf("mana_stone")
+            name.contains("Potion") -> listOf("health_potion")
+            name.contains("Iron") -> listOf("iron_ingot")
+            name.contains("Steel") -> listOf("steel_ingot")
+            name.contains("Gold") -> listOf("gold")
+            else -> listOf("monster_loot")
+        }
+        candidates.firstNotNullOfOrNull { file ->
+            try { assets.open("icons/items/$file.png").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
+        }
+    }
+
     private val skillIconCache = HashMap<String, android.graphics.Bitmap?>()
     private fun skillIcon(name: String): android.graphics.Bitmap? = skillIconCache.getOrPut(name) {
         try {
@@ -1108,8 +1124,11 @@ class MainActivity : GameActivity() {
                 val parts = equipRaw[position].split("|")
                 view.findViewById<TextView>(R.id.equip_row_slot).text = parts.getOrElse(0) { "" }
                 view.findViewById<TextView>(R.id.equip_row_item).text = parts.getOrElse(1) { "Empty" }
-                view.findViewById<View>(R.id.equip_row_swatch)
-                    .setBackgroundResource(if (parts.getOrElse(1) { "Empty" } == "Empty") R.drawable.slot_empty else R.drawable.slot_filled)
+                val item = parts.getOrElse(1) { "Empty" }
+                val icon = if (item == "Empty") null else itemIcon(item)
+                view.findViewById<View>(R.id.equip_row_swatch).background =
+                    if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon)
+                    else resources.getDrawable(if (item == "Empty") R.drawable.slot_empty else R.drawable.slot_filled, theme)
                 return view
             }
         }
@@ -1138,11 +1157,12 @@ class MainActivity : GameActivity() {
                 val view = super.getView(position, convertView, parent) as TextView
                 val entry = visible[position]
 
-                if (entry.label.contains("Sword")) {
-                    view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_sword, 0, 0, 0)
-                } else if (entry.label.contains("Stone")) {
-                    view.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_stone, 0, 0, 0)
-                }
+                // Item (or spell) icon above its name.
+                val iconBmp = if (entry.spellName != null) skillIcon(entry.spellName) else itemIcon(entry.label)
+                val size = (40 * resources.displayMetrics.density).toInt()
+                val iconDrawable = iconBmp?.let { android.graphics.drawable.BitmapDrawable(resources, it).apply { setBounds(0, 0, size, size) } }
+                view.setCompoundDrawables(null, iconDrawable, null, null)
+                view.compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
 
                 val equipped = getEquippedSpells() ?: emptyArray()
                 // Steel-and-gold slot; equipped spells get the gold-lit frame.
@@ -1150,7 +1170,7 @@ class MainActivity : GameActivity() {
                 view.setBackgroundResource(if (isEquipped) R.drawable.slot_selected else R.drawable.slot_filled)
                 val padH = (10 * resources.displayMetrics.density).toInt()
                 view.setPadding(padH, padH, padH, padH)
-                view.minHeight = (52 * resources.displayMetrics.density).toInt()
+                view.minHeight = (96 * resources.displayMetrics.density).toInt()
                 view.gravity = android.view.Gravity.CENTER
 
                 view.setOnClickListener {

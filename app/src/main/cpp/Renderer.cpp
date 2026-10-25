@@ -819,7 +819,10 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
-    return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, &playerAnim_);
+    // The model follows the equipped item (placeholder until items carry a model id).
+    const Model* model = swordModel_.get();
+    if (weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
+    return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_);
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,

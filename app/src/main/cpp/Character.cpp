@@ -26,6 +26,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     equipItem(SmithingSystem::createGear("Warden's Blade", Slot::HAND_R, MetalType::IRON, 0,
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
     grantWardenSet();
+    grantPlaceholderItems();
 
     // Spells come from the element trees (see syncTreeSpells()); the four
     // tier-0 offensive spells start known and equipped in the HUD slots.
@@ -464,4 +465,18 @@ bool Character::setSpellSlot(int slot, const std::string& spellName) {
     if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
     else equippedSpellNames_.push_back(spellName);
     return true;
+}
+
+void Character::grantPlaceholderItems() {
+    // An orc's cleaver: a second one-handed weapon (drawn with the cleaver
+    // model when equipped - see Renderer::buildWeaponModel()).
+    inventory_.push_back(SmithingSystem::createGear("Iron Cleaver", Slot::HAND_R, MetalType::IRON, 0,
+                                                    ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
+    auto ring = std::make_shared<Item>("Signet of the Silver Tree", Slot::FINGER_R1);
+    ring->getStats().luck = 2.0f;
+    ring->getStats().defense = 1.0f;
+    inventory_.push_back(ring);
+    auto amulet = std::make_shared<Item>("Sentinel's Eye Amulet", Slot::NECKLACE);
+    amulet->getStats().intelligence = 3.0f;
+    inventory_.push_back(amulet);
 }

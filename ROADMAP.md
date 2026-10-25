@@ -20,6 +20,9 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] Skill icons: 140 icons from five Meshy 4x4 sheets (45 credits, tools/ui/gen_skill_icons.py) - 15 per element + element emblems, weapon/utility chain motifs with bronze-to-radiant rank rings, the RIFTS centre emblem; shown on the web, its hubs and the HUD spell slots
 
 6. **Placeholder content** so the systems can be built against real data: a starter set of equippable gear (the Warden gear pieces plus a few variants with stats), items/materials, and skills with icons for the skill web
+   - [x] Item icons (one Meshy sheet, 16 icons): the Warden set, Warden's Blade, Iron Cleaver, ring, amulet, ingots, mana stone, gold, potion, loot sack - in the inventory grid and the equipment list
+   - [x] Placeholder items in the pack: Iron Cleaver (second one-handed weapon - equipping it puts the cleaver model in the Warden's hand), Signet of the Silver Tree (ring), Sentinel's Eye Amulet; granted once to old saves
+   - [ ] Alternate visual gear sets (needs more Meshy geared models fitted with gear_fit.py)
 
 Each step is merged to master once it is tested on the phone at 60 fps. Monthly Meshy credits (reset ~20 Nov, unused ones expire) may be spent on this work.
 
