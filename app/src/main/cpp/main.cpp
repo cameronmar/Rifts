@@ -159,6 +159,15 @@ Java_com_example_rifts_MainActivity_onRollClicked(JNIEnv *env, jobject thiz) {
     }
 }
 
+JNIEXPORT jfloatArray JNICALL
+Java_com_example_rifts_MainActivity_getDamagePopups(JNIEnv *env, jobject thiz) {
+    std::vector<float> data;
+    if (g_pApp && g_pApp->userData) data = reinterpret_cast<Renderer *>(g_pApp->userData)->getDamagePopups();
+    jfloatArray out = env->NewFloatArray((jsize) data.size());
+    if (!data.empty()) env->SetFloatArrayRegion(out, 0, (jsize) data.size(), data.data());
+    return out;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_setWorldPaused(JNIEnv *env, jobject thiz, jboolean paused) {
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->setWorldPaused(paused);

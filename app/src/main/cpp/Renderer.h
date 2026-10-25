@@ -174,10 +174,11 @@ public:
     void handleTap(float x, float y);
 
     struct DamageText {
-        float damage;
+        float damage;       // < 0: a dodge ("Dodged")
         Vector3 pos;
         float timer;
         bool active = true;
+        bool onPlayer = false;
     };
 
     std::string monsterDisplayName() const;
@@ -422,6 +423,19 @@ private:
     bool enemyStrikeDone_ = true;
     bool squadAlerted_ = false;
     void updateEnemies(float deltaTime);
+    // Shove from the last hit taken (world units/s), decaying quickly.
+    Vector3 enemyKnock_{0, 0, 0};
+    // Damage popups projected to the screen each frame for the Android
+    // overlay: (x px, y px, damage, age 0..1, onPlayer) per popup.
+    std::mutex popupMutex_;
+    std::vector<float> popupData_;
+    void drawLockOnRing(const float* viewProj, float timeSeconds);
+public:
+    std::vector<float> getDamagePopups() {
+        std::lock_guard<std::mutex> lock(popupMutex_);
+        return popupData_;
+    }
+private:
     // Full-screen menus pause the world (set from the UI thread): the
     // simulation runs with zero elapsed time, drawing carries on.
     std::atomic<bool> worldPaused_{false};

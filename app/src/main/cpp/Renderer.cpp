@@ -585,6 +585,8 @@ void Renderer::render() {
         dt.pos.y += 1.0f * deltaTime;
         if (dt.timer <= 0) dt.active = false;
     }
+    activeDamageTexts_.erase(std::remove_if(activeDamageTexts_.begin(), activeDamageTexts_.end(),
+                                            [](const DamageText& d) { return !d.active; }), activeDamageTexts_.end());
 
     // Update Projectiles
     for (auto& p : activeProjectiles_) {
@@ -768,11 +770,26 @@ void Renderer::render() {
             }
         }
 
-        // 5. Draw Damage Texts (as small floating cubes)
-        for (const auto& dt : activeDamageTexts_) {
-            if (dt.active) {
-                renderModel(models_[MODEL_DAMAGE_TEXT], viewProjection, dt.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
+        // 5. Damage numbers: projected to the screen for the Android overlay
+        // (DamagePopupView), which draws them as text.
+        {
+            std::vector<float> popups;
+            for (const auto& dt : activeDamageTexts_) {
+                if (!dt.active) continue;
+                const float* m = viewProjection;
+                float cx = m[0] * dt.pos.x + m[4] * dt.pos.y + m[8] * dt.pos.z + m[12];
+                float cy = m[1] * dt.pos.x + m[5] * dt.pos.y + m[9] * dt.pos.z + m[13];
+                float cw = m[3] * dt.pos.x + m[7] * dt.pos.y + m[11] * dt.pos.z + m[15];
+                if (cw <= 0.01f) continue;
+                float sx = (cx / cw * 0.5f + 0.5f) * width_;
+                float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_;
+                popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : 0.0f});
             }
+            std::lock_guard<std::mutex> lock(popupMutex_);
+            popupData_.swap(popups);
+        }
+        if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+            drawLockOnRing(viewProjection, std::chrono::duration<float>(frameStart.time_since_epoch()).count());
         }
 
         // 6. Draw Dust (Exploding Monster)
@@ -968,11 +985,24 @@ void Renderer::updateEnemies(float deltaTime) {
                     monsterAttackParried_ = false;
                     float yawRad = enemyYawDeg_ * (3.14159265f / 180.0f);
                     float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
-                    if (dist <= kOrcReach && facing >= kOrcReachCos) {
+                    // Rolling or side-stepping through the swing avoids it.
+                    const SkeletalModel* pSkel = currentPlayerSkeletal();
+                    float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : playerAnim_.oneShot == "dodge" ? 0.6f : 0.0f;
+                    bool evaded = evadeFor > 0.0f && pSkel &&
+                                  playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
+                    if (evaded && dist <= kOrcReach) {
+                        activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+                        aout << "COMBAT: Dodged the orc's swing" << std::endl;
+                    } else if (dist <= kOrcReach && facing >= kOrcReachCos) {
                         auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
                         if (result.damage > 0) {
                             player_->takeDamage(result.damage);
                             playerHitTimer_ = kHitFlashDuration;
+                            activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+                            if (dist > 0.001f) {
+                                playerVelocity_.x += dx / dist * 2.5f;
+                                playerVelocity_.z += dz / dist * 2.5f;
+                            }
                             if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
                                 triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
                             aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
@@ -997,6 +1027,12 @@ void Renderer::updateEnemies(float deltaTime) {
                 break;
         }
     }
+    if (fighting && !isMonsterDying_) {
+        enemyPos_.x += enemyKnock_.x * deltaTime;
+        enemyPos_.z += enemyKnock_.z * deltaTime;
+    }
+    float knockDecay = expf(-9.0f * deltaTime);
+    enemyKnock_ = {enemyKnock_.x * knockDecay, 0.0f, enemyKnock_.z * knockDecay};
     advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime);
 
     // Squad: once the fight starts, each orc takes a slot on a ring around
@@ -1175,6 +1211,29 @@ namespace {
         return Model(std::move(v), std::move(idx), tex);
     }
     float easeOut(float t) { t = std::max(0.0f, std::min(1.0f, t)); return 1.0f - (1.0f - t) * (1.0f - t); }
+}
+
+// The engaged enemy's lock-on marker: a softly pulsing gold ring on the
+// ground under it.
+void Renderer::drawLockOnRing(const float* viewProj, float timeSeconds) {
+    if (!effectRing_) {
+        auto white = TextureAsset::createSolidColor(255, 255, 255);
+        effectRing_ = std::make_unique<Model>(buildRingModel(0.82f, 48, white));
+        effectColumn_ = std::make_unique<Model>(buildColumnModel(24, white));
+        effectSphere_ = std::make_unique<Model>(buildSphereModel(8, 16, white));
+    }
+    float pulse = 1.0f + 0.06f * sinf(timeSeconds * 4.0f);
+    float r = 0.6f * kOrcDrawScale * pulse;
+    float model[16], mvp[16];
+    Utility::buildModelMatrix(model, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.03f, enemyPos_.z}, {0, 0, 0}, {r, 1.0f, r});
+    Utility::multiplyMatrices(mvp, viewProj, model);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setProjectionMatrix(mvp);
+    shader_->setTintColor(1.0f, 0.82f, 0.45f, 0.6f);
+    shader_->setEmissive(1.0f);
+    shader_->drawModel(*effectRing_);
+    glDepthMask(GL_TRUE);
 }
 
 // Level-up: a bright flash at the chest, a column of light, and two blast
@@ -1764,6 +1823,10 @@ void Renderer::performMeleeStrike() {
     float fromZone = sqrtf(dx * dx + dz * dz);
     if (fromZone <= kStrikeRadius) {
         aout << "COMBAT: Sword strike connects (" << fromZone << " from strike zone centre)" << std::endl;
+        float kx = kEnemyPos.x - playerPos_.x, kz = kEnemyPos.z - playerPos_.z;
+        float kd = std::max(0.001f, sqrtf(kx * kx + kz * kz));
+        float shove = strikeHeavy_ ? 4.5f : 2.0f;
+        enemyKnock_ = {kx / kd * shove, 0.0f, kz / kd * shove};
         processHit(strikeDamage_, "", strikeSkill_, strikeHeavy_);
     } else {
         aout << "COMBAT: Sword strike missed - enemy outside the strike zone (" << fromZone

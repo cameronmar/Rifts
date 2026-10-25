@@ -73,6 +73,8 @@ class MainActivity : GameActivity() {
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
+        // Combat numbers float over the game, under the HUD's controls.
+        root.addView(DamagePopupView(this) { getDamagePopups() })
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
 
@@ -1029,6 +1031,7 @@ class MainActivity : GameActivity() {
     private external fun toggleSpellEquip(skillName: String)
     private external fun setSpellSlot(slot: Int, spellName: String): Boolean
     private external fun setWorldPaused(paused: Boolean)
+    private external fun getDamagePopups(): FloatArray?
     private external fun getEquippedSpells(): Array<String>?
     private external fun areSpellSlotsFull(): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)

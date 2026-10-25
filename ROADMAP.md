@@ -76,11 +76,12 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving
 - [x] **Bodies hold space**: every body is a circle on the ground; the player is pushed out of orcs (also during rolls/lunges), orcs push each other apart
 - [x] **Sword never passes through its wielder**: tools/warden/sword_audit.py samples every clip and measures blade depth in body capsules sized from the mesh - the new grip is clear in 13 of 15 clips; Roll Dodge (3.6 cm into the shin) and Attack get a -15 deg wrist correction (socket clipAdjust, eased in/out), all 15 clear
-- [ ] Targeting: lock onto the nearest enemy and face it when attacking
+- [x] Targeting: the engaged orc carries a pulsing gold lock-on ring, and attacks turn to face it
 - [x] Damage lands on the swing's impact frame, not on the tap (player and orcs)
-- [ ] Hit flash, damage numbers, knockback
+- [x] Hit flash, damage numbers, knockback: floating numbers (gold dealt, red taken, "Dodged") drawn by an Android overlay from engine-projected positions; hits shove the orc back (heavy more), orc hits shove the player
 - [x] Squad of 3-4 orcs that surround the player without stacking: the squad takes slots on a ring around the player and walks to them; the next one steps in when the engaged orc falls
-- [ ] Re-hook parry/dodge windows (dodge/roll invulnerability frames), spells as projectiles, XP/level-ups
+- [x] Dodge/roll invulnerability: an orc swing landing in the first 60-70% of a dodge/roll misses
+- [ ] Parry window re-hook, spells as projectiles, XP/level-up pacing
 - [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
 - [x] Attack faces the target instead of the last movement direction (within 4.5 units)
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable
