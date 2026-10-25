@@ -32,9 +32,11 @@ struct SkinnedVertexSource {
     // ClothSim's per-arm sleeve spring.
     float sleeveWeight = 0.0f;
     // Which equippable gear pieces cover this vertex (bit k = piece k of the
-    // character's gear manifest) - COLOR_0 blue, written by gear_fit.py.
-    // Covered body isn't drawn while that piece is worn.
-    uint8_t coverMask = 0;
+    // character's gear manifests) - COLOR_0 blue (bits 0-7, the first gear
+    // set, written by gear_fit.py) and alpha (bits 8-15, a second set, see
+    // tools/warden/add_cover_set.py). Covered body isn't drawn while that
+    // piece is worn.
+    uint16_t coverMask = 0;
 };
 
 struct Joint {

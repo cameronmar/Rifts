@@ -1,0 +1,49 @@
+{
+ "character": "vanguard",
+ "body": "vanguard_body.glb",
+ "pieces": {
+  "torso": {
+   "file": "vanguard_torso.glb",
+   "slot": "TORSO",
+   "coverBit": 8,
+   "vertices": 5439,
+   "triangles": 6839
+  },
+  "forearm_l": {
+   "file": "vanguard_forearm_l.glb",
+   "slot": "FOREARM_L",
+   "coverBit": 9,
+   "vertices": 2602,
+   "triangles": 3214
+  },
+  "forearm_r": {
+   "file": "vanguard_forearm_r.glb",
+   "slot": "FOREARM_R",
+   "coverBit": 10,
+   "vertices": 2562,
+   "triangles": 3177
+  },
+  "legs": {
+   "file": "vanguard_legs.glb",
+   "slot": "LEG_L",
+   "coverBit": 11,
+   "vertices": 2044,
+   "triangles": 2613
+  },
+  "boots": {
+   "file": "vanguard_boots.glb",
+   "slot": "FOOT_R",
+   "coverBit": 12,
+   "vertices": 2297,
+   "triangles": 3024
+  },
+  "cloak": {
+   "file": "vanguard_cloak.glb",
+   "slot": "CLOAK",
+   "coverBit": 13,
+   "vertices": 2922,
+   "triangles": 3092
+  }
+ },
+ "set": "vanguard"
+}

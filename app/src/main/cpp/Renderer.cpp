@@ -1134,10 +1134,21 @@ void Renderer::resolveBodyCollisions() {
     for (Vector3* o : orcs) clampToMapBounds(*o);
 }
 
+std::string Renderer::gearSetOf(const Item& item) {
+    return item.getName().find("Vanguard") != std::string::npos ? "vanguard" : "warden";
+}
+
+const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
+    auto item = player_ ? player_->getEquippedItem(slot) : nullptr;
+    if (!item) return nullptr;
+    std::string set = gearSetOf(*item);
+    for (const auto& g : playerGear_) if (g.slot == slot && g.set == set) return &g;
+    return nullptr;
+}
+
 uint32_t Renderer::wornGearMask() const {
     uint32_t mask = 0;
-    if (!player_) return mask;
-    for (const auto& g : playerGear_) if (player_->getEquippedItem(g.slot)) mask |= 1u << g.coverBit;
+    for (const auto& g : playerGear_) if (wornPiece(g.slot) == &g) mask |= 1u << g.coverBit;
     return mask;
 }
 
@@ -1149,11 +1160,11 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
     for (const auto& g : playerGear_) {
-        if (!g.model || !player_->getEquippedItem(g.slot)) continue;
-        if (g.cloth && gearCloak_.ready()) {
+        if (!g.model || wornPiece(g.slot) != &g) continue;
+        if (g.cloth && g.cloth->ready()) {
             // Posed by the body, then the cloak sim swings it (CPU path).
             g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
-            gearCloak_.step(frameDeltaTime_, gearPositions_, gearNormals_, skinJoints_, cloakFrame);
+            g.cloth->step(frameDeltaTime_, gearPositions_, gearNormals_, skinJoints_, cloakFrame);
             renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
                         viewProj, pos, rot, scale, tint);
         } else if (!gpuSkinner_.draw(*g.model, gpuBones_, mvp, body.normOrigin(), body.normScale(), tint)) {
@@ -1166,7 +1177,7 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
 }
 
 void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath) {
-    playerGear_.clear();
+    size_t before = playerGear_.size();
     AAsset* asset = AAssetManager_open(assetManager, manifestPath.c_str(), AASSET_MODE_BUFFER);
     if (!asset) return;
     std::string text((const char*) AAsset_getBuffer(asset), AAsset_getLength(asset));
@@ -1182,15 +1193,18 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         if (slot == kSlotNames.end()) continue;
         GearPiece g;
         g.name = it.key();
+        g.set = doc.value("set", std::string("warden"));
         g.slot = slot->second;
         g.coverBit = p.value("coverBit", 0);
         g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
-        g.cloth = g.slot == Slot::CLOAK;
         if (!g.model) continue;
-        if (g.cloth) gearCloak_.init(*g.model);
+        if (g.slot == Slot::CLOAK) {
+            g.cloth = std::make_shared<ClothSim>();
+            g.cloth->init(*g.model);
+        }
         playerGear_.push_back(g);
     }
-    aout << "Gear: " << playerGear_.size() << " pieces from " << manifestPath << std::endl;
+    aout << "Gear: " << playerGear_.size() - before << " pieces from " << manifestPath << std::endl;
 }
 
 namespace {
@@ -2908,7 +2922,9 @@ void Renderer::createModels() {
              {"death", "dying_backwards"}});
     if (playerSkeletalMale_) {
         playerSkeletalMale_->loadSockets(assetManager, "models/warden_sockets.json");
+        playerGear_.clear();
         loadGear(assetManager, "models/warden_gear.json");
+        loadGear(assetManager, "models/vanguard_gear.json");
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");

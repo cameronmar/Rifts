@@ -273,13 +273,17 @@ private:
     // (tools/warden/gear_fit.py builds them and models/<name>_gear.json).
     struct GearPiece {
         std::string name;
+        std::string set;            // which gear set (manifest "set"); worn items pick theirs by name
         Slot slot = Slot::TORSO;
         uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
         std::shared_ptr<SkeletalModel> model;
-        bool cloth = false;         // the cloak: CPU-skinned through gearCloak_
+        std::shared_ptr<ClothSim> cloth;   // the cloak: CPU-skinned and swung by its own sim
     };
     std::vector<GearPiece> playerGear_;
-    ClothSim gearCloak_;
+    // The gear set an equipped item belongs to (its name says which).
+    static std::string gearSetOf(const Item& item);
+    // The piece drawn for slot's worn item, or null.
+    const GearPiece* wornPiece(Slot slot) const;
     std::vector<Vector3> gearPositions_, gearNormals_;
     void loadGear(AAssetManager* assetManager, const std::string& manifestPath);
     // Worn pieces drawn after the body (whose pose is in gpuBones_).

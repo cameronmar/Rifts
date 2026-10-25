@@ -59,3 +59,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 9. New clips on a finished character: `meshy.py anim` on the body's rig, `merge_clips.py` into the rig
    source (mirror:/drop:), then `add_clips.py <warden.glb> <merged.glb> <out.glb> Clip...` copies just
    those clips into the shipped file (joints matched by name; rest poses must match - it checks).
+10. A second gear set: generate the geared concept from the same base-body concept (keep him exactly,
+   change only the gear), `meshy.py model` (25k), `gear_fit.py ... <set name>`, `grip_hand.py` (the
+   set body + --also its right forearm), `fix_gear_weights.py`, `add_normal_map.py`, then
+   `add_cover_set.py` writes the set's body coverage into COLOR_0 alpha of the shipped body; its
+   manifest gets "set": "<name>" and coverBit 8+k. Items pick a set by name (Renderer::gearSetOf).

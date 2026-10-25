@@ -27,6 +27,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
     grantWardenSet();
     grantPlaceholderItems();
+    grantVanguardSet();
 
     // Spells come from the element trees (see syncTreeSpells()); the four
     // tier-0 offensive spells start known and equipped in the HUD slots.
@@ -465,6 +466,19 @@ bool Character::setSpellSlot(int slot, const std::string& spellName) {
     if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
     else equippedSpellNames_.push_back(spellName);
     return true;
+}
+
+void Character::grantVanguardSet() {
+    static const struct { const char *name; Slot slot; } kSet[] = {
+        {"Vanguard Crimson Cloak", Slot::CLOAK},
+        {"Vanguard Breastplate", Slot::TORSO},
+        {"Vanguard Gauntlet (Left)", Slot::FOREARM_L},
+        {"Vanguard Gauntlet (Right)", Slot::FOREARM_R},
+        {"Vanguard Greaves", Slot::LEG_L},
+        {"Vanguard Sabatons", Slot::FOOT_R},
+    };
+    for (const auto &p : kSet)
+        inventory_.push_back(SmithingSystem::createGear(p.name, p.slot, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::NONE));
 }
 
 void Character::grantPlaceholderItems() {

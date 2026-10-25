@@ -373,12 +373,13 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
     auto normalIt = prim.attributes.find("NORMAL");
     if (normalIt != prim.attributes.end()) normals = readFloatAttribute(model, normalIt->second, 3);
     std::vector<uint8_t> jointIndices = readJointIndices(model, jointIt->second);
-    std::vector<float> clothWeights, sleeveWeights, coverMasks;
+    std::vector<float> clothWeights, sleeveWeights, coverMasks, coverMasks2;
     auto colorIt = prim.attributes.find("COLOR_0");
     if (colorIt != prim.attributes.end()) {
         clothWeights = readColorChannel(model, colorIt->second, 0);
         sleeveWeights = readColorChannel(model, colorIt->second, 1);
         coverMasks = readColorChannel(model, colorIt->second, 2);
+        coverMasks2 = readColorChannel(model, colorIt->second, 3);
     }
     std::vector<float> weights = readFloatAttribute(model, weightIt->second, 4);
     std::vector<uint32_t> indices = readIndices(model, prim.indices);
@@ -422,7 +423,9 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
         }
         if (i < clothWeights.size()) v.clothWeight = clothWeights[i];
         if (i < sleeveWeights.size()) v.sleeveWeight = sleeveWeights[i];
-        if (i < coverMasks.size()) v.coverMask = (uint8_t) std::lround(std::max(0.0f, std::min(1.0f, coverMasks[i])) * 255.0f);
+        if (i < coverMasks.size()) v.coverMask = (uint16_t) std::lround(std::max(0.0f, std::min(1.0f, coverMasks[i])) * 255.0f);
+        if (i < coverMasks2.size())
+            v.coverMask |= (uint16_t) (std::lround(std::max(0.0f, std::min(1.0f, coverMasks2[i])) * 255.0f) << 8);
         result->baseVertices_.push_back(v);
     }
 
