@@ -44,17 +44,13 @@
 
     <Button
         android:id="@+id/skill_row_invest"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:minWidth="0dp"
-        android:minHeight="0dp"
-        android:paddingLeft="14dp"
-        android:paddingTop="4dp"
-        android:paddingRight="14dp"
-        android:paddingBottom="4dp"
-        android:background="@drawable/btn_fantasy"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:padding="0dp"
+        android:background="@drawable/hud_menu_button"
         android:text="+"
-        android:textColor="@color/rifts_text"
+        android:textSize="16sp"
+        android:textColor="@color/rifts_gold_light"
         android:textStyle="bold" />
 
 </LinearLayout>

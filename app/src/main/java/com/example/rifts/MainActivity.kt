@@ -139,6 +139,7 @@ class MainActivity : GameActivity() {
     }
 
     private fun switchUI(state: UIState) {
+        val previous = currentUIState
         currentUIState = state
         runOnUiThread {
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
@@ -156,6 +157,46 @@ class MainActivity : GameActivity() {
             skillCategoriesView.visibility = if (state == UIState.SKILL_CATEGORIES) View.VISIBLE else View.GONE
             treeView.visibility = if (state == UIState.TREE_VIEW) View.VISIBLE else View.GONE
             subtreePickerView.visibility = if (state == UIState.SUBTREE_PICKER) View.VISIBLE else View.GONE
+            if (state != previous) animateMenuOpen(menuViewFor(state))
+        }
+    }
+
+    private fun menuViewFor(state: UIState): View? = when (state) {
+        UIState.INVENTORY -> inventoryView
+        UIState.CHARACTER -> characterView
+        UIState.FORGE -> forgeView
+        UIState.SHOP -> shopView
+        UIState.FORTRESS_HQ -> fortressHqView
+        UIState.SKILLS -> skillTreeView
+        UIState.START_SCREEN -> startScreenView
+        UIState.ORDER_SELECT -> orderSelectView
+        UIState.CHAR_SELECT -> charSelectView
+        UIState.PAUSED -> pauseView
+        UIState.DEATH -> deathView
+        UIState.SKILL_CATEGORIES -> skillCategoriesView
+        UIState.TREE_VIEW -> treeView
+        UIState.SUBTREE_PICKER -> subtreePickerView
+        else -> null
+    }
+
+    // "3D" open: the menu's backdrop fades in while its panels rise toward
+    // the camera - scaling up from 92% with a slight tilt that settles flat,
+    // each child a beat after the previous one.
+    private fun animateMenuOpen(menu: View?) {
+        if (menu == null) return
+        menu.alpha = 0f
+        menu.animate().alpha(1f).setDuration(160).start()
+        val root = (menu as? android.view.ViewGroup)?.getChildAt(0) as? android.view.ViewGroup ?: return
+        val interp = android.view.animation.DecelerateInterpolator(2f)
+        for (i in 0 until root.childCount) {
+            val child = root.getChildAt(i)
+            child.cameraDistance = 9000f * resources.displayMetrics.density
+            child.scaleX = 0.92f; child.scaleY = 0.92f
+            child.rotationX = 14f
+            child.translationY = 18f * resources.displayMetrics.density
+            child.alpha = 0f
+            child.animate().scaleX(1f).scaleY(1f).rotationX(0f).translationY(0f).alpha(1f)
+                .setStartDelay(40L * i).setDuration(260).setInterpolator(interp).start()
         }
     }
 
@@ -914,7 +955,7 @@ class MainActivity : GameActivity() {
             val btn = inventoryView.findViewById<Button>(id)
             val active = category == inventoryCategory
             btn.setBackgroundResource(if (active) R.drawable.tab_active else R.drawable.tab_inactive)
-            btn.setTextColor(android.graphics.Color.parseColor(if (active) "#1A1A1A" else "#F5F0E6"))
+            btn.setTextColor(android.graphics.Color.parseColor(if (active) "#F4DDA0" else "#F5F0E6"))
         }
     }
 
@@ -968,11 +1009,13 @@ class MainActivity : GameActivity() {
                 }
 
                 val equipped = getEquippedSpells() ?: emptyArray()
-                if (entry.spellName != null && equipped.contains(entry.spellName)) {
-                    view.setBackgroundColor(android.graphics.Color.parseColor("#80FFD700"))
-                } else {
-                    view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
+                // Steel-and-gold slot; equipped spells get the gold-lit frame.
+                val isEquipped = entry.spellName != null && equipped.contains(entry.spellName)
+                view.setBackgroundResource(if (isEquipped) R.drawable.slot_selected else R.drawable.slot_filled)
+                val padH = (10 * resources.displayMetrics.density).toInt()
+                view.setPadding(padH, padH, padH, padH)
+                view.minHeight = (52 * resources.displayMetrics.density).toInt()
+                view.gravity = android.view.Gravity.CENTER
 
                 view.setOnClickListener {
                     if (entry.spellName == null) {
@@ -996,9 +1039,9 @@ class MainActivity : GameActivity() {
                     }
                 }
 
-                view.text = entry.label
+                view.text = entry.label.removePrefix("[Spell] ")
                 view.textSize = 10f
-                view.setTextColor(android.graphics.Color.WHITE)
+                view.setTextColor(android.graphics.Color.parseColor(if (isEquipped) "#F4DDA0" else "#EDE6D6"))
                 return view
             }
         }
@@ -1125,9 +1168,9 @@ class MainActivity : GameActivity() {
         val tabUpgrade = forgeView.findViewById<Button>(R.id.btn_forge_tab_upgrade)
         val tabCraft = forgeView.findViewById<Button>(R.id.btn_forge_tab_craft)
         tabUpgrade.setBackgroundResource(if (!forgeTabIsCraft) R.drawable.tab_active else R.drawable.tab_inactive)
-        tabUpgrade.setTextColor(android.graphics.Color.parseColor(if (!forgeTabIsCraft) "#1A1A1A" else "#F5F0E6"))
+        tabUpgrade.setTextColor(android.graphics.Color.parseColor(if (!forgeTabIsCraft) "#F4DDA0" else "#F5F0E6"))
         tabCraft.setBackgroundResource(if (forgeTabIsCraft) R.drawable.tab_active else R.drawable.tab_inactive)
-        tabCraft.setTextColor(android.graphics.Color.parseColor(if (forgeTabIsCraft) "#1A1A1A" else "#F5F0E6"))
+        tabCraft.setTextColor(android.graphics.Color.parseColor(if (forgeTabIsCraft) "#F4DDA0" else "#F5F0E6"))
 
         forgeView.findViewById<LinearLayout>(R.id.forge_craft_panel).visibility = if (forgeTabIsCraft) View.VISIBLE else View.GONE
         forgeView.findViewById<LinearLayout>(R.id.forge_upgrade_panel).visibility = if (forgeTabIsCraft) View.GONE else View.VISIBLE

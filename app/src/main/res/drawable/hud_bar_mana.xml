@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HUD bar: recessed dark steel track with a glossy fill. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@android:id/background">
+        <shape><corners android:radius="3dp" /><solid android:color="#CC0B0C10" /><stroke android:width="1dp" android:color="#8C6A2C" /></shape>
+    </item>
+    <item android:id="@android:id/progress" android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="1dp">
+        <clip><shape><corners android:radius="2dp" />
+            <gradient android:angle="270" android:startColor="#FF8FC0FF" android:centerColor="#FF2F6FD8" android:endColor="#FF153A80" /></shape></clip>
+    </item>
+</layer-list>

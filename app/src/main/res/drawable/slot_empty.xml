@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/rifts_panel" />
-    <stroke android:width="1.5dp" android:color="@color/rifts_gold_dim" />
-    <corners android:radius="8dp" />
-</shape>
+<!-- Steel-and-gold UI kit (tools/ui) - item slot. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:drawable="@drawable/ui_slot_small_pressed" />
+    <item android:drawable="@drawable/ui_slot_small" />
+</selector>

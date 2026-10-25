@@ -11,26 +11,25 @@
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_alignParentLeft="true"
-        android:layout_marginLeft="16dp"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/panel_card"
+        android:layout_marginLeft="12dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/ui_hud_plate"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="8dp">
+        android:orientation="horizontal">
 
+        <!-- The plate's lion emblem is the HQ button. -->
         <ImageButton
             android:id="@+id/btn_open_hq"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
-            android:background="?android:attr/selectableItemBackground"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginLeft="-62dp"
+            android:background="@android:color/transparent"
             android:contentDescription="HQ"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_fortress" />
+            android:stateListAnimator="@animator/ui_press" />
 
         <LinearLayout
-            android:layout_width="140dp"
+            android:layout_width="150dp"
             android:layout_height="wrap_content"
-            android:layout_marginLeft="8dp"
             android:orientation="vertical">
 
             <TextView
@@ -39,38 +38,41 @@
                 android:layout_height="wrap_content"
                 android:text="LV. 1"
                 android:textColor="@color/rifts_gold"
-                android:textSize="10sp"
-                android:textStyle="bold" />
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:shadowColor="#CC000000"
+                android:shadowDy="1"
+                android:shadowRadius="2" />
 
             <ProgressBar
                 android:id="@+id/bar_health"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="6dp"
-                android:layout_marginTop="2dp"
+                android:layout_height="8dp"
+                android:layout_marginTop="3dp"
                 android:max="100"
                 android:progress="100"
-                android:progressTint="#FF4444" />
+                android:progressDrawable="@drawable/hud_bar_health" />
 
             <ProgressBar
                 android:id="@+id/bar_mana"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_height="6dp"
+                android:layout_marginTop="3dp"
                 android:max="100"
                 android:progress="100"
-                android:progressTint="#4488FF" />
+                android:progressDrawable="@drawable/hud_bar_mana" />
 
             <ProgressBar
                 android:id="@+id/bar_stamina"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="2dp"
+                android:layout_height="6dp"
+                android:layout_marginTop="3dp"
                 android:max="100"
                 android:progress="100"
-                android:progressTint="#44DD66" />
+                android:progressDrawable="@drawable/hud_bar_stamina" />
         </LinearLayout>
     </LinearLayout>
 
@@ -81,10 +83,9 @@
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
-        android:layout_marginTop="16dp"
-        android:background="@drawable/panel_card"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/header_banner"
         android:orientation="vertical"
-        android:padding="8dp"
         android:visibility="gone">
 
         <TextView
@@ -101,11 +102,11 @@
             android:id="@+id/bar_enemy_health"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
-            android:layout_height="6dp"
-            android:layout_marginTop="4dp"
+            android:layout_height="7dp"
+            android:layout_marginTop="3dp"
             android:max="100"
             android:progress="100"
-            android:progressTint="#FF4444" />
+            android:progressDrawable="@drawable/hud_bar_health" />
 
         <TextView
             android:id="@+id/text_wave"
@@ -125,10 +126,9 @@
         android:layout_height="90dp"
         android:layout_alignParentRight="true"
         android:layout_alignParentTop="true"
-        android:layout_marginTop="16dp"
-        android:layout_marginRight="16dp"
-        android:background="@drawable/panel_card"
-        android:padding="3dp">
+        android:layout_marginTop="10dp"
+        android:layout_marginRight="12dp"
+        android:background="@drawable/ui_minimap_frame">
         <ImageView
             android:id="@+id/minimap_view"
             android:layout_width="match_parent"
@@ -144,50 +144,65 @@
         android:layout_height="wrap_content"
         android:layout_alignParentRight="true"
         android:layout_below="@id/minimap_container"
-        android:layout_marginRight="16dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginRight="10dp"
+        android:layout_marginTop="4dp"
         android:orientation="horizontal">
 
         <Button
             android:id="@+id/btn_open_character"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:text="CHR"
             android:textSize="8sp" />
 
         <Button
             android:id="@+id/btn_open_inventory"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:layout_marginLeft="4dp"
             android:text="INV"
             android:textSize="8sp" />
 
         <Button
             android:id="@+id/btn_open_forge"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:layout_marginLeft="4dp"
             android:text="FRG"
             android:textSize="8sp" />
 
         <Button
             android:id="@+id/btn_open_skills"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:layout_marginLeft="4dp"
             android:text="SKL"
             android:textSize="8sp" />
 
         <Button
             android:id="@+id/btn_portal"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:layout_marginLeft="4dp"
             android:text="PTL"
             android:textSize="8sp"
@@ -195,9 +210,12 @@
 
         <Button
             android:id="@+id/btn_open_pause"
-            style="?android:attr/buttonStyleSmall"
-            android:layout_width="35dp"
-            android:layout_height="35dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/hud_menu_button"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="@color/rifts_gold_light"
             android:layout_marginLeft="4dp"
             android:text="II"
             android:textSize="8sp" />
@@ -205,21 +223,24 @@
 
     <!-- CENTER RIGHT: Quest Log -->
     <LinearLayout
-        android:layout_width="120dp"
+        android:layout_width="190dp"
         android:layout_height="wrap_content"
-        android:layout_alignParentRight="true"
-        android:layout_below="@id/menu_buttons"
-        android:layout_marginRight="16dp"
-        android:layout_marginTop="8dp"
-        android:background="@drawable/panel_card"
-        android:padding="6dp">
+        android:layout_alignParentLeft="true"
+        android:layout_below="@id/top_left_container"
+        android:layout_marginLeft="14dp"
+        android:layout_marginTop="2dp"
+        android:gravity="center"
+        android:background="@drawable/ui_tab_small">
         <TextView
             android:id="@+id/text_dialogue"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Quest: Explore"
+            android:gravity="center"
+            android:singleLine="true"
+            android:ellipsize="end"
             android:textColor="@color/rifts_text"
-            android:textSize="8sp" />
+            android:textSize="9sp" />
     </LinearLayout>
 
     <!-- BOTTOM LEFT: Virtual Joystick (Transparent) -->
@@ -255,22 +276,26 @@
         android:orientation="horizontal">
         <Button
             android:id="@+id/btn_dodge"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:background="@drawable/circle_button_spell"
             android:text="DOD"
-            android:textColor="#FFFFFF"
-            android:textSize="8sp"
+            android:textColor="@color/rifts_gold_light"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textSize="9sp"
             android:textStyle="bold" />
         <Button
             android:id="@+id/btn_roll"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
             android:layout_marginLeft="8dp"
             android:background="@drawable/circle_button_spell"
             android:text="ROL"
-            android:textColor="#FFFFFF"
-            android:textSize="8sp"
+            android:textColor="@color/rifts_gold_light"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textSize="9sp"
             android:textStyle="bold" />
     </LinearLayout>
 
@@ -286,20 +311,20 @@
 
         <Button
             android:id="@+id/btn_main_attack"
-            android:layout_width="70dp"
-            android:layout_height="70dp"
+            android:layout_width="78dp"
+            android:layout_height="78dp"
             android:layout_alignParentRight="true"
             android:layout_alignParentBottom="true"
             android:background="@drawable/circle_button"
             android:text="ATK"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/rifts_gold_light"
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <Button android:id="@+id/btn_spell_1" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentLeft="true" android:layout_alignParentBottom="true" android:layout_marginBottom="10dp" android:background="@drawable/circle_button_spell" android:text="S1" android:textColor="#FFFFFF" android:textSize="8sp" android:textStyle="bold" />
-        <Button android:id="@+id/btn_spell_2" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentLeft="true" android:layout_marginTop="50dp" android:layout_marginLeft="15dp" android:background="@drawable/circle_button_spell" android:text="S2" android:textColor="#FFFFFF" android:textSize="8sp" android:textStyle="bold" />
-        <Button android:id="@+id/btn_spell_3" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentTop="true" android:layout_marginLeft="60dp" android:background="@drawable/circle_button_spell" android:text="S3" android:textColor="#FFFFFF" android:textSize="8sp" android:textStyle="bold" />
-        <Button android:id="@+id/btn_spell_4" android:layout_width="40dp" android:layout_height="40dp" android:layout_alignParentTop="true" android:layout_alignParentRight="true" android:layout_marginRight="10dp" android:background="@drawable/circle_button_spell" android:text="S4" android:textColor="#FFFFFF" android:textSize="8sp" android:textStyle="bold" />
+        <Button android:id="@+id/btn_spell_1" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentLeft="true" android:layout_alignParentBottom="true" android:layout_marginBottom="10dp" android:background="@drawable/circle_button_spell" android:text="S1" android:padding="0dp" android:singleLine="true" android:textColor="@color/rifts_gold_light" android:textSize="9sp" android:textStyle="bold" />
+        <Button android:id="@+id/btn_spell_2" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentLeft="true" android:layout_marginTop="50dp" android:layout_marginLeft="15dp" android:background="@drawable/circle_button_spell" android:text="S2" android:padding="0dp" android:singleLine="true" android:textColor="@color/rifts_gold_light" android:textSize="9sp" android:textStyle="bold" />
+        <Button android:id="@+id/btn_spell_3" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentTop="true" android:layout_marginLeft="60dp" android:background="@drawable/circle_button_spell" android:text="S3" android:padding="0dp" android:singleLine="true" android:textColor="@color/rifts_gold_light" android:textSize="9sp" android:textStyle="bold" />
+        <Button android:id="@+id/btn_spell_4" android:layout_width="48dp" android:layout_height="48dp" android:layout_alignParentTop="true" android:layout_alignParentRight="true" android:layout_marginRight="10dp" android:background="@drawable/circle_button_spell" android:text="S4" android:padding="0dp" android:singleLine="true" android:textColor="@color/rifts_gold_light" android:textSize="9sp" android:textStyle="bold" />
     </RelativeLayout>
 
     <!-- Choice container -->

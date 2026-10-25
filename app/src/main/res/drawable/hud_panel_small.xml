@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Steel-and-gold UI kit (tools/ui) - compact frame for HUD boxes. -->
+<nine-patch xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ui_panel_small" />

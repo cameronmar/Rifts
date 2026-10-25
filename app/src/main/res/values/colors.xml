@@ -9,13 +9,14 @@
     <color name="white">#FFFFFFFF</color>
 
     <!-- Shared "rune-forged" panel theme for Forge / Shop / Character / Inventory / Skills -->
-    <color name="rifts_gold">#FFD700</color>
-    <color name="rifts_gold_dim">#8A6B2E</color>
+    <color name="rifts_gold">#E3B85C</color>
+    <color name="rifts_gold_light">#F4DDA0</color>
+    <color name="rifts_gold_dim">#8C6A2C</color>
     <color name="rifts_backdrop">#E60A0A0E</color>
     <color name="rifts_panel">#F01B1B24</color>
     <color name="rifts_panel_light">#F0262632</color>
-    <color name="rifts_border">#66FFD700</color>
-    <color name="rifts_text">#F5F0E6</color>
+    <color name="rifts_border">#66E3B85C</color>
+    <color name="rifts_text">#EDE6D6</color>
     <color name="rifts_text_dim">#B0AAA0</color>
 
     <!-- Distinct holographic/starship theme for Fortress HQ only - by design,

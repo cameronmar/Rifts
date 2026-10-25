@@ -64,6 +64,12 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 
 ---
 
+## UI reskin (steel & gold)
+- [x] UI art kit generated in Meshy from the menu concepts (tools/ui/gen_ui_kit.py, ~108 credits) and cut into 9-patches (tools/ui/make_ninepatch.py): panel frame, title plaque, gold/steel buttons, tabs, slots, sockets, HUD plate, minimap frame, joystick ring, attack button
+- [x] Theme: AppCompat (MaterialComponents was painting every button purple), Cinzel font, antique gold palette, press-down button animation, menus open with a staggered tilt-and-rise
+- [x] HUD, inventory, forge, character, skill tree, pause, title restyled
+- [ ] Item / material / skill icons (Meshy batch) - forge mana stones and inventory items are still text/placeholder shapes
+- [ ] Skill-tree hex nodes and Fortress HQ screen still use the old shapes
+
 ## Known UI issues (not yet scheduled)
-- Round HUD button labels wrap mid-word ("D O", "W I", "FI R")
 - Zone name doesn't change by region (moot until Phase 3)

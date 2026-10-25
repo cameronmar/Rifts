@@ -1,17 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A subtle top-lit vignette instead of a flat fill, so full-screen panels
-     (Character, Forge) read as a lit stone chamber rather than a plain box. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <gradient
-                android:type="radial"
-                android:gradientRadius="900dp"
-                android:centerX="0.5"
-                android:centerY="0.0"
-                android:startColor="#F0332211"
-                android:centerColor="#F0181014"
-                android:endColor="#FA05040A" />
-        </shape>
-    </item>
-</layer-list>
+<!-- Menu backdrop: dimmed night-blue vignette behind the steel-and-gold
+     panels, so the world shows faintly through. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:type="radial" android:gradientRadius="900dp" android:centerX="0.5" android:centerY="0.3"
+        android:startColor="#E61A1F2C" android:centerColor="#F00D1018" android:endColor="#FA05060A" />
+</shape>

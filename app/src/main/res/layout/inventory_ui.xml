@@ -18,8 +18,7 @@
             android:layout_height="wrap_content"
             android:background="@drawable/header_banner"
             android:gravity="center"
-            android:orientation="horizontal"
-            android:padding="12dp">
+            android:orientation="horizontal">
 
             <TextView
                 android:layout_width="0dp"
@@ -55,8 +54,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@drawable/panel_card"
-                android:orientation="vertical"
-                android:padding="10dp">
+                android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -94,7 +92,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal">
-                        <Button android:id="@+id/btn_cat_all" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:background="@drawable/tab_active" android:text="ALL" android:textColor="#1A1A1A" android:textSize="11sp" />
+                        <Button android:id="@+id/btn_cat_all" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:background="@drawable/tab_active" android:text="ALL" android:textColor="#F4DDA0" android:textSize="11sp" />
                         <Button android:id="@+id/btn_cat_head" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="HEAD" android:textColor="@color/rifts_text" android:textSize="11sp" />
                         <Button android:id="@+id/btn_cat_torso" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="TORSO" android:textColor="@color/rifts_text" android:textSize="11sp" />
                         <Button android:id="@+id/btn_cat_arms" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="0dp" android:minHeight="0dp" android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="7dp" android:paddingBottom="7dp" android:layout_marginStart="6dp" android:background="@drawable/tab_inactive" android:text="ARMS" android:textColor="@color/rifts_text" android:textSize="11sp" />
@@ -114,7 +112,6 @@
                     android:numColumns="4"
                     android:verticalSpacing="4dp"
                     android:horizontalSpacing="4dp"
-                    android:padding="6dp"
                     android:stretchMode="columnWidth" />
             </LinearLayout>
         </LinearLayout>

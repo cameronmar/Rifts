@@ -1,6 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/rifts_panel" />
-    <stroke android:width="1.5dp" android:color="@color/rifts_border" />
-    <corners android:radius="10dp" />
-</shape>
+<!-- Steel-and-gold UI kit (tools/ui) - ornate panel window -->
+<nine-patch xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ui_panel_frame" />

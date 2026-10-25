@@ -11,8 +11,7 @@
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@drawable/header_banner"
-        android:padding="12dp">
+        android:background="@drawable/header_banner">
 
         <TextView
             android:id="@+id/merchant_name"
@@ -48,8 +47,7 @@
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:background="@drawable/panel_card"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:orientation="vertical">
 
             <ListView
                 android:id="@+id/shop_item_list"
@@ -71,8 +69,7 @@
             android:layout_weight="0.7"
             android:background="@drawable/panel_card"
             android:gravity="center"
-            android:orientation="vertical"
-            android:padding="14dp">
+            android:orientation="vertical">
 
             <TextView
                 android:id="@+id/shop_item_details"

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Steel-and-gold UI kit (tools/ui) - primary gold button. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:state_enabled="false" android:drawable="@drawable/btn_fantasy_disabled" />
-    <item android:state_pressed="true" android:drawable="@drawable/btn_fantasy_pressed" />
-    <item android:drawable="@drawable/btn_fantasy_normal" />
+    <item android:state_enabled="false" android:drawable="@drawable/ui_button_steel_pressed" />
+    <item android:state_pressed="true" android:drawable="@drawable/ui_button_gold_pressed" />
+    <item android:drawable="@drawable/ui_button_gold" />
 </selector>

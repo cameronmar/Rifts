@@ -18,8 +18,7 @@
             android:layout_height="wrap_content"
             android:background="@drawable/header_banner"
             android:gravity="center"
-            android:orientation="vertical"
-            android:padding="12dp">
+            android:orientation="vertical">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -53,8 +52,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@drawable/panel_card"
-                android:orientation="vertical"
-                android:padding="10dp">
+                android:orientation="vertical">
 
                 <TextView
                     android:layout_width="match_parent"
@@ -96,7 +94,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="0"
-                        android:textColor="#1A1A1A"
+                        android:textColor="#F4DDA0"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -105,7 +103,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:text="Points Available"
-                        android:textColor="#1A1A1A"
+                        android:textColor="#F4DDA0"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -132,17 +130,17 @@
 
                 <Button
                     android:id="@+id/btn_char_tab_stats"
-                    android:layout_width="72dp"
+                    android:layout_width="104dp"
                     android:layout_height="wrap_content"
                     android:background="@drawable/tab_active"
                     android:text="STATS"
-                    android:textColor="#1A1A1A"
+                    android:textColor="#F4DDA0"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
                 <Button
                     android:id="@+id/btn_char_tab_skills"
-                    android:layout_width="72dp"
+                    android:layout_width="104dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/tab_inactive"
@@ -152,12 +150,13 @@
 
                 <Button
                     android:id="@+id/btn_char_tab_inventory"
-                    android:layout_width="72dp"
+                    android:layout_width="104dp"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:background="@drawable/tab_inactive"
                     android:text="INVENTORY"
                     android:textColor="@color/rifts_text"
+                    android:singleLine="true"
                     android:textSize="10sp" />
             </LinearLayout>
         </LinearLayout>
