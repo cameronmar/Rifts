@@ -708,13 +708,13 @@ void Renderer::render() {
                 }
 
                 const SkeletalModel* eSkel = currentEnemySkeletal();
-                float s = (eSkel ? kOrcDrawScale : 1.0f) * deathShrink * pulse;
+                float s = (eSkel ? kOrcDrawScale * engagedSize() : 1.0f) * deathShrink * pulse;
                 Vector3 enemyPulseScale = {s, s, s};
                 if (eSkel) {
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (orcWeaponModel_ && buildHeldModel(*eSkel, enemyJointMatrices_, *orcWeaponModel_, held))
+                    if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
@@ -956,10 +956,10 @@ void Renderer::updateEnemies(float deltaTime) {
             case EnemyAI::Chase:
                 if (reacting) break;
                 enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
-                if (dist > kOrcAttackStart) {
+                if (dist > kOrcAttackStart * engagedSize()) {
                     enemyRunning = dist > 7.0f;
                     float step = (enemyRunning ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
-                    step = std::min(step, dist - kOrcAttackStart * 0.9f);
+                    step = std::min(step, dist - kOrcAttackStart * engagedSize() * 0.9f);
                     enemyPos_.x += dx / dist * step;
                     enemyPos_.z += dz / dist * step;
                     enemyMoving = true;
@@ -990,10 +990,10 @@ void Renderer::updateEnemies(float deltaTime) {
                     float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : playerAnim_.oneShot == "dodge" ? 0.6f : 0.0f;
                     bool evaded = evadeFor > 0.0f && pSkel &&
                                   playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
-                    if (evaded && dist <= kOrcReach) {
+                    if (evaded && dist <= kOrcReach * engagedSize()) {
                         activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                         aout << "COMBAT: Dodged the orc's swing" << std::endl;
-                    } else if (dist <= kOrcReach && facing >= kOrcReachCos) {
+                    } else if (dist <= kOrcReach * engagedSize() && facing >= kOrcReachCos) {
                         auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
                         if (result.damage > 0) {
                             player_->takeDamage(result.damage);
@@ -1223,7 +1223,7 @@ void Renderer::drawLockOnRing(const float* viewProj, float timeSeconds) {
         effectSphere_ = std::make_unique<Model>(buildSphereModel(8, 16, white));
     }
     float pulse = 1.0f + 0.06f * sinf(timeSeconds * 4.0f);
-    float r = 0.6f * kOrcDrawScale * pulse;
+    float r = 0.6f * kOrcDrawScale * engagedSize() * pulse;
     float model[16], mvp[16];
     Utility::buildModelMatrix(model, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.03f, enemyPos_.z}, {0, 0, 0}, {r, 1.0f, r});
     Utility::multiplyMatrices(mvp, viewProj, model);
@@ -2868,17 +2868,22 @@ void Renderer::createModels() {
     swordModel_ = GLBLoader::load(assetManager, "models/sword.glb", 150, 150, 160, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
-    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_footsoldier.glb", "", {}, 145, 55, 30,
-            {{"idle", "Axe_Breathe_and_Look_Around"},
-             {"walk", "Monster_Walk"},
-             {"run", "Run_03"},
-             {"attack", "Charged_Axe_Chop"},
-             {"attack2", "Heavy_Hammer_Swing"},
-             {"attack3", "Axe_Spin_Attack"},
-             {"hit", "Hit_Reaction_1"},
-             {"death", "dying_backwards"},
-             {"taunt", "Chest_Pound_Taunt"}});
+    const std::vector<EmbeddedClip> orcClips = {
+            {"idle", "Axe_Breathe_and_Look_Around"},
+            {"walk", "Monster_Walk"},
+            {"run", "Run_03"},
+            {"attack", "Charged_Axe_Chop"},
+            {"attack2", "Heavy_Hammer_Swing"},
+            {"attack3", "Axe_Spin_Attack"},
+            {"hit", "Hit_Reaction_1"},
+            {"death", "dying_backwards"},
+            {"taunt", "Chest_Pound_Taunt"}};
+    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_footsoldier.glb", "", {}, 145, 55, 30, orcClips);
     if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, "models/orc_sockets.json");
+    // The Captain: same rig and clips, taller and more muscular, a war axe.
+    captainSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_captain.glb", "", {}, 145, 55, 30, orcClips);
+    if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, "models/orc_captain_sockets.json");
+    captainWeaponModel_ = GLBLoader::load(assetManager, "models/orc_waraxe.glb", 120, 110, 100, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
 }
 
@@ -2920,7 +2925,13 @@ const SkeletalModel* Renderer::currentPlayerSkeletal() const {
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {
     if (inSubMap_) return nullptr; // Celestial Guardian has no rig yet - falls back to its static mesh
+    if (engagedIsCaptain()) return captainSkeletalModel_.get();
     return orcSkeletalModel_.get();
+}
+
+bool Renderer::engagedIsCaptain() const {
+    return captainSkeletalModel_ && captainWeaponModel_ && currentMonster_ && !inSubMap_ &&
+           currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN;
 }
 
 Vector4 Renderer::enemyRaceTint(MonsterRace race) const {

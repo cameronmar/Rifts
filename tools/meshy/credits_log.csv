@@ -21,3 +21,8 @@ time,endpoint,task_id,label,status,credits
 2026-10-25 20:54,/v1/text-to-image,01a17244-2ad0-7635-8b79-63f09d78617c,sheet_motifs.png,SUCCEEDED,9
 2026-10-25 20:54,/v1/text-to-image,01a17244-2ad6-747d-8488-ced1c7570953,sheet_water.png,SUCCEEDED,9
 2026-10-25 21:23,/v1/text-to-image,01a1725e-d357-7188-aac1-64767752cd88,sheet_items.png,SUCCEEDED,9
+2026-10-25 21:49,/v1/text-to-image,01a17276-d979-70dc-b4ba-54efd9374391,waraxe.png,SUCCEEDED,9
+2026-10-25 21:50,/v1/image-to-3d,01a17276-da6a-7077-8ed9-0e37ee7a2a68,captain3d,SUCCEEDED,15
+2026-10-25 21:50,/v1/image-to-3d,01a17277-63dc-7204-bdb0-644470c5337d,waraxe3d,SUCCEEDED,15
+2026-10-25 21:51,/v1/rigging,01a17278-9f9d-752a-9ec2-9583bde16cf8,rig 01a17276,SUCCEEDED,5
+2026-10-25 21:52,/v1/animations,01a17279-37d9-7659-8d1b-605cbccb64fa,"anim 335,112,15,237,128,238,179,189,88",SUCCEEDED,27

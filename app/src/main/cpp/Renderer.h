@@ -313,6 +313,13 @@ private:
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
                         Model& out, const CharacterAnimState* st = nullptr) const;
     std::shared_ptr<Model> orcWeaponModel_;
+    // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
+    std::shared_ptr<SkeletalModel> captainSkeletalModel_;
+    std::shared_ptr<Model> captainWeaponModel_;
+    bool engagedIsCaptain() const;
+    // Engaged enemy's size relative to a foot soldier (draw scale, reach, body).
+    float engagedSize() const { return engagedIsCaptain() ? 1.12f : 1.0f; }
+    const Model* engagedWeapon() const { return engagedIsCaptain() ? captainWeaponModel_.get() : orcWeaponModel_.get(); }
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
 
     // Ground-surface Y for a world (x,z) position - the single place
