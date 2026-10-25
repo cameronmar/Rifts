@@ -40,12 +40,13 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] **GPU skinning** - bone matrices to the vertex shader, mesh uploaded once (GpuSkinning.cpp). Enemies/squad use it now: draw 11.4 -> 5.2ms, skinning 9.7 -> 4.4ms per frame on the phone (the rest is the current Warden's CPU cloth path, which goes with the new model)
 - [x] **Equipment rendering** - base body + worn gear pieces (cloak+hood, cuirass, both bracers - shield generator on the left - leggings, boots), posed by one skeleton on the GPU; body under worn gear isn't drawn; a piece shows while an item is in its slot (new CLOAK slot; old saves get the Warden set once)
 - [x] **Gear fitting** - tools/warden/gear_fit.py: geared Warden generated in the same A-pose, registered on the face, cut into pieces, weights copied from the body
+- [x] **Gear seams** - gear no longer tears in swings: stray A-pose weights dropped (arm weights on the cuirass flanks, thigh weights on the bracers), the elbow-to-waist bridge cut, armpit seam smoothed, loose specks removed (tools/warden/fix_gear_weights.py, audited with gear_stretch.py). Worst tear: cuirass 0.80 -> 0.14 m (same as the body), bracers 1.0 -> 0.09 m
 - [ ] **Normal maps** in the shader - detail baked from the high-poly source instead of geometry
 - [x] **Clean source** - Nathaniel (Warden order) regenerated in A-pose: base body 12.6k tris, geared 25k; rigged; all 14 clip picks re-applied (cast mirrored)
 - [x] **Sword grip** - the sword hand is curled into a real grip; weapons attach through a hand socket (any weapon, any rig); new Warden longsword (Meshy)
 - [ ] **Smart vertex placement** - fixed budget (~12-15k tris), dense at joints (edge loops), face, hands, cape hem and silhouette, sparse on flat panels; guided by the stretch heat map from his real animations; hidden surfaces removed
 - [ ] **New cape** - a clean sheet built for ClothSim
-- [ ] **60 fps guard** - every change measured with the PERF log on the phone before it is kept
+- [x] **60 fps guard** - every change measured with the PERF log on the phone before it is kept (loop rule; Warden in full gear + 4 enemies: draw ~2.5-3.5 ms, locked 60 fps)
 - **Done when:** idle and every animation look clean on the phone - no holes, shards, stretching or clipping
 
 ---
