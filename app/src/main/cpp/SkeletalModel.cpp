@@ -587,6 +587,12 @@ bool SkeletalModel::loadSockets(AAssetManager *assetManager, const std::string &
         sock.joint = jointIndex(s["joint"].get<std::string>());
         if (sock.joint < 0) continue;
         for (int k = 0; k < 16; k++) sock.matrix[k] = s["matrix"][k].get<float>();
+        if (s.contains("clipAdjust") && s["clipAdjust"].is_object()) {
+            for (auto adj = s["clipAdjust"].begin(); adj != s["clipAdjust"].end(); ++adj) {
+                if (adj.value().size() != 3) continue;
+                sock.clipAdjustDeg[adj.key()] = {adj.value()[0].get<float>(), adj.value()[1].get<float>(), adj.value()[2].get<float>()};
+            }
+        }
         sockets_[it.key()] = sock;
     }
     aout << "Sockets: " << sockets_.size() << " from " << assetPath << std::endl;

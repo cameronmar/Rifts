@@ -97,6 +97,10 @@ struct ClipSource {
 struct Socket {
     int joint = -1;
     float matrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    // Per-clip wrist corrections (degrees about the weapon's X, Y, Z,
+    // applied X first) for clips whose pose would put the blade through the
+    // wielder - found by tools/warden/sword_audit.py. Keyed by clip name.
+    std::map<std::string, Vector3> clipAdjustDeg;
 };
 
 class SkeletalModel {

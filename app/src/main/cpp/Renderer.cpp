@@ -818,17 +818,37 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
-    return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out);
+    return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, &playerAnim_);
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                              Model& out) const {
+                              Model& out, const CharacterAnimState* st) const {
     // The weapon is in the shared weapon convention and sits at
     // jointWorld * socket (see SkeletalModel::Socket).
     const Socket* grip = skel.socket("RightHand");
     if (!grip || jointMatrices.size() < (size_t) (grip->joint + 1) * 16) return false;
     float m[16];
     Utility::multiplyMatrices(m, &jointMatrices[grip->joint * 16], grip->matrix);
+    // Wrist correction for this clip, eased in/out over 0.2s so the blade
+    // turns rather than snaps.
+    if (st && !st->oneShot.empty()) {
+        auto adj = grip->clipAdjustDeg.find(st->oneShot);
+        if (adj != grip->clipAdjustDeg.end()) {
+            float dur = skel.clipDuration(st->oneShot);
+            float w = std::max(0.0f, std::min({1.0f, st->oneShotTime / 0.2f, (dur - st->oneShotTime) / 0.2f}));
+            const float d2r = 3.14159265f / 180.0f;
+            float ax = adj->second.x * w * d2r, ay = adj->second.y * w * d2r, az = adj->second.z * w * d2r;
+            float cx = cosf(ax), sx = sinf(ax), cy = cosf(ay), sy = sinf(ay), cz = cosf(az), sz = sinf(az);
+            // Column-major Rz * Ry * Rx.
+            float rot[16] = {cz * cy, sz * cy, -sy, 0,
+                             cz * sy * sx - sz * cx, sz * sy * sx + cz * cx, cy * sx, 0,
+                             cz * sy * cx + sz * sx, sz * sy * cx - cz * sx, cy * cx, 0,
+                             0, 0, 0, 1};
+            float base[16];
+            std::copy(m, m + 16, base);
+            Utility::multiplyMatrices(m, base, rot);
+        }
+    }
     Vector3 o = skel.normOrigin();
     float s = skel.normScale();
     const auto& src = weapon.vertices();

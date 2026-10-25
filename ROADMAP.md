@@ -67,7 +67,7 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Enemy AI states: idle → notice (chest-pound taunt) → chase (walk, run when far) → attack (three axe swings; damage on the impact frame, only in reach and in front) → recover; a hit interrupts the swing; death clip
 - [x] Player melee strikes in front: two strikes per attack at the combo's impact moments (0.67s, 1.17s), each hitting only enemies inside a strike zone in front of the player (it used to fire a homing projectile that hit from anywhere); recovery after the second swing can be cancelled by moving
 - [x] **Bodies hold space**: every body is a circle on the ground; the player is pushed out of orcs (also during rolls/lunges), orcs push each other apart
-- [ ] **Sword never passes through its wielder**: an audit runs every clip and measures blade penetration of the body capsules; fixed by the grip angle and per-clip wrist corrections
+- [x] **Sword never passes through its wielder**: tools/warden/sword_audit.py samples every clip and measures blade depth in body capsules sized from the mesh - the new grip is clear in 13 of 15 clips; Roll Dodge (3.6 cm into the shin) and Attack get a -15 deg wrist correction (socket clipAdjust, eased in/out), all 15 clear
 - [ ] Targeting: lock onto the nearest enemy and face it when attacking
 - [x] Damage lands on the swing's impact frame, not on the tap (player and orcs)
 - [ ] Hit flash, damage numbers, knockback

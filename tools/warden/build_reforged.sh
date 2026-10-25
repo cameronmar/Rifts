@@ -24,4 +24,12 @@ for f in "$T"/${NAME}_*.glb; do
     case "$(basename "$f")" in ${NAME}_body.glb|${NAME}_forearm_r.glb) ;; *) cp "$f" "$OUT/";; esac
 done
 cp "$T/gear.json" "$OUT/${NAME}_gear.json"
+# Per-clip wrist corrections (found with sword_audit.py) ride in the socket file.
+if [ -f "$HERE/${NAME}_clip_adjust.json" ]; then
+    python - "$OUT/${NAME}_sockets.json" "$HERE/${NAME}_clip_adjust.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1])); s["RightHand"]["clipAdjust"] = json.load(open(sys.argv[2]))
+json.dump(s, open(sys.argv[1], "w"), indent=1)
+PY
+fi
 echo "reforged $NAME -> $OUT"

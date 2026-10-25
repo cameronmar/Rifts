@@ -307,8 +307,9 @@ private:
     bool buildWeaponModel(const SkeletalModel& skel, Model& out);
     // Any weapon (shared weapon convention) in skel's right-hand socket,
     // posed by jointMatrices from that character's skinning this frame.
+    // st: the wielder's animation, for the socket's per-clip wrist corrections.
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                        Model& out) const;
+                        Model& out, const CharacterAnimState* st = nullptr) const;
     std::shared_ptr<Model> orcWeaponModel_;
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
 
