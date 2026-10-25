@@ -21,9 +21,9 @@ public:
     // 192 of the 256 vec4 uniforms GLES 3.0 guarantees).
     static constexpr int kMaxJoints = 48;
 
-    // Compiles the skinned program with the shared fragment shader. Must run
-    // on the GL thread with a current context; false if it failed to build.
-    bool init(const char *fragmentSource);
+    // Compiles the skinned program. Must run on the GL thread with a current
+    // context; false if it failed to build.
+    bool init();
 
     // Forgets every GL object without deleting it - call when the GL context
     // was destroyed (its objects died with it) before creating new ones.
@@ -52,8 +52,9 @@ private:
     const Indices &indicesFor(const SkeletalModel &skel, Mesh &mesh, uint32_t hideMask);
 
     GLuint program_ = 0;
-    GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aJoints_ = -1, aWeights_ = -1;
+    GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aTangent_ = -1, aJoints_ = -1, aWeights_ = -1;
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
+    GLint uNormalStrength_ = -1;
     std::unordered_map<const SkeletalModel *, Mesh> meshes_;
 };
 

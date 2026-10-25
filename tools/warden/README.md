@@ -52,3 +52,6 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    stray weights gear copies from the A-pose body (arm weights on the cuirass flanks, thigh weights on
    the bracers), cuts the elbow-to-waist bridge Meshy fused into the geared model, and smooths the
    armpit seam. Torso worst tear +0.80 m -> +0.14 m, bracers +1.0 m -> +0.09 m.
+8. Normal maps: `add_normal_map.py` embeds Meshy's tex_normal.png as the material's normalTexture
+   (build_reforged.sh does it when BODY_NORMAL / GEAR_NORMAL are set). The engine builds tangents at
+   load and the skinned shader applies the map; identical embedded images share one GPU texture.

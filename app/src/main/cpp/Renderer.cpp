@@ -2758,7 +2758,7 @@ void Renderer::onSurfaceCreated() {
     // you'll want to track the active shader and activate/deactivate it as necessary
     // Fresh context: the old one's buffers died with it.
     gpuSkinner_.contextLost();
-    if (!gpuSkinner_.init(fragment)) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
+    if (!gpuSkinner_.init()) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
 
     shader_->activate();
 

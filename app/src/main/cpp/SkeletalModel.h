@@ -162,6 +162,8 @@ public:
     size_t jointCount() const { return joints_.size(); }
     const std::shared_ptr<const std::vector<Index>> &sharedIndices() const { return indices_; }
     const std::shared_ptr<TextureAsset> &texture() const { return texture_; }
+    // Tangent-space normal map (glTF normalTexture), or null.
+    const std::shared_ptr<TextureAsset> &normalTexture() const { return normalTexture_; }
 
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
     int jointIndex(const std::string &name) const;
@@ -192,6 +194,7 @@ private:
     std::vector<SkinnedVertexSource> baseVertices_;
     std::shared_ptr<const std::vector<Index>> indices_; // shared by every per-frame Model
     std::shared_ptr<TextureAsset> texture_;
+    std::shared_ptr<TextureAsset> normalTexture_;
 
     std::vector<Joint> joints_;                 // joints_[0] is the skeleton root (Hips)
     std::vector<float> inverseBindMatrices_;     // 16 column-major floats per joint

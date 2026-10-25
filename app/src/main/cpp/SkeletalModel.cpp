@@ -13,6 +13,9 @@
 #include <limits>
 #include "AndroidOut.h"
 #include "TextureAsset.h"
+#include <EGL/egl.h>
+#include <map>
+#include <tuple>
 
 namespace {
 
@@ -232,10 +235,24 @@ namespace {
         return out;
     }
 
-    std::shared_ptr<TextureAsset> loadBaseColorTexture(const tinygltf::Model &model, int materialIndex) {
+    // Gear pieces cut from one model all embed the same images: identical
+    // bytes share one GL texture (per context - a new context's textures
+    // are new objects).
+    std::shared_ptr<TextureAsset> sharedTexture(const unsigned char *bytes, size_t length) {
+        static std::map<std::tuple<EGLContext, size_t, uint64_t>, std::weak_ptr<TextureAsset>> cache;
+        uint64_t h = 1469598103934665603ull;
+        for (size_t i = 0; i < length; i++) h = (h ^ bytes[i]) * 1099511628211ull;
+        auto key = std::make_tuple(eglGetCurrentContext(), length, h);
+        if (auto hit = cache[key].lock()) return hit;
+        auto tex = TextureAsset::createFromEncodedBytes(bytes, length);
+        cache[key] = tex;
+        return tex;
+    }
+
+    std::shared_ptr<TextureAsset> loadMaterialTexture(const tinygltf::Model &model, int materialIndex, bool normal) {
         if (materialIndex < 0 || materialIndex >= (int) model.materials.size()) return nullptr;
         const tinygltf::Material &mat = model.materials[materialIndex];
-        int texIndex = mat.pbrMetallicRoughness.baseColorTexture.index;
+        int texIndex = normal ? mat.normalTexture.index : mat.pbrMetallicRoughness.baseColorTexture.index;
         if (texIndex < 0 || texIndex >= (int) model.textures.size()) return nullptr;
         int imgIndex = model.textures[texIndex].source;
         if (imgIndex < 0 || imgIndex >= (int) model.images.size()) return nullptr;
@@ -244,7 +261,7 @@ namespace {
 
         const tinygltf::BufferView &bv = model.bufferViews[img.bufferView];
         const tinygltf::Buffer &buf = model.buffers[bv.buffer];
-        return TextureAsset::createFromEncodedBytes(buf.data.data() + bv.byteOffset, bv.byteLength);
+        return sharedTexture(buf.data.data() + bv.byteOffset, bv.byteLength);
     }
 
     bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
@@ -411,7 +428,8 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 
     result->indices_ = std::make_shared<const std::vector<Index>>(indices.begin(), indices.end());
 
-    result->texture_ = loadBaseColorTexture(model, prim.material);
+    result->texture_ = loadMaterialTexture(model, prim.material, false);
+    result->normalTexture_ = loadMaterialTexture(model, prim.material, true);
     if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);
 
     // --- Skeleton: build joints_[] from skin.joints (node index list),

@@ -1,5 +1,6 @@
 #include "GpuSkinning.h"
 
+#include <cmath>
 #include <cstddef>
 #include "AndroidOut.h"
 #include "SkeletalModel.h"
@@ -8,16 +9,18 @@ namespace {
     // Linear blend skinning; positions stay in raw skinned space until the
     // same normalization the CPU path applies ((p - origin) * scale).
     // Normals stay in model space like the static shader's (the lighting
-    // there is in model space too).
+    // there is in model space too); tangents ride along for the normal map.
     const char *kSkinnedVertex = R"vertex(#version 300 es
 in vec3 inPosition;
 in vec2 inUV;
 in vec3 inNormal;
+in vec4 inTangent;
 in vec4 inJoints;
 in vec4 inWeights;
 
 out vec2 fragUV;
 out vec3 fragNormal;
+out vec4 fragTangent;
 
 uniform mat4 uMVP;
 uniform mat4 uBones[48];
@@ -31,15 +34,54 @@ void main() {
               + uBones[int(inJoints.w)] * inWeights.w;
     vec3 p = (skin * vec4(inPosition, 1.0)).xyz;
     fragNormal = mat3(skin) * inNormal;
+    fragTangent = vec4(mat3(skin) * inTangent.xyz, inTangent.w);
     fragUV = inUV;
     gl_Position = uMVP * vec4((p - uNormOrigin) * uNormScale, 1.0);
 }
 )vertex";
 
+    // Same lighting as the static shader (Renderer.cpp) - keep the two in
+    // step - plus a tangent-space normal map (glTF convention: green is "up"
+    // in the image) when the model has one.
+    const char *kSkinnedFragment = R"fragment(#version 300 es
+precision mediump float;
+
+in vec2 fragUV;
+in vec3 fragNormal;
+in vec4 fragTangent;
+
+uniform sampler2D uTexture;
+uniform sampler2D uNormalMap;
+// 0 = no normal map; 1 = as authored.
+uniform float uNormalStrength;
+uniform vec4 uTintColor;
+uniform float uEmissive;
+
+out vec4 outColor;
+
+void main() {
+    vec4 c = texture(uTexture, fragUV);
+    if (c.a < 0.5) discard;
+    vec3 n = normalize(fragNormal);
+    if (uNormalStrength > 0.0) {
+        vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
+        vec3 b = cross(n, t) * fragTangent.w;
+        vec3 m = texture(uNormalMap, fragUV).xyz * 2.0 - 1.0;
+        m.xy *= uNormalStrength;
+        n = normalize(t * m.x + b * m.y + n * m.z);
+    }
+    vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
+    float ndotl = max(dot(n, lightDir), 0.0);
+    float lighting = mix(min(0.6 + 0.5 * ndotl, 1.2), 1.0, uEmissive);
+    outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
+}
+)fragment";
+
     struct GpuVertex {
         float position[3];
         float uv[2];
         float normal[3];
+        float tangent[4];
         uint8_t joints[4];
         float weights[4];
     };
@@ -61,9 +103,9 @@ void main() {
     }
 }
 
-bool GpuSkinner::init(const char *fragmentSource) {
+bool GpuSkinner::init() {
     GLuint vs = compile(GL_VERTEX_SHADER, kSkinnedVertex);
-    GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentSource);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, kSkinnedFragment);
     if (!vs || !fs) {
         if (vs) glDeleteShader(vs);
         if (fs) glDeleteShader(fs);
@@ -88,6 +130,7 @@ bool GpuSkinner::init(const char *fragmentSource) {
     aPosition_ = glGetAttribLocation(p, "inPosition");
     aUV_ = glGetAttribLocation(p, "inUV");
     aNormal_ = glGetAttribLocation(p, "inNormal");
+    aTangent_ = glGetAttribLocation(p, "inTangent");
     aJoints_ = glGetAttribLocation(p, "inJoints");
     aWeights_ = glGetAttribLocation(p, "inWeights");
     uMVP_ = glGetUniformLocation(p, "uMVP");
@@ -96,6 +139,10 @@ bool GpuSkinner::init(const char *fragmentSource) {
     uNormScale_ = glGetUniformLocation(p, "uNormScale");
     uTint_ = glGetUniformLocation(p, "uTintColor");
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
+    uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
+    glUseProgram(p);
+    glUniform1i(glGetUniformLocation(p, "uTexture"), 0);
+    glUniform1i(glGetUniformLocation(p, "uNormalMap"), 1);
     aout << "GpuSkinner ready" << std::endl;
     return true;
 }
@@ -103,6 +150,47 @@ bool GpuSkinner::init(const char *fragmentSource) {
 void GpuSkinner::contextLost() {
     program_ = 0;
     meshes_.clear();
+}
+
+namespace {
+    // Per-vertex tangents from the triangles' UV gradients (accumulated,
+    // then made perpendicular to the normal). w is the handedness: glTF
+    // images run top-down, so the normal map's "up" is the -v direction.
+    void buildTangents(const SkeletalModel &skel, std::vector<GpuVertex> &verts) {
+        const auto &idx = *skel.sharedIndices();
+        std::vector<Vector3> tan(verts.size(), {0, 0, 0}), bit(verts.size(), {0, 0, 0});
+        for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+            Index a = idx[t], b = idx[t + 1], c = idx[t + 2];
+            if (a >= verts.size() || b >= verts.size() || c >= verts.size()) continue;
+            const GpuVertex &A = verts[a], &B = verts[b], &C = verts[c];
+            float e1[3], e2[3];
+            for (int k = 0; k < 3; k++) { e1[k] = B.position[k] - A.position[k]; e2[k] = C.position[k] - A.position[k]; }
+            float du1 = B.uv[0] - A.uv[0], dv1 = B.uv[1] - A.uv[1], du2 = C.uv[0] - A.uv[0], dv2 = C.uv[1] - A.uv[1];
+            float det = du1 * dv2 - du2 * dv1;
+            if (fabsf(det) < 1e-12f) continue;
+            float r = 1.0f / det;
+            Vector3 T = {(e1[0] * dv2 - e2[0] * dv1) * r, (e1[1] * dv2 - e2[1] * dv1) * r, (e1[2] * dv2 - e2[2] * dv1) * r};
+            Vector3 Bv = {(e2[0] * du1 - e1[0] * du2) * r, (e2[1] * du1 - e1[1] * du2) * r, (e2[2] * du1 - e1[2] * du2) * r};
+            for (Index v : {a, b, c}) {
+                tan[v].x += T.x; tan[v].y += T.y; tan[v].z += T.z;
+                bit[v].x += Bv.x; bit[v].y += Bv.y; bit[v].z += Bv.z;
+            }
+        }
+        for (size_t i = 0; i < verts.size(); i++) {
+            const float *n = verts[i].normal;
+            Vector3 t = tan[i];
+            float nd = n[0] * t.x + n[1] * t.y + n[2] * t.z;
+            t = {t.x - n[0] * nd, t.y - n[1] * nd, t.z - n[2] * nd};
+            float len = sqrtf(t.x * t.x + t.y * t.y + t.z * t.z);
+            if (len < 1e-8f) continue;
+            t = {t.x / len, t.y / len, t.z / len};
+            // cross(n, t) against the image's up (-dP/dv).
+            Vector3 nxt = {n[1] * t.z - n[2] * t.y, n[2] * t.x - n[0] * t.z, n[0] * t.y - n[1] * t.x};
+            float s = -(nxt.x * bit[i].x + nxt.y * bit[i].y + nxt.z * bit[i].z);
+            verts[i].tangent[0] = t.x; verts[i].tangent[1] = t.y; verts[i].tangent[2] = t.z;
+            verts[i].tangent[3] = s < 0.0f ? -1.0f : 1.0f;
+        }
+    }
 }
 
 GpuSkinner::Mesh &GpuSkinner::meshFor(const SkeletalModel &skel) {
@@ -117,6 +205,7 @@ GpuSkinner::Mesh &GpuSkinner::meshFor(const SkeletalModel &skel) {
         d.position[0] = s.position.x; d.position[1] = s.position.y; d.position[2] = s.position.z;
         d.uv[0] = s.uv.x; d.uv[1] = s.uv.y;
         d.normal[0] = s.normal.x; d.normal[1] = s.normal.y; d.normal[2] = s.normal.z;
+        d.tangent[0] = 1.0f; d.tangent[1] = 0.0f; d.tangent[2] = 0.0f; d.tangent[3] = 1.0f;
         for (int c = 0; c < 4; c++) {
             // An out-of-range joint would read past uBones: give its weight to nothing.
             bool valid = s.jointIndices[c] < skel.jointCount();
@@ -124,6 +213,7 @@ GpuSkinner::Mesh &GpuSkinner::meshFor(const SkeletalModel &skel) {
             d.weights[c] = valid ? s.jointWeights[c] : 0.0f;
         }
     }
+    if (skel.normalTexture()) buildTangents(skel, verts);
     Mesh m;
     glGenBuffers(1, &m.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
@@ -172,6 +262,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform1f(uNormScale_, normScale);
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
+    glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
 
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx.ibo);
@@ -179,11 +270,14 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glVertexAttribPointer(aPosition_, 3, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, position));
     glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, uv));
     glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, normal));
+    glVertexAttribPointer(aTangent_, 4, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, tangent));
     glVertexAttribPointer(aJoints_, 4, GL_UNSIGNED_BYTE, GL_FALSE, stride, (void *) offsetof(GpuVertex, joints));
     glVertexAttribPointer(aWeights_, 4, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, weights));
-    GLint attribs[] = {aPosition_, aUV_, aNormal_, aJoints_, aWeights_};
+    GLint attribs[] = {aPosition_, aUV_, aNormal_, aTangent_, aJoints_, aWeights_};
     for (GLint a : attribs) glEnableVertexAttribArray(a);
 
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, skel.normalTexture() ? skel.normalTexture()->getTextureID() : skel.texture()->getTextureID());
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, skel.texture()->getTextureID());
     glDrawElements(GL_TRIANGLES, idx.count, GL_UNSIGNED_INT, nullptr);
