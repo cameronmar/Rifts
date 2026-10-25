@@ -305,6 +305,12 @@ private:
     // Builds the attachment for the equipped right-hand weapon in the
     // player's normalized model space (drawn with the player's transform).
     bool buildWeaponModel(const SkeletalModel& skel, Model& out);
+    // Any weapon (shared weapon convention) in skel's right-hand socket,
+    // posed by jointMatrices from that character's skinning this frame.
+    bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                        Model& out) const;
+    std::shared_ptr<Model> orcWeaponModel_;
+    std::vector<float> enemyJointMatrices_; // reused per enemy draw
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

@@ -6,14 +6,18 @@ socket (see grip_hand.py), so weapons no longer depend on one rig.
 The blade/grip/guard are found from the shape: the long principal axis is
 the blade line, the crossguard is the widest slice, the blade is the longer
 side of it and the grip is the stretch just past it on the other side.
-Usage: python weapon_convention.py <in.glb> <out.glb> [units_per_metre]
+For --axe (axes, maces, hammers): the widest slice is the head, +Y points
+from the grip toward it, and the grip centre sits low on the haft.
+Usage: python weapon_convention.py <in.glb> <out.glb> [units_per_metre] [--axe]
 """
 import math, sys
 from glbio import Glb
 from grip_hand import principal_axes, dot, sub, cross
 
-src, dst = sys.argv[1], sys.argv[2]
-upm = float(sys.argv[3]) if len(sys.argv) > 3 else 100.0
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+axe = "--axe" in sys.argv
+src, dst = args[0], args[1]
+upm = float(args[2]) if len(args) > 2 else 100.0
 g = Glb(src)
 attr = g.json["meshes"][0]["primitives"][0]["attributes"]
 P = g.read(attr["POSITION"]); Nr = g.read(attr["NORMAL"])
@@ -34,15 +38,21 @@ def profile(axis):
 NB = 40
 lo, step, width = profile(a0)
 guard = max(range(NB), key=lambda b: width[b])
-if guard > NB // 2:                       # blade (the long side) must run toward +axis
-    a0 = [-x for x in a0]
-    lo, step, width = profile(a0)
-    guard = max(range(NB), key=lambda b: width[b])
-# The guard's pommel-side edge, then the grip centre a third of the way to the pommel end.
-edge = guard
-while edge > 0 and width[edge - 1] > width[guard] * 0.5: edge -= 1
-guard_low = lo + step * edge
-grip = guard_low - (guard_low - lo) * 0.35
+if axe:
+    if guard < NB // 2:                   # head must be at the +axis end
+        a0 = [-x for x in a0]
+        lo, step, width = profile(a0)
+    grip = lo + step * NB * 0.2           # in the wrap, a fifth of the way up the haft
+else:
+    if guard > NB // 2:                   # blade (the long side) must run toward +axis
+        a0 = [-x for x in a0]
+        lo, step, width = profile(a0)
+        guard = max(range(NB), key=lambda b: width[b])
+    # The guard's pommel-side edge, then the grip centre a third of the way to the pommel end.
+    edge = guard
+    while edge > 0 and width[edge - 1] > width[guard] * 0.5: edge -= 1
+    guard_low = lo + step * edge
+    grip = guard_low - (guard_low - lo) * 0.35
 Y, Z = a0, a1
 X = cross(Y, Z)
 origin = [c[k] + Y[k] * grip for k in range(3)]

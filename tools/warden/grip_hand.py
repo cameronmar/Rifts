@@ -113,11 +113,14 @@ def curl(g, fr, joint_filter=True):
     P2, N2 = list(P), list(Nr)
     for i, p in enumerate(P):
         hw = sum(Wt[i][c] for c in range(4) if Jn[i][c] == h)
-        if joint_filter and hw < 0.5: continue
+        if joint_filter and hw < 0.05: continue
         d = sub(p, K)
         u, n, a = dot(d, F), dot(d, N), dot(d, A)
         if u <= 0: continue
         th = min(u / R, math.radians(CURL_DEG) * 1.1)   # the longest fingertips stop short of a spiral
+        # Bend in proportion to how much the vertex follows the hand, so the
+        # wrist and finger roots blend instead of tearing at a weight cutoff.
+        if joint_filter: th *= min(1.0, hw / 0.8)
         Fl = [F[k] * math.cos(th) + N[k] * math.sin(th) for k in range(3)]   # local finger direction
         Nl = [-F[k] * math.sin(th) + N[k] * math.cos(th) for k in range(3)]  # local palm normal
         centre = [K[k] + R * math.sin(th) * F[k] + R * (1 - math.cos(th)) * N[k] for k in range(3)]

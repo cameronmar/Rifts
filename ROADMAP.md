@@ -9,7 +9,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 
 ## Work order (set 2026-10-25)
 1. **Warden Reforged** - the Warden completely fixed (below)
-2. **Orc** - rebuilt the same clean way
+2. **Orc** - rebuilt the same clean way - [x] foot soldier done: A-pose boar-headed orc (Meshy), 2.4 m rig, 9 clips (axe idle, monster walk, run, axe chop / hammer swing / spin attack, hit, death, chest-pound taunt), cleaver held through its grip socket. The taller muscular variant is kept as the Captain concept
 3. **Warden vs orc battle interaction** (Phase 2) until it is smooth
 4. More enemies, then more characters
 5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png). Every spell has an icon; selecting a spell in the web equips it into the HUD spell slots, which show the equipped spells' icons instead of the fixed FIR/WAT/WIN/EAR buttons

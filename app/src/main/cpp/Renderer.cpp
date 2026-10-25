@@ -716,7 +716,11 @@ void Renderer::render() {
                 const SkeletalModel* eSkel = currentEnemySkeletal();
                 Vector3 enemyPulseScale = {1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse, 1.0f * deathShrink * pulse};
                 if (eSkel) {
-                    drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
+                    drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint,
+                                nullptr, &enemyJointMatrices_);
+                    Model held({}, std::vector<Index>{}, nullptr);
+                    if (orcWeaponModel_ && buildHeldModel(*eSkel, enemyJointMatrices_, *orcWeaponModel_, held))
+                        renderModel(held, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -747,7 +751,11 @@ void Renderer::render() {
             for (const auto& squadMember : squadMonsters_) {
                 if (orcSkeletalModel_) {
                     drawSkinned(*orcSkeletalModel_, squadMember.anim, viewProjection, squadMember.pos, {0, 0, 0},
-                                {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
+                                {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race), nullptr, &enemyJointMatrices_);
+                    Model held({}, std::vector<Index>{}, nullptr);
+                    if (orcWeaponModel_ && buildHeldModel(*orcSkeletalModel_, enemyJointMatrices_, *orcWeaponModel_, held))
+                        renderModel(held, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f},
+                                    enemyRaceTint(squadMember.race));
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, enemyRaceTint(squadMember.race));
                 }
@@ -817,17 +825,20 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
-    // With a grip socket the weapon is in the shared weapon convention and
-    // sits at jointWorld * socket; without one it is authored joint-local.
+    return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out);
+}
+
+bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                              Model& out) const {
+    // The weapon is in the shared weapon convention and sits at
+    // jointWorld * socket (see SkeletalModel::Socket).
     const Socket* grip = skel.socket("RightHand");
-    int joint = grip ? grip->joint : playerRightHandJoint_;
-    if (skinJointMatrices_.size() < (size_t) (joint + 1) * 16) return false;
+    if (!grip || jointMatrices.size() < (size_t) (grip->joint + 1) * 16) return false;
     float m[16];
-    if (grip) Utility::multiplyMatrices(m, &skinJointMatrices_[joint * 16], grip->matrix);
-    else std::copy(&skinJointMatrices_[joint * 16], &skinJointMatrices_[joint * 16] + 16, m);
+    Utility::multiplyMatrices(m, &jointMatrices[grip->joint * 16], grip->matrix);
     Vector3 o = skel.normOrigin();
     float s = skel.normScale();
-    const auto& src = swordModel_->vertices();
+    const auto& src = weapon.vertices();
     std::vector<Vertex> verts;
     verts.reserve(src.size());
     for (const auto& v : src) {
@@ -843,7 +854,7 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
         if (len > 1e-6f) rn = {rn.x / len, rn.y / len, rn.z / len};
         verts.emplace_back(Vector3{(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s}, v.uv, rn);
     }
-    out = Model(std::move(verts), swordModel_->sharedIndices(), swordModel_->sharedTexture());
+    out = Model(std::move(verts), weapon.sharedIndices(), weapon.sharedTexture());
     return true;
 }
 
@@ -2591,12 +2602,20 @@ void Renderer::createModels() {
     // Weapons are separate resources now (see buildWeaponModel()), loaded
     // un-normalized because they're authored in the hand joint's space.
     swordModel_ = GLBLoader::load(assetManager, "models/sword.glb", 150, 150, 160, false);
-    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_anim.glb", "idle",
-            {{"walk", "models/orc_walk.glb"},
-             {"run", "models/orc_run.glb"},
-             {"attack", "models/orc_attack.glb"},
-             {"hit", "models/orc_hit.glb"}},
-            145, 55, 30);
+    // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
+    // by name, empty hands - the cleaver is held through its grip socket.
+    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_footsoldier.glb", "", {}, 145, 55, 30,
+            {{"idle", "Axe_Breathe_and_Look_Around"},
+             {"walk", "Monster_Walk"},
+             {"run", "Run_03"},
+             {"attack", "Charged_Axe_Chop"},
+             {"attack2", "Heavy_Hammer_Swing"},
+             {"attack3", "Axe_Spin_Attack"},
+             {"hit", "Hit_Reaction_1"},
+             {"death", "dying_backwards"},
+             {"taunt", "Chest_Pound_Taunt"}});
+    if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, "models/orc_sockets.json");
+    orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
 }
 
 /*!
