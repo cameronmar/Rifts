@@ -62,12 +62,90 @@ float Character::getEquipmentScore() const {
     return score;
 }
 
-void Character::checkRankUp() {
-    float eqScore = getEquipmentScore();
+namespace {
+    // Levels reached / levels available over a set of tree nodes (every
+    // skill starts at level 1).
+    struct MasteryTally {
+        const Character& c;
+        int got = 0, cap = 0;
+        template<size_t N>
+        void tree(const std::array<SkillTreeData::SkillNode, N>& t, int branchMask = 7) {
+            for (const auto& node : t) {
+                if (!(branchMask & (1 << (int) node.branch))) continue;
+                got += std::max(0, c.getSkillLevel(node.name) - 1);
+                cap += SkillTreeData::kTierCaps[node.tier] - 1;
+            }
+        }
+    };
+}
 
-    if (currentRank_ == MilitaryRank::CORPORAL && level_ >= 5 && monsterKills_ >= 50) currentRank_ = MilitaryRank::SERGEANT;
-    else if (currentRank_ == MilitaryRank::SERGEANT && level_ >= 10 && eqScore >= 500) currentRank_ = MilitaryRank::LIEUTENANT;
-    // ... further rank requirements ...
+float Character::masteryPercent(OrderSystem::Mastery m) const {
+    using namespace SkillTreeData;
+    using OrderSystem::Mastery;
+    MasteryTally t{*this};
+    const int offensive = 1 << (int) Branch::OFFENSIVE, defensive = 1 << (int) Branch::DEFENSIVE,
+              passive = 1 << (int) Branch::PASSIVE;
+    switch (m) {
+        case Mastery::MAGIC:
+            for (auto* tree : {&kFireTree, &kWaterTree, &kWindTree, &kEarthTree}) t.tree(*tree, offensive | passive);
+            t.tree(kSummoningTree); t.tree(kEnchantingTree); t.tree(kAlterationTree); t.tree(kTransfigurationTree);
+            break;
+        case Mastery::COMBAT: t.tree(kOneHandedTree); t.tree(kTwoHandedTree); t.tree(kRangedTree); break;
+        case Mastery::PHYSICAL: t.tree(kAthleticismTree); t.tree(kSneakTree); break;
+        case Mastery::CONDITIONING: t.tree(kAthleticismTree); break;
+        case Mastery::DEFENCE: t.tree(kShieldTree); break;
+        case Mastery::PROTECTION: t.tree(kSupportTree); break;
+        case Mastery::DEFENSIVE_SPELLS:
+            for (auto* tree : {&kFireTree, &kWaterTree, &kWindTree, &kEarthTree}) t.tree(*tree, defensive);
+            break;
+    }
+    return t.cap > 0 ? 100.0f * t.got / t.cap : 0.0f;
+}
+
+const OrderSystem::RankStep* Character::nextRankStep() const {
+    int r = (int) currentRank_;
+    return r < OrderSystem::kRankStepCount ? &OrderSystem::kRankSteps[r] : nullptr;
+}
+
+bool Character::rankTrialUnlocked() const {
+    const auto* step = nextRankStep();
+    if (!step) return false;
+    for (auto m : OrderSystem::valuedMasteries(order_))
+        if (masteryPercent(m) < step->masteryPercent) return false;
+    return contractsCompleted_ >= step->contracts && monsterKills_ >= step->kills;
+}
+
+void Character::promote() {
+    if (!nextRankStep()) return;
+    currentRank_ = (MilitaryRank) ((int) currentRank_ + 1);
+    aout << "!!! PROMOTED: " << ManagementSystem::getRankName(currentRank_) << " of the " << getOrderName() << "s !!!" << std::endl;
+    startContract(contractIndex_);   // contracts scale with rank
+}
+
+void Character::startContract(int index) {
+    auto pool = OrderSystem::contractPool(order_ == Order::NONE ? Order::WARDEN : order_);
+    contractIndex_ = index % (int) pool.size();
+    contractProgress_ = 0;
+    contractTarget_ = (int) std::ceil(pool[contractIndex_].baseTarget * (1.0f + 0.5f * (int) currentRank_));
+}
+
+void Character::onOrderEvent(OrderSystem::ContractKind kind, int amount) {
+    auto pool = OrderSystem::contractPool(order_ == Order::NONE ? Order::WARDEN : order_);
+    if (contractTarget_ <= 0) startContract(contractIndex_);
+    if (pool[contractIndex_].kind != kind) return;
+    contractProgress_ += amount;
+    if (contractProgress_ >= contractTarget_) {
+        contractsCompleted_++;
+        aout << "ORDER: Contract complete - " << pool[contractIndex_].title << " (" << contractsCompleted_ << " done)" << std::endl;
+        startContract(contractIndex_ + 1);
+    }
+}
+
+std::string Character::getContractText() const {
+    auto pool = OrderSystem::contractPool(order_ == Order::NONE ? Order::WARDEN : order_);
+    const auto& c = pool[contractIndex_ % pool.size()];
+    return std::string(c.title) + ": " + c.verb + " (" + std::to_string(std::min(contractProgress_, contractTarget_)) +
+           "/" + std::to_string(contractTarget_) + ")";
 }
 
 void Character::hireMiner(MetalType type) {

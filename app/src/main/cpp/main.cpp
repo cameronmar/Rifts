@@ -332,6 +332,17 @@ Java_com_example_rifts_MainActivity_getRankInfoText(JNIEnv *env, jobject thiz) {
     return env->NewStringUTF("");
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isRankTrialUnlocked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) return reinterpret_cast<Renderer *>(g_pApp->userData)->isRankTrialUnlocked();
+    return false;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onRankTrialClicked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->startRankTrial();
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_getSquadInfoText(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {

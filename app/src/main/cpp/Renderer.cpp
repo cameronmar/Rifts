@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "OrderSystem.h"
 #include "ThirdParty/json.hpp"
 
 #include <game-activity/native_app_glue/android_native_app_glue.h>
@@ -342,6 +343,7 @@ void Renderer::render() {
     lastFrameStart = frameStart;
     hasLastFrame = true;
     frameDeltaTime_ = deltaTime;
+    trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
 
     if (!player_) {
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -568,6 +570,8 @@ void Renderer::render() {
                     // base after a fixed count - the Stage 1 stress test
                     // needs an uninterrupted run through wave/kill 18
                     // (level 6) with no dialogue or base trip breaking it.
+                    if (player_) player_->onOrderEvent(OrderSystem::ContractKind::CLEAR_WAVES);
+                    addTrialScore(OrderSystem::kScorePerWave * currentWave_);
                     currentWave_++;
                     spawnMonster();
                 }
@@ -614,6 +618,8 @@ void Renderer::render() {
 
         if (dist < 0.5f) {
             p.active = false;
+            if (p.isMagic && player_ && currentMonster_ && !isMonsterDying_)
+                player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
             processHit(p.damage, p.specialEffect, p.skillName, p.isHeavy);
         } else {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
@@ -1011,6 +1017,8 @@ void Renderer::updateEnemies(float deltaTime) {
                     activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     player_->addSkillExperience("Luck", 4.0f);
                     aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
+                    player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
+                    addTrialScore(OrderSystem::kScoreParry);
                     break;
                 }
                 if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact) {
@@ -1025,6 +1033,8 @@ void Renderer::updateEnemies(float deltaTime) {
                     if (evaded && dist <= kOrcReach * engagedSize()) {
                         activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                         aout << "COMBAT: Dodged the orc's swing" << std::endl;
+                        player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
+                        addTrialScore(OrderSystem::kScoreDodge);
                     } else if (dist <= kOrcReach * engagedSize() && facing >= kOrcReachCos) {
                         auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
                         if (result.damage > 0) {
@@ -1492,6 +1502,9 @@ void Renderer::grantKillRewards(const std::string& skillName, bool isHeavy) {
     player_->addLoot(drops);
     player_->incrementKills();
     aout << "[KILLS: " << player_->getMonsterKills() << "]" << std::endl;
+    int killClass = (int) currentMonster_->getMonsterClass();
+    if (currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN) player_->onOrderEvent(OrderSystem::ContractKind::SLAY_LEADERS);
+    addTrialScore(OrderSystem::kScorePerKillRank * (killClass + 1));
 
     int levelBeforeXP = player_->getLevel();
     float xpReward = currentMonster_->getXPReward();
@@ -1923,6 +1936,7 @@ void Renderer::handleSpell(int index) {
             // projectile/damage - it just raises the player's guard.
             player_->setWard(spell->element, true, state_ == GameState::COMBAT);
             aout << "COMBAT: Ward raised!" << std::endl;
+            if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
             return;
         }
 
@@ -2128,13 +2142,72 @@ int Renderer::getPlayerGold() {
 std::string Renderer::getRankInfoText() {
     if (!player_) return "";
     std::stringstream ss;
-    ss << "--- MILITARY RANK ---\n";
-    ss << "Rank: " << ManagementSystem::getRankName(player_->getRank()) << "\n";
-    ss << "Salary: " << (int)ManagementSystem::getSalary(player_->getRank()) << "g/hr\n";
-    ss << "Level: " << player_->getLevel() << "\n";
-    ss << "Monster Kills: " << player_->getMonsterKills() << "\n";
-    ss << "Equipment Score: " << (int)player_->getEquipmentScore() << "\n";
+    ss << ManagementSystem::getRankName(player_->getRank()) << " of the " << player_->getOrderName() << "s"
+       << "  (" << player_->getClassName() << ")\n";
+    ss << "Salary " << (int)ManagementSystem::getSalary(player_->getRank()) << "g/hr\n\n";
+    const auto* step = player_->nextRankStep();
+    if (!step) {
+        ss << "You hold the highest rank of your order.";
+        return ss.str();
+    }
+    ss << "TO BECOME " << ManagementSystem::getRankName((MilitaryRank)((int)player_->getRank() + 1)) << ":\n";
+    auto line = [&](bool ok, const std::string& text) { ss << (ok ? "[x] " : "[ ] ") << text << "\n"; };
+    for (auto m : OrderSystem::valuedMasteries(player_->getOrder())) {
+        float pct = player_->masteryPercent(m);
+        char buf[96];
+        snprintf(buf, sizeof(buf), "%s %.1f%% / %.0f%%", OrderSystem::masteryName(m), pct, step->masteryPercent);
+        line(pct >= step->masteryPercent, buf);
+    }
+    line(player_->getContractsCompleted() >= step->contracts,
+         "Order contracts " + std::to_string(player_->getContractsCompleted()) + " / " + std::to_string(step->contracts));
+    line(player_->getMonsterKills() >= step->kills,
+         "Enemies defeated " + std::to_string(player_->getMonsterKills()) + " / " + std::to_string(step->kills));
+    ss << "\nCurrent contract - " << player_->getContractText() << "\n\n";
+    if (player_->rankTrialUnlocked())
+        ss << "RANK TRIAL OPEN: score " << step->trialScore << " in Quell the Horde to earn the rank.";
+    else
+        ss << "Meet every requirement to unlock the rank trial.";
     return ss.str();
+}
+
+std::string Renderer::objectiveText() const {
+    if (!player_) return "";
+    if (rankTrialActive_)
+        return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
+    if (trialResultTimer_ > 0.0f) return trialResult_;
+    std::string quest = player_->getQuestManager().getActiveObjectiveText();
+    if (quest != "Explore the Rifts.") return quest;
+    if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
+    return player_->getContractText();
+}
+
+bool Renderer::isRankTrialUnlocked() const { return player_ && player_->rankTrialUnlocked(); }
+
+void Renderer::startRankTrial() {
+    if (!player_ || !player_->rankTrialUnlocked()) return;
+    startHordeMode();
+    rankTrialActive_ = true;
+    trialScore_ = 0;
+    trialTarget_ = player_->nextRankStep()->trialScore;
+    aout << "--- RANK TRIAL: reach " << trialTarget_ << " ---" << std::endl;
+}
+
+void Renderer::addTrialScore(int points) {
+    if (!rankTrialActive_) return;
+    trialScore_ += points;
+    if (trialScore_ >= trialTarget_) endRankTrial(true);
+}
+
+void Renderer::endRankTrial(bool earned) {
+    rankTrialActive_ = false;
+    if (earned && player_) {
+        player_->promote();
+        trialResult_ = "Promoted to " + ManagementSystem::getRankName(player_->getRank()) + "!";
+    } else {
+        trialResult_ = "Trial failed: " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
+    }
+    trialResultTimer_ = 8.0f;
+    aout << "--- RANK TRIAL ENDED: " << trialResult_ << " ---" << std::endl;
 }
 
 std::string Renderer::getSquadInfoText() {
@@ -2587,6 +2660,7 @@ void Renderer::exitSubMap() {
 void Renderer::handlePlayerDeath() {
     if (!player_) return;
     aout << "!!! YOU HAVE FALLEN !!! Respawning at the last safe zone..." << std::endl;
+    if (rankTrialActive_) endRankTrial(false);
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
@@ -2658,7 +2732,7 @@ void Renderer::updateUI() {
     if (methodID) {
         jstring orderName = env->NewStringUTF(player_->getOrderName().c_str());
         jstring className = env->NewStringUTF(player_->getClassName().c_str());
-        jstring questText = env->NewStringUTF(player_->getQuestManager().getActiveObjectiveText().c_str());
+        jstring questText = env->NewStringUTF(objectiveText().c_str());
         jstring rankName = env->NewStringUTF(ManagementSystem::getRankName(player_->getRank()).c_str());
         jstring titleName = env->NewStringUTF(player_->getCurrentTitleName().c_str());
 

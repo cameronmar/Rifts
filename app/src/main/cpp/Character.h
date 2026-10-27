@@ -21,6 +21,7 @@
 #include "ManagementSystem.h"
 #include "GuildSystem.h"
 #include "MapSystem.h"
+#include "OrderSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -56,10 +57,24 @@ public:
     }
 
     // --- Management & Ranking ---
-    void incrementKills() { monsterKills_++; checkRankUp(); }
+    void incrementKills() { monsterKills_++; onOrderEvent(OrderSystem::ContractKind::SLAY); }
     float getEquipmentScore() const;
-    void checkRankUp();
     MilitaryRank getRank() const { return currentRank_; }
+
+    // --- Order promotion (see OrderSystem.h) ---
+    Order getOrder() const { return order_; }
+    // Share (0-100) of the skill levels available in a mastery's trees that
+    // the player has reached.
+    float masteryPercent(OrderSystem::Mastery m) const;
+    // The requirements for the next rank, or null at the top rank.
+    const OrderSystem::RankStep* nextRankStep() const;
+    // Valued masteries, contracts and kills all met: the rank trial is open.
+    bool rankTrialUnlocked() const;
+    void promote();
+    // Contract progress: something the active contract may count happened.
+    void onOrderEvent(OrderSystem::ContractKind kind, int amount = 1);
+    int getContractsCompleted() const { return contractsCompleted_; }
+    std::string getContractText() const;
     int getMonsterKills() const { return monsterKills_; }
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
@@ -581,6 +596,8 @@ public:
             first = false;
         }
         ss << "|gear" << kGearVersion;
+        ss << "|order" << (int)order_ << "|rank" << (int)currentRank_ << "|contracts" << contractsCompleted_
+           << "|contract" << contractIndex_ << "," << contractProgress_ << "," << contractTarget_;
         return ss.str();
     }
 
@@ -654,6 +671,24 @@ public:
         if (gearVersion < 1) grantWardenSet();
         if (gearVersion < 2) grantPlaceholderItems();
         if (gearVersion < 3) grantVanguardSet();
+        // Order/rank/contracts follow (saves from before them start as a
+        // Warden at the bottom rank).
+        bool sawOrder = false;
+        while (std::getline(ss, item, '|')) {
+            auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
+            if (item.rfind("order", 0) == 0) { order_ = (Order) num(5); sawOrder = true; }
+            else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
+            else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
+            else if (item.rfind("contract", 0) == 0) {
+                std::stringstream cs(item.substr(8));
+                std::string v;
+                if (std::getline(cs, v, ',')) contractIndex_ = std::stoi(v);
+                if (std::getline(cs, v, ',')) contractProgress_ = std::stoi(v);
+                if (std::getline(cs, v, ',')) contractTarget_ = std::stoi(v);
+            }
+        }
+        if (!sawOrder || order_ == Order::NONE) order_ = Order::WARDEN;
+        if (contractTarget_ <= 0) startContract(contractIndex_);
 
         recalculateStats();
         calculateOfflineEarnings(); // Apply earnings after loading last known time
@@ -696,6 +731,11 @@ private:
 
     int monsterKills_;
     MilitaryRank currentRank_;
+    int contractsCompleted_ = 0;
+    int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
+    int contractProgress_ = 0;
+    int contractTarget_ = 0;
+    void startContract(int index);
     std::map<MetalType, ManagementSystem::Mine> mines_;
     long long lastUpdateTimestamp_;
 

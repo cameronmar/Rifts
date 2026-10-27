@@ -298,6 +298,10 @@ class MainActivity : GameActivity() {
             "horde" -> {
                 content.text = "Orc warbands gather beyond the station's reach.\n\nTake the fight to them: an endless gauntlet of waves, each harder than the last. Every fallen foe pays in gold, experience and loot."
                 act("BEGIN THE GAUNTLET") { onGauntletClicked(); switchUI(UIState.HUD) }
+                if (isRankTrialUnlocked()) {
+                    content.text = "Your order has called you to trial.\n\nFace the horde and prove your worth: reach the score your rank demands before you fall and the rank is yours. Fail, and you may try again.\n\n(The HUD's gauntlet button still starts an ordinary run.)"
+                    act("BEGIN RANK TRIAL") { onRankTrialClicked(); switchUI(UIState.HUD) }
+                }
             }
             "guild" -> {
                 val guildName = getGuildName()
@@ -750,11 +754,9 @@ class MainActivity : GameActivity() {
         onInitializeCharacter(chosenOrder, chosenGender)
 
         if (continueGame) {
-            // Order/Gender aren't part of the save data (Character::saveData
-            // doesn't serialize them), so Continue always re-inits with the
-            // chosenOrder/chosenGender defaults - level/gold/skills/gear all
-            // load correctly, but the Order-based stat multiplier may not
-            // exactly match whichever Order was originally picked.
+            // The save carries the order (and rank/contracts) - loading it
+            // replaces chosenOrder; saves from before that load as a Warden.
+            // Gender isn't saved yet, so Continue keeps the chosenGender default.
             val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
             if (savedData != null) {
                 loadSerializedCharacterData(savedData)
@@ -1037,6 +1039,8 @@ class MainActivity : GameActivity() {
     private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
+    private external fun isRankTrialUnlocked(): Boolean
+    private external fun onRankTrialClicked()
     private external fun onChoiceClicked(choice: Int)
     private external fun onNPCTalk(index: Int)
     private external fun getGuildName(): String

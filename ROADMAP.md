@@ -18,8 +18,10 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] The Fallen (your lore: 12 ft corrupted angels, black feathered wings, jagged broken armour, long hair, sharp teeth): wings folded behind and rebound to the torso, broken greatsword, 9 sword clips; leads every Commander/General wave (10th/20th) with an orc warband, and is the race of stage 4
    - [x] Sythael, the Fallen general (13 ft), from your own Meshy prompt: refined handsome face, circlet, ornate majestic plate with silver filigree and feather pauldrons, still jagged and purple-cracked; his own winged greatsword; leads every General wave (20th)
    - [x] Direction set (2026-10-28): the book's characters are not playable - the game runs in parallel in the novel's world; the player builds their own character (or a hybrid); pure RPG
-   - [ ] Character creation: choose your order (Wardens, Sentinels or Templars) - skills and skill points decide what you become (classless; class emerges from spending)
-   - [ ] Orders: each order has its own quests and promotes for different things - Sentinels: magic + combat mastery; Wardens: magic mastery, physical skills, combat mastery; Templars: defence, protection, physical skills, physical conditioning, defensive spells
+   - [x] Character creation: choose your order (Wardens, Sentinels or Templars) - skills and skill points decide what you become (classless; class emerges from spending). The order is now saved (older saves load as Wardens)
+   - [x] Orders promote for different things - Sentinels: magic + combat mastery; Wardens: magic mastery, physical skills, combat mastery; Templars: defence, protection, physical skills, physical conditioning, defensive spells. Each rank needs a % in every valued mastery + order contracts + enemies defeated; then a rank trial in Quell the Horde (score target) earns it. Rank & Honours shows the checklist (OrderSystem.h)
+   - [ ] OPEN THREAD (user): real order quest lines - order contracts (Patrol, Spellwork, Bulwark...) are placeholders
+   - [ ] Tune the rank numbers (mastery %, contracts, kills, trial scores) with balance
    - [ ] OPEN THREAD (user): real rank titles per order - generic military ranks (Corporal ... General) are placeholders until then
    - [ ] Hidden gems for readers of the book: findable lore secrets that grant boosts
    - [x] Weapon files stripped to their base-colour texture (21 MB -> 1.2 MB; tools/warden/strip_textures.py)

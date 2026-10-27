@@ -95,6 +95,10 @@ public:
 
     void enterStage(int stageIndex = 1);
     void startHordeMode();
+    // Rank trial (see OrderSystem.h): a Quell the Horde run that earns the
+    // next rank once its score reaches the target; dying ends it.
+    bool isRankTrialUnlocked() const;
+    void startRankTrial();
     void returnToBase();
 
     void handleMove(float dx, float dy);
@@ -480,6 +484,14 @@ private:
     // (handleAttack(), UI thread) parries that swing - one press per swing,
     // a press outside it is an ordinary attack.
     std::atomic<bool> parryWindowOpen_{false};
+    bool rankTrialActive_ = false;
+    int trialScore_ = 0;
+    int trialTarget_ = 0;
+    std::string trialResult_;          // shown on the HUD for a while after a trial ends
+    float trialResultTimer_ = 0.0f;
+    void addTrialScore(int points);
+    void endRankTrial(bool earned);
+    std::string objectiveText() const;
     std::atomic<bool> parryPending_{false};
     // When attack was last pressed (UI thread): mashing doesn't parry.
     long long lastAttackPressMs_ = 0;
