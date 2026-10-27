@@ -22,6 +22,10 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] Orders promote for different things - Sentinels: magic + combat mastery; Wardens: magic mastery, physical skills, combat mastery; Templars: defence, protection, physical skills, physical conditioning, defensive spells. Each rank needs a % in every valued mastery + order contracts + enemies defeated; then a rank trial in Quell the Horde (score target) earns it. Rank & Honours shows the checklist (OrderSystem.h)
    - [ ] OPEN THREAD (user): real order quest lines - order contracts (Patrol, Spellwork, Bulwark...) are placeholders
    - [ ] Tune the rank numbers (mastery %, contracts, kills, trial scores) with balance
+   - [ ] Armour types: light (Sentinels - boosts mana and magic damage), medium (Wardens - boosts all stats at a reduced rate), heavy (Templars - boosts their favoured attributes); each order favours its type
+   - [ ] Rank benefits per order: more of the order's shops, discounts and crafting options as you rank up
+   - [ ] Recognition by other orders: visit their NPCs and do their optional quests
+   - [ ] Hidden mission (needs a special easter egg from the book): unlocks true multi-order characters and the other orders' quests - waiting on the story export to pick the easter egg
    - [ ] OPEN THREAD (user): real rank titles per order - generic military ranks (Corporal ... General) are placeholders until then
    - [ ] Hidden gems for readers of the book: findable lore secrets that grant boosts
    - [x] Weapon files stripped to their base-colour texture (21 MB -> 1.2 MB; tools/warden/strip_textures.py)
