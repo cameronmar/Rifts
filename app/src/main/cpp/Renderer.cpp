@@ -2363,7 +2363,7 @@ std::string Renderer::getClassSummaryText() {
     if (!player_) return "";
     std::stringstream ss;
     ss << "Level " << player_->getLevel() << "  ·  " << player_->getClassName()
-       << "  ·  " << player_->getOrderName();
+       << "  ·  " << player_->getOrderName() << "\n" << player_->getArmorSummary();
     return ss.str();
 }
 

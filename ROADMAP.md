@@ -22,7 +22,8 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] Orders promote for different things - Sentinels: magic + combat mastery; Wardens: magic mastery, physical skills, combat mastery; Templars: defence, protection, physical skills, physical conditioning, defensive spells. Each rank needs a % in every valued mastery + order contracts + enemies defeated; then a rank trial in Quell the Horde (score target) earns it. Rank & Honours shows the checklist (OrderSystem.h)
    - [ ] OPEN THREAD (user): real order quest lines - order contracts (Patrol, Spellwork, Bulwark...) are placeholders
    - [ ] Tune the rank numbers (mastery %, contracts, kills, trial scores) with balance
-   - [ ] Armour types: light (Sentinels - boosts mana and magic damage), medium (Wardens - boosts all stats at a reduced rate), heavy (Templars - boosts their favoured attributes); each order favours its type
+   - [x] Armour types: anyone wears anything, each type shifts stats - light (Sentinels' favourite): mana + magic damage; medium (Wardens'): a little of everything; heavy (Templars'): most defence + damage reduction, but each piece needs 4 Constitution or stamina suffers (ArmorSystem.h; numbers are placeholders for balance). Warden set = medium, Vanguard = heavy; the character screen shows your armour and its requirement
+   - [ ] A light armour set for Sentinels (Meshy, like the Vanguard set)
    - [ ] Rank benefits per order: more of the order's shops, discounts and crafting options as you rank up
    - [ ] Recognition by other orders: visit their NPCs and do their optional quests
    - [ ] Hidden mission (needs a special easter egg from the book): unlocks true multi-order characters and the other orders' quests - waiting on the story export to pick the easter egg

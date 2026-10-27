@@ -17,6 +17,9 @@ enum class Slot {
     CLOAK
 };
 
+// Armour weight class (see ArmorSystem.h); NONE for weapons and jewellery.
+enum class ArmorClass { NONE, LIGHT, MEDIUM, HEAVY };
+
 struct ItemStats {
     float attack = 0;
     float defense = 0;
@@ -63,6 +66,8 @@ public:
 
     WeaponType getWeaponType() const { return weaponType_; }
     void setWeaponType(WeaponType t) { weaponType_ = t; }
+    ArmorClass getArmorClass() const { return armorClass_; }
+    void setArmorClass(ArmorClass c) { armorClass_ = c; }
 
     std::vector<std::string>& getSockets() { return sockets_; }
     std::vector<std::string>& getMagicAttributes() { return magicAttributes_; }
@@ -99,6 +104,7 @@ public:
             if (i > 0) ss << ",";
             ss << magicAttributes_[i];
         }
+        ss << "#" << (int)armorClass_;
         return ss.str();
     }
 
@@ -139,6 +145,8 @@ public:
             std::string val;
             while (std::getline(attrStream, val, ',')) item->magicAttributes_.push_back(val);
         }
+        // Older saves have no armour class; Character infers it after loading.
+        if (fields.size() > 7 && !fields[7].empty()) item->armorClass_ = (ArmorClass)std::stoi(fields[7]);
 
         return item;
     }
@@ -148,6 +156,7 @@ private:
     Slot slot_;
     EquipmentRank rank_;
     WeaponType weaponType_;
+    ArmorClass armorClass_ = ArmorClass::NONE;
     ItemStats stats_;
     int maxSockets_;
     std::vector<std::string> sockets_;

@@ -141,6 +141,21 @@ void Character::onOrderEvent(OrderSystem::ContractKind kind, int amount) {
     }
 }
 
+std::string Character::getArmorSummary() const {
+    if (!heavyPieces_ && !lightPieces_ && !mediumPieces_) return "Armour: none";
+    std::stringstream ss;
+    ss << "Armour:";
+    if (heavyPieces_) ss << " " << heavyPieces_ << " heavy";
+    if (mediumPieces_) ss << " " << mediumPieces_ << " medium";
+    if (lightPieces_) ss << " " << lightPieces_ << " light";
+    int need = heavyPieces_ * ArmorSystem::kHeavyConPerPiece, have = getAttributeValue(Attribute::CONSTITUTION);
+    if (need > 0) {
+        ss << " - heavy needs " << need << " Constitution (have " << have << ")";
+        if (have < need) ss << ": stamina penalty";
+    }
+    return ss.str();
+}
+
 std::string Character::getContractText() const {
     auto pool = OrderSystem::contractPool(order_ == Order::NONE ? Order::WARDEN : order_);
     const auto& c = pool[contractIndex_ % pool.size()];
@@ -263,6 +278,27 @@ void Character::recalculateStats() {
     float hpBonus = 0, manaBonus = 0;
     resistBonus_ = 0.0f;
 
+    // Armour types: each worn piece adds its class's profile.
+    float armorDefense = 0, armorStamina = 0;
+    magicDamageMult_ = 1.0f; damageReduction_ = 0.0f;
+    heavyPieces_ = lightPieces_ = mediumPieces_ = 0;
+    for (auto const& [slot, item] : equipment_) {
+        if (!item || item->getArmorClass() == ArmorClass::NONE) continue;
+        auto p = ArmorSystem::profile(item->getArmorClass());
+        totalAttack_ += p.attack; totalInt_ += p.intelligence; totalCon += p.constitution;
+        armorDefense += p.defense; manaBonus += p.maxMana; armorStamina += p.maxStamina;
+        magicDamageMult_ += p.magicDamage; damageReduction_ += p.damageReduction;
+        if (item->getArmorClass() == ArmorClass::HEAVY) heavyPieces_++;
+        else if (item->getArmorClass() == ArmorClass::LIGHT) lightPieces_++;
+        else mediumPieces_++;
+    }
+    // Heavy armour needs Constitution; short of it, stamina suffers.
+    int needCon = heavyPieces_ * ArmorSystem::kHeavyConPerPiece;
+    float shortfall = needCon > 0 ? std::max(0.0f, 1.0f - (float)getAttributeValue(Attribute::CONSTITUTION) / needCon) : 0.0f;
+    maxStamina_ = (100.0f + armorStamina) * (1.0f - ArmorSystem::kMaxStaminaPenalty * shortfall);
+    staminaCostMult_ = 1.0f + ArmorSystem::kMaxCostPenalty * shortfall;
+    currentStamina_ = std::min(currentStamina_, maxStamina_);
+
     for (auto const& [slot, item] : equipment_) {
         if (item) {
             totalAttack_ += item->getStats().attack;
@@ -309,7 +345,7 @@ void Character::recalculateStats() {
         totalCon += unlockedTitles_[currentTitleIndex_].defBoost;
     }
 
-    defense_ = totalCon * 0.5f + getAttributeValue(Attribute::DEFENSE) * 2.0f;
+    defense_ = totalCon * 0.5f + getAttributeValue(Attribute::DEFENSE) * 2.0f + armorDefense;
     maxHealth_ = (totalCon * 15.0f) * healthMult + hpBonus;
     maxMana_ = (totalInt_ * 10.0f) + manaBonus;
 }
@@ -502,6 +538,7 @@ void Character::grantWardenSet() {
     for (const auto &p : kSet) {
         auto item = SmithingSystem::createGear(p.name, p.slot, p.metal, 0, ManaStoneRank::COMMON, WeaponType::NONE);
         item->getStats().blockChanceBonus = p.block;
+        item->setArmorClass(ArmorClass::MEDIUM);
         if (getEquippedItem(p.slot)) inventory_.push_back(item);
         else equipment_[p.slot] = item;
     }
@@ -555,8 +592,11 @@ void Character::grantVanguardSet() {
         {"Vanguard Greaves", Slot::LEG_L},
         {"Vanguard Sabatons", Slot::FOOT_R},
     };
-    for (const auto &p : kSet)
-        inventory_.push_back(SmithingSystem::createGear(p.name, p.slot, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::NONE));
+    for (const auto &p : kSet) {
+        auto item = SmithingSystem::createGear(p.name, p.slot, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+        item->setArmorClass(ArmorClass::HEAVY);
+        inventory_.push_back(item);
+    }
 }
 
 void Character::grantPlaceholderItems() {

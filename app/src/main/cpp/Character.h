@@ -22,6 +22,7 @@
 #include "GuildSystem.h"
 #include "MapSystem.h"
 #include "OrderSystem.h"
+#include "ArmorSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -75,6 +76,12 @@ public:
     void onOrderEvent(OrderSystem::ContractKind kind, int amount = 1);
     int getContractsCompleted() const { return contractsCompleted_; }
     std::string getContractText() const;
+
+    // --- Armour (see ArmorSystem.h) ---
+    float getMagicDamageMult() const { return magicDamageMult_; }
+    float getDamageReduction() const { return damageReduction_; }
+    // e.g. "Armour: 6 heavy - needs 24 Constitution (have 0): stamina penalty"
+    std::string getArmorSummary() const;
     int getMonsterKills() const { return monsterKills_; }
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
@@ -497,6 +504,7 @@ public:
 
     // --- Stamina (dodge/roll gate) ---
     bool consumeStamina(float amount) {
+        amount *= staminaCostMult_;   // heavy armour without the Constitution for it
         if (currentStamina_ < amount) return false;
         float before = currentStamina_;
         currentStamina_ -= amount;
@@ -688,6 +696,13 @@ public:
             }
         }
         if (!sawOrder || order_ == Order::NONE) order_ = Order::WARDEN;
+        // Items saved before armour classes get theirs from their gear set.
+        auto inferClass = [](const std::shared_ptr<Item>& it) {
+            if (it && it->getArmorClass() == ArmorClass::NONE)
+                it->setArmorClass(ArmorSystem::infer(it->getName(), it->getSlot()));
+        };
+        for (auto& [slot, it] : equipment_) inferClass(it);
+        for (auto& it : inventory_) inferClass(it);
         if (contractTarget_ <= 0) startContract(contractIndex_);
 
         recalculateStats();
@@ -727,6 +742,8 @@ private:
     bool ultimateCastThisBattle_;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
     float currentStamina_ = 100.0f, maxStamina_ = 100.0f;
+    float magicDamageMult_ = 1.0f, damageReduction_ = 0.0f, staminaCostMult_ = 1.0f;
+    int heavyPieces_ = 0, lightPieces_ = 0, mediumPieces_ = 0;
     float totalAttack_, totalInt_, defense_, resistBonus_;
 
     int monsterKills_;

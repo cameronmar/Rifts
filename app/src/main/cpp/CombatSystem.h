@@ -31,7 +31,7 @@ public:
         float resistance = defender.getResistance(spell.element);
         multiplier *= (1.0f - resistance);
 
-        float finalDamage = baseDamage * multiplier;
+        float finalDamage = baseDamage * multiplier * attacker.getMagicDamageMult();   // light armour
 
         // 4. Special Ultimate Bonuses
         if (spell.tier == SpellTier::ULTIMATE) {
@@ -65,7 +65,7 @@ public:
 
         // Armor Negation
         float negation = defender.getArmorNegation();
-        float finalDmg = baseDmg * (1.0f - negation);
+        float finalDmg = baseDmg * (1.0f - negation) * (1.0f - defender.getDamageReduction());   // heavy armour
 
         return { finalDmg, "" };
     }
