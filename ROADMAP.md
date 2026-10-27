@@ -17,7 +17,9 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
    - [x] Enemy kinds: model, weapon, draw size and reach/body size chosen by race and rank (orc foot soldier, orc captain, lizardman), used by drawing, AI reach and collisions
    - [x] The Fallen (your lore: 12 ft corrupted angels, black feathered wings, jagged broken armour, long hair, sharp teeth): wings folded behind and rebound to the torso, broken greatsword, 9 sword clips; leads every Commander/General wave (10th/20th) with an orc warband, and is the race of stage 4
    - [x] Sythael, the Fallen general (13 ft), from your own Meshy prompt: refined handsome face, circlet, ornate majestic plate with silver filigree and feather pauldrons, still jagged and purple-cracked; his own winged greatsword; leads every General wave (20th)
-   - [ ] More characters (Rook, Selena, the Templars) - waiting on your direction: playable or NPC?
+   - [x] Direction set (2026-10-28): the book's characters are not playable - the game runs in parallel in the novel's world; the player builds their own character (or a hybrid); pure RPG
+   - [ ] Character creation: build your own (and hybrid) character - details to plan with you
+   - [ ] Hidden gems for readers of the book: findable lore secrets that grant boosts
    - [x] Weapon files stripped to their base-colour texture (21 MB -> 1.2 MB; tools/warden/strip_textures.py)
 5. In parallel: **skill trees and Fortress HQ** - restyle and redesign (the menus are now in scope). The skill tree becomes an **interactive skill web**: icon nodes linked in a web, pan with a drag and pinch to zoom in/out, steel-and-gold styling (art direction: 3D Assets/Menus/Meshy_AI_skilltree-menu-concept.png). Every spell has an icon; selecting a spell in the web equips it into the HUD spell slots, which show the equipped spells' icons instead of the fixed FIR/WAT/WIN/EAR buttons
    - [x] Skill web (SkillWebView): all 135 skills on one web around a central emblem - four elements (3 branches each), weapon and utility chains - pan, pinch/double-tap zoom, tap for a card with Invest and Equip-to-slot 1-4
