@@ -102,6 +102,8 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Dodge/roll invulnerability: an orc swing landing in the first 60-70% of a dodge/roll misses
 - [x] Parry window re-hook: attack in the last 0.35 s of an enemy's wind-up (its lock-on ring flashes) parries - the Warden's parry clip, no damage, the enemy staggers 1.6 s, "Parried" popup; mashing attack never parries
 - [x] Spells as projectiles: each cast fires its spell from the left hand at the release frame, aimed at the engaged enemy
+- [x] Spell effects: fire flies as a fireball trailing flame and smoke, water as a bolt shedding droplets, wind as a spinning crescent blade, earth as a tumbling stone in a dust trail; each lands with its own burst (sparks, splash, gust ring, rock chunks), the casting hand glows as the spell gathers, wards flare round the caster; bigger tiers draw bigger (SpellFx - procedural particles, one small shader)
+- [ ] Distinct looks per spell tier (bolt / spikes / wave / ultimate) beyond size
 - [ ] XP/level-up pacing and enemy damage balance - waiting on your call (see the results log)
 - [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
 - [x] Attack faces the target instead of the last movement direction (within 4.5 units)

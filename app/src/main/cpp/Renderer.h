@@ -13,6 +13,7 @@
 #include "Model.h"
 #include "Shader.h"
 #include "GpuSkinning.h"
+#include "SpellFx.h"
 #include "Camera.h"
 #include "Transform.h"
 #include "WorldSystem.h"
@@ -170,10 +171,14 @@ public:
         // multiplier + bonus Athleticism XP (Character::addCombatSkillExperience).
         // Always false for spells (only handleAttack() has a heavy variant).
         bool isHeavy = false;
+        int tier = 0;   // spell tier (SpellTier order) - scales its effect
     };
 
     void testMagicSystem();
-    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false);
+    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
+    // What spells look like (see SpellFx.h).
+    SpellFx spellFx_;
+    std::atomic<int> wardFxElement_{-1};   // a ward was raised (UI thread) - its burst plays next frame
     void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
     void handleTap(float x, float y);
 
@@ -547,6 +552,7 @@ private:
         std::string effect;
         Element element = Element::NONE;
         std::string skill;
+        int tier = 0;
     };
     std::mutex castMutex_;
     std::vector<PendingCast> castQueue_;   // at most one waiting

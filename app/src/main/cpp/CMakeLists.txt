@@ -21,7 +21,8 @@ add_library(rifts SHARED
         GLBLoader.cpp
         SkeletalModel.cpp
         GpuSkinning.cpp
-        ClothSim.cpp)
+        ClothSim.cpp
+        SpellFx.cpp)
 
 # Optimize even in debug builds (debug symbols from -g are kept): the
 # default debug config is -O0, and per-vertex work like CPU skinning ran

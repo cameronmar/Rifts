@@ -1,0 +1,413 @@
+#include "SpellFx.h"
+
+#include <cmath>
+#include <cstdlib>
+#include "AndroidOut.h"
+
+namespace {
+    const char* kFxVertex = R"vertex(#version 300 es
+in vec3 inPosition;
+in vec2 inUV;
+in vec4 inColor;
+uniform mat4 uViewProj;
+out vec2 vUV;
+out vec4 vColor;
+void main() {
+    vUV = inUV;
+    vColor = inColor;
+    gl_Position = uViewProj * vec4(inPosition, 1.0);
+}
+)vertex";
+
+    // The atlas carries shape in alpha and shading in rgb (only the rock
+    // uses it); the particle's own colour tints it.
+    const char* kFxFragment = R"fragment(#version 300 es
+precision mediump float;
+in vec2 vUV;
+in vec4 vColor;
+uniform sampler2D uTex;
+out vec4 outColor;
+void main() {
+    vec4 t = texture(uTex, vUV);
+    outColor = vec4(vColor.rgb * t.rgb, vColor.a * t.a);
+}
+)fragment";
+
+    GLuint compileStage(GLenum type, const char* src) {
+        GLuint s = glCreateShader(type);
+        glShaderSource(s, 1, &src, nullptr);
+        glCompileShader(s);
+        GLint ok = 0;
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[512];
+            glGetShaderInfoLog(s, sizeof(log), nullptr, log);
+            aout << "SpellFx: shader failed: " << log << std::endl;
+            glDeleteShader(s);
+            return 0;
+        }
+        return s;
+    }
+
+    constexpr int kCell = 64, kCells = 8;   // atlas: 8 cells of 64x64 in a row
+
+    float smooth(float e0, float e1, float x) {
+        float t = std::max(0.0f, std::min(1.0f, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+    }
+
+    // Element palettes: core, mid, outer colours.
+    struct Palette { Vector4 core, mid, outer; };
+    Palette palette(Element e) {
+        switch (e) {
+            case Element::FIRE:  return {{1.0f, 0.95f, 0.7f, 1}, {1.0f, 0.55f, 0.12f, 1}, {0.85f, 0.15f, 0.05f, 1}};
+            case Element::WATER: return {{0.85f, 0.97f, 1.0f, 1}, {0.3f, 0.65f, 1.0f, 1}, {0.1f, 0.35f, 0.85f, 1}};
+            case Element::WIND:  return {{0.95f, 1.0f, 1.0f, 1}, {0.65f, 0.95f, 0.9f, 1}, {0.45f, 0.8f, 0.75f, 1}};
+            case Element::EARTH: return {{0.75f, 0.6f, 0.42f, 1}, {0.52f, 0.4f, 0.27f, 1}, {0.35f, 0.27f, 0.18f, 1}};
+            default:             return {{1, 1, 1, 1}, {0.8f, 0.8f, 1, 1}, {0.6f, 0.6f, 1, 1}};
+        }
+    }
+
+    Vector4 withAlpha(Vector4 c, float a) { c.a = a; return c; }
+    float tierScale(int tier) {
+        static const float k[] = {1.0f, 1.3f, 1.5f, 1.8f, 2.5f};
+        return k[std::max(0, std::min(4, tier))];
+    }
+}
+
+float SpellFx::rnd(float lo, float hi) { return lo + (hi - lo) * (float) rand() / (float) RAND_MAX; }
+
+Vector3 SpellFx::rndDir() {
+    for (;;) {
+        Vector3 v = {rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)};
+        float l = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (l > 0.05f && l <= 1.0f) return {v.x / l, v.y / l, v.z / l};
+    }
+}
+
+bool SpellFx::init() {
+    GLuint vs = compileStage(GL_VERTEX_SHADER, kFxVertex), fs = compileStage(GL_FRAGMENT_SHADER, kFxFragment);
+    if (!vs || !fs) return false;
+    program_ = glCreateProgram();
+    glAttachShader(program_, vs);
+    glAttachShader(program_, fs);
+    glLinkProgram(program_);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    aPos_ = glGetAttribLocation(program_, "inPosition");
+    aUV_ = glGetAttribLocation(program_, "inUV");
+    aColor_ = glGetAttribLocation(program_, "inColor");
+    uViewProj_ = glGetUniformLocation(program_, "uViewProj");
+    uTex_ = glGetUniformLocation(program_, "uTex");
+
+    // Procedural atlas: soft dot, crescent blade, ring, streak, rock.
+    const int w = kCell * kCells, h = kCell;
+    std::vector<unsigned char> px(w * h * 4, 0);
+    for (int cell = 0; cell < CELL_COUNT; cell++) {
+        for (int y = 0; y < kCell; y++) {
+            for (int x = 0; x < kCell; x++) {
+                float u = (x + 0.5f) / kCell * 2 - 1, v = (y + 0.5f) / kCell * 2 - 1;
+                float r = sqrtf(u * u + v * v);
+                float a = 0, shade = 1;
+                switch (cell) {
+                    case DOT: a = powf(std::max(0.0f, 1 - r), 1.6f); break;
+                    case CRESCENT: {
+                        float outer = 1 - smooth(0.82f, 0.95f, r);
+                        float cu = u + 0.38f, inner = smooth(0.62f, 0.76f, sqrtf(cu * cu + v * v));
+                        a = outer * inner * (0.55f + 0.45f * (1 - fabsf(v)));
+                        break;
+                    }
+                    case RING: a = expf(-powf((r - 0.72f) / 0.11f, 2)); break;
+                    case STREAK: a = expf(-powf(v / 0.28f, 2)) * std::max(0.0f, 1 - u * u); break;
+                    case ROCK: {
+                        // An irregular lumpy outline, lit from the top left.
+                        float ang = atan2f(v, u);
+                        float edge = 0.78f + 0.09f * sinf(ang * 3 + 0.7f) + 0.06f * sinf(ang * 5 + 2.1f) + 0.04f * sinf(ang * 9);
+                        a = 1 - smooth(edge - 0.05f, edge, r);
+                        // Lit from the top left, darker towards a rim, with
+                        // a smooth mottled grain.
+                        float lit = 0.8f - 0.55f * (u * 0.6f - v * 0.8f) / std::max(0.3f, edge);
+                        float rim = 1.0f - 0.45f * smooth(edge - 0.22f, edge, r);
+                        float grain = 0.86f + 0.07f * sinf(u * 9.1f + v * 3.7f) + 0.07f * sinf(v * 11.3f - u * 5.2f);
+                        shade = std::max(0.2f, std::min(1.25f, lit * rim * grain));
+                        break;
+                    }
+                    default: break;
+                }
+                unsigned char* p = &px[((y * w) + cell * kCell + x) * 4];
+                unsigned char s = (unsigned char) std::min(255.0f, shade * 212);
+                p[0] = p[1] = p[2] = cell == ROCK ? s : 255;
+                p[3] = (unsigned char) (std::max(0.0f, std::min(1.0f, a)) * 255);
+            }
+        }
+    }
+    glGenTextures(1, &texture_);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    return true;
+}
+
+void SpellFx::add(const Particle& p) {
+    if (particles_.size() < kMaxParticles) particles_.push_back(p);
+}
+
+void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt) {
+    Palette pal = palette(element);
+    float s = tierScale(tier);
+    auto shed = [&](float perSecond) { return rnd(0, 1) < perSecond * dt; };
+    Particle p;
+    p.pos = pos;
+    switch (element) {
+        case Element::FIRE: {
+            // The fireball: a white-hot core in a flickering orange shell.
+            p.life = 0.001f; p.cell = DOT; p.additive = false;
+            p.size0 = p.size1 = 0.46f * s * rnd(0.92f, 1.08f); p.color0 = p.color1 = {1.0f, 0.42f, 0.08f, 0.95f}; add(p);
+            p.additive = true;
+            p.size0 = p.size1 = 0.3f * s; p.color0 = p.color1 = withAlpha(pal.mid, 0.8f); add(p);
+            p.size0 = p.size1 = 0.15f * s; p.color0 = p.color1 = pal.core; add(p);
+            // Flames streaming back and up, embers, a little smoke.
+            for (int k = 0; k < 3; k++) {
+                Particle f;
+                f.pos = {pos.x + rnd(-0.08f, 0.08f) * s, pos.y + rnd(-0.08f, 0.08f) * s, pos.z + rnd(-0.08f, 0.08f) * s};
+                f.vel = {-dir.x * 2.5f + rnd(-0.5f, 0.5f), 0.9f + rnd(0, 0.6f), -dir.z * 2.5f + rnd(-0.5f, 0.5f)};
+                f.life = rnd(0.25f, 0.45f); f.size0 = 0.34f * s; f.size1 = 0.08f * s; f.additive = false;
+                f.color0 = {1.0f, 0.5f, 0.1f, 0.9f}; f.color1 = {0.55f, 0.08f, 0.03f, 0.0f}; f.drag = 1.5f;
+                add(f);
+            }
+            if (shed(14)) {
+                Particle e; e.pos = pos; e.vel = {rndDir().x * 1.5f, 1.5f + rnd(0, 1), rndDir().z * 1.5f};
+                e.life = rnd(0.4f, 0.8f); e.size0 = 0.07f * s; e.size1 = 0.03f * s; e.gravity = -3;
+                e.color0 = pal.core; e.color1 = withAlpha(pal.outer, 0); add(e);
+            }
+            if (shed(10)) {
+                Particle m; m.pos = pos; m.vel = {rnd(-0.3f, 0.3f), 0.8f, rnd(-0.3f, 0.3f)}; m.additive = false;
+                m.life = rnd(0.6f, 1.0f); m.size0 = 0.2f * s; m.size1 = 0.55f * s; m.drag = 0.8f;
+                m.color0 = {0.25f, 0.22f, 0.2f, 0.35f}; m.color1 = {0.3f, 0.3f, 0.3f, 0}; add(m);
+            }
+            break;
+        }
+        case Element::WATER: {
+            // A stretched bolt of water with a bright foam head.
+            p.life = 0.001f; p.cell = STREAK; p.vel = dir; p.stretch = 0.9f * s;
+            p.size0 = p.size1 = 0.32f * s; p.color0 = p.color1 = withAlpha(pal.mid, 0.95f); p.additive = false; add(p);
+            p.cell = DOT; p.stretch = 0; p.size0 = p.size1 = 0.3f * s; p.color0 = p.color1 = withAlpha(pal.core, 0.95f);
+            p.additive = true; add(p);
+            for (int k = 0; k < 2; k++) {
+                Particle d; d.pos = pos; d.additive = false;
+                d.vel = {-dir.x * 1.2f + rnd(-0.6f, 0.6f), rnd(0.2f, 1.2f), -dir.z * 1.2f + rnd(-0.6f, 0.6f)};
+                d.life = rnd(0.35f, 0.6f); d.size0 = 0.09f * s; d.size1 = 0.05f * s; d.gravity = -9.0f;
+                d.color0 = withAlpha(pal.mid, 0.9f); d.color1 = withAlpha(pal.outer, 0.0f); add(d);
+            }
+            if (shed(12)) {
+                Particle m; m.pos = pos; m.additive = false; m.life = 0.5f; m.size0 = 0.25f * s; m.size1 = 0.6f * s;
+                m.color0 = {0.8f, 0.92f, 1.0f, 0.28f}; m.color1 = {0.8f, 0.92f, 1.0f, 0}; add(m);
+            }
+            break;
+        }
+        case Element::WIND: {
+            // A spinning crescent blade with air streaks swirling round it.
+            p.life = 0.001f; p.cell = CRESCENT; p.rot = atan2f(dir.z, dir.x); p.additive = false;
+            p.size0 = p.size1 = 0.8f * s; p.color0 = p.color1 = {0.88f, 0.98f, 1.0f, 0.75f}; add(p);
+            p.additive = true;
+            p.size0 = p.size1 = 0.55f * s; p.color0 = p.color1 = withAlpha(pal.core, 0.55f); add(p);
+            for (int k = 0; k < 2; k++) {
+                Vector3 r = rndDir();
+                Particle w; w.pos = {pos.x + r.x * 0.35f * s, pos.y + r.y * 0.35f * s, pos.z + r.z * 0.35f * s};
+                w.vel = {-dir.x * 3.0f + r.z * 2.0f, r.y * 0.5f, -dir.z * 3.0f - r.x * 2.0f};
+                w.cell = STREAK; w.stretch = 0.45f * s; w.life = rnd(0.2f, 0.35f);
+                w.size0 = 0.07f * s; w.size1 = 0.02f * s;
+                w.additive = false; w.color0 = {0.92f, 1.0f, 1.0f, 0.7f}; w.color1 = {0.8f, 0.95f, 1.0f, 0}; add(w);
+            }
+            break;
+        }
+        case Element::EARTH: {
+            // A tumbling stone in a trail of dust.
+            p.life = 0.001f; p.cell = ROCK; p.additive = false; p.rot = (pos.x + pos.z) * 2.5f;   // tumbles as it flies
+            p.size0 = p.size1 = 0.36f * s; p.color0 = p.color1 = {0.78f, 0.72f, 0.64f, 1}; add(p);
+            if (shed(30)) {
+                Particle d; d.pos = pos; d.additive = false; d.vel = {rnd(-0.4f, 0.4f), rnd(0.1f, 0.5f), rnd(-0.4f, 0.4f)};
+                d.life = rnd(0.5f, 0.9f); d.size0 = 0.18f * s; d.size1 = 0.5f * s; d.drag = 1.0f;
+                d.color0 = withAlpha(pal.mid, 0.45f); d.color1 = withAlpha(pal.mid, 0); add(d);
+            }
+            if (shed(8)) {
+                Particle g; g.pos = pos; g.additive = false; g.cell = ROCK; g.rot = rnd(0, 6.28f); g.spin = rnd(-8, 8);
+                g.vel = {rnd(-0.6f, 0.6f), rnd(0.3f, 1.0f), rnd(-0.6f, 0.6f)}; g.gravity = -9.0f;
+                g.life = 0.6f; g.size0 = g.size1 = 0.08f * s; g.color0 = {0.7f, 0.64f, 0.56f, 1}; g.color1 = {0.7f, 0.64f, 0.56f, 0.6f}; add(g);
+            }
+            break;
+        }
+        default: {
+            p.life = 0.001f; p.size0 = p.size1 = 0.4f * s; p.color0 = p.color1 = withAlpha(pal.mid, 0.9f); add(p);
+            break;
+        }
+    }
+}
+
+void SpellFx::impact(Element element, int tier, const Vector3& pos) {
+    Palette pal = palette(element);
+    float s = tierScale(tier);
+    bool light = element == Element::FIRE || element == Element::WIND || element == Element::NONE;
+    // The flash and a ring racing out.
+    Particle f; f.pos = pos; f.life = 0.18f; f.size0 = 0.6f * s; f.size1 = 1.6f * s; f.additive = light;
+    f.color0 = withAlpha(pal.core, light ? 1.0f : 0.8f); f.color1 = withAlpha(pal.mid, 0); add(f);
+    Particle r; r.pos = pos; r.cell = RING; r.life = 0.35f; r.size0 = 0.3f * s; r.size1 = 2.0f * s;
+    r.additive = light; r.color0 = withAlpha(pal.mid, 0.9f); r.color1 = withAlpha(pal.outer, 0); add(r);
+    int n = (int) (22 * s);
+    for (int k = 0; k < n; k++) {
+        Vector3 d = rndDir();
+        Particle b; b.pos = pos;
+        switch (element) {
+            case Element::FIRE:
+                b.vel = {d.x * rnd(2, 5), fabsf(d.y) * rnd(2, 5), d.z * rnd(2, 5)}; b.gravity = -6; b.drag = 1.2f;
+                b.cell = STREAK; b.stretch = 0.25f * s; b.life = rnd(0.3f, 0.6f); b.size0 = 0.07f * s; b.size1 = 0.03f * s;
+                b.color0 = pal.core; b.color1 = withAlpha(pal.outer, 0);
+                break;
+            case Element::WATER:
+                b.vel = {d.x * rnd(1.5f, 3.5f), rnd(2, 5), d.z * rnd(1.5f, 3.5f)}; b.gravity = -12; b.additive = false;
+                b.life = rnd(0.4f, 0.7f); b.size0 = 0.1f * s; b.size1 = 0.05f * s;
+                b.color0 = withAlpha(pal.mid, 0.95f); b.color1 = withAlpha(pal.outer, 0);
+                break;
+            case Element::WIND:
+                b.vel = {d.z * 4.0f, d.y * 1.0f, -d.x * 4.0f}; b.drag = 2.5f; b.cell = STREAK; b.stretch = 0.4f * s;
+                b.life = rnd(0.25f, 0.45f); b.size0 = 0.06f * s; b.size1 = 0.02f * s;
+                b.color0 = withAlpha(pal.core, 0.8f); b.color1 = withAlpha(pal.outer, 0);
+                break;
+            case Element::EARTH:
+                b.vel = {d.x * rnd(1.5f, 4), rnd(2, 5), d.z * rnd(1.5f, 4)}; b.gravity = -12; b.additive = false;
+                b.cell = ROCK; b.rot = rnd(0, 6.28f); b.spin = rnd(-10, 10); b.life = rnd(0.5f, 0.9f);
+                b.size0 = b.size1 = rnd(0.07f, 0.15f) * s; b.color0 = {0.72f, 0.66f, 0.58f, 1}; b.color1 = {0.6f, 0.55f, 0.48f, 0.4f};
+                break;
+            default:
+                b.vel = {d.x * 3, d.y * 3, d.z * 3}; b.life = 0.4f; b.size0 = 0.08f; b.size1 = 0.02f;
+                b.color0 = pal.core; b.color1 = withAlpha(pal.mid, 0);
+                break;
+        }
+        add(b);
+    }
+    if (!light) {   // dust or spray hanging in the air
+        for (int k = 0; k < 6; k++) {
+            Particle m; m.pos = {pos.x + rnd(-0.3f, 0.3f), pos.y, pos.z + rnd(-0.3f, 0.3f)}; m.additive = false;
+            m.vel = {rnd(-0.6f, 0.6f), rnd(0.2f, 0.8f), rnd(-0.6f, 0.6f)}; m.drag = 1.5f;
+            m.life = rnd(0.7f, 1.1f); m.size0 = 0.3f * s; m.size1 = 0.9f * s;
+            m.color0 = withAlpha(element == Element::EARTH ? pal.mid : pal.core, 0.35f);
+            m.color1 = withAlpha(element == Element::EARTH ? pal.mid : pal.core, 0);
+            add(m);
+        }
+    }
+}
+
+void SpellFx::castGlow(Element element, const Vector3& handPos, float dt) {
+    Palette pal = palette(element);
+    Particle g; g.pos = handPos; g.life = 0.001f; g.size0 = g.size1 = rnd(0.24f, 0.3f); g.additive = false;
+    g.color0 = g.color1 = withAlpha(pal.mid, 0.7f); add(g);
+    g.additive = true; g.size0 = g.size1 = 0.12f; g.color0 = g.color1 = withAlpha(pal.core, 0.9f); add(g);
+    // Motes drawn in toward the hand.
+    if (rnd(0, 1) < 30 * dt) {
+        Vector3 d = rndDir();
+        Particle m; m.pos = {handPos.x + d.x * 0.5f, handPos.y + d.y * 0.5f, handPos.z + d.z * 0.5f};
+        m.vel = {-d.x * 1.4f, -d.y * 1.4f, -d.z * 1.4f}; m.life = 0.35f; m.size0 = 0.05f; m.size1 = 0.09f;
+        m.additive = false; m.color0 = withAlpha(pal.mid, 0.2f); m.color1 = withAlpha(pal.mid, 0.95f); add(m);
+    }
+}
+
+void SpellFx::ward(Element element, const Vector3& center) {
+    Palette pal = palette(element);
+    for (int k = 0; k < 36; k++) {
+        float a = k / 36.0f * 6.2832f;
+        Particle p; p.pos = {center.x + cosf(a) * 0.9f, center.y + rnd(0.1f, 1.8f), center.z + sinf(a) * 0.9f};
+        p.vel = {-sinf(a) * 2.5f, rnd(0.2f, 0.8f), cosf(a) * 2.5f}; p.drag = 0.8f;
+        p.life = rnd(0.6f, 1.0f); p.size0 = 0.12f; p.size1 = 0.04f;
+        p.color0 = withAlpha(pal.core, 0.9f); p.color1 = withAlpha(pal.mid, 0); add(p);
+    }
+    Particle r; r.pos = {center.x, center.y + 0.05f, center.z}; r.cell = RING; r.life = 0.6f;
+    r.size0 = 0.5f; r.size1 = 2.2f; r.color0 = withAlpha(pal.mid, 0.8f); r.color1 = withAlpha(pal.outer, 0); add(r);
+}
+
+void SpellFx::update(float dt) {
+    size_t w = 0;
+    for (size_t i = 0; i < particles_.size(); i++) {
+        Particle& p = particles_[i];
+        if (p.life <= 0.001f) continue;   // one-frame (drawn last frame)
+        p.age += dt;
+        if (p.age >= p.life) continue;
+        float damp = std::max(0.0f, 1.0f - p.drag * dt);
+        p.vel = {p.vel.x * damp, p.vel.y * damp + p.gravity * dt, p.vel.z * damp};
+        p.pos = {p.pos.x + p.vel.x * dt, p.pos.y + p.vel.y * dt, p.pos.z + p.vel.z * dt};
+        p.rot += p.spin * dt;
+        particles_[w++] = p;
+    }
+    particles_.resize(w);
+}
+
+void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
+    if (!program_ || particles_.empty()) return;
+    // Screen-plane normal, for velocity-aligned streaks.
+    Vector3 N = {R.y * U.z - R.z * U.y, R.z * U.x - R.x * U.z, R.x * U.y - R.y * U.x};
+    glUseProgram(program_);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);           // client-side arrays below
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+    glUniform1i(uTex_, 0);
+    glDepthMask(GL_FALSE);
+    for (int pass = 0; pass < 2; pass++) {
+        bool additive = pass == 1;   // alpha first (smoke, dust, water), light on top
+        verts_.clear(); indices_.clear();
+        for (const Particle& p : particles_) {
+            if (p.additive != additive || verts_.size() > 65000) continue;
+            float t = std::min(1.0f, p.age / p.life);
+            float size = p.size0 + (p.size1 - p.size0) * t;
+            float c[4];
+            for (int k = 0; k < 4; k++) c[k] = p.color0.idx[k] + (p.color1.idx[k] - p.color0.idx[k]) * t;
+            Vector3 a, b;   // half-extent axes
+            if (p.stretch > 0) {
+                Vector3 v = p.vel;
+                float vn = v.x * N.x + v.y * N.y + v.z * N.z;
+                v = {v.x - N.x * vn, v.y - N.y * vn, v.z - N.z * vn};
+                float l = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+                if (l < 1e-4f) v = R; else v = {v.x / l, v.y / l, v.z / l};
+                Vector3 perp = {N.y * v.z - N.z * v.y, N.z * v.x - N.x * v.z, N.x * v.y - N.y * v.x};
+                float len = p.stretch * (1.0f - 0.5f * t);
+                a = {v.x * len, v.y * len, v.z * len};
+                b = {perp.x * size, perp.y * size, perp.z * size};
+            } else {
+                float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
+                a = {R.x * cr + U.x * sr, R.y * cr + U.y * sr, R.z * cr + U.z * sr};
+                b = {-R.x * sr + U.x * cr, -R.y * sr + U.y * cr, -R.z * sr + U.z * cr};
+            }
+            float u0 = (float) p.cell / kCells, u1 = (float) (p.cell + 1) / kCells;
+            auto base = (GLushort) verts_.size();
+            const float corner[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+            for (auto& cn : corner) {
+                FxVertex fv{};
+                fv.pos[0] = p.pos.x + a.x * cn[0] + b.x * cn[1];
+                fv.pos[1] = p.pos.y + a.y * cn[0] + b.y * cn[1];
+                fv.pos[2] = p.pos.z + a.z * cn[0] + b.z * cn[1];
+                fv.uv[0] = cn[0] < 0 ? u0 : u1;
+                fv.uv[1] = cn[1] < 0 ? 1.0f : 0.0f;
+                for (int k = 0; k < 4; k++) fv.color[k] = c[k];
+                verts_.push_back(fv);
+            }
+            indices_.insert(indices_.end(), {base, (GLushort) (base + 1), (GLushort) (base + 2),
+                                             base, (GLushort) (base + 2), (GLushort) (base + 3)});
+        }
+        if (indices_.empty()) continue;
+        glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+        const GLsizei stride = sizeof(FxVertex);
+        glVertexAttribPointer(aPos_, 3, GL_FLOAT, GL_FALSE, stride, &verts_[0].pos);
+        glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, &verts_[0].uv);
+        glVertexAttribPointer(aColor_, 4, GL_FLOAT, GL_FALSE, stride, &verts_[0].color);
+        glEnableVertexAttribArray(aPos_); glEnableVertexAttribArray(aUV_); glEnableVertexAttribArray(aColor_);
+        glDrawElements(GL_TRIANGLES, (GLsizei) indices_.size(), GL_UNSIGNED_SHORT, indices_.data());
+        glDisableVertexAttribArray(aPos_); glDisableVertexAttribArray(aUV_); glDisableVertexAttribArray(aColor_);
+    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+}

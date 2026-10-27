@@ -1,0 +1,65 @@
+#ifndef RIFTS_SPELLFX_H
+#define RIFTS_SPELLFX_H
+
+#include <GLES3/gl3.h>
+#include <vector>
+#include "Utility.h"
+#include "GameEnums.h"
+#include "Model.h"
+
+// What spells look like in flight and on impact: a fireball trailing flame
+// and smoke, a water bolt shedding droplets, a spinning wind crescent, a
+// tumbling stone in a dust trail - plus the glow gathering in the casting
+// hand and the burst where each one lands.
+//
+// Everything is camera-facing particles from a small procedural texture
+// atlas, drawn with their own tiny shader (per-particle colour and fade),
+// in two batches: additive (light: fire, glows, wind) and alpha (smoke,
+// dust, water, rock). A few hundred particles at most - phone-cheap.
+class SpellFx {
+public:
+    // GL objects: call with a current context (and again after it was lost).
+    bool init();
+    void contextLost() { program_ = 0; texture_ = 0; }
+
+    // A spell in flight this frame: draws its core and sheds its trail.
+    // tier 0..4 (bullet .. ultimate) scales it.
+    void projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt);
+    // Where a spell lands.
+    void impact(Element element, int tier, const Vector3& pos);
+    // The glow gathering in the casting hand before the release.
+    void castGlow(Element element, const Vector3& handPos, float dt);
+    // A ward raised around the caster.
+    void ward(Element element, const Vector3& center);
+
+    void update(float dt);
+    // camRight/camUp: unit vectors spanning the screen plane in world space.
+    void draw(const float* viewProj, const Vector3& camRight, const Vector3& camUp);
+
+private:
+    enum Cell { DOT, CRESCENT, RING, STREAK, ROCK, CELL_COUNT };
+    struct Particle {
+        Vector3 pos, vel;
+        float age = 0, life = 1;
+        float size0 = 0.2f, size1 = 0.2f;
+        Vector4 color0{1, 1, 1, 1}, color1{1, 1, 1, 0};
+        float gravity = 0, drag = 0;
+        float rot = 0, spin = 0;
+        float stretch = 0;          // >0: drawn along its velocity, this long
+        Cell cell = DOT;
+        bool additive = true;
+    };
+    void add(const Particle& p);
+    static float rnd(float lo, float hi);
+    static Vector3 rndDir();
+
+    std::vector<Particle> particles_;
+    struct FxVertex { float pos[3]; float uv[2]; float color[4]; };
+    std::vector<FxVertex> verts_;
+    std::vector<GLushort> indices_;
+    GLuint program_ = 0, texture_ = 0;
+    GLint aPos_ = -1, aUV_ = -1, aColor_ = -1, uViewProj_ = -1, uTex_ = -1;
+    static constexpr size_t kMaxParticles = 900;
+};
+
+#endif //RIFTS_SPELLFX_H

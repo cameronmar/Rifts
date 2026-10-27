@@ -343,6 +343,8 @@ void Renderer::render() {
     lastFrameStart = frameStart;
     hasLastFrame = true;
     frameDeltaTime_ = deltaTime;
+    spellFx_.update(deltaTime);
+    if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
 
     if (!player_) {
@@ -618,6 +620,7 @@ void Renderer::render() {
 
         if (dist < 0.5f) {
             p.active = false;
+            if (p.isMagic) spellFx_.impact(p.element, p.tier, p.pos);
             if (p.isMagic && player_ && currentMonster_ && !isMonsterDying_)
                 player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
             processHit(p.damage, p.specialEffect, p.skillName, p.isHeavy);
@@ -625,6 +628,7 @@ void Renderer::render() {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
             p.pos.z += (dir.z / dist) * p.speed * deltaTime;
+            if (p.isMagic) spellFx_.projectile(p.element, p.tier, p.pos, {dir.x / dist, dir.y / dist, dir.z / dist}, deltaTime);
         }
     }
 
@@ -789,9 +793,21 @@ void Renderer::render() {
 
         // 4. Draw Projectiles
         for (const auto& p : activeProjectiles_) {
-            if (p.active) {
-                renderModel(models_[p.isMagic ? MODEL_MAGIC_PROJECTILE : MODEL_PROJECTILE], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
+            if (p.active && !p.isMagic) {
+                renderModel(models_[MODEL_PROJECTILE], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
             }
+        }
+        // Spell effects: camera-facing, so they need the screen-plane axes.
+        {
+            Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
+            float fl = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+            f = {f.x / fl, f.y / fl, f.z / fl};
+            Vector3 right = {-f.z, 0.0f, f.x};   // forward x world up
+            float rl = sqrtf(right.x * right.x + right.z * right.z);
+            right = rl > 1e-5f ? Vector3{right.x / rl, 0.0f, right.z / rl} : Vector3{1, 0, 0};
+            Vector3 up = {right.y * f.z - right.z * f.y, right.z * f.x - right.x * f.z, right.x * f.y - right.y * f.x};
+            spellFx_.draw(viewProjection, right, up);
+            shader_->activate();
         }
 
         // 5. Damage numbers: projected to the screen for the Android overlay
@@ -1446,8 +1462,8 @@ void Renderer::spawnMonster() {
 }
 
 
-void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect, Element element, const std::string& skillName, bool isHeavy) {
-    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy});
+void Renderer::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect, Element element, const std::string& skillName, bool isHeavy, int tier) {
+    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy, tier});
 }
 
 void Renderer::processHit(float damage, const std::string& specialEffect, const std::string& skillName, bool isHeavy) {
@@ -1697,11 +1713,13 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     }
     if (isCastClip(playerAnim_.oneShot)) {
         const CastStep& cast = kCastCombo[castStep_];
+        if (!castReleased_ && offhandValid_.load())
+            spellFx_.castGlow(activeCast_.element, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, deltaTime);
         if (!castReleased_ && playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= cast.release) {
             castReleased_ = true;
             Vector3 castFrom = offhandValid_.load()
                     ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
-            spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill);
+            spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
         }
         if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= cast.cancelAt) {
             beginCrossfade(playerAnim_);
@@ -1937,6 +1955,7 @@ void Renderer::handleSpell(int index) {
             player_->setWard(spell->element, true, state_ == GameState::COMBAT);
             aout << "COMBAT: Ward raised!" << std::endl;
             if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
+            wardFxElement_.store((int) spell->element);
             return;
         }
 
@@ -1954,7 +1973,7 @@ void Renderer::handleSpell(int index) {
             // in updatePlayerMovement()).
             {
                 std::lock_guard<std::mutex> lock(castMutex_);
-                castQueue_.push_back({result.damage, result.specialEffect, spell->element, elementSkill});
+                castQueue_.push_back({result.damage, result.specialEffect, spell->element, elementSkill, (int) spell->tier});
             }
             aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
         } else {
@@ -2886,6 +2905,8 @@ void Renderer::onSurfaceCreated() {
     // you'll want to track the active shader and activate/deactivate it as necessary
     // Fresh context: the old one's buffers died with it.
     gpuSkinner_.contextLost();
+    spellFx_.contextLost();
+    if (!spellFx_.init()) aout << "Spell effects unavailable" << std::endl;
     if (!gpuSkinner_.init()) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
 
     shader_->activate();
