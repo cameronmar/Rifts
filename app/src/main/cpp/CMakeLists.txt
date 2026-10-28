@@ -22,7 +22,9 @@ add_library(rifts SHARED
         SkeletalModel.cpp
         GpuSkinning.cpp
         ClothSim.cpp
-        SpellFx.cpp)
+        SpellFx.cpp
+        Terrain.cpp
+        Props.cpp)
 
 # Optimize even in debug builds (debug symbols from -g are kept): the
 # default debug config is -O0, and per-vertex work like CPU skinning ran

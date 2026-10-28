@@ -61,3 +61,30 @@ time,endpoint,task_id,label,status,credits
 2026-10-28 15:43,/v1/image-to-3d,01a18099-98e8-729f-b91d-e2cede3cafcf,sent3d,SUCCEEDED,15
 2026-10-28 15:43,/v1/image-to-3d,01a18099-98e2-7582-84a1-0fef5b988d1f,temp3d,SUCCEEDED,15
 2026-10-28 16:07,/v1/text-to-image,01a180b1-005d-7446-9d64-acb7baceb7ab,icon_sheet.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-deda-7216-8381-527274695d6c,boulder.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-ded8-741c-8809-d05343f70909,deadtree.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-ded8-7529-938f-020684e594d6,oak.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-deda-72dd-b417-6dfd205cd321,bush.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-ded9-7309-85a0-a5403ce20fd3,reeds.png,SUCCEEDED,9
+2026-10-28 17:07,/v1/text-to-image,01a180e7-ded9-7711-846e-296d62899981,pine.png,SUCCEEDED,9
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8f4e-7428-923d-d8e61cbc8cb5,deadtree3d,SUCCEEDED,15
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8e71-7725-ae9f-7dcfd2117405,pine3d,SUCCEEDED,15
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8e7b-76c9-9e39-68f93bf2d73a,boulder3d,SUCCEEDED,15
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8e72-7092-a697-991c968c0345,oak3d,SUCCEEDED,15
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8e74-70d8-9108-b28906ccd805,bush3d,SUCCEEDED,15
+2026-10-28 17:11,/v1/image-to-3d,01a180ea-8e70-7132-9291-830b41b607bc,reeds3d,SUCCEEDED,15
+2026-10-28 17:17,/v1/image-to-3d,01a180f0-1c57-7176-8eca-1ff6ea31b5be,oak3d_b,SUCCEEDED,15
+2026-10-28 17:17,/v1/image-to-3d,01a180f0-1c56-779f-9183-cb439ac0d9d0,bush3d_b,SUCCEEDED,15
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffad-7616-9755-a99c3e637c8a,troll_v1.png,SUCCEEDED,9
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffad-774f-ad63-75cc412e104d,troll_v2.png,SUCCEEDED,9
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffae-7375-a8b4-b42aeb50d6a0,bone.png,SUCCEEDED,9
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffb1-760e-aea8-cd5b3b566dd8,bog_v2.png,SUCCEEDED,9
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffac-756c-85ec-a8f6a1bf67ac,club.png,SUCCEEDED,9
+2026-10-28 17:37,/v1/text-to-image,01a18102-ffb2-75c6-81b1-9e93c3819231,bog_v1.png,SUCCEEDED,9
+2026-10-28 17:42,/v1/image-to-3d,01a18107-6882-734f-b10b-3a4bd1784233,club3d,SUCCEEDED,15
+2026-10-28 17:43,/v1/image-to-3d,01a18107-6883-7123-9ed5-501bd2bc67b0,troll3d,SUCCEEDED,15
+2026-10-28 17:43,/v1/image-to-3d,01a18107-6882-7002-be3a-834bd0caaf81,bog3d,SUCCEEDED,15
+2026-10-28 17:52,/v1/rigging,01a18110-8120-76a5-be15-274a2a5c5819,rig 01a18107,SUCCEEDED,5
+2026-10-28 17:52,/v1/rigging,01a18110-8123-7510-836f-c934f0a83767,rig 01a18107,SUCCEEDED,5
+2026-10-28 17:53,/v1/animations,01a18111-58a1-7154-aeba-37f6ec9ab9a9,"anim 11,112,15,219,4,240,179,189,386",SUCCEEDED,27
+2026-10-28 17:54,/v1/animations,01a18111-58a1-73f5-bf17-5db187b8bc0f,"anim 335,112,15,237,128,238,179,189,88",SUCCEEDED,27

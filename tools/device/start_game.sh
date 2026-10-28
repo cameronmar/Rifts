@@ -7,7 +7,7 @@ $ADB shell monkey -p com.example.rifts -c android.intent.category.LAUNCHER 1 >/d
 tap_text() {   # tap the centre of the first node whose text matches $1
   for i in $(seq 1 40); do
     xml=$($ADB exec-out uiautomator dump /dev/tty 2>/dev/null)
-    b=$(echo "$xml" | grep -oE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" | head -1 | grep -oE "\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]")
+    b=$(echo "$xml" | grep -aoE "text=\"$1\"[^>]*bounds=\"\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]\"" | head -1 | grep -oE "\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]")
     if [ -n "$b" ]; then
       nums=$(echo "$b" | grep -oE "[0-9]+" | tr '\n' ' '); set -- $nums
       $ADB shell input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); return 0

@@ -13,9 +13,9 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 3. [x] **Spell tiers** - bolt / spikes / wave / ultimate each look distinct, with more aura the higher the tier, so players want to earn them. Done (SpellFx): bullet small, bolt, spikes = three spiralling bolts, spears = a lance, wave = a five-wide front, nova = a pulsing orb with orbiting motes, ultimate = twin turning rune circles and glints; impacts add ground shockwaves (spears+), a second ring and glints (nova+), a pillar of light and a burned rune circle (ultimate); casting spears+ draws a rune circle at your feet, nova+ raises light round you
 4. [ ] **Combat feel** - swings tighten with weapon mastery (e.g. one-handed): faster, more deliberate, balanced - no drunken stagger at higher levels (looser early is fine); weapon swipe trails
 5. [x] **Sentinel light armour set** and a **Templar heavy set** (Meshy - asset spending approved by the user). Done: Sentinel = silver quilted rune coat, rune vambraces, royal-blue mantle; Templar = white-and-gold plate with a sunburst, purple cloak. Fitted like the Vanguard (tools/warden README step 10); body coverage for sets 3 and 4 rides in COLOR_1 blue/alpha (cover bits 16-31). Light armour wears the Sentinel look and heavy the Templar look unless named Vanguard/Warden; 16 icons. Known: a thin dark band at the Sentinel's wrists, slight cloak fraying at the shoulders. 75 credits
-6. [ ] **Terrain** - one continuous heightmap world: forest / tundra / swamp blending, mountain edges, fight clearings
-7. [ ] **New enemies** - Frost Troll (tundra), Bog Lizardman (swamp)
-8. [ ] **Biome props** - trees, rocks, reeds
+6. [x] **Terrain** - one continuous heightmap world: forest / tundra / swamp blending, mountain edges, fight clearings. Done: Terrain.h/.cpp - procedural heights (rolling forest hills, raised rough tundra, flat swamp with pools), noisy biome borders, a ring of mountains past the +-40 play area, five flattened clearings; a baked 1024 colour map + tiled detail texture in its own shader on static GPU buffers; groundHeight() samples the same function; the camera stays above the hills; built in ~0.6 s at load
+7. [x] **New enemies** - Frost Troll (tundra), Bog Lizardman (swamp). Done: Meshy concept -> model -> rig -> 9 clips each; the troll (2.9 m, ice club, heavy-weapon clips, chest-pound taunt) leads tundra waves, takes 2.2x health, is weak to fire; Bog Lizardmen (bone blades) make up whole swamp warbands, resist water. Waves pick by the biome you're standing in
+8. [x] **Biome props** - trees, rocks, reeds. Done: Props.h/.cpp - oak and bush (forest), snowy pine (tundra), dead tree and reeds (swamp), boulders; scattered from a fixed seed by biome, kept out of clearings and off mountainsides; one GPU mesh per kind drawn per nearby instance; trunks and boulders are solid; trees between the camera and the player are cut away. Known: Meshy's oak/bush leaves are shardy up close
 9. [ ] **Movesets** - two-handed, unarmed, ranged
 10. [ ] **Recognition + renown NPCs** - other orders' NPCs and optional quests, reacting to your renown
 
@@ -124,15 +124,15 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - **Done when:** fighting a squad of orcs on the flat field is fun and readable
 
 ## Phase 3: Terrain
-- [ ] One continuous procedural heightmap terrain across the whole world
-- [ ] Forest (centre), tundra, and swamp biomes blending into each other
-- [ ] Mountain ridges as the world's edges instead of an invisible wall
-- [ ] Flattened clearings where fights happen
-- [ ] `groundHeight()` sampled from the same function that builds the mesh (exact grounding)
+- [x] One continuous procedural heightmap terrain across the whole world
+- [x] Forest (centre), tundra, and swamp biomes blending into each other
+- [x] Mountain ridges as the world's edges instead of an invisible wall
+- [x] Flattened clearings where fights happen
+- [x] `groundHeight()` sampled from the same function that builds the mesh (exact grounding)
 
 ## Phase 4: Content (Meshy)
-- [ ] One enemy creature per biome (Frost Troll - tundra, Bog Lizardman - swamp), rigged + animated like the orc
-- [ ] Props per biome: trees, rocks, reeds
+- [x] One enemy creature per biome (Frost Troll - tundra, Bog Lizardman - swamp), rigged + animated like the orc
+- [x] Props per biome: trees, rocks, reeds
 - Meshy API key is set as the `MESHY_API_KEY` environment variable. Confirm credit cost before generating anything.
 
 ---

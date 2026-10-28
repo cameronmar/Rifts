@@ -460,6 +460,8 @@ void Renderer::render() {
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x,
                        cameraFocus_.y + kCameraFollowOffset.y,
                        cameraFocus_.z + kCameraFollowOffset.z};
+    // Never inside a hill behind the player (the mountains at the edges).
+    camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
     camera_->setPosition(camEye);
     camera_->updateViewMatrix();
 
@@ -637,10 +639,15 @@ void Renderer::render() {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
 
-        // 1. Draw Ground - one flat green plane (MODEL_GROUND, a unit cube
-        // scaled flat, top surface at y=0) covering the whole world.
-        renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
-                    {kWorldHalfExtent * 2.0f, kGroundThickness, kWorldHalfExtent * 2.0f});
+        // 1. Draw Ground - the terrain (forest, tundra, swamp, mountains);
+        // the flat green plane only if it couldn't be built.
+        if (terrain_.ready()) {
+            terrain_.draw(viewProjection);
+            props_.draw(viewProjection, cameraFocus_, camEye);
+            shader_->activate();
+        } else
+            renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
+                        {kWorldHalfExtent * 2.0f, kGroundThickness, kWorldHalfExtent * 2.0f});
 
         // 2. Draw Player (Always visible in both states)
         Vector3 playerRot = {0, playerYawDeg_, 0};
@@ -1158,6 +1165,9 @@ void Renderer::resolveBodyCollisions() {
     }
     clampToMapBounds(playerPos_);
     for (Vector3* o : orcs) clampToMapBounds(*o);
+    // Tree trunks and boulders are solid.
+    props_.collide(playerPos_, 0.4f);
+    for (Vector3* o : orcs) props_.collide(*o, 0.6f);
 }
 
 std::string Renderer::gearSetOf(const Item& item) {
@@ -1427,8 +1437,15 @@ void Renderer::spawnMonster() {
         else if (currentZone_.env == EnvironmentType::FIERY_CITADEL) race = MonsterRace::DEMON;
         else if (currentStageIndex_ == 4) race = MonsterRace::FALLEN;
     }
-    // Commander and General waves are led by one of the Fallen; its warband stays orc.
+    // The land decides who comes: on the tundra a Frost Troll leads the
+    // orcs, in the swamp the whole warband is Bog Lizardmen.
     MonsterRace squadRace = race;
+    if (currentStageIndex_ <= 1 && !inSubMap_) {
+        Terrain::Biome here = Terrain::biome(playerPos_.x, playerPos_.z);
+        if (here.tundra > 0.5f && trollSkeletalModel_) race = MonsterRace::FROST_TROLL;
+        else if (here.swamp > 0.5f && bogLizardSkeletalModel_) race = squadRace = MonsterRace::BOG_LIZARD;
+    }
+    // Commander and General waves are led by one of the Fallen; its warband stays as it was.
     if (fallenSkeletalModel_ && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
@@ -1464,7 +1481,7 @@ void Renderer::spawnMonster() {
         }
     }
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc"};
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
@@ -2086,6 +2103,8 @@ std::string Renderer::monsterDisplayName() const {
     switch (currentMonsterRace_) {
         case MonsterRace::ORC:        return "Orc Raider";
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
+        case MonsterRace::FROST_TROLL: return "Frost Troll";
+        case MonsterRace::BOG_LIZARD: return "Bog Lizardman";
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
         case MonsterRace::ANGELIC:    return "Celestial Guardian";
@@ -2974,6 +2993,14 @@ void Renderer::updateRenderArea() {
 void Renderer::createModels() {
     auto assetManager = app_->activity->assetManager;
     models_.clear();
+    {
+        auto t0 = std::chrono::steady_clock::now();
+        terrain_.contextLost();   // a fresh context: the old buffers died with it
+        if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
+        props_.contextLost();
+        if (!props_.init(assetManager)) aout << "Props unavailable" << std::endl;
+        aout << "Terrain built in " << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
+    }
 
     auto addCube = [&](uint8_t r, uint8_t g, uint8_t b) {
         auto tex = TextureAsset::createSolidColor(r, g, b);
@@ -3078,6 +3105,21 @@ void Renderer::createModels() {
              {"taunt", "Zombie_Scream"}});
     if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, "models/lizardman_sockets.json");
     lizardWeaponModel_ = GLBLoader::load(assetManager, "models/lizard_blade.glb", 220, 210, 190, false);
+    // The Frost Troll swings its club with the orc's heavy-weapon clips.
+    trollSkeletalModel_ = SkeletalModel::load(assetManager, "models/frost_troll.glb", "", {}, 170, 190, 210, orcClips);
+    if (trollSkeletalModel_) trollSkeletalModel_->loadSockets(assetManager, "models/frost_troll_sockets.json");
+    trollWeaponModel_ = GLBLoader::load(assetManager, "models/troll_club.glb", 200, 210, 220, false);
+    bogLizardSkeletalModel_ = SkeletalModel::load(assetManager, "models/bog_lizard.glb", "", {}, 70, 90, 50,
+            {{"idle", "Idle_02"},
+             {"walk", "Monster_Walk"},
+             {"run", "Run_03"},
+             {"attack", "Right_Hand_Sword_Slash"},
+             {"attack2", "Attack"},
+             {"attack3", "Thrust_Slash"},
+             {"hit", "Hit_Reaction_1"},
+             {"death", "dying_backwards"},
+             {"taunt", "Zombie_Scream"}});
+    if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, "models/bog_lizard_sockets.json");
     fallenSkeletalModel_ = SkeletalModel::load(assetManager, "models/fallen.glb", "", {}, 40, 35, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
@@ -3153,6 +3195,10 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
         return {fallenSkeletalModel_.get(), fallenWeaponModel_.get(), 2.0f, 1.6f};
     if (race == MonsterRace::LIZARD_MEN && lizardSkeletalModel_)
         return {lizardSkeletalModel_.get(), lizardWeaponModel_.get(), 0.97f, 0.8f};
+    if (race == MonsterRace::FROST_TROLL && trollSkeletalModel_)
+        return {trollSkeletalModel_.get(), trollWeaponModel_.get(), 1.55f, 1.35f};
+    if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
+        return {bogLizardSkeletalModel_.get(), lizardWeaponModel_.get(), 1.0f, 0.82f};
     if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
         return {captainSkeletalModel_.get(), captainWeaponModel_.get(), kOrcDrawScale * 1.12f, 1.12f};
     return {orcSkeletalModel_.get(), orcWeaponModel_.get(), kOrcDrawScale, 1.0f};
@@ -3178,6 +3224,8 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::ORC:        return {1.0f, 1.0f, 1.0f, 1.0f};
         case MonsterRace::HREN_DAR:   return {1.0f, 0.75f, 0.45f, 1.0f};
         case MonsterRace::LIZARD_MEN: return lizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.55f, 1.0f, 0.5f, 1.0f};
+        case MonsterRace::FROST_TROLL: return trollSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.7f, 0.85f, 1.0f, 1.0f};
+        case MonsterRace::BOG_LIZARD: return bogLizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.5f, 0.7f, 0.4f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
@@ -3237,7 +3285,7 @@ void Renderer::beginCrossfade(CharacterAnimState& st) {
 // Flat plane for now (ROADMAP.md Phase 0) - every caller already routes
 // through here, so Phase 3's terrain only has to change this one function.
 float Renderer::groundHeight(float worldX, float worldZ) const {
-    return 0.0f;
+    return Terrain::height(worldX, worldZ);   // the same function the ground mesh is built from
 }
 
 bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {

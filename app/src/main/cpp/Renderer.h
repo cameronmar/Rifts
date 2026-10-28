@@ -14,6 +14,8 @@
 #include "Shader.h"
 #include "GpuSkinning.h"
 #include "SpellFx.h"
+#include "Terrain.h"
+#include "Props.h"
 #include "Camera.h"
 #include "Transform.h"
 #include "WorldSystem.h"
@@ -218,6 +220,9 @@ private:
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
     std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_;
+    // The world's ground (Terrain.h) - built at model creation.
+    Terrain::Mesh terrain_;
+    Props props_;   // trees, bushes, boulders, reeds (Props.h)
     Vector3 levelUpOrigin_ = {0, 0, 0};   // where the blast wave started
     std::vector<const Monster*> levelUpBlastHit_;   // enemies this blast already hit
 
@@ -337,6 +342,11 @@ private:
     // Lizardman: lean, human-sized, a serrated bone blade.
     std::shared_ptr<SkeletalModel> lizardSkeletalModel_;
     std::shared_ptr<Model> lizardWeaponModel_;
+    // Biome enemies: the tundra's Frost Troll (ice club), the swamp's Bog
+    // Lizardmen (they carry the lizardman's bone blade).
+    std::shared_ptr<SkeletalModel> trollSkeletalModel_;
+    std::shared_ptr<Model> trollWeaponModel_;
+    std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
     std::shared_ptr<SkeletalModel> fallenSkeletalModel_;
     std::shared_ptr<Model> fallenWeaponModel_;

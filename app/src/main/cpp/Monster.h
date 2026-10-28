@@ -7,7 +7,8 @@
 // from Orcs - ORC is appended at the end rather than inserted so nothing
 // that switches on this enum's ordinal (there isn't any today, but keep it
 // that way) silently shifts.
-enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC };
+// Appended, not inserted: names and tables are indexed by this order.
+enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD };
 
 class Character;
 

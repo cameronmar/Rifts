@@ -37,6 +37,11 @@ void Monster::calculateScaling(Character& player) {
         maxHealth_ = 5000.0f;
         defense_ = 100.0f;
     }
+    // A Frost Troll is a hulking brute: much more to chew through.
+    if (race_ == MonsterRace::FROST_TROLL) {
+        maxHealth_ *= 2.2f;
+        defense_ *= 1.5f;
+    }
 
     currentHealth_ = maxHealth_;
 }
@@ -47,6 +52,9 @@ float Monster::getResistance(Element e) const {
     if (race_ == MonsterRace::HREN_DAR && e == Element::FIRE) return 0.10f;
 
     if (race_ == MonsterRace::DEMON) return 0.05f;
+    // Ice melts, the bog soaks up water.
+    if (race_ == MonsterRace::FROST_TROLL) return e == Element::FIRE ? -0.3f : e == Element::WATER ? 0.25f : 0.0f;
+    if (race_ == MonsterRace::BOG_LIZARD) return e == Element::WATER ? 0.25f : e == Element::WIND ? -0.15f : 0.0f;
 
     if (race_ == MonsterRace::FALLEN) {
         if (e == Element::LIGHT) return -0.75f;
@@ -64,6 +72,8 @@ Element Monster::getAttackElement() const {
         case MonsterRace::CAEL_HARAN: return Element::WATER;
         case MonsterRace::HREN_DAR: return Element::FIRE;
         case MonsterRace::LIZARD_MEN: return Element::EARTH;
+        case MonsterRace::FROST_TROLL: return Element::ICE;
+        case MonsterRace::BOG_LIZARD: return Element::WATER;
         default: return Element::NONE; // DEMON/FALLEN/ANGELIC/HUMAN attack physically
     }
 }
@@ -83,6 +93,7 @@ float Monster::getXPReward() const {
         case MonsterClass::GENERAL:      base = 1000.0f; break;
     }
     if (race_ == MonsterRace::FALLEN) base *= 2.0f;
+    if (race_ == MonsterRace::FROST_TROLL) base *= 1.6f;
     // level_ tracks the wave the monster spawned on, so later waves pay out more.
     return base * (1.0f + level_ * 0.1f);
 }
