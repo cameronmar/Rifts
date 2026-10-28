@@ -31,6 +31,8 @@ public:
     // The glow gathering in the casting hand before the release; strong
     // spells also draw a rune circle and rising light round the caster's feet.
     void castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt);
+    // An arrow in flight this frame (dir: unit travel direction).
+    void arrow(const Vector3& pos, const Vector3& dir);
     // A ward raised around the caster.
     void ward(Element element, const Vector3& center);
 

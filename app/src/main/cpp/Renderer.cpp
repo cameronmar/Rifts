@@ -126,6 +126,7 @@ namespace {
         float chainAt;   // < 0: last hit, no chain
         float cancelAt;
         float damageMul;
+        float rate = 1.0f;   // playback speed (times above are clip seconds)
     };
     constexpr AttackMove kOneHandedMoves[] = {
         {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
@@ -133,9 +134,41 @@ namespace {
         {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
         {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
     };
+    // Two-handed (greatswords, axes): slower, heavier blows. The charged chop
+    // winds up for seconds in its clip, so it plays fast.
+    constexpr AttackMove kTwoHandedMoves[] = {
+        {"2h1", 4.41f, 4.60f, 4.80f, 1.4f, 1.8f},   // Charged Axe Chop
+        {"2h2", 1.51f, 1.60f, 1.70f, 1.5f, 1.1f},   // Heavy Hammer Swing
+        {"2h3", 0.90f, -1.0f, 1.60f, 2.0f},         // Axe Spin Attack (finisher)
+        {"2hHeavy", 1.14f, -1.0f, 1.60f, 3.0f},     // Charged Slash
+    };
+    // Unarmed: quick, light hits.
+    constexpr AttackMove kUnarmedMoves[] = {
+        {"fist1", 0.47f, 0.60f, 0.75f, 0.6f, 1.2f},   // Right Jab
+        {"fist2", 0.31f, 0.45f, 0.60f, 0.7f},         // Left Hook
+        {"fist3", 0.53f, -1.0f, 0.75f, 1.0f},         // Right Uppercut (finisher)
+        {"fistHeavy", 1.49f, -1.0f, 1.90f, 1.6f},     // Roundhouse Kick
+    };
+    // Bow: each move looses an arrow at `impact` (the release).
+    constexpr AttackMove kBowMoves[] = {
+        {"bow1", 0.90f, 0.92f, 0.95f, 0.9f},          // quick shot
+        {"bow2", 4.10f, 4.25f, 4.40f, 1.1f, 2.2f},    // full draw
+        {"bow1", 0.90f, -1.0f, 0.95f, 1.3f},          // quick shot (finisher)
+        {"bowHeavy", 7.00f, -1.0f, 7.30f, 2.4f, 2.5f},   // draw from the back, long aim
+    };
+    enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET };
+    const AttackMove* movesOf(int set) {
+        switch (set) {
+            case TWO_HANDED_SET: return kTwoHandedMoves;
+            case UNARMED_SET:    return kUnarmedMoves;
+            case BOW_SET:        return kBowMoves;
+            default:             return kOneHandedMoves;
+        }
+    }
     constexpr int kComboLength = 3;
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
+    constexpr float kBowRange = 26.0f;
 
     // Off-hand spell combo (Meshy casts mirrored to the left hand): each
     // cast releases its spell at `release` (clip seconds); a cast queued
@@ -160,7 +193,8 @@ namespace {
     }
 
     bool isAttackClip(const std::string& clip) {
-        for (const auto& m : kOneHandedMoves) if (clip == m.clip) return true;
+        for (int set = 0; set <= BOW_SET; set++)
+            for (int k = 0; k <= kHeavyMove; k++) if (clip == movesOf(set)[k].clip) return true;
         return false;
     }
     // A strike lands on an enemy inside the strike zone: a circle of
@@ -631,6 +665,7 @@ void Renderer::render() {
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
             p.pos.z += (dir.z / dist) * p.speed * deltaTime;
             if (p.isMagic) spellFx_.projectile(p.element, p.tier, p.pos, {dir.x / dist, dir.y / dist, dir.z / dist}, deltaTime);
+            else spellFx_.arrow(p.pos, {dir.x / dist, dir.y / dist, dir.z / dist});
         }
     }
 
@@ -799,11 +834,7 @@ void Renderer::render() {
         }
 
         // 4. Draw Projectiles
-        for (const auto& p : activeProjectiles_) {
-            if (p.active && !p.isMagic) {
-                renderModel(models_[MODEL_PROJECTILE], viewProjection, p.pos, {0,0,0}, {0.2f, 0.2f, 0.2f});
-            }
-        }
+        // Arrows (the only physical projectiles) are drawn by SpellFx below.
         // Spell effects: camera-facing, so they need the screen-plane axes.
         {
             Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
@@ -882,18 +913,26 @@ void Renderer::render() {
 bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
-    if (!weapon || weapon->getWeaponType() != WeaponType::ONE_HANDED) return false;
+    if (!weapon) return false;
     // The model follows the equipped item (placeholder until items carry a model id).
+    switch (weapon->getWeaponType()) {
+        case WeaponType::TWO_HANDED:
+            return greatswordModel_ && buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_);
+        case WeaponType::RANGED:   // the bow sits in the left hand
+            return bowModel_ && buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, &playerAnim_, "LeftHand");
+        case WeaponType::ONE_HANDED: break;
+        default: return false;
+    }
     const Model* model = swordModel_.get();
     if (weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
     return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_);
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                              Model& out, const CharacterAnimState* st) const {
+                              Model& out, const CharacterAnimState* st, const char* hand) const {
     // The weapon is in the shared weapon convention and sits at
     // jointWorld * socket (see SkeletalModel::Socket).
-    const Socket* grip = skel.socket("RightHand");
+    const Socket* grip = skel.socket(hand);
     if (!grip || jointMatrices.size() < (size_t) (grip->joint + 1) * 16) return false;
     float m[16];
     Utility::multiplyMatrices(m, &jointMatrices[grip->joint * 16], grip->matrix);
@@ -1756,10 +1795,10 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     }
 
     if (currentMove_ >= 0 && isAttackClip(playerAnim_.oneShot)) {
-        const AttackMove& move = kOneHandedMoves[currentMove_];
-        float nextTime = playerAnim_.oneShotTime + deltaTime;
+        const AttackMove& move = movesOf(currentMoveset_)[currentMove_];
+        float nextTime = playerAnim_.oneShotTime + deltaTime * move.rate;
         if (!strikeDone_ && nextTime >= move.impact) {
-            performMeleeStrike();
+            if (currentMoveset_ == BOW_SET) looseArrow(); else performMeleeStrike();
             strikeDone_ = true;
         }
         if (comboQueued_ && strikeDone_ && move.chainAt >= 0.0f && playerAnim_.oneShotTime >= move.chainAt) {
@@ -1900,13 +1939,23 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 // Starts one move from the one-handed moveset: plays its clip (moving the
 // player by its root motion) and locks in this swing's damage and skill.
 void Renderer::startMove(int move, const SkeletalModel* skel) {
-    const AttackMove& m = kOneHandedMoves[move];
+    // The moveset follows what's in hand; a combo keeps the set it began with.
+    if (move == 0 || move == kHeavyMove || currentMove_ < 0) {
+        auto weapon = player_->getEquippedItem(Slot::HAND_R);
+        WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+        currentMoveset_ = type == WeaponType::TWO_HANDED ? TWO_HANDED_SET
+                        : type == WeaponType::RANGED ? BOW_SET
+                        : type == WeaponType::ONE_HANDED ? ONE_HANDED_SET : UNARMED_SET;
+    }
+    const AttackMove& m = movesOf(currentMoveset_)[move];
     if (!skel || !skel->hasClip(m.clip)) return;
     triggerOneShot(playerAnim_, skel, m.clip);
+    playerAnim_.oneShotRate = m.rate;
     rootMotionPrev_ = {0, 0, 0};
     if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
         float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
-        if (dx * dx + dz * dz < 4.5f * 4.5f) playerYawDeg_ = yawDegFromDirection(dx, dz);
+        float reach = currentMoveset_ == BOW_SET ? kBowRange : 4.5f;   // archers turn to aim
+        if (dx * dx + dz * dz < reach * reach) playerYawDeg_ = yawDegFromDirection(dx, dz);
     }
     rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
     playerVelocity_ = {0, 0, 0};
@@ -1928,6 +1977,17 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     }
     player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
     aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << std::endl;
+}
+
+// A bow move's release: an arrow flies from the bow at the engaged enemy.
+void Renderer::looseArrow() {
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) return;
+    float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+    if (dx * dx + dz * dz > kBowRange * kBowRange) return;
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.45f, playerPos_.z + cosf(yaw) * 0.6f};
+    spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_, false, "", Element::NONE,
+                    strikeSkill_, strikeHeavy_);
 }
 
 void Renderer::performMeleeStrike() {
@@ -3055,6 +3115,17 @@ void Renderer::createModels() {
              {"combo2", "Attack", true},
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
+             {"2h1", "Charged_Axe_Chop", true},
+             {"2h2", "Heavy_Hammer_Swing", true},
+             {"2h3", "Axe_Spin_Attack", true},
+             {"2hHeavy", "Charged_Slash", true},
+             {"fist1", "Right_Jab_from_Guard", true},
+             {"fist2", "Left_Hook_from_Guard", true},
+             {"fist3", "Right_Uppercut_from_Guard", true},
+             {"fistHeavy", "Roundhouse_Kick", true},
+             {"bow1", "Archery_Shot_1"},
+             {"bow2", "Archery_Shot"},
+             {"bowHeavy", "Draw_and_Shoot_from_Back"},
              {"cast", "Mage_Cast_Left"},
              {"cast2", "Mage_Cast2_Left"},
              {"cast3", "Mage_Cast3_Left"},
@@ -3063,6 +3134,20 @@ void Renderer::createModels() {
              {"death", "dying_backwards"}});
     if (playerSkeletalMale_) {
         playerSkeletalMale_->loadSockets(assetManager, "models/warden_sockets.json");
+        // The left hand's grip (for the bow) mirrors the right hand's across
+        // the rig's symmetric joint frames.
+        if (const Socket* rh = playerSkeletalMale_->socket("RightHand")) {
+            int lj = playerSkeletalMale_->jointIndex("LeftHand");
+            if (lj >= 0 && !playerSkeletalMale_->socket("LeftHand")) {
+                Socket lh = *rh;
+                lh.joint = lj;
+                lh.clipAdjustDeg.clear();
+                const float d[4] = {-1, 1, 1, 1};
+                for (int c = 0; c < 4; c++)
+                    for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
+                playerSkeletalMale_->setSocket("LeftHand", lh);
+            }
+        }
         playerGear_.clear();
         loadGear(assetManager, "models/warden_gear.json");
         loadGear(assetManager, "models/vanguard_gear.json");
@@ -3075,6 +3160,8 @@ void Renderer::createModels() {
     // Weapons are separate resources now (see buildWeaponModel()), loaded
     // un-normalized because they're authored in the hand joint's space.
     swordModel_ = GLBLoader::load(assetManager, "models/sword.glb", 150, 150, 160, false);
+    greatswordModel_ = GLBLoader::load(assetManager, "models/greatsword.glb", 160, 160, 170, false);
+    bowModel_ = GLBLoader::load(assetManager, "models/longbow.glb", 110, 80, 50, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {

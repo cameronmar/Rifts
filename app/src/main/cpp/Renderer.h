@@ -321,6 +321,7 @@ private:
     // Weapon attachments: meshes authored in a joint's local space, drawn
     // following that joint every frame. sword.glb = one-handed weapons.
     std::shared_ptr<Model> swordModel_;
+    std::shared_ptr<Model> greatswordModel_, bowModel_;   // two-handed (right hand), bow (left hand)
     int playerRightHandJoint_ = -1;
     int playerLeftHandJoint_ = -1;
     // Where the off (left) hand is in the world, for spells to leave from.
@@ -334,7 +335,7 @@ private:
     // posed by jointMatrices from that character's skinning this frame.
     // st: the wielder's animation, for the socket's per-clip wrist corrections.
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                        Model& out, const CharacterAnimState* st = nullptr) const;
+                        Model& out, const CharacterAnimState* st = nullptr, const char* hand = "RightHand") const;
     std::shared_ptr<Model> orcWeaponModel_;
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
     std::shared_ptr<SkeletalModel> captainSkeletalModel_;
@@ -546,6 +547,7 @@ private:
     // move, damage/skill locked in when it started, whether its strike has
     // landed, and a tap buffered to chain into the next combo hit.
     int currentMove_ = -1;
+    int currentMoveset_ = 0;   // which weapon's moves currentMove_/lastMove_ index (Moveset)
     float strikeDamage_ = 0.0f;
     std::string strikeSkill_;
     bool strikeHeavy_ = false;
@@ -576,6 +578,7 @@ private:
     // Deals one sword strike to whatever is in the strike zone in front of
     // the player - see kStrikeOffset/kStrikeRadius.
     void performMeleeStrike();
+    void looseArrow();
     // Root-motion action in progress (roll/attack): the clip's travel so far
     // and the facing it's applied along (see updatePlayerMovement()).
     Vector3 rootMotionPrev_ = {0, 0, 0};

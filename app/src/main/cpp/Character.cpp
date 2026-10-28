@@ -27,6 +27,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
     grantWardenSet();
     grantPlaceholderItems();
+    grantWeaponSamples();
     grantVanguardSet();
 
     // Spells come from the element trees (see syncTreeSpells()); the four
@@ -597,6 +598,14 @@ void Character::grantVanguardSet() {
         item->setArmorClass(ArmorClass::HEAVY);
         inventory_.push_back(item);
     }
+}
+
+// One weapon of each other moveset, so the two-handed and bow moves can be tried.
+void Character::grantWeaponSamples() {
+    inventory_.push_back(SmithingSystem::createGear("Steel Greatsword", Slot::HAND_R, MetalType::STEEL, 0,
+                                                    ManaStoneRank::COMMON, WeaponType::TWO_HANDED));
+    inventory_.push_back(SmithingSystem::createGear("Hunter's Longbow", Slot::HAND_R, MetalType::STEEL, 0,
+                                                    ManaStoneRank::COMMON, WeaponType::RANGED));
 }
 
 void Character::grantPlaceholderItems() {

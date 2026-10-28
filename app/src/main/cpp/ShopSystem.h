@@ -98,6 +98,13 @@ public:
             s.push_back(metalItem(MetalType::STEEL, MilitaryRank::CORPORAL));
             s.push_back({"Zone Map (Reveal)", 1000, MilitaryRank::CORPORAL, ShopItem::Grant::MAP,
                          "Reveals the whole zone on your map."});
+            // Other ways to fight: each weapon type has its own moveset.
+            ShopItem gs{"Steel Greatsword", 900, MilitaryRank::CORPORAL, ShopItem::Grant::WEAPON,
+                        "Two-handed: slow, heavy blows."};
+            gs.metal = MetalType::STEEL; gs.weapon = WeaponType::TWO_HANDED; s.push_back(gs);
+            ShopItem bow{"Hunter's Longbow", 900, MilitaryRank::CORPORAL, ShopItem::Grant::WEAPON,
+                         "Ranged: loose arrows from afar."};
+            bow.metal = MetalType::STEEL; bow.weapon = WeaponType::RANGED; s.push_back(bow);
             // Traders carry every order's style in plain iron - anyone may
             // wear any armour, the order's quartermaster just does it better.
             for (Order o : {Order::SENTINEL, Order::WARDEN, Order::TEMPLAR})

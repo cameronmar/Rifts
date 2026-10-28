@@ -173,6 +173,7 @@ public:
     // Reads {"name": {"joint": "RightHand", "matrix": [16 floats]}, ...};
     // false (and no sockets) if the asset is missing or malformed.
     bool loadSockets(AAssetManager *assetManager, const std::string &assetPath);
+    void setSocket(const std::string &name, const Socket &s) { sockets_[name] = s; }
     const Socket *socket(const std::string &name) const {
         auto it = sockets_.find(name);
         return it != sockets_.end() ? &it->second : nullptr;

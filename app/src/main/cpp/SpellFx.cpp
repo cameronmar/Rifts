@@ -479,6 +479,17 @@ void SpellFx::ward(Element element, const Vector3& center) {
     r.size0 = 0.5f; r.size1 = 2.2f; r.color0 = withAlpha(pal.mid, 0.8f); r.color1 = withAlpha(pal.outer, 0); add(r);
 }
 
+void SpellFx::arrow(const Vector3& pos, const Vector3& dir) {
+    // The shaft (a thin streak along the flight line), a dark head, pale fletching.
+    Particle s; s.pos = pos; s.vel = dir; s.life = 0.001f; s.cell = STREAK; s.stretch = 0.42f; s.additive = false;
+    s.size0 = s.size1 = 0.035f; s.color0 = s.color1 = {0.42f, 0.30f, 0.18f, 1.0f}; add(s);
+    Particle h; h.pos = {pos.x + dir.x * 0.38f, pos.y + dir.y * 0.38f, pos.z + dir.z * 0.38f}; h.life = 0.001f;
+    h.additive = false; h.size0 = h.size1 = 0.06f; h.color0 = h.color1 = {0.25f, 0.25f, 0.27f, 1.0f}; add(h);
+    Particle f; f.pos = {pos.x - dir.x * 0.36f, pos.y - dir.y * 0.36f, pos.z - dir.z * 0.36f}; f.life = 0.001f;
+    f.additive = false; f.cell = STREAK; f.vel = dir; f.stretch = 0.1f; f.size0 = f.size1 = 0.07f;
+    f.color0 = f.color1 = {0.9f, 0.88f, 0.8f, 0.9f}; add(f);
+}
+
 void SpellFx::update(float dt) {
     clock_ = fmodf(clock_ + dt, 1000.0f);
     size_t w = 0;

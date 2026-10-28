@@ -561,13 +561,14 @@ public:
     // The Warden's starting gear (placeholder stats): each piece is drawn by
     // its slot from the character's gear manifest (models/<name>_gear.json).
     // Fills empty slots; anything already worn there goes to the inventory.
-    static constexpr int kGearVersion = 3;
+    static constexpr int kGearVersion = 4;
     void grantWardenSet();
     // A second full set (steel plate, crimson cloak) in the pack - gear version 3.
     void grantVanguardSet();
     // Placeholder gear in the pack (alternate weapon, ring, amulet) so equipping
     // and the inventory can be exercised; granted once (gear version 2).
     void grantPlaceholderItems();
+    void grantWeaponSamples();
 
     std::string saveData() const {
         std::stringstream ss;
@@ -685,6 +686,7 @@ public:
         if (gearVersion < 1) grantWardenSet();
         if (gearVersion < 2) grantPlaceholderItems();
         if (gearVersion < 3) grantVanguardSet();
+        if (gearVersion < 4) grantWeaponSamples();
         // Order/rank/contracts follow (saves from before them start as a
         // Warden at the bottom rank).
         bool sawOrder = false;
