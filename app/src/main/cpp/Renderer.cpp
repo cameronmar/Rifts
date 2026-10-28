@@ -1161,9 +1161,17 @@ void Renderer::resolveBodyCollisions() {
 }
 
 std::string Renderer::gearSetOf(const Item& item) {
-    // Heavy armour wears the Vanguard steel until each order has its own set.
-    bool heavy = item.getName().find("Vanguard") != std::string::npos || item.getArmorClass() == ArmorClass::HEAVY;
-    return heavy ? "vanguard" : "warden";
+    // Named sets first; otherwise each armour class wears its order's look.
+    const std::string& n = item.getName();
+    if (n.find("Vanguard") != std::string::npos) return "vanguard";
+    if (n.find("Templar") != std::string::npos) return "templar";
+    if (n.find("Sentinel") != std::string::npos) return "sentinel";
+    if (n.find("Warden") != std::string::npos) return "warden";
+    switch (item.getArmorClass()) {
+        case ArmorClass::HEAVY: return "templar";
+        case ArmorClass::LIGHT: return "sentinel";
+        default:                return "warden";
+    }
 }
 
 const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
@@ -3031,6 +3039,8 @@ void Renderer::createModels() {
         playerGear_.clear();
         loadGear(assetManager, "models/warden_gear.json");
         loadGear(assetManager, "models/vanguard_gear.json");
+        loadGear(assetManager, "models/sentinel_gear.json");
+        loadGear(assetManager, "models/templar_gear.json");
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");

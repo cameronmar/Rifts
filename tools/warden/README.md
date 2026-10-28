@@ -64,3 +64,6 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    set body + --also its right forearm), `fix_gear_weights.py`, `add_normal_map.py`, then
    `add_cover_set.py` writes the set's body coverage into COLOR_0 alpha of the shipped body; its
    manifest gets "set": "<name>" and coverBit 8+k. Items pick a set by name (Renderer::gearSetOf).
+11. Sets three and four (Sentinel, Templar): the same recipe; `add_cover_set.py <body> <set body> <out> 3|4`
+   writes their coverage into COLOR_1 blue/alpha (added on first use), read by the engine as cover bits
+   16-23 / 24-31, so their manifests take coverBit 16+k / 24+k.

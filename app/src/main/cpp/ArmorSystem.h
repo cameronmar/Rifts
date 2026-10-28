@@ -49,7 +49,8 @@ namespace ArmorSystem {
         bool armour = slot == Slot::HEAD || slot == Slot::TORSO || slot == Slot::FOREARM_L || slot == Slot::FOREARM_R ||
                       slot == Slot::LEG_L || slot == Slot::FOOT_R || slot == Slot::CLOAK;
         if (!armour) return ArmorClass::NONE;
-        if (itemName.find("Vanguard") != std::string::npos) return ArmorClass::HEAVY;
+        if (itemName.find("Vanguard") != std::string::npos || itemName.find("Templar") != std::string::npos) return ArmorClass::HEAVY;
+        if (itemName.find("Sentinel") != std::string::npos) return ArmorClass::LIGHT;
         return ArmorClass::MEDIUM;
     }
 }

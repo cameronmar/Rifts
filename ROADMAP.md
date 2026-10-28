@@ -12,7 +12,7 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 2. [ ] **Renown** - rank raises renown; NPC respect and fear rise with it and show in their interactions (needs NPCs - built with recognition)
 3. [x] **Spell tiers** - bolt / spikes / wave / ultimate each look distinct, with more aura the higher the tier, so players want to earn them. Done (SpellFx): bullet small, bolt, spikes = three spiralling bolts, spears = a lance, wave = a five-wide front, nova = a pulsing orb with orbiting motes, ultimate = twin turning rune circles and glints; impacts add ground shockwaves (spears+), a second ring and glints (nova+), a pillar of light and a burned rune circle (ultimate); casting spears+ draws a rune circle at your feet, nova+ raises light round you
 4. [ ] **Combat feel** - swings tighten with weapon mastery (e.g. one-handed): faster, more deliberate, balanced - no drunken stagger at higher levels (looser early is fine); weapon swipe trails
-5. [ ] **Sentinel light armour set** and a **Templar heavy set** (Meshy - asset spending approved by the user)
+5. [x] **Sentinel light armour set** and a **Templar heavy set** (Meshy - asset spending approved by the user). Done: Sentinel = silver quilted rune coat, rune vambraces, royal-blue mantle; Templar = white-and-gold plate with a sunburst, purple cloak. Fitted like the Vanguard (tools/warden README step 10); body coverage for sets 3 and 4 rides in COLOR_1 blue/alpha (cover bits 16-31). Light armour wears the Sentinel look and heavy the Templar look unless named Vanguard/Warden; 16 icons. Known: a thin dark band at the Sentinel's wrists, slight cloak fraying at the shoulders. 75 credits
 6. [ ] **Terrain** - one continuous heightmap world: forest / tundra / swamp blending, mountain edges, fight clearings
 7. [ ] **New enemies** - Frost Troll (tundra), Bog Lizardman (swamp)
 8. [ ] **Biome props** - trees, rocks, reeds
@@ -37,7 +37,7 @@ Needs the user: real rank titles, real order quest lines, balance numbers, story
    - [ ] OPEN THREAD (user): real order quest lines - order contracts (Patrol, Spellwork, Bulwark...) are placeholders
    - [ ] Tune the rank numbers (mastery %, contracts, kills, trial scores) with balance
    - [x] Armour types: anyone wears anything, each type shifts stats - light (Sentinels' favourite): mana + magic damage; medium (Wardens'): a little of everything; heavy (Templars'): most defence + damage reduction, but each piece needs 4 Constitution or stamina suffers (ArmorSystem.h; numbers are placeholders for balance). Warden set = medium, Vanguard = heavy; the character screen shows your armour and its requirement
-   - [ ] A light armour set for Sentinels (Meshy, like the Vanguard set)
+   - [x] A light armour set for Sentinels (Meshy, like the Vanguard set) - and a Templar heavy set, see the work queue
    - [ ] Rank benefits per order: more of the order's shops, discounts and crafting options as you rank up
    - [ ] Recognition by other orders: visit their NPCs and do their optional quests
    - [ ] Hidden mission (needs a special easter egg from the book): unlocks true multi-order characters and the other orders' quests - waiting on the story export to pick the easter egg

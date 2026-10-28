@@ -33,10 +33,11 @@ struct SkinnedVertexSource {
     float sleeveWeight = 0.0f;
     // Which equippable gear pieces cover this vertex (bit k = piece k of the
     // character's gear manifests) - COLOR_0 blue (bits 0-7, the first gear
-    // set, written by gear_fit.py) and alpha (bits 8-15, a second set, see
-    // tools/warden/add_cover_set.py). Covered body isn't drawn while that
+    // set, written by gear_fit.py) and alpha (bits 8-15, a second set), then
+    // COLOR_1 blue and alpha (bits 16-23 and 24-31, sets three and four) -
+    // see tools/warden/add_cover_set.py. Covered body isn't drawn while that
     // piece is worn.
-    uint16_t coverMask = 0;
+    uint32_t coverMask = 0;
 };
 
 struct Joint {

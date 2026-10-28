@@ -535,7 +535,9 @@ class MainActivity : GameActivity() {
     private val itemIconCache = HashMap<String, android.graphics.Bitmap?>()
     // assets/icons/items/<slug>.png by item name; generic loot falls back by keyword.
     private fun itemIcon(name: String): android.graphics.Bitmap? = itemIconCache.getOrPut(name) {
-        val candidates = listOf(SkillWebView.slug(name)) + when {
+        // Shop gear carries its grade first ("Steel Templar Breastplate"): try the piece without it.
+        val ungraded = name.replaceFirst(Regex("^(Iron|Steel|Orichalcum|Titanium|Adamantium) "), "")
+        val candidates = listOf(SkillWebView.slug(name), SkillWebView.slug(ungraded)) + when {
             name.contains("Stone") -> listOf("mana_stone")
             name.contains("Potion") -> listOf("health_potion")
             name.contains("Iron") -> listOf("iron_ingot")
