@@ -169,6 +169,8 @@ namespace {
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
     constexpr float kBowRange = 26.0f;
+    constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
+    constexpr float kLockOnStickiness = 1.5f;  // another enemy must be this much nearer to steal the lock
 
     // Off-hand spell combo (Meshy casts mirrored to the left hand): each
     // cast releases its spell at `release` (clip seconds); a cast queued
@@ -1769,6 +1771,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             int step = chainCast ? castStep_ + 1 : 0;
             if (step >= kCastComboLength || !skel->hasClip(kCastCombo[step].clip)) step = 0;
             castStep_ = step;
+            lockOnNearest();   // face the target before the spell leaves the hand
             triggerOneShot(playerAnim_, skel, kCastCombo[step].clip);
             playerAnim_.oneShotRate = kCastCombo[step].rate;
             activeCast_.damage *= kCastCombo[step].damageScale;
@@ -1952,10 +1955,10 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     triggerOneShot(playerAnim_, skel, m.clip);
     playerAnim_.oneShotRate = m.rate;
     rootMotionPrev_ = {0, 0, 0};
-    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+    lockOnNearest();
+    if (currentMoveset_ == BOW_SET && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
         float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
-        float reach = currentMoveset_ == BOW_SET ? kBowRange : 4.5f;   // archers turn to aim
-        if (dx * dx + dz * dz < reach * reach) playerYawDeg_ = yawDegFromDirection(dx, dz);
+        if (dx * dx + dz * dz < kBowRange * kBowRange) playerYawDeg_ = yawDegFromDirection(dx, dz);   // archers aim further
     }
     rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
     playerVelocity_ = {0, 0, 0};
@@ -1977,6 +1980,35 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     }
     player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
     aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << std::endl;
+}
+
+void Renderer::lockOnNearest() {
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || inSubMap_) return;
+    auto dist2 = [&](const Vector3& p) { float dx = p.x - playerPos_.x, dz = p.z - playerPos_.z; return dx * dx + dz * dz; };
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        float best = sqrtf(dist2(enemyPos_)) - kLockOnStickiness;
+        int pick = -1;
+        for (int i = 0; i < (int) squadMonsters_.size(); i++) {
+            float d = sqrtf(dist2(squadMonsters_[i].pos));
+            if (d < best) { best = d; pick = i; }
+        }
+        if (pick >= 0) {
+            // Swap the nearer one into the engaged slot (the old target rejoins the squad).
+            SquadMonster& m = squadMonsters_[pick];
+            std::swap(currentMonster_, m.monster);
+            std::swap(currentMonsterRace_, m.race);
+            std::swap(enemyAnim_, m.anim);
+            std::swap(enemyPos_, m.pos);
+            std::swap(enemyYawDeg_, m.yawDeg);
+            enemyAI_ = EnemyAI::Chase;
+            enemyStrikeDone_ = true;
+        }
+    }
+    if (dist2(enemyPos_) <= kLockOnRange * kLockOnRange) {
+        playerYawDeg_ = yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
+        rootMotionYawDeg_ = playerYawDeg_;
+    }
 }
 
 // A bow move's release: an arrow flies from the bow at the engaged enemy.

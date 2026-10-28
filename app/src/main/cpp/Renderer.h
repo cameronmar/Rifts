@@ -558,6 +558,9 @@ private:
     int lastMove_ = -1;
     float comboGraceTimer_ = 0.0f;
     void startMove(int move, const SkeletalModel* skel);
+    // Auto lock-on: makes the nearest living enemy (within kLockOnRange) the
+    // engaged one and turns the player to face it. Called on attack/cast.
+    void lockOnNearest();
 
     // Spells: handleSpell() (UI thread) validates and pays for a cast, then
     // queues it here; the render thread plays the off-hand cast and fires
