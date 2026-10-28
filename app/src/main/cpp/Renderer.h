@@ -115,8 +115,12 @@ public:
 
     std::vector<std::string> getKnownSpellNames();
 
-    std::vector<std::string> getShopItems();
-    bool buyShopItem(int index);
+    // kind: ShopKind (0 quartermaster, 1 market). Rows: "name|price|locked 0/1|description".
+    std::vector<std::string> getShopItems(int kind);
+    // 0 bought, 1 not enough gold, 2 rank too low, 3 bad index
+    int buyShopItem(int kind, int index);
+    // e.g. "Quartermaster of the Wardens - 10% off (Sergeant)"
+    std::string getShopHeader(int kind);
 
     std::string getMinesInfoText();
     std::string getMissionsInfoText();

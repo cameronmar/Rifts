@@ -75,6 +75,10 @@ public:
     // Contract progress: something the active contract may count happened.
     void onOrderEvent(OrderSystem::ContractKind kind, int amount = 1);
     int getContractsCompleted() const { return contractsCompleted_; }
+    // Ranks held in orders other than your own (multi-order characters):
+    // -1 = none. Granted by the hidden multi-order mission / recognition.
+    int getOtherOrderRank(Order o) const { return o == Order::NONE ? -1 : otherOrderRank_[(int)o]; }
+    void setOtherOrderRank(Order o, int rank) { if (o != Order::NONE && o != order_) otherOrderRank_[(int)o] = rank; }
     std::string getContractText() const;
 
     // --- Armour (see ArmorSystem.h) ---
@@ -606,6 +610,8 @@ public:
         ss << "|gear" << kGearVersion;
         ss << "|order" << (int)order_ << "|rank" << (int)currentRank_ << "|contracts" << contractsCompleted_
            << "|contract" << contractIndex_ << "," << contractProgress_ << "," << contractTarget_;
+        for (int o = 0; o < 3; ++o)
+            if (otherOrderRank_[o] >= 0) ss << "|xrank" << o << "," << otherOrderRank_[o];
         return ss.str();
     }
 
@@ -687,6 +693,10 @@ public:
             if (item.rfind("order", 0) == 0) { order_ = (Order) num(5); sawOrder = true; }
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
+            else if (item.rfind("xrank", 0) == 0) {
+                int o = item[5] - '0';
+                if (o >= 0 && o < 3) otherOrderRank_[o] = std::stoi(item.substr(7));
+            }
             else if (item.rfind("contract", 0) == 0) {
                 std::stringstream cs(item.substr(8));
                 std::string v;
@@ -752,6 +762,7 @@ private:
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;
     int contractTarget_ = 0;
+    int otherOrderRank_[3] = {-1, -1, -1};
     void startContract(int index);
     std::map<MetalType, ManagementSystem::Mine> mines_;
     long long lastUpdateTimestamp_;

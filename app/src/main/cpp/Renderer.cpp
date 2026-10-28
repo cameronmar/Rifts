@@ -1161,7 +1161,9 @@ void Renderer::resolveBodyCollisions() {
 }
 
 std::string Renderer::gearSetOf(const Item& item) {
-    return item.getName().find("Vanguard") != std::string::npos ? "vanguard" : "warden";
+    // Heavy armour wears the Vanguard steel until each order has its own set.
+    bool heavy = item.getName().find("Vanguard") != std::string::npos || item.getArmorClass() == ArmorClass::HEAVY;
+    return heavy ? "vanguard" : "warden";
 }
 
 const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
@@ -2036,44 +2038,40 @@ void Renderer::buyMap() {
     }
 }
 
-std::vector<std::string> Renderer::getShopItems() {
+std::vector<std::string> Renderer::getShopItems(int kind) {
     if (!player_) return {};
     std::vector<std::string> lines;
-    for (const auto& item : ShopSystem::getMerchantInventory(player_->getRank())) {
-        int price = ShopSystem::calculatePrice(item.basePrice, player_->getRank());
-        lines.push_back(item.name + " - " + std::to_string(price) + "g");
+    for (const auto& item : ShopSystem::stock((ShopKind) kind, *player_)) {
+        bool locked = (ShopKind) kind == ShopKind::QUARTERMASTER && player_->getRank() < item.minRank;
+        std::string desc = item.desc;
+        if (locked) desc += "\nOpens at " + ManagementSystem::getRankName(item.minRank) + ".";
+        lines.push_back(item.name + "|" + std::to_string(ShopSystem::price((ShopKind) kind, item, *player_)) + "|"
+                        + (locked ? "1" : "0") + "|" + desc);
     }
     return lines;
 }
 
-bool Renderer::buyShopItem(int index) {
-    if (!player_) return false;
-    auto stock = ShopSystem::getMerchantInventory(player_->getRank());
-    if (index < 0 || index >= stock.size()) return false;
+int Renderer::buyShopItem(int kind, int index) {
+    if (!player_) return 3;
+    auto result = ShopSystem::buy((ShopKind) kind, index, *player_);
+    aout << "SHOP: buy " << kind << "/" << index << " -> " << (int) result << " (" << player_->getGold() << "g left)" << std::endl;
+    return (int) result;
+}
 
-    const auto& item = stock[index];
-    int price = ShopSystem::calculatePrice(item.basePrice, player_->getRank());
-    if (!player_->spendGold(price)) {
-        aout << "SHOP: Not enough gold for " << item.name << " (need " << price << ")" << std::endl;
-        return false;
+std::string Renderer::getShopHeader(int kind) {
+    if (!player_) return "";
+    std::stringstream ss;
+    if ((ShopKind) kind == ShopKind::QUARTERMASTER) {
+        ss << "QUARTERMASTER - " << player_->getOrderName() << "s  |  "
+           << (int) std::lround(ShopSystem::quartermasterDiscount(*player_) * 100) << "% off as "
+           << ManagementSystem::getRankName(player_->getRank());
+    } else {
+        int d = (int) std::lround(ShopSystem::marketDiscount(*player_) * 100);
+        ss << "MARKET  |  ";
+        if (d > 0) ss << d << "% off for your ranks in other orders";
+        else ss << "no discount - ranks in other orders earn one";
     }
-
-    if (item.name == "Healing Potion") {
-        player_->restoreAll();
-    } else if (item.name == "Mana Stone (Common)") {
-        player_->grantManaStone(ManaStoneRank::COMMON, 1);
-    } else if (item.name == "Zone Map (Reveal)") {
-        player_->getMap().revealAll();
-    } else if (item.name == "Steel Ingot") {
-        player_->addMetal(MetalType::STEEL, 1);
-    } else if (item.name == "Orichalcum Ore") {
-        player_->addMetal(MetalType::ORICHALCUM, 1);
-    } else if (item.name == "Titanium Plate") {
-        player_->addMetal(MetalType::TITANIUM, 1);
-    }
-
-    aout << "SHOP: Purchased " << item.name << " for " << price << "g (" << player_->getGold() << "g remaining)" << std::endl;
-    return true;
+    return ss.str();
 }
 
 std::string Renderer::monsterDisplayName() const {
@@ -2163,7 +2161,19 @@ std::string Renderer::getRankInfoText() {
     std::stringstream ss;
     ss << ManagementSystem::getRankName(player_->getRank()) << " of the " << player_->getOrderName() << "s"
        << "  (" << player_->getClassName() << ")\n";
-    ss << "Salary " << (int)ManagementSystem::getSalary(player_->getRank()) << "g/hr\n\n";
+    ss << "Salary " << (int)ManagementSystem::getSalary(player_->getRank()) << "g/hr\n";
+    {
+        MilitaryRank r = player_->getRank();
+        ss << "Quartermaster: " << Materials::getProperties(ShopSystem::metalForRank(r)).name << " grade, "
+           << (int) std::lround(ShopSystem::quartermasterDiscount(*player_) * 100) << "% off\n";
+        std::string forge;
+        for (int m = 0; m <= (int) MetalType::ADAMANTIUM; ++m)
+            if (r >= ShopSystem::rankToForge((MetalType) m))
+                forge += (forge.empty() ? "" : ", ") + Materials::getProperties((MetalType) m).name;
+        ss << "Forge: " << forge << "\n";
+        int md = (int) std::lround(ShopSystem::marketDiscount(*player_) * 100);
+        ss << "Market: " << (md > 0 ? std::to_string(md) + "% off" : std::string("no discount (needs ranks in other orders)")) << "\n\n";
+    }
     const auto* step = player_->nextRankStep();
     if (!step) {
         ss << "You hold the highest rank of your order.";
@@ -2430,6 +2440,7 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     constexpr int kStoneCost = 1;
     int goldCost = 100 * (metalIndex + 1);
 
+    if (player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
     if (player_->getMetalCount(metal) < kMetalCost) return false;
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
     if (!player_->spendGold(goldCost)) return false;

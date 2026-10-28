@@ -7,6 +7,20 @@ The RPG systems and menus (stats, XP, skills, inventory, shop, guilds, quests, f
 
 The previous open world (forest/tundra/swamp terrain meshes) is preserved at git tag `pre-reset`.
 
+## Work queue (set 2026-10-28 with the user - worked top to bottom)
+1. [ ] **Rank benefits** - item quality in shops climbs with rank; growing discount at your own order's quartermaster; NPC shops outside your order give a cumulative discount that grows with multi-order ranks (the payoff of the secret quest)
+2. [ ] **Renown** - rank raises renown; NPC respect and fear rise with it and show in their interactions (needs NPCs - built with recognition)
+3. [ ] **Spell tiers** - bolt / spikes / wave / ultimate each look distinct, with more aura the higher the tier, so players want to earn them
+4. [ ] **Combat feel** - swings tighten with weapon mastery (e.g. one-handed): faster, more deliberate, balanced - no drunken stagger at higher levels (looser early is fine); weapon swipe trails
+5. [ ] **Sentinel light armour set** and a **Templar heavy set** (Meshy - asset spending approved by the user)
+6. [ ] **Terrain** - one continuous heightmap world: forest / tundra / swamp blending, mountain edges, fight clearings
+7. [ ] **New enemies** - Frost Troll (tundra), Bog Lizardman (swamp)
+8. [ ] **Biome props** - trees, rocks, reeds
+9. [ ] **Movesets** - two-handed, unarmed, ranged
+10. [ ] **Recognition + renown NPCs** - other orders' NPCs and optional quests, reacting to your renown
+
+Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.
+
 ## Work order (set 2026-10-25)
 1. **Warden Reforged** - the Warden completely fixed (below)
 2. **Orc** - rebuilt the same clean way - [x] foot soldier done: A-pose boar-headed orc (Meshy), 2.4 m rig, 9 clips (axe idle, monster walk, run, axe chop / hammer swing / spin attack, hit, death, chest-pound taunt), cleaver held through its grip socket. The taller muscular variant is kept as the Captain concept

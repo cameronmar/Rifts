@@ -315,10 +315,13 @@ class MainActivity : GameActivity() {
             }
             "mines" -> { content.text = hqText(getMinesInfoText()); act("HIRE IRON MINER") { hireIronMiner() } }
             "missions" -> { content.text = hqText(getMissionsInfoText()); act("DISPATCH MISSION") { dispatchFirstMission() } }
-            "rank" -> { content.text = hqText(getRankInfoText()); act(null, null) }
+            "rank" -> { content.text = hqText(getRankInfoText()); act("QUARTERMASTER") { showShop(0) } }
             "squad" -> { content.text = hqText(getSquadInfoText()); act("RECRUIT") { recruitTestSquadMember() } }
         }
     }
+
+    // 0 = your order's quartermaster, 1 = the market (ShopSystem.h's ShopKind).
+    private var shopKind = 0
 
     private fun setupShop() {
         shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
@@ -327,28 +330,48 @@ class MainActivity : GameActivity() {
         val details = shopView.findViewById<TextView>(R.id.shop_item_details)
 
         list.setOnItemClickListener { _, _, position, _ ->
-            val items = getShopItems() ?: emptyArray()
-            if (position < items.size) details.text = items[position]
+            val items = getShopItems(shopKind) ?: emptyArray()
+            if (position < items.size) {
+                val f = items[position].split("|")
+                details.text = "${f[0]}\n${f[1]} gold - ${f.getOrElse(3) { "" }.replace("\n", " ")}"
+            }
         }
 
         shopView.findViewById<Button>(R.id.btn_buy_item).setOnClickListener {
             val selected = list.checkedItemPosition
             if (selected >= 0) {
-                if (buyShopItem(selected)) {
-                    Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
-                    refreshShopUI()
-                    details.text = "Select an item to see details"
-                } else {
-                    Toast.makeText(this, "Not enough gold!", Toast.LENGTH_SHORT).show()
+                when (buyShopItem(shopKind, selected)) {
+                    0 -> {
+                        Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+                        refreshShopUI()
+                        details.text = "Select an item to see details"
+                    }
+                    1 -> Toast.makeText(this, "Not enough gold!", Toast.LENGTH_SHORT).show()
+                    2 -> Toast.makeText(this, "Your rank is too low for that yet", Toast.LENGTH_SHORT).show()
                 }
             }
         }
 
+        shopView.findViewById<Button>(R.id.btn_shop_tab_qm).setOnClickListener { showShop(0) }
+        shopView.findViewById<Button>(R.id.btn_shop_tab_market).setOnClickListener { showShop(1) }
+
         refreshShopUI()
     }
 
+    private fun showShop(kind: Int) {
+        shopKind = kind
+        shopView.findViewById<TextView>(R.id.shop_item_details).text = "Select an item to see details"
+        refreshShopUI()
+        switchUI(UIState.SHOP)
+    }
+
     private fun refreshShopUI() {
-        val items = getShopItems() ?: emptyArray()
+        val rows = getShopItems(shopKind) ?: emptyArray()
+        // "name|price|locked|description" -> one line each; locked rows are next rank's preview.
+        val items = rows.map { row ->
+            val f = row.split("|")
+            if (f.getOrNull(2) == "1") "🔒 ${f[0]} - ${f[1]}g" else "${f[0]} - ${f[1]}g"
+        }
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
         // single_choice (not simple_list_item_1) so the tapped row actually highlights -
         // otherwise CHOICE_MODE_SINGLE tracks a selection with no visible indicator.
@@ -356,6 +379,13 @@ class MainActivity : GameActivity() {
         list.choiceMode = ListView.CHOICE_MODE_SINGLE
 
         shopView.findViewById<TextView>(R.id.text_shop_gold).text = "Gold: ${getPlayerGold()}"
+        shopView.findViewById<TextView>(R.id.merchant_name).text = getShopHeader(shopKind)
+        val qm = shopView.findViewById<Button>(R.id.btn_shop_tab_qm)
+        val market = shopView.findViewById<Button>(R.id.btn_shop_tab_market)
+        qm.setBackgroundResource(if (shopKind == 0) R.drawable.pause_row_button_primary else R.drawable.pause_row_button)
+        market.setBackgroundResource(if (shopKind == 1) R.drawable.pause_row_button_primary else R.drawable.pause_row_button)
+        qm.setTextColor(getColor(if (shopKind == 0) R.color.rifts_gold else R.color.rifts_text))
+        market.setTextColor(getColor(if (shopKind == 1) R.color.rifts_gold else R.color.rifts_text))
     }
 
     private fun setupSkillTree() {
@@ -1014,11 +1044,9 @@ class MainActivity : GameActivity() {
         Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
     }
 
+    // A shop NPC in the world: a trader outside your order.
     fun openShopUI() {
-        runOnUiThread {
-            refreshShopUI()
-            switchUI(UIState.SHOP)
-        }
+        runOnUiThread { showShop(1) }
     }
 
     fun openForgeUI() {
@@ -1054,8 +1082,9 @@ class MainActivity : GameActivity() {
     private external fun getFogOfWar(): BooleanArray?
     private external fun getMapEntities(): Array<String>?
     private external fun getKnownSpells(): Array<String>?
-    private external fun getShopItems(): Array<String>?
-    private external fun buyShopItem(index: Int): Boolean
+    private external fun getShopItems(kind: Int): Array<String>?
+    private external fun buyShopItem(kind: Int, index: Int): Int
+    private external fun getShopHeader(kind: Int): String
     private external fun getMinesInfoText(): String
     private external fun getMissionsInfoText(): String
     private external fun hireIronMiner()

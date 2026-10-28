@@ -258,10 +258,10 @@ Java_com_example_rifts_MainActivity_getKnownSpells(JNIEnv *env, jobject thiz) {
 }
 
 JNIEXPORT jobjectArray JNICALL
-Java_com_example_rifts_MainActivity_getShopItems(JNIEnv *env, jobject thiz) {
+Java_com_example_rifts_MainActivity_getShopItems(JNIEnv *env, jobject thiz, jint kind) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        std::vector<std::string> items = pRenderer->getShopItems();
+        std::vector<std::string> items = pRenderer->getShopItems(kind);
         jobjectArray ret = (jobjectArray)env->NewObjectArray(items.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
         for (int i = 0; i < items.size(); i++) {
             env->SetObjectArrayElement(ret, i, env->NewStringUTF(items[i].c_str()));
@@ -271,13 +271,20 @@ Java_com_example_rifts_MainActivity_getShopItems(JNIEnv *env, jobject thiz) {
     return nullptr;
 }
 
-JNIEXPORT jboolean JNICALL
-Java_com_example_rifts_MainActivity_buyShopItem(JNIEnv *env, jobject thiz, jint index) {
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_buyShopItem(JNIEnv *env, jobject thiz, jint kind, jint index) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        return pRenderer->buyShopItem(index);
+        return pRenderer->buyShopItem(kind, index);
     }
-    return false;
+    return 3;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getShopHeader(JNIEnv *env, jobject thiz, jint kind) {
+    if (g_pApp && g_pApp->userData)
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getShopHeader(kind).c_str());
+    return env->NewStringUTF("");
 }
 
 JNIEXPORT jstring JNICALL
