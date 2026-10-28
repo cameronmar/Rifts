@@ -152,6 +152,11 @@ Java_com_example_rifts_MainActivity_onDodgeClicked(JNIEnv *env, jobject thiz) {
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onSwitchTargetClicked(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->handleSwitchTarget();
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onRollClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);

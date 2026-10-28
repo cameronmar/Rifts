@@ -107,6 +107,8 @@ public:
     void handleMove(float dx, float dy);
     void handleSpell(int index);
     void handleDodge();
+    // TGT button (UI thread): the next enemy clockwise becomes the target.
+    void handleSwitchTarget() { switchTargetRequested_.store(true); }
     void handleRoll();
     void toggleSpellEquip(const std::string& skillName);
     bool setSpellSlot(int slot, const std::string& spellName);
@@ -537,6 +539,13 @@ private:
     // Dodge/roll button presses, queued from the UI thread and started by
     // updatePlayerMovement() on the next frame.
     std::atomic<bool> dodgeRequested_{false};
+    std::atomic<bool> switchTargetRequested_{false};
+    // A target picked with the TGT button stays the target (auto lock-on
+    // won't steal it) until it dies or the player leaves lock range.
+    bool targetPinned_ = false;
+    // Camera yaw around the player (radians, 0 = the default view from +z);
+    // it turns to look past the player at the target. The stick turns with it.
+    float camYawRad_ = 0.0f;
     std::atomic<bool> rollRequested_{false};
     // Attack/parry animations requested by handleAttack() (UI thread) -
     // started on the render thread, which owns playerAnim_.
@@ -561,6 +570,8 @@ private:
     // Auto lock-on: makes the nearest living enemy (within kLockOnRange) the
     // engaged one and turns the player to face it. Called on attack/cast.
     void lockOnNearest();
+    void cycleTarget();
+    void swapEngagedWith(int squadIndex);   // squadMutex_ must be held
 
     // Spells: handleSpell() (UI thread) validates and pays for a cast, then
     // queues it here; the render thread plays the off-hand cast and fires

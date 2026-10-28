@@ -830,6 +830,7 @@ class MainActivity : GameActivity() {
 
         hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
+        hud.findViewById<Button>(R.id.btn_switch_target).setOnClickListener { onSwitchTargetClicked() }
 
         hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
             switchUI(UIState.FORTRESS_HQ)
@@ -1059,6 +1060,7 @@ class MainActivity : GameActivity() {
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onSpellClicked(index: Int)
     private external fun onDodgeClicked()
+    private external fun onSwitchTargetClicked()
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
     private external fun setSpellSlot(slot: Int, spellName: String): Boolean

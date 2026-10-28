@@ -171,6 +171,7 @@ namespace {
     constexpr float kBowRange = 26.0f;
     constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
     constexpr float kLockOnStickiness = 1.5f;  // another enemy must be this much nearer to steal the lock
+    constexpr float kCameraTurnRate = 1.6f;    // how fast the camera swings round to the target (1/s)
 
     // Off-hand spell combo (Meshy casts mirrored to the left hand): each
     // cast releases its spell at `release` (clip seconds); a cast queued
@@ -493,9 +494,21 @@ void Renderer::render() {
         cameraFocus_.z += (camFocus.z - cameraFocus_.z) * follow;
     }
     camera_->setTarget(cameraFocus_);
-    Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x,
+    // Camera turn: in a fight it swings round behind the player to look at
+    // the target; out of one it eases back to the default view.
+    {
+        float want = camYawRad_;
+        bool engaged = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !inSubMap_;
+        float ex = playerGroundedPos.x - enemyPos_.x, ez = playerGroundedPos.z - enemyPos_.z;
+        if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
+        else if (state_ != GameState::COMBAT) want = 0.0f;
+        float diff = remainderf(want - camYawRad_, 6.2831853f);
+        camYawRad_ = remainderf(camYawRad_ + diff * std::min(1.0f, kCameraTurnRate * deltaTime), 6.2831853f);
+    }
+    float cy = cosf(camYawRad_), sy = sinf(camYawRad_);
+    Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
                        cameraFocus_.y + kCameraFollowOffset.y,
-                       cameraFocus_.z + kCameraFollowOffset.z};
+                       cameraFocus_.z - kCameraFollowOffset.x * sy + kCameraFollowOffset.z * cy};
     // Never inside a hill behind the player (the mountains at the edges).
     camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
     camera_->setPosition(camEye);
@@ -593,6 +606,7 @@ void Renderer::render() {
                 {
                     std::lock_guard<std::mutex> lock(squadMutex_);
                     if (!squadMonsters_.empty()) {
+                        targetPinned_ = false;
                         currentMonster_ = std::move(squadMonsters_.front().monster);
                         currentMonsterRace_ = squadMonsters_.front().race;
                         enemyAnim_ = squadMonsters_.front().anim;
@@ -1681,13 +1695,17 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     Vector3 stickDir = {0, 0, 0};
     float stick = 0.0f;
     if (canMove && stickLen > kStickDeadzone) {
-        stickDir = {sx / stickLen, 0, sy / stickLen};
+        // Screen-relative: rotate by the camera's yaw so "up" is always away from the camera.
+        float c = cosf(camYawRad_), s = sinf(camYawRad_);
+        float ux = sx / stickLen, uz = sy / stickLen;
+        stickDir = {ux * c + uz * s, 0, -ux * s + uz * c};
         stick = std::min(1.0f, (stickLen - kStickDeadzone) / (1.0f - kStickDeadzone));
     }
 
     // Button presses queued by the UI thread (consumed every frame so a
     // press during another action is dropped rather than buffered).
     bool wantDodge = dodgeRequested_.exchange(false);
+    if (switchTargetRequested_.exchange(false)) cycleTarget();
     bool wantRoll = rollRequested_.exchange(false);
     bool wantAttack = attackAnimRequested_.exchange(false);
     bool wantParry = parryAnimRequested_.exchange(false);
@@ -1982,10 +2000,24 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << std::endl;
 }
 
+// The engaged slot and a squad member trade places (the old target rejoins the squad).
+void Renderer::swapEngagedWith(int i) {
+    SquadMonster& m = squadMonsters_[i];
+    std::swap(currentMonster_, m.monster);
+    std::swap(currentMonsterRace_, m.race);
+    std::swap(enemyAnim_, m.anim);
+    std::swap(enemyPos_, m.pos);
+    std::swap(enemyYawDeg_, m.yawDeg);
+    enemyAI_ = EnemyAI::Chase;
+    enemyStrikeDone_ = true;
+}
+
 void Renderer::lockOnNearest() {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || inSubMap_) return;
     auto dist2 = [&](const Vector3& p) { float dx = p.x - playerPos_.x, dz = p.z - playerPos_.z; return dx * dx + dz * dz; };
-    {
+    // A pinned target (TGT button) holds while it's in range.
+    if (targetPinned_ && dist2(enemyPos_) > (kLockOnRange + 4.0f) * (kLockOnRange + 4.0f)) targetPinned_ = false;
+    if (!targetPinned_) {
         std::lock_guard<std::mutex> lock(squadMutex_);
         float best = sqrtf(dist2(enemyPos_)) - kLockOnStickiness;
         int pick = -1;
@@ -1993,22 +2025,32 @@ void Renderer::lockOnNearest() {
             float d = sqrtf(dist2(squadMonsters_[i].pos));
             if (d < best) { best = d; pick = i; }
         }
-        if (pick >= 0) {
-            // Swap the nearer one into the engaged slot (the old target rejoins the squad).
-            SquadMonster& m = squadMonsters_[pick];
-            std::swap(currentMonster_, m.monster);
-            std::swap(currentMonsterRace_, m.race);
-            std::swap(enemyAnim_, m.anim);
-            std::swap(enemyPos_, m.pos);
-            std::swap(enemyYawDeg_, m.yawDeg);
-            enemyAI_ = EnemyAI::Chase;
-            enemyStrikeDone_ = true;
-        }
+        if (pick >= 0) swapEngagedWith(pick);
     }
     if (dist2(enemyPos_) <= kLockOnRange * kLockOnRange) {
         playerYawDeg_ = yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
         rootMotionYawDeg_ = playerYawDeg_;
     }
+}
+
+// TGT button: the next enemy clockwise around the player (within lock
+// range) becomes the target, and stays it until it dies or is left behind.
+void Renderer::cycleTarget() {
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || inSubMap_) return;
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    float a0 = atan2f(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
+    float best = 1e9f;
+    int pick = -1;
+    for (int i = 0; i < (int) squadMonsters_.size(); i++) {
+        float dx = squadMonsters_[i].pos.x - playerPos_.x, dz = squadMonsters_[i].pos.z - playerPos_.z;
+        if (dx * dx + dz * dz > kLockOnRange * kLockOnRange) continue;
+        float delta = fmodf(atan2f(dx, dz) - a0 + 4.0f * 3.14159265f, 2.0f * 3.14159265f);
+        if (delta < 1e-3f) delta += 2.0f * 3.14159265f;
+        if (delta < best) { best = delta; pick = i; }
+    }
+    if (pick >= 0) swapEngagedWith(pick);
+    targetPinned_ = true;
+    aout << "COMBAT: target switched (" << squadMonsters_.size() + 1 << " in the warband)" << std::endl;
 }
 
 // A bow move's release: an arrow flies from the bow at the engaged enemy.
