@@ -54,3 +54,7 @@ time,endpoint,task_id,label,status,credits
 2026-10-26 00:30,/v1/image-to-image,01a17309-a7b9-7591-87f2-f17b258a212a,van_v1.png,SUCCEEDED,9
 2026-10-26 00:32,/v1/image-to-3d,01a1730a-b63d-7349-8220-12611e12dd2c,van3d,SUCCEEDED,15
 2026-10-26 00:46,/v1/text-to-image,01a17318-a1eb-77a3-a053-ecc5da9b15bd,icon_sheet.png,SUCCEEDED,9
+2026-10-28 15:39,/v1/image-to-image,01a18096-91b4-7395-b8dc-a9f83e412eae,sent_v1.png,SUCCEEDED,9
+2026-10-28 15:39,/v1/image-to-image,01a18096-91b5-732c-bb21-dbe20355f998,sent_v2.png,SUCCEEDED,9
+2026-10-28 15:39,/v1/image-to-image,01a18096-91b1-703d-b7cd-b57c02091071,temp_v2.png,SUCCEEDED,9
+2026-10-28 15:39,/v1/image-to-image,01a18096-91b3-762d-99d6-8e6d79b20d11,temp_v1.png,SUCCEEDED,9

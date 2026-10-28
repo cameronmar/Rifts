@@ -69,10 +69,15 @@ void main() {
     }
 
     Vector4 withAlpha(Vector4 c, float a) { c.a = a; return c; }
+    // SpellTier order: bullet, bolt, spikes, spears, wave, nova, ultimate.
+    enum { BULLET, BOLT, SPIKES, SPEARS, WAVE, NOVA, ULTIMATE };
+    int clampTier(int tier) { return std::max(0, std::min((int) ULTIMATE, tier)); }
     float tierScale(int tier) {
-        static const float k[] = {1.0f, 1.3f, 1.5f, 1.8f, 2.5f};
-        return k[std::max(0, std::min(4, tier))];
+        static const float k[] = {0.75f, 1.0f, 1.0f, 1.2f, 1.1f, 1.45f, 1.75f};
+        return k[clampTier(tier)];
     }
+    // 0 (bullet) .. 1 (ultimate): how much aura a tier carries.
+    float auraOf(int tier) { return clampTier(tier) / (float) ULTIMATE; }
 }
 
 float SpellFx::rnd(float lo, float hi) { return lo + (hi - lo) * (float) rand() / (float) RAND_MAX; }
@@ -132,6 +137,25 @@ bool SpellFx::init() {
                         shade = std::max(0.2f, std::min(1.25f, lit * rim * grain));
                         break;
                     }
+                    case RUNE: {
+                        // A rune circle: two rings with twelve glyph strokes between.
+                        float ang = atan2f(v, u) + 3.14159f;
+                        float seg = fmodf(ang, 6.28318f / 12) / (6.28318f / 12);   // 0..1 within a glyph
+                        float rings = expf(-powf((r - 0.9f) / 0.035f, 2)) + 0.8f * expf(-powf((r - 0.62f) / 0.03f, 2));
+                        float band = smooth(0.66f, 0.68f, r) * (1 - smooth(0.84f, 0.86f, r));
+                        float tick = expf(-powf((seg - 0.5f) / 0.06f, 2));
+                        float bar = expf(-powf((r - 0.75f) / 0.025f, 2)) * (seg > 0.2f && seg < 0.8f ? 1.0f : 0.0f) * 0.7f;
+                        a = std::min(1.0f, rings + band * (tick + bar));
+                        break;
+                    }
+                    case STAR: {
+                        // A four-point glint.
+                        float au = fabsf(u), av = fabsf(v);
+                        a = std::max(expf(-powf(av / 0.07f, 2)) * std::max(0.0f, 1 - au),
+                                     expf(-powf(au / 0.07f, 2)) * std::max(0.0f, 1 - av));
+                        a = std::min(1.0f, a + powf(std::max(0.0f, 1 - r * 2.2f), 2));
+                        break;
+                    }
                     default: break;
                 }
                 unsigned char* p = &px[((y * w) + cell * kCell + x) * 4];
@@ -157,9 +181,86 @@ void SpellFx::add(const Particle& p) {
 }
 
 void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt) {
-    Palette pal = palette(element);
+    tier = clampTier(tier);
     float s = tierScale(tier);
-    auto shed = [&](float perSecond) { return rnd(0, 1) < perSecond * dt; };
+    // Sideways and up, square to the flight line, for the formations.
+    float hl = sqrtf(dir.x * dir.x + dir.z * dir.z);
+    Vector3 side = hl > 1e-4f ? Vector3{-dir.z / hl, 0, dir.x / hl} : Vector3{1, 0, 0};
+    auto at = [&](float sx, float uy, float fwd) {
+        return Vector3{pos.x + side.x * sx + dir.x * fwd, pos.y + uy + dir.y * fwd, pos.z + side.z * sx + dir.z * fwd};
+    };
+    switch (tier) {
+        case SPIKES:
+            // Three smaller bolts spiralling round the flight line.
+            for (int k = 0; k < 3; k++) {
+                float a = clock_ * 9.0f + k * 2.0944f;
+                body(element, 0.62f * s, at(cosf(a) * 0.3f, sinf(a) * 0.3f, 0), dir, dt, 0.5f);
+            }
+            break;
+        case WAVE:
+            // A curved front five wide, the centre leading.
+            for (int k = -2; k <= 2; k++)
+                body(element, 0.7f * s, at(k * 0.42f * s, -0.1f * abs(k), -0.22f * abs(k) * s), dir, dt, 0.45f);
+            break;
+        case SPEARS: {
+            // A lance: the bolt drawn out into a long bright shaft.
+            Palette pal = palette(element);
+            Particle shaft; shaft.pos = at(0, 0, -0.55f * s); shaft.life = 0.001f; shaft.cell = STREAK; shaft.vel = dir;
+            shaft.stretch = 1.4f * s; shaft.size0 = shaft.size1 = 0.16f * s; shaft.additive = element != Element::EARTH;
+            shaft.color0 = shaft.color1 = withAlpha(element == Element::EARTH ? Vector4{0.72f, 0.66f, 0.58f, 1} : pal.mid, 0.85f);
+            add(shaft);
+            body(element, 0.85f * s, pos, dir, dt, 1.3f);
+            break;
+        }
+        default:
+            body(element, s, pos, dir, dt, tier >= NOVA ? 1.6f : 1.0f);
+            break;
+    }
+    aura(element, tier, s, pos, dt);
+}
+
+void SpellFx::aura(Element element, int tier, float s, const Vector3& pos, float dt) {
+    float aura = auraOf(tier);
+    if (aura < 0.3f) return;   // bullets, bolts and spikes stay plain
+    Palette pal = palette(element);
+    Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;   // earth glows molten
+    // A soft halo, brighter and wider the higher the tier.
+    Particle h; h.pos = pos; h.life = 0.001f; h.additive = true;
+    h.size0 = h.size1 = (0.6f + 0.35f * aura) * s * (1.0f + 0.06f * sinf(clock_ * 14));
+    h.color0 = h.color1 = withAlpha(glow, 0.15f + 0.25f * aura); add(h);
+    // Motes orbiting it: one more per tier above spikes.
+    int motes = tier - SPIKES;
+    for (int k = 0; k < motes; k++) {
+        float a = clock_ * (5.0f + k) + k * 6.2832f / motes;
+        float tilt = k * 1.1f;
+        Particle m; m.life = 0.001f; m.additive = true; m.size0 = m.size1 = 0.08f * s;
+        m.pos = {pos.x + cosf(a) * 0.55f * s, pos.y + sinf(a) * cosf(tilt) * 0.55f * s, pos.z + sinf(a) * sinf(tilt) * 0.55f * s};
+        m.color0 = m.color1 = pal.core; add(m);
+    }
+    if (tier >= NOVA) {
+        // A pulsing ring round the orb.
+        Particle r; r.pos = pos; r.life = 0.001f; r.cell = RING; r.additive = true;
+        r.size0 = r.size1 = 0.75f * s * (1.0f + 0.15f * sinf(clock_ * 10));
+        r.color0 = r.color1 = withAlpha(glow, 0.55f); add(r);
+    }
+    if (tier >= ULTIMATE) {
+        // Twin rune circles turning against each other, and glints.
+        Particle r; r.pos = pos; r.life = 0.001f; r.cell = RUNE; r.additive = true;
+        r.size0 = r.size1 = 0.8f * s; r.rot = clock_ * 2.0f; r.color0 = r.color1 = withAlpha(pal.core, 0.7f); add(r);
+        r.size0 = r.size1 = 0.6f * s; r.rot = -clock_ * 3.0f; r.color0 = r.color1 = withAlpha(glow, 0.6f); add(r);
+        if (rnd(0, 1) < 20 * dt) {
+            Vector3 d = rndDir();
+            Particle g; g.cell = STAR; g.additive = true; g.pos = {pos.x + d.x * 0.6f * s, pos.y + d.y * 0.6f * s, pos.z + d.z * 0.6f * s};
+            g.life = 0.35f; g.size0 = 0.3f; g.size1 = 0.0f; g.rot = rnd(0, 0.8f);
+            g.color0 = pal.core; g.color1 = withAlpha(glow, 0); add(g);
+        }
+    }
+}
+
+void SpellFx::body(Element element, float s, const Vector3& pos, const Vector3& dir, float dt, float trail) {
+    Palette pal = palette(element);
+    auto shed = [&](float perSecond) { return rnd(0, 1) < perSecond * trail * dt; };
+    int bits = std::max(1, (int) lroundf(trail * 3));
     Particle p;
     p.pos = pos;
     switch (element) {
@@ -171,7 +272,7 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
             p.size0 = p.size1 = 0.3f * s; p.color0 = p.color1 = withAlpha(pal.mid, 0.8f); add(p);
             p.size0 = p.size1 = 0.15f * s; p.color0 = p.color1 = pal.core; add(p);
             // Flames streaming back and up, embers, a little smoke.
-            for (int k = 0; k < 3; k++) {
+            for (int k = 0; k < bits; k++) {
                 Particle f;
                 f.pos = {pos.x + rnd(-0.08f, 0.08f) * s, pos.y + rnd(-0.08f, 0.08f) * s, pos.z + rnd(-0.08f, 0.08f) * s};
                 f.vel = {-dir.x * 2.5f + rnd(-0.5f, 0.5f), 0.9f + rnd(0, 0.6f), -dir.z * 2.5f + rnd(-0.5f, 0.5f)};
@@ -197,7 +298,7 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
             p.size0 = p.size1 = 0.32f * s; p.color0 = p.color1 = withAlpha(pal.mid, 0.95f); p.additive = false; add(p);
             p.cell = DOT; p.stretch = 0; p.size0 = p.size1 = 0.3f * s; p.color0 = p.color1 = withAlpha(pal.core, 0.95f);
             p.additive = true; add(p);
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < std::max(1, bits * 2 / 3); k++) {
                 Particle d; d.pos = pos; d.additive = false;
                 d.vel = {-dir.x * 1.2f + rnd(-0.6f, 0.6f), rnd(0.2f, 1.2f), -dir.z * 1.2f + rnd(-0.6f, 0.6f)};
                 d.life = rnd(0.35f, 0.6f); d.size0 = 0.09f * s; d.size1 = 0.05f * s; d.gravity = -9.0f;
@@ -215,7 +316,7 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
             p.size0 = p.size1 = 0.8f * s; p.color0 = p.color1 = {0.88f, 0.98f, 1.0f, 0.75f}; add(p);
             p.additive = true;
             p.size0 = p.size1 = 0.55f * s; p.color0 = p.color1 = withAlpha(pal.core, 0.55f); add(p);
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < std::max(1, bits * 2 / 3); k++) {
                 Vector3 r = rndDir();
                 Particle w; w.pos = {pos.x + r.x * 0.35f * s, pos.y + r.y * 0.35f * s, pos.z + r.z * 0.35f * s};
                 w.vel = {-dir.x * 3.0f + r.z * 2.0f, r.y * 0.5f, -dir.z * 3.0f - r.x * 2.0f};
@@ -249,8 +350,42 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
 }
 
 void SpellFx::impact(Element element, int tier, const Vector3& pos) {
+    tier = clampTier(tier);
     Palette pal = palette(element);
     float s = tierScale(tier);
+    if (tier == WAVE) s *= 1.6f;   // the whole front lands
+    Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+    float groundY = pos.y - 1.2f;  // spells aim at the chest
+    if (tier >= SPEARS) {
+        // A shockwave racing out across the ground.
+        Particle g; g.pos = {pos.x, groundY + 0.05f, pos.z}; g.flat = true; g.cell = RING; g.additive = true;
+        g.life = 0.5f; g.size0 = 0.4f * s; g.size1 = (tier >= NOVA ? 4.5f : 2.6f) * s;
+        g.color0 = withAlpha(glow, 0.9f); g.color1 = withAlpha(pal.outer, 0); add(g);
+    }
+    if (tier >= NOVA) {
+        // A second, slower ring and a burst of glints.
+        Particle g; g.pos = {pos.x, groundY + 0.06f, pos.z}; g.flat = true; g.cell = RING; g.additive = true;
+        g.life = 0.9f; g.size0 = 0.3f * s; g.size1 = 3.0f * s;
+        g.color0 = withAlpha(pal.core, 0.7f); g.color1 = withAlpha(glow, 0); add(g);
+        for (int k = 0; k < 10; k++) {
+            Vector3 d = rndDir();
+            Particle st; st.cell = STAR; st.pos = pos; st.vel = {d.x * 3, fabsf(d.y) * 3 + 1, d.z * 3}; st.drag = 2;
+            st.life = rnd(0.4f, 0.7f); st.size0 = 0.35f; st.size1 = 0; st.rot = rnd(0, 0.8f);
+            st.color0 = pal.core; st.color1 = withAlpha(glow, 0); add(st);
+        }
+    }
+    if (tier >= ULTIMATE) {
+        // A pillar of light where it lands, and its rune circle burned into the ground.
+        for (int k = 0; k < 14; k++) {
+            Particle c; c.pos = {pos.x + rnd(-0.4f, 0.4f), groundY + rnd(0, 0.5f), pos.z + rnd(-0.4f, 0.4f)};
+            c.vel = {0, rnd(6, 11), 0}; c.drag = 1.0f; c.cell = STREAK; c.stretch = 1.2f;
+            c.life = rnd(0.5f, 0.9f); c.size0 = 0.35f; c.size1 = 0.1f;
+            c.color0 = withAlpha(pal.core, 0.9f); c.color1 = withAlpha(glow, 0); add(c);
+        }
+        Particle r; r.pos = {pos.x, groundY + 0.07f, pos.z}; r.flat = true; r.cell = RUNE; r.additive = true;
+        r.life = 1.6f; r.size0 = 2.2f; r.size1 = 2.6f; r.spin = 1.2f;
+        r.color0 = withAlpha(pal.core, 0.9f); r.color1 = withAlpha(glow, 0); add(r);
+    }
     bool light = element == Element::FIRE || element == Element::WIND || element == Element::NONE;
     // The flash and a ring racing out.
     Particle f; f.pos = pos; f.life = 0.18f; f.size0 = 0.6f * s; f.size1 = 1.6f * s; f.additive = light;
@@ -301,13 +436,29 @@ void SpellFx::impact(Element element, int tier, const Vector3& pos) {
     }
 }
 
-void SpellFx::castGlow(Element element, const Vector3& handPos, float dt) {
+void SpellFx::castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt) {
+    tier = clampTier(tier);
     Palette pal = palette(element);
-    Particle g; g.pos = handPos; g.life = 0.001f; g.size0 = g.size1 = rnd(0.24f, 0.3f); g.additive = false;
+    float aura = auraOf(tier), grow = 1.0f + aura;
+    Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+    Particle g; g.pos = handPos; g.life = 0.001f; g.size0 = g.size1 = rnd(0.24f, 0.3f) * grow; g.additive = false;
     g.color0 = g.color1 = withAlpha(pal.mid, 0.7f); add(g);
-    g.additive = true; g.size0 = g.size1 = 0.12f; g.color0 = g.color1 = withAlpha(pal.core, 0.9f); add(g);
+    g.additive = true; g.size0 = g.size1 = 0.12f * grow; g.color0 = g.color1 = withAlpha(pal.core, 0.9f); add(g);
+    if (tier >= SPEARS) {
+        // A rune circle turning under the caster's feet.
+        Particle r; r.pos = {feet.x, feet.y + 0.04f, feet.z}; r.life = 0.001f; r.flat = true; r.cell = RUNE; r.additive = true;
+        r.size0 = r.size1 = 0.9f + 0.5f * aura; r.rot = clock_ * 1.5f;
+        r.color0 = r.color1 = withAlpha(glow, 0.35f + 0.45f * aura); add(r);
+    }
+    if (tier >= NOVA && rnd(0, 1) < (tier >= ULTIMATE ? 40 : 18) * dt) {
+        // Light rising round the caster.
+        float a = rnd(0, 6.2832f), rr = rnd(0.5f, 1.0f);
+        Particle up; up.pos = {feet.x + cosf(a) * rr, feet.y + rnd(0, 0.3f), feet.z + sinf(a) * rr};
+        up.vel = {0, rnd(1.5f, 3.0f), 0}; up.cell = STREAK; up.stretch = 0.35f; up.life = rnd(0.5f, 0.8f);
+        up.size0 = 0.07f; up.size1 = 0.02f; up.color0 = withAlpha(pal.core, 0.9f); up.color1 = withAlpha(glow, 0); add(up);
+    }
     // Motes drawn in toward the hand.
-    if (rnd(0, 1) < 30 * dt) {
+    if (rnd(0, 1) < 30 * grow * dt) {
         Vector3 d = rndDir();
         Particle m; m.pos = {handPos.x + d.x * 0.5f, handPos.y + d.y * 0.5f, handPos.z + d.z * 0.5f};
         m.vel = {-d.x * 1.4f, -d.y * 1.4f, -d.z * 1.4f}; m.life = 0.35f; m.size0 = 0.05f; m.size1 = 0.09f;
@@ -329,6 +480,7 @@ void SpellFx::ward(Element element, const Vector3& center) {
 }
 
 void SpellFx::update(float dt) {
+    clock_ = fmodf(clock_ + dt, 1000.0f);
     size_t w = 0;
     for (size_t i = 0; i < particles_.size(); i++) {
         Particle& p = particles_[i];
@@ -376,6 +528,10 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
                 float len = p.stretch * (1.0f - 0.5f * t);
                 a = {v.x * len, v.y * len, v.z * len};
                 b = {perp.x * size, perp.y * size, perp.z * size};
+            } else if (p.flat) {
+                float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
+                a = {cr, 0, sr};
+                b = {-sr, 0, cr};
             } else {
                 float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
                 a = {R.x * cr + U.x * sr, R.y * cr + U.y * sr, R.z * cr + U.z * sr};

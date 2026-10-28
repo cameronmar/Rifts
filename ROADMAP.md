@@ -8,9 +8,9 @@ The RPG systems and menus (stats, XP, skills, inventory, shop, guilds, quests, f
 The previous open world (forest/tundra/swamp terrain meshes) is preserved at git tag `pre-reset`.
 
 ## Work queue (set 2026-10-28 with the user - worked top to bottom)
-1. [ ] **Rank benefits** - item quality in shops climbs with rank; growing discount at your own order's quartermaster; NPC shops outside your order give a cumulative discount that grows with multi-order ranks (the payoff of the secret quest)
+1. [x] **Rank benefits** - item quality in shops climbs with rank; growing discount at your own order's quartermaster; NPC shops outside your order give a cumulative discount that grows with multi-order ranks (the payoff of the secret quest). Done: ShopSystem.h - the quartermaster (HQ Rank station) sells your order's style at a metal/mana-stone grade set by rank (Iron -> Adamantium) with 5%/rank off and a locked preview of the next grade; the Market discounts 3% per rank step held in other orders (cap 40%); the forge works Orichalcum/Titanium/Adamantium from Lieutenant/Major/General
 2. [ ] **Renown** - rank raises renown; NPC respect and fear rise with it and show in their interactions (needs NPCs - built with recognition)
-3. [ ] **Spell tiers** - bolt / spikes / wave / ultimate each look distinct, with more aura the higher the tier, so players want to earn them
+3. [x] **Spell tiers** - bolt / spikes / wave / ultimate each look distinct, with more aura the higher the tier, so players want to earn them. Done (SpellFx): bullet small, bolt, spikes = three spiralling bolts, spears = a lance, wave = a five-wide front, nova = a pulsing orb with orbiting motes, ultimate = twin turning rune circles and glints; impacts add ground shockwaves (spears+), a second ring and glints (nova+), a pillar of light and a burned rune circle (ultimate); casting spears+ draws a rune circle at your feet, nova+ raises light round you
 4. [ ] **Combat feel** - swings tighten with weapon mastery (e.g. one-handed): faster, more deliberate, balanced - no drunken stagger at higher levels (looser early is fine); weapon swipe trails
 5. [ ] **Sentinel light armour set** and a **Templar heavy set** (Meshy - asset spending approved by the user)
 6. [ ] **Terrain** - one continuous heightmap world: forest / tundra / swamp blending, mountain edges, fight clearings
@@ -117,7 +117,7 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 - [x] Parry window re-hook: attack in the last 0.35 s of an enemy's wind-up (its lock-on ring flashes) parries - the Warden's parry clip, no damage, the enemy staggers 1.6 s, "Parried" popup; mashing attack never parries
 - [x] Spells as projectiles: each cast fires its spell from the left hand at the release frame, aimed at the engaged enemy
 - [x] Spell effects: fire flies as a fireball trailing flame and smoke, water as a bolt shedding droplets, wind as a spinning crescent blade, earth as a tumbling stone in a dust trail; each lands with its own burst (sparks, splash, gust ring, rock chunks), the casting hand glows as the spell gathers, wards flare round the caster; bigger tiers draw bigger (SpellFx - procedural particles, one small shader)
-- [ ] Distinct looks per spell tier (bolt / spikes / wave / ultimate) beyond size
+- [x] Distinct looks per spell tier (bolt / spikes / wave / ultimate) beyond size - see the work queue
 - [ ] XP/level-up pacing and enemy damage balance - waiting on your call (see the results log)
 - [x] Play the death clip on player death: he falls, input and enemy attacks stop, respawn when the clip ends
 - [x] Attack faces the target instead of the last movement direction (within 4.5 units)

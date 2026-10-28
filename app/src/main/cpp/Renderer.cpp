@@ -1716,7 +1716,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     if (isCastClip(playerAnim_.oneShot)) {
         const CastStep& cast = kCastCombo[castStep_];
         if (!castReleased_ && offhandValid_.load())
-            spellFx_.castGlow(activeCast_.element, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, deltaTime);
+            spellFx_.castGlow(activeCast_.element, activeCast_.tier, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerPos_, deltaTime);
         if (!castReleased_ && playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= cast.release) {
             castReleased_ = true;
             Vector3 castFrom = offhandValid_.load()

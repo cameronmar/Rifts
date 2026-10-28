@@ -23,12 +23,14 @@ public:
     void contextLost() { program_ = 0; texture_ = 0; }
 
     // A spell in flight this frame: draws its core and sheds its trail.
-    // tier 0..4 (bullet .. ultimate) scales it.
+    // tier: SpellTier (bullet, bolt, spikes, spears, wave, nova, ultimate) -
+    // each has its own shape, and the higher it is the more aura it carries.
     void projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt);
     // Where a spell lands.
     void impact(Element element, int tier, const Vector3& pos);
-    // The glow gathering in the casting hand before the release.
-    void castGlow(Element element, const Vector3& handPos, float dt);
+    // The glow gathering in the casting hand before the release; strong
+    // spells also draw a rune circle and rising light round the caster's feet.
+    void castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt);
     // A ward raised around the caster.
     void ward(Element element, const Vector3& center);
 
@@ -37,7 +39,7 @@ public:
     void draw(const float* viewProj, const Vector3& camRight, const Vector3& camUp);
 
 private:
-    enum Cell { DOT, CRESCENT, RING, STREAK, ROCK, CELL_COUNT };
+    enum Cell { DOT, CRESCENT, RING, STREAK, ROCK, RUNE, STAR, CELL_COUNT };
     struct Particle {
         Vector3 pos, vel;
         float age = 0, life = 1;
@@ -48,7 +50,13 @@ private:
         float stretch = 0;          // >0: drawn along its velocity, this long
         Cell cell = DOT;
         bool additive = true;
+        bool flat = false;          // lies on the ground instead of facing the camera
     };
+    // One element's projectile body (the bolt look); trail scales its shedding.
+    void body(Element element, float s, const Vector3& pos, const Vector3& dir, float dt, float trail);
+    // The halo, orbiting motes and rune rings that grow with the tier.
+    void aura(Element element, int tier, float s, const Vector3& pos, float dt);
+    float clock_ = 0;               // drives spins and pulses
     void add(const Particle& p);
     static float rnd(float lo, float hi);
     static Vector3 rndDir();
