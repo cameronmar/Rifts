@@ -743,9 +743,10 @@ void Renderer::render() {
             // Height and build from character creation scale the body and
             // its gear together, about the feet.
             const Appearance& look = player_->getAppearance();
-            cloakFrame.scale = pSkel->normScale() * kPlayerDrawScale * look.height;
+            const float bodyScale = playerBodyScale();
+            cloakFrame.scale = pSkel->normScale() * bodyScale * look.height;
             cloakFrame.normOrigin = pSkel->normOrigin();
-            Vector3 drawScale = {kPlayerDrawScale * look.build, kPlayerDrawScale * look.height, kPlayerDrawScale * look.build};
+            Vector3 drawScale = {bodyScale * look.build, bodyScale * look.height, bodyScale * look.build};
             GpuSkinner::Recolor recolor = playerRecolor();
             bool bareBody = creatorMode_ && creatorBareBody_;
             if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
@@ -766,7 +767,7 @@ void Renderer::render() {
             if (playerLeftHandJoint_ >= 0 && playerLeftHandJoint_ < (int) skinJoints_.size()) {
                 Vector3 raw = skinJoints_[playerLeftHandJoint_];
                 Vector3 o = pSkel->normOrigin();
-                float s = pSkel->normScale() * kPlayerDrawScale;
+                float s = pSkel->normScale() * bodyScale;
                 float lx = (raw.x - o.x) * s * look.build, ly = (raw.y - o.y) * s * look.height, lz = (raw.z - o.z) * s * look.build;
                 float c = cosf(cloakFrame.yawRad), sn = sinf(cloakFrame.yawRad);
                 offhandX_.store(playerRenderPos.x + c * lx + sn * lz);
@@ -1267,7 +1268,8 @@ const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
     auto item = player_ ? player_->getEquippedItem(slot) : nullptr;
     if (!item) return nullptr;
     std::string set = gearSetOf(*item);
-    for (const auto& g : playerGear_) if (g.slot == slot && g.set == set) return &g;
+    bool female = playerIsFemale();
+    for (const auto& g : playerGear_) if (g.slot == slot && g.set == set && g.female == female) return &g;
     return nullptr;
 }
 
@@ -1301,7 +1303,7 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath) {
+void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female) {
     size_t before = playerGear_.size();
     AAsset* asset = AAssetManager_open(assetManager, manifestPath.c_str(), AASSET_MODE_BUFFER);
     if (!asset) return;
@@ -1321,8 +1323,15 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.set = doc.value("set", std::string("warden"));
         g.slot = slot->second;
         g.coverBit = p.value("coverBit", 0);
+        g.female = female;
         g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
         if (!g.model) continue;
+        if (female) {
+            auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
+                return !m.female && m.set == g.set && m.name == g.name; });
+            if (src == playerGear_.end()) continue;
+            g.model->shareTextures(*src->model);
+        }
         if (g.slot == Slot::CLOAK) {
             g.cloth = std::make_shared<ClothSim>();
             g.cloth->init(*g.model);
@@ -1700,7 +1709,7 @@ void Renderer::handleMove(float dx, float dy) {
 void Renderer::updatePlayerMovement(float deltaTime) {
     const SkeletalModel* skel = currentPlayerSkeletal();
     // Authored clip speeds -> world units/s for the rig as actually drawn.
-    float worldPerModelUnit = skel ? skel->normScale() * kPlayerDrawScale : 1.1f;
+    float worldPerModelUnit = skel ? skel->normScale() * playerBodyScale() : 1.1f;
     float walkSpeed = kWardenWalkSpeedModel * worldPerModelUnit;
     float runSpeed = kWardenRunSpeedModel * worldPerModelUnit;
     if (playerDying_) {
@@ -2897,10 +2906,12 @@ void Renderer::applyCreatorRequests() {
 
 GpuSkinner::Recolor Renderer::playerRecolor() const {
     GpuSkinner::Recolor r;
-    if (!player_ || !playerRegionMap_) return r;
-    // Mean luminance of each region's texels in the body texture, printed by
+    bool female = playerIsFemale();
+    const auto& map = female ? playerRegionMapFemale_ : playerRegionMap_;
+    if (!player_ || !map) return r;
+    // Mean luminance of each region's texels in each body texture, printed by
     // tools/warden/region_mask.py (skin, hair, eyes).
-    static constexpr float kRegionRefLuma[3] = {0.708f, 0.392f, 0.5f};
+    static constexpr float kRegionRefLuma[2][3] = {{0.708f, 0.392f, 0.5f}, {0.782f, 0.265f, 0.257f}};
     const Appearance& a = player_->getAppearance();
     const uint32_t colors[3] = {a.skin, a.hair, a.eyes};
     bool any = false;
@@ -2908,10 +2919,10 @@ GpuSkinner::Recolor Renderer::playerRecolor() const {
         uint32_t c = colors[k];
         // 0 keeps the texture's colour (w = 0 skips the region in the shader).
         r.colors[k] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
-                       c ? kRegionRefLuma[k] : 0.0f};
+                       c ? kRegionRefLuma[female][k] : 0.0f};
         any = any || c;
     }
-    if (any) r.regionMap = playerRegionMap_->getTextureID();
+    if (any) r.regionMap = map->getTextureID();
     return r;
 }
 
@@ -3322,7 +3333,7 @@ void Renderer::createModels() {
     // 2M-tri scan) holding every clip by name. Roll and attack travel in
     // the animation itself, so their root motion is extracted and applied
     // to the player in updatePlayerMovement() instead of sliding the mesh.
-    playerSkeletalMale_ = SkeletalModel::load(assetManager, "models/warden.glb", "", {}, 55, 110, 195,
+    const std::vector<EmbeddedClip> playerClips =
             {{"idle", "Idle_02"},
              {"walk", "Casual_Walk"},
              {"run", "Run_03"},
@@ -3348,29 +3359,37 @@ void Renderer::createModels() {
              {"cast3", "Mage_Cast3_Left"},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
-             {"death", "dying_backwards"}});
-    playerRegionMap_ = TextureAsset::loadAsset(assetManager, "models/warden_regions.png");
-    if (playerSkeletalMale_) {
-        playerSkeletalMale_->loadSockets(assetManager, "models/warden_sockets.json");
+             {"death", "dying_backwards"}};
+    auto loadPlayerBody = [&](const char* glb, const char* sockets) {
+        auto body = SkeletalModel::load(assetManager, glb, "", {}, 55, 110, 195, playerClips);
+        if (!body) return body;
+        body->loadSockets(assetManager, sockets);
         // The left hand's grip (for the bow) mirrors the right hand's across
         // the rig's symmetric joint frames.
-        if (const Socket* rh = playerSkeletalMale_->socket("RightHand")) {
-            int lj = playerSkeletalMale_->jointIndex("LeftHand");
-            if (lj >= 0 && !playerSkeletalMale_->socket("LeftHand")) {
+        if (const Socket* rh = body->socket("RightHand")) {
+            int lj = body->jointIndex("LeftHand");
+            if (lj >= 0 && !body->socket("LeftHand")) {
                 Socket lh = *rh;
                 lh.joint = lj;
                 lh.clipAdjustDeg.clear();
                 const float d[4] = {-1, 1, 1, 1};
                 for (int c = 0; c < 4; c++)
                     for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
-                playerSkeletalMale_->setSocket("LeftHand", lh);
+                body->setSocket("LeftHand", lh);
             }
         }
+        return body;
+    };
+    playerSkeletalMale_ = loadPlayerBody("models/warden.glb", "models/warden_sockets.json");
+    playerSkeletalFemale_ = loadPlayerBody("models/warden_f.glb", "models/warden_f_sockets.json");
+    playerRegionMap_ = TextureAsset::loadAsset(assetManager, "models/warden_regions.png");
+    playerRegionMapFemale_ = TextureAsset::loadAsset(assetManager, "models/warden_f_regions.png");
+    if (playerSkeletalMale_) {
         playerGear_.clear();
-        loadGear(assetManager, "models/warden_gear.json");
-        loadGear(assetManager, "models/vanguard_gear.json");
-        loadGear(assetManager, "models/sentinel_gear.json");
-        loadGear(assetManager, "models/templar_gear.json");
+        for (const char* set : {"warden", "vanguard", "sentinel", "templar"}) {
+            loadGear(assetManager, std::string("models/") + set + "_gear.json");
+            if (playerSkeletalFemale_) loadGear(assetManager, std::string("models/") + set + "_gear_f.json", true);
+        }
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");
@@ -3482,10 +3501,19 @@ const Model* Renderer::currentEnemyModel() const {
     return orcModel_.get();
 }
 
+bool Renderer::playerIsFemale() const {
+    // The character's own look decides (a loaded save carries it); before
+    // there is one, the last chosen gender.
+    Gender g = player_ ? player_->getAppearance().gender : playerGender_;
+    return g == Gender::FEMALE && playerSkeletalFemale_;
+}
+
+float Renderer::playerBodyScale() const {
+    return kPlayerDrawScale * (playerIsFemale() ? 1.70f / 1.80f : 1.0f);
+}
+
 const SkeletalModel* Renderer::currentPlayerSkeletal() const {
-    // Only one animated rig was supplied (Warden); both genders share it
-    // until a separate female animation set exists.
-    return playerSkeletalMale_.get();
+    return playerIsFemale() ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
 }
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {

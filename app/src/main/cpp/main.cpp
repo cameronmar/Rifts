@@ -638,7 +638,8 @@ Java_com_example_rifts_MainActivity_creatorRotate(JNIEnv *env, jobject thiz, jfl
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jstring name, jint origin,
-                                                 jintArray attributes) {
+                                                 jintArray attributes, jobjectArray skillNames,
+                                                 jintArray skillLevels) {
     CreationChoices c;
     const char *utf = env->GetStringUTFChars(name, nullptr);
     c.name = utf ? utf : "";
@@ -646,6 +647,18 @@ Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jst
     c.origin = (Origin) std::clamp((int) origin, 0, (int) Origin::COUNT - 1);
     jsize n = std::min<jsize>(env->GetArrayLength(attributes), 6);
     env->GetIntArrayRegion(attributes, 0, n, c.attributes);
+    jsize skillCount = std::min(env->GetArrayLength(skillNames), env->GetArrayLength(skillLevels));
+    std::vector<jint> levels(skillCount);
+    if (skillCount > 0) env->GetIntArrayRegion(skillLevels, 0, skillCount, levels.data());
+    for (jsize i = 0; i < skillCount; ++i) {
+        auto js = (jstring) env->GetObjectArrayElement(skillNames, i);
+        const char *skill = env->GetStringUTFChars(js, nullptr);
+        if (skill) {
+            c.skills.emplace_back(skill, levels[i]);
+            env->ReleaseStringUTFChars(js, skill);
+        }
+        env->DeleteLocalRef(js);
+    }
     Renderer::finishCreator(c);
 }
 }

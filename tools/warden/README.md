@@ -67,3 +67,12 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 11. Sets three and four (Sentinel, Templar): the same recipe; `add_cover_set.py <body> <set body> <out> 3|4`
    writes their coverage into COLOR_1 blue/alpha (added on first use), read by the engine as cover bits
    16-23 / 24-31, so their manifests take coverBit 16+k / 24+k.
+12. The female body (2026-10-30): concept from a front render of the male base body (same pose and framing),
+   `meshy.py model` + `meshy.py rig --height 1.7`. `retarget_clips.py <warden.glb> <rigged.glb> <anims.glb>`
+   copies every clip (each joint keeps the source's rotation away from rest, in armature space; hip travel
+   scaled by hip height), `grip_hand.py` closes her sword hand, then
+   `refit_gear.py <warden.glb> <her grip body> <models> <out body> <out sockets> _f <set manifests...>` moves
+   every gear piece onto her (offset from each joint swung onto her bone direction, scaled by height, pushed
+   out of her skin), writes `<piece>_f.glb` without images plus `<set>_gear_f.json`, her cover masks and the
+   glove-matched weapon socket. Finish the body with `strip_textures.py` + `add_normal_map.py`, and
+   `region_mask.py` for her recolour map (put its means in Renderer::playerRecolor).

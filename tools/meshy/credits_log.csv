@@ -95,3 +95,7 @@ time,endpoint,task_id,label,status,credits
 2026-10-28 18:10,/v1/animations,01a18121-0fc1-73d7-84e2-07036e275846,"anim 224,225,222",SUCCEEDED,9
 2026-10-28 18:11,/v1/image-to-3d,01a18122-3fc9-7635-a05a-665284cff228,bow3d,SUCCEEDED,15
 2026-10-28 18:11,/v1/image-to-3d,01a18122-4002-715a-afd9-731905df3d0f,gs3d,SUCCEEDED,15
+2026-10-30 05:23,/v1/image-to-image,01a188af-dd19-7710-a772-30207b621289,female_v1.png,SUCCEEDED,9
+2026-10-30 05:23,/v1/image-to-image,01a188af-dd17-722c-9a37-fb0a2cd3ec38,female_v2.png,SUCCEEDED,9
+2026-10-30 05:24,/v1/image-to-3d,01a188b0-94ec-70b8-9080-da0d496c37a8,body3d,SUCCEEDED,15
+2026-10-30 05:25,/v1/rigging,01a188b1-c50a-712d-8ded-d84486d73d22,rig 01a188b0,SUCCEEDED,5

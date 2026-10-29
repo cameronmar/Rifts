@@ -55,6 +55,7 @@ struct CreationChoices {
     Origin origin = Origin::SOLDIER;
     StartingKit kit = StartingKit::ONE_HANDED;
     int attributes[6] = {};   // creation points spent, by Attribute
+    std::vector<std::pair<std::string, int>> skills;   // creation skill points, by skill
 };
 
 class Character {
@@ -81,7 +82,8 @@ public:
     const Appearance& getAppearance() const { return appearance_; }
     void setAppearance(const Appearance& a) { appearance_ = a; gender_ = a.gender; }
     // Points a new character spends in the creator (on top of level 1's).
-    static constexpr int kCreationAttributePoints = 5;
+    static constexpr int kCreationAttributePoints = 30;
+    static constexpr int kCreationSkillPoints = 10;
     // Equips the chosen starting weapon (the others leave the pack).
     void applyStartingKit(StartingKit kit);
     // Name, origin lean, kit and the creator's attribute points - once, on a

@@ -167,6 +167,9 @@ public:
     const std::shared_ptr<TextureAsset> &texture() const { return texture_; }
     // Tangent-space normal map (glTF normalTexture), or null.
     const std::shared_ptr<TextureAsset> &normalTexture() const { return normalTexture_; }
+    // For meshes shipped without images (refitted gear, tools/warden/refit_gear.py):
+    // draw with another model's textures. Call before the first draw.
+    void shareTextures(const SkeletalModel &other) { texture_ = other.texture_; normalTexture_ = other.normalTexture_; }
 
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
     int jointIndex(const std::string &name) const;

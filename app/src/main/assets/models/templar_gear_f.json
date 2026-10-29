@@ -1,0 +1,55 @@
+{
+ "character": "templar",
+ "body": "templar_body.glb",
+ "pieces": {
+  "torso": {
+   "file": "templar_torso_f.glb",
+   "slot": "TORSO",
+   "coverBit": 24,
+   "vertices": 8482,
+   "triangles": 7305,
+   "source": "templar_torso.glb"
+  },
+  "forearm_l": {
+   "file": "templar_forearm_l_f.glb",
+   "slot": "FOREARM_L",
+   "coverBit": 25,
+   "vertices": 3369,
+   "triangles": 2594,
+   "source": "templar_forearm_l.glb"
+  },
+  "forearm_r": {
+   "file": "templar_forearm_r_f.glb",
+   "slot": "FOREARM_R",
+   "coverBit": 26,
+   "vertices": 3346,
+   "triangles": 2525,
+   "source": "templar_forearm_r.glb"
+  },
+  "legs": {
+   "file": "templar_legs_f.glb",
+   "slot": "LEG_L",
+   "coverBit": 27,
+   "vertices": 3779,
+   "triangles": 3386,
+   "source": "templar_legs.glb"
+  },
+  "boots": {
+   "file": "templar_boots_f.glb",
+   "slot": "FOOT_R",
+   "coverBit": 28,
+   "vertices": 2619,
+   "triangles": 2269,
+   "source": "templar_boots.glb"
+  },
+  "cloak": {
+   "file": "templar_cloak_f.glb",
+   "slot": "CLOAK",
+   "coverBit": 29,
+   "vertices": 2061,
+   "triangles": 2230,
+   "source": "templar_cloak.glb"
+  }
+ },
+ "set": "templar"
+}

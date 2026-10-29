@@ -629,6 +629,13 @@ void Character::applyCreation(const CreationChoices& c) {
         spent += n;
     }
     attributePoints_ += kCreationAttributePoints - spent + (c.kit == StartingKit::UNARMED ? 2 : 0);
+    // Skill points go through investPoint so caps and prerequisites hold;
+    // any left over stay for the skill screen.
+    skillPoints_ += kCreationSkillPoints;
+    int skillBudget = kCreationSkillPoints;
+    for (const auto& [skill, levels] : c.skills) {
+        for (int i = 0; i < levels && skillBudget > 0; ++i, --skillBudget) investPoint(skill);
+    }
     syncTreeSpells();
     recalculateStats();
     restoreAll();   // start at full health/mana/stamina for the final stats

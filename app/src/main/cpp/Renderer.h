@@ -321,6 +321,7 @@ private:
         std::string set;            // which gear set (manifest "set"); worn items pick theirs by name
         Slot slot = Slot::TORSO;
         uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
+        bool female = false;        // fitted to the female body (manifests *_gear_f.json)
         std::shared_ptr<SkeletalModel> model;
         std::shared_ptr<ClothSim> cloth;   // the cloak: CPU-skinned and swung by its own sim
     };
@@ -330,7 +331,13 @@ private:
     // The piece drawn for slot's worn item, or null.
     const GearPiece* wornPiece(Slot slot) const;
     std::vector<Vector3> gearPositions_, gearNormals_;
-    void loadGear(AAssetManager* assetManager, const std::string& manifestPath);
+    // A female manifest's pieces ship without images and borrow the textures
+    // of the male piece they were refitted from (loaded first).
+    void loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female = false);
+    bool playerIsFemale() const;
+    // Draw scale of the player's body: each rig is normalized to the same
+    // height, so the female body (1.70 m against 1.80 m) is drawn smaller.
+    float playerBodyScale() const;
     // Worn pieces drawn after the body (whose pose is in gpuBones_).
     void drawPlayerGear(const SkeletalModel& body, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale,
                         Vector4 tint, const ClothFrame& cloakFrame);
@@ -644,13 +651,14 @@ private:
     std::shared_ptr<Model> guardianModel_;
     std::shared_ptr<Model> weaponModel_;
 
-    // Rigged/animated Warden + Orc, driven by the per-clip GLBs supplied in
-    // 3D Assets/Characters/Warden and 3D Assets/Races/Orc. No separate
-    // animated female rig exists yet, so both genders currently share the
-    // Warden skeletal model - see currentPlayerSkeletal().
+    // The player's rigged bodies. The female body carries the male's clips
+    // retargeted onto her rig (tools/warden/retarget_clips.py) and every
+    // gear set refitted to her (refit_gear.py) - see currentPlayerSkeletal().
     std::shared_ptr<SkeletalModel> playerSkeletalMale_;
-    // Skin/hair/eye regions of the body texture (tools/warden/region_mask.py).
+    std::shared_ptr<SkeletalModel> playerSkeletalFemale_;
+    // Skin/hair/eye regions of each body texture (tools/warden/region_mask.py).
     std::shared_ptr<TextureAsset> playerRegionMap_;
+    std::shared_ptr<TextureAsset> playerRegionMapFemale_;
     // The player's chosen colours for the skinned shader (null map = none).
     GpuSkinner::Recolor playerRecolor() const;
 

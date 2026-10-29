@@ -1,0 +1,55 @@
+{
+ "character": "sentinel",
+ "body": "sentinel_body.glb",
+ "pieces": {
+  "torso": {
+   "file": "sentinel_torso_f.glb",
+   "slot": "TORSO",
+   "coverBit": 16,
+   "vertices": 4927,
+   "triangles": 4274,
+   "source": "sentinel_torso.glb"
+  },
+  "forearm_l": {
+   "file": "sentinel_forearm_l_f.glb",
+   "slot": "FOREARM_L",
+   "coverBit": 17,
+   "vertices": 4854,
+   "triangles": 3787,
+   "source": "sentinel_forearm_l.glb"
+  },
+  "forearm_r": {
+   "file": "sentinel_forearm_r_f.glb",
+   "slot": "FOREARM_R",
+   "coverBit": 18,
+   "vertices": 4355,
+   "triangles": 3687,
+   "source": "sentinel_forearm_r.glb"
+  },
+  "legs": {
+   "file": "sentinel_legs_f.glb",
+   "slot": "LEG_L",
+   "coverBit": 19,
+   "vertices": 2226,
+   "triangles": 2239,
+   "source": "sentinel_legs.glb"
+  },
+  "boots": {
+   "file": "sentinel_boots_f.glb",
+   "slot": "FOOT_R",
+   "coverBit": 20,
+   "vertices": 3020,
+   "triangles": 3125,
+   "source": "sentinel_boots.glb"
+  },
+  "cloak": {
+   "file": "sentinel_cloak_f.glb",
+   "slot": "CLOAK",
+   "coverBit": 21,
+   "vertices": 4560,
+   "triangles": 5160,
+   "source": "sentinel_cloak.glb"
+  }
+ },
+ "set": "sentinel"
+}

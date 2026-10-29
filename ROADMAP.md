@@ -21,14 +21,15 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 
 ## Character creation (set 2026-10-29 with the user)
 Presets and colours (no morph sliders), a typed name, an origin, starting attribute points and a starting weapon, shown on a live 3D preview.
-- [x] **Creator screen** (CharacterCreator.kt): PLAY opens it; the engine draws the character behind the menus (Renderer::beginCreator - close front camera, character right of centre, drag to turn). Tabs: Order / Origin / Look / Kit / Stats; name with a random-name button; Begin / Back. Creator requests are queued statically, so it works while the engine is still loading
+- [x] **Creator screen** (CharacterCreator.kt): PLAY opens it; the engine draws the character behind the menus (Renderer::beginCreator - close front camera, character right of centre, drag to turn). Tabs: Order / Origin / Look / Kit / Stats / Skills; name with a random-name button; Begin / Back. Creator requests are queued statically, so it works while the engine is still loading
 - [x] **Order** previews its starting armour: Wardens the Warden set, Sentinels the light set, Templars the heavy set (new characters now start in their own order's armour)
 - [x] **Origin** (neutral names until the story export): Soldier, Hedge Mage, Smith's Apprentice, Hunter, Wanderer, Acolyte - a few levels in one skill line plus two attribute points (Character::applyCreation)
 - [x] **Kit**: sword, greatsword, longbow or unarmed (+2 attribute points); the other sample weapons are no longer handed out to new characters
-- [x] **Stats**: 5 creation points over the six attributes, origin bonus shown; unspent points stay in the pool
+- [x] **Stats**: 30 creation points over the six attributes (hold +/- for 5), origin bonus shown; unspent points stay in the pool
+- [x] **Skills** (2026-10-30): 10 skill points over the first skill of every tree (weapons, the four elements' three branches, crafts and arts), origin levels shown; spent through investPoint so caps hold, unspent points stay for the skill web
 - [x] **Look**: skin and hair colour repaint the body texture by region (tools/warden/region_mask.py bakes models/warden_regions.png; the skinned shader recolours, keeping the texture's shading), height and build sliders scale body and gear; armour is set aside on the Look tab
 - [x] Saved: name, origin and look ride in the save (`|origin`, `|look`, `|name`); older saves load with the default look. A new character starts at full health for its final stats
-- [ ] **Female base body** on the shared skeleton (Meshy concept -> model -> rig, clips re-applied), every gear set refitted to it
+- [x] **Female base body** (2026-10-30, 38 Meshy credits): concept from a render of the male base body, Meshy model + rig (same 24 joints); the male's 28 clips retargeted onto her rig (tools/warden/retarget_clips.py) and all four gear sets refitted to her (refit_gear.py: swing per bone, pushed out of the skin, cover masks, images dropped - the pieces borrow the male pieces' textures, +5.7 MB). Body choice on the Look tab; drawn at 1.70 m. Needs a phone test
 - [ ] **Face and hair presets** (and eye colour - the current body's eyes are too soft in the texture to recolour)
 
 Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.

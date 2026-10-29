@@ -764,8 +764,8 @@ class MainActivity : GameActivity() {
                 creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare)
             },
             rotate = { creatorRotate(it) },
-            begin = { name, origin, attributes ->
-                creatorFinish(name, origin, attributes)
+            begin = { name, origin, attributes, skillNames, skillLevels ->
+                creatorFinish(name, origin, attributes, skillNames, skillLevels)
                 Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
                 switchUI(UIState.HUD)
             },
@@ -1067,7 +1067,8 @@ class MainActivity : GameActivity() {
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
                                        face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean)
     private external fun creatorRotate(degrees: Float)
-    private external fun creatorFinish(name: String, origin: Int, attributes: IntArray)
+    private external fun creatorFinish(name: String, origin: Int, attributes: IntArray,
+                                       skillNames: Array<String>, skillLevels: IntArray)
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun isRankTrialUnlocked(): Boolean

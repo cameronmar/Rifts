@@ -27,7 +27,7 @@ class CharacterCreator(
     private val preview: (order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
                           face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
-    private val begin: (name: String, origin: Int, attributes: IntArray) -> Unit,
+    private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray) -> Unit,
     private val back: () -> Unit,
 ) {
     private class Choice(val title: String, val desc: String)
@@ -61,6 +61,37 @@ class CharacterCreator(
         intArrayOf(1, 0, 1, 0, 0, 0), intArrayOf(0, 0, 0, 0, 2, 0), intArrayOf(1, 0, 1, 0, 0, 0),
         intArrayOf(0, 0, 0, 2, 0, 0), intArrayOf(0, 0, 0, 1, 0, 1), intArrayOf(0, 1, 0, 0, 1, 0),
     )
+    // The first skill of every tree (SkillTreeData.h); later tiers open in
+    // game once these reach level 5.
+    private class SkillChoice(val name: String, val label: String)
+    private val skillGroups = listOf(
+        "Weapons" to listOf(
+            SkillChoice("Recruit Swordsman", "One-handed"), SkillChoice("Recruit Berserker", "Two-handed"),
+            SkillChoice("Recruit Marksman", "Bow"), SkillChoice("Recruit Defender", "Shield"),
+        ),
+        "Fire" to listOf(SkillChoice("Ember Spark", "Attack"), SkillChoice("Warmth Ward", "Defence"), SkillChoice("Kindled Heart", "Passive")),
+        "Water" to listOf(SkillChoice("Water Jet", "Attack"), SkillChoice("Aqueous Veil", "Defence"), SkillChoice("Flowing Vigor", "Passive")),
+        "Wind" to listOf(SkillChoice("Gust Slash", "Attack"), SkillChoice("Zephyr Guard", "Defence"), SkillChoice("Light Step", "Passive")),
+        "Earth" to listOf(SkillChoice("Stone Fling", "Attack"), SkillChoice("Rocky Hide", "Defence"), SkillChoice("Sturdy Stance", "Passive")),
+        "Crafts and arts" to listOf(
+            SkillChoice("Novice Blacksmith", "Smithing"), SkillChoice("Novice Enchanter", "Enchanting"),
+            SkillChoice("Novice Warden", "Support magic"), SkillChoice("Novice Conjurer", "Summoning"),
+            SkillChoice("Novice Alterist", "Alteration"), SkillChoice("Novice Shaper", "Transfiguration"),
+            SkillChoice("Novice Athlete", "Athletics"), SkillChoice("Novice Shadow", "Sneak"),
+            SkillChoice("Novice Locksmith", "Lockpicking"), SkillChoice("Novice Appraiser", "Appraisal"),
+            SkillChoice("Novice Cartographer", "Cartography"),
+        ),
+    )
+    private val skillList = skillGroups.flatMap { it.second }
+    // Origin skill leans (mirrors Character::applyCreation).
+    private val originSkills = listOf(
+        mapOf("Recruit Swordsman" to 3),
+        mapOf("Ember Spark" to 1, "Water Jet" to 1, "Gust Slash" to 1, "Stone Fling" to 1),
+        mapOf("Novice Blacksmith" to 3),
+        mapOf("Recruit Marksman" to 3),
+        mapOf("Novice Athlete" to 3),
+        mapOf("Novice Warden" to 3),
+    )
     // Colours: 0 keeps the body texture's own.
     private val skinTones = intArrayOf(0, 0xF6D5C3, 0xE3B08F, 0xC98B62, 0xA2683F, 0x7B4A2B, 0x55321D, 0x3A2215)
     private val hairColors = intArrayOf(0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B56A, 0xA9A6A1, 0xEDEBE4)
@@ -69,15 +100,18 @@ class CharacterCreator(
         "Liora", "Edric", "Senna", "Halric", "Rowan", "Isra", "Caden", "Elowen",
     )
 
-    private val creationPoints = 5   // Character::kCreationAttributePoints
+    private val creationPoints = 30   // Character::kCreationAttributePoints
+    private val creationSkillPoints = 10   // Character::kCreationSkillPoints
     private var order = 1
     private var origin = 0
     private var kit = 0
+    private var gender = 0   // Gender: 0 male, 1 female
     private var skin = 0
     private var hair = 0
     private var height = 1.0f
     private var build = 1.0f
     private val attributes = IntArray(6)
+    private val skills = IntArray(skillList.size)
     private var tab = 0
 
     private val context: Context = root.context
@@ -88,7 +122,7 @@ class CharacterCreator(
     private val hint: TextView = root.findViewById(R.id.creator_panel_hint)
     private val summary: TextView = root.findViewById(R.id.creator_summary)
     private val nameField: EditText = root.findViewById(R.id.creator_name)
-    private val tabNames = listOf("Order", "Origin", "Look", "Kit", "Stats")
+    private val tabNames = listOf("Order", "Origin", "Look", "Kit", "Stats", "Skills")
 
     init {
         tabNames.forEachIndexed { i, label ->
@@ -116,8 +150,9 @@ class CharacterCreator(
 
     // Fresh choices each time the screen opens.
     fun open() {
-        order = 1; origin = 0; kit = 0; skin = 0; hair = 0; height = 1.0f; build = 1.0f
+        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; height = 1.0f; build = 1.0f
         attributes.fill(0)
+        skills.fill(0)
         nameField.setText(randomNames.random())
         showTab(0)
     }
@@ -129,7 +164,9 @@ class CharacterCreator(
             return
         }
         hideKeyboard(nameField)
-        begin(name, origin, attributes.copyOf())
+        val picked = skillList.indices.filter { skills[it] > 0 }
+        begin(name, origin, attributes.copyOf(),
+              picked.map { skillList[it].name }.toTypedArray(), IntArray(picked.size) { skills[picked[it]] })
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -149,7 +186,7 @@ class CharacterCreator(
 
     private fun sendPreview() {
         // The Look tab shows the bare body so skin, hair and shape read clearly.
-        preview(order, kit, 0, skin, hair, 0, 0, 0, height, build, tab == 2)
+        preview(order, kit, gender, skin, hair, 0, 0, 0, height, build, tab == 2)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
     }
 
@@ -168,6 +205,7 @@ class CharacterCreator(
             2 -> lookPanel()
             3 -> choiceList("Starting weapon", "Every weapon can be learned later; this is the one in your hand.", kits, { kit }) { kit = it }
             4 -> attributePanel()
+            5 -> skillPanel()
         }
         sendPreview()
     }
@@ -204,6 +242,19 @@ class CharacterCreator(
     private fun lookPanel() {
         title.text = "APPEARANCE"
         hint.text = "Armour is set aside while you choose."
+        sectionLabel("Body")
+        val bodies = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Male", "Female").forEachIndexed { i, label ->
+            bodies.addView(TextView(context).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(context.getColor(if (i == gender) R.color.rifts_gold_light else R.color.rifts_text))
+                background = cardBackground(i == gender)
+                setOnClickListener { gender = i; showTab(tab) }
+            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { if (i == 0) marginEnd = dp(6) })
+        }
+        content.addView(bodies)
         sectionLabel("Skin")
         swatchRow(skinTones, { skin }) { skin = it }
         sectionLabel("Hair")
@@ -211,7 +262,7 @@ class CharacterCreator(
         slider("Height", height, 0.92f, 1.08f) { height = it }
         slider("Build", build, 0.9f, 1.1f) { build = it }
         content.addView(TextView(context).apply {
-            text = "More bodies, faces and hairstyles are on the way."
+            text = "More faces and hairstyles are on the way."
             textSize = 10f
             setTextColor(context.getColor(R.color.rifts_text_dim))
             setPadding(0, dp(8), 0, 0)
@@ -274,7 +325,7 @@ class CharacterCreator(
     private fun attributePanel() {
         val left = creationPoints - attributes.sum()
         title.text = "ATTRIBUTES"
-        hint.text = "$left of $creationPoints points left. Unspent points keep."
+        hint.text = "$left of $creationPoints points left. Hold + or - for 5. Unspent points keep."
         attributeNames.forEachIndexed { i, name ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -303,19 +354,66 @@ class CharacterCreator(
                 textSize = 11f
                 setTextColor(context.getColor(R.color.rifts_text))
             })
-            row.addView(stepButton("-", attributes[i] > 0) { attributes[i]--; showTab(tab) })
-            row.addView(stepButton("+", left > 0) { attributes[i]++; showTab(tab) })
+            row.addView(stepButton("-", attributes[i] > 0) { step -> attributes[i] -= minOf(step, attributes[i]); showTab(tab) })
+            row.addView(stepButton("+", left > 0) { step -> attributes[i] += minOf(step, left); showTab(tab) })
             content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
         }
     }
 
-    private fun stepButton(label: String, enabled: Boolean, onTap: () -> Unit): Button = Button(context).apply {
+    private fun skillPanel() {
+        val left = creationSkillPoints - skills.sum()
+        title.text = "SKILLS"
+        hint.text = "$left of $creationSkillPoints points left. A skill at 5 opens the next in its tree."
+        val bonuses = originSkills[origin]
+        var index = 0
+        skillGroups.forEach { (group, choices) ->
+            sectionLabel(group)
+            choices.forEach { choice ->
+                val i = index++
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(2), dp(4), dp(2))
+                    background = cardBackground(skills[i] > 0)
+                }
+                val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                labels.addView(TextView(context).apply {
+                    text = choice.label
+                    textSize = 12f
+                    setTextColor(context.getColor(R.color.rifts_gold))
+                })
+                labels.addView(TextView(context).apply {
+                    text = choice.name
+                    textSize = 9.5f
+                    setTextColor(context.getColor(R.color.rifts_text_dim))
+                })
+                row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                val bonus = bonuses[choice.name] ?: 0
+                row.addView(TextView(context).apply {
+                    text = buildString {
+                        append(skills[i] + bonus)
+                        if (bonus > 0) append("  (+$bonus origin)")
+                    }
+                    textSize = 11f
+                    setTextColor(context.getColor(R.color.rifts_text))
+                })
+                row.addView(stepButton("-", skills[i] > 0) { step -> skills[i] -= minOf(step, skills[i]); showTab(tab) })
+                row.addView(stepButton("+", left > 0) { step -> skills[i] += minOf(step, left); showTab(tab) })
+                content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+            }
+        }
+    }
+
+    // Tap steps by one, long-press by five.
+    private fun stepButton(label: String, enabled: Boolean, onStep: (Int) -> Unit): Button = Button(context).apply {
         text = label
         textSize = 14f
         isEnabled = enabled
         alpha = if (enabled) 1f else 0.35f
-        setOnClickListener { onTap() }
+        setOnClickListener { onStep(1) }
+        setOnLongClickListener { onStep(5); true }
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply { marginStart = dp(4) }
     }
 
