@@ -634,6 +634,23 @@ std::string Character::sanitizeName(const std::string& raw) {
     return out;
 }
 
+bool Character::orderSkillAllowed(Order order, const std::string& skill) {
+    using namespace SkillTreeData;
+    switch (order) {
+        case Order::TEMPLAR:
+            for (const char* n : {kFireTree[5].name, kWaterTree[5].name, kWindTree[5].name, kEarthTree[5].name})
+                if (skill == n) return true;
+            return false;
+        case Order::SENTINEL:
+            for (const char* n : {kOneHandedTree[0].name, kTwoHandedTree[0].name, kRangedTree[0].name,
+                                  kFireTree[0].name, kWaterTree[0].name, kWindTree[0].name, kEarthTree[0].name})
+                if (skill == n) return true;
+            return false;
+        default:
+            return true;
+    }
+}
+
 void Character::applyCreation(const CreationChoices& c) {
     using namespace SkillTreeData;
     name_ = sanitizeName(c.name);
@@ -662,6 +679,18 @@ void Character::applyCreation(const CreationChoices& c) {
             raise(kSupportTree[0].name, 3); bump(Attribute::DEFENSE, 1); bump(Attribute::INTELLIGENCE, 1); break;
         default: break;
     }
+    // Order lean: what the order trains into its recruits (Attack stands in
+    // for strength).
+    switch (order_) {
+        case Order::TEMPLAR:
+            bump(Attribute::ATTACK, 10); bump(Attribute::CONSTITUTION, 10); bump(Attribute::DEXTERITY, 10); break;
+        case Order::SENTINEL:
+            bump(Attribute::ATTACK, 10); bump(Attribute::INTELLIGENCE, 10); bump(Attribute::DEXTERITY, 10); break;
+        case Order::WARDEN:
+            for (int a = 0; a < 6; ++a) bump((Attribute)a, 3);
+            break;
+        default: break;
+    }
     applyStartingKit(c.kit);
     // The creator's points: whatever wasn't spent stays in the pool; going
     // unarmed leaves two more.
@@ -674,10 +703,23 @@ void Character::applyCreation(const CreationChoices& c) {
     attributePoints_ += kCreationAttributePoints - spent + (c.kit == StartingKit::UNARMED ? 2 : 0);
     // Skill points go through investPoint so caps and prerequisites hold;
     // any left over stay for the skill screen.
-    skillPoints_ += kCreationSkillPoints;
-    int skillBudget = kCreationSkillPoints;
+    // The order's own points go first to the skills it allows; the rest
+    // come from the free pool. Wardens' are free points too.
+    int freeBudget = kCreationSkillPoints + (order_ == Order::WARDEN ? kOrderSkillPoints : 0);
+    int orderBudget = order_ == Order::WARDEN ? 0 : kOrderSkillPoints;
+    skillPoints_ += freeBudget;
     for (const auto& [skill, levels] : c.skills) {
-        for (int i = 0; i < levels && skillBudget > 0; ++i, --skillBudget) investPoint(skill);
+        for (int i = 0; i < levels; ++i) {
+            if (orderBudget > 0 && orderSkillAllowed(order_, skill)) {
+                orderBudget--;
+                skillPoints_++;
+            } else if (freeBudget > 0) {
+                freeBudget--;
+            } else {
+                break;
+            }
+            investPoint(skill);
+        }
     }
     syncTreeSpells();
     recalculateStats();

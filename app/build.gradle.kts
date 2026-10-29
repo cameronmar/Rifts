@@ -31,6 +31,10 @@ android {
     buildTypes {
         debug {
             isDebuggable = true
+            // Debug builds only for the test phone's CPU: a quarter of the
+            // native compile work and memory (four parallel ABI builds starved
+            // the PC). Release builds keep every ABI.
+            ndk { abiFilters += "arm64-v8a" }
         }
         release {
             optimization {

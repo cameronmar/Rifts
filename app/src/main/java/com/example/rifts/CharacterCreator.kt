@@ -32,11 +32,29 @@ class CharacterCreator(
 ) {
     private class Choice(val title: String, val desc: String)
 
+    // What each order stands for; the last line hints at what it trains
+    // into its recruits (the bonuses themselves show on Stats and Skills).
     private val orders = listOf(
-        Choice("Sentinels", "Spell and blade in equal measure. Promotion weighs magic mastery and combat mastery. Favour light armour: more mana and magic damage."),
-        Choice("Wardens", "Guardians who do a little of everything. Promotion weighs magic mastery, physical skills and combat mastery. Favour medium armour: a little of every stat."),
-        Choice("Templars", "The shield of the realm. Promotion weighs defence, protection, physical skills, conditioning and defensive spells. Favour heavy armour: the most protection."),
+        Choice("Sentinels", "The watch on the rifts. Sentinels hunt whatever crosses into the realm and end it before it can take root, and in their hands spell and blade are one weapon.\n\"Let us strike first, and strike true.\""),
+        Choice("Wardens", "Keepers of the roads and the people on them. Wardens go wherever they are needed and learn whatever the work asks - scout, healer, soldier, smith.\n\"Let us be ready for anything.\""),
+        Choice("Templars", "The shield of the realm. Templars hold the line so that others may live, warding the weak with steel and spell alike.\n\"Let our strength stand strong against the tides.\""),
     )
+    // Order attribute leans, by Attribute (mirrors Character::applyCreation).
+    private val orderAttributes = listOf(
+        intArrayOf(10, 0, 0, 10, 10, 0),   // Sentinels: strength (Attack), dexterity, intelligence
+        intArrayOf(3, 3, 3, 3, 3, 3),      // Wardens: a little of everything
+        intArrayOf(10, 0, 10, 10, 0, 0),   // Templars: strength (Attack), constitution, dexterity
+    )
+    // Order skill points (Character::kOrderSkillPoints, orderSkillAllowed):
+    // Sentinels on attack skills, Templars on the elements' wards; Wardens'
+    // just add to the free pool.
+    private val orderSkillPoints = 5
+    private val orderSkillNames = listOf(
+        setOf("Recruit Swordsman", "Recruit Berserker", "Recruit Marksman", "Ember Spark", "Water Jet", "Gust Slash", "Stone Fling"),
+        emptySet(),
+        setOf("Warmth Ward", "Aqueous Veil", "Zephyr Guard", "Rocky Hide"),
+    )
+    private val orderSkillPoolName = listOf("Sentinel attack points", "", "Templar ward points")
     private val origins = listOf(
         Choice("Soldier", "Drilled with sword and shield.\nSword skill +3, Attack +1, Constitution +1."),
         Choice("Hedge Mage", "Taught yourself the elements.\nEach element's first spell +1, Intelligence +2."),
@@ -171,6 +189,11 @@ class CharacterCreator(
             Toast.makeText(context, "Give your character a name", Toast.LENGTH_SHORT).show()
             return
         }
+        if (order != 1 && orderSkillUsed() < orderSkillPoints) {
+            Toast.makeText(context, "Spend your ${orderSkillPoolName[order]} on the Skills tab first", Toast.LENGTH_SHORT).show()
+            showTab(5)
+            return
+        }
         hideKeyboard(nameField)
         val picked = skillList.indices.filter { skills[it] > 0 }
         begin(name, origin, attributes.copyOf(),
@@ -208,7 +231,7 @@ class CharacterCreator(
         content.removeAllViews()
         when (index) {
             0 -> choiceList("Choose your order", "Your order sets your quests, ranks and first armour. Your skills decide what you become.",
-                            orders, { order }) { order = it }
+                            orders, { order }) { if (order != it) skills.fill(0); order = it }   // pools differ by order
             1 -> choiceList("Origin", "Where you came from before your order found you.", origins, { origin }) { origin = it }
             2 -> lookPanel()
             3 -> choiceList("Starting weapon", "Every weapon can be learned later; this is the one in your hand.", kits, { kit }) { kit = it }
@@ -354,19 +377,21 @@ class CharacterCreator(
                 textSize = 12f
                 setTextColor(context.getColor(R.color.rifts_gold))
             })
+            val fromOrigin = originAttributes[origin][i]
+            val fromOrder = orderAttributes[order][i]
+            // Where the starting value comes from, under the hint (the
+            // number column stays narrow).
+            val sources = listOfNotNull(if (fromOrder > 0) "+$fromOrder order" else null,
+                                        if (fromOrigin > 0) "+$fromOrigin origin" else null)
             labels.addView(TextView(context).apply {
-                text = attributeHints[i]
+                text = if (sources.isEmpty()) attributeHints[i] else attributeHints[i] + "  ·  " + sources.joinToString(", ")
                 textSize = 9.5f
                 setTextColor(context.getColor(R.color.rifts_text_dim))
             })
             row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val bonus = originAttributes[origin][i]
             row.addView(TextView(context).apply {
-                text = buildString {
-                    append(attributes[i] + bonus)
-                    if (bonus > 0) append("  (+$bonus origin)")
-                }
-                textSize = 11f
+                text = (attributes[i] + fromOrigin + fromOrder).toString()
+                textSize = 13f
                 setTextColor(context.getColor(R.color.rifts_text))
             })
             row.addView(stepButton("-", attributes[i] > 0) { step -> attributes[i] -= minOf(step, attributes[i]); showTab(tab) })
@@ -376,10 +401,22 @@ class CharacterCreator(
         }
     }
 
+    // How the skill points split: the order's own pool fills first from the
+    // skills it allows (as Character::applyCreation spends them).
+    private fun freeSkillCap() = creationSkillPoints + if (order == 1) orderSkillPoints else 0
+    private fun orderSkillUsed() =
+        if (order == 1) 0 else minOf(orderSkillPoints, skillList.indices.filter { skillList[it].name in orderSkillNames[order] }.sumOf { skills[it] })
+    private fun freeSkillUsed() = skills.sum() - orderSkillUsed()
+
     private fun skillPanel() {
-        val left = creationSkillPoints - skills.sum()
+        val freeLeft = freeSkillCap() - freeSkillUsed()
+        val orderLeft = if (order == 1) 0 else orderSkillPoints - orderSkillUsed()
         title.text = "SKILLS"
-        hint.text = "$left of $creationSkillPoints points left. A skill at 5 opens the next in its tree."
+        hint.text = buildString {
+            append("$freeLeft of ${freeSkillCap()} free points left")
+            if (order != 1) append("  ·  $orderLeft of $orderSkillPoints ${orderSkillPoolName[order]} (marked)")
+            append(". A skill at 5 opens the next in its tree.")
+        }
         val bonuses = originSkills[origin]
         var index = 0
         skillGroups.forEach { (group, choices) ->
@@ -393,8 +430,9 @@ class CharacterCreator(
                     background = cardBackground(skills[i] > 0)
                 }
                 val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                val orderSkill = choice.name in orderSkillNames[order]
                 labels.addView(TextView(context).apply {
-                    text = choice.label
+                    text = if (orderSkill) choice.label + "  \u2726" else choice.label
                     textSize = 12f
                     setTextColor(context.getColor(R.color.rifts_gold))
                 })
@@ -414,7 +452,8 @@ class CharacterCreator(
                     setTextColor(context.getColor(R.color.rifts_text))
                 })
                 row.addView(stepButton("-", skills[i] > 0) { step -> skills[i] -= minOf(step, skills[i]); showTab(tab) })
-                row.addView(stepButton("+", left > 0) { step -> skills[i] += minOf(step, left); showTab(tab) })
+                val canAdd = freeLeft + (if (orderSkill) orderLeft else 0)
+                row.addView(stepButton("+", canAdd > 0) { step -> skills[i] += minOf(step, canAdd); showTab(tab) })
                 content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
             }

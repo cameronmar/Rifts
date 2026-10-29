@@ -41,6 +41,7 @@ Presets and colours (no morph sliders), a typed name, an origin, starting attrib
 - [x] Saved: name, origin and look ride in the save (`|origin`, `|look`, `|name`); older saves load with the default look. A new character starts at full health for its final stats
 - [x] **Female base body** (2026-10-30, 38 Meshy credits): concept from a render of the male base body, Meshy model + rig (same 24 joints); the male's 28 clips retargeted onto her rig (tools/warden/retarget_clips.py) and all four gear sets refitted to her (refit_gear.py: swing per bone, pushed out of the skin, cover masks, images dropped - the pieces borrow the male pieces' textures, +5.7 MB). Body choice on the Look tab; drawn at 1.70 m. Phone-tested
 - [x] **Face and hair presets** and eye colour (2026-10-30, see Today)
+- [x] **Order identity** (user, 2026-10-30): order cards say what the order stands for, ending on a motto that hints at its gifts. Creation bonuses (Attack stands for strength): Templars +10 Attack/Constitution/Dexterity and 5 skill points locked to the elements' wards; Wardens +3 to all six and 5 more free skill points; Sentinels +10 Attack/Intelligence/Dexterity and 5 skill points locked to attack skills (weapons and each element's attack). Locked points must be spent before Begin; changing order clears skill picks
 
 Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.
 

@@ -84,6 +84,10 @@ public:
     // Points a new character spends in the creator (on top of level 1's).
     static constexpr int kCreationAttributePoints = 30;
     static constexpr int kCreationSkillPoints = 10;
+    // Each order's own creation skill points: Wardens spend theirs anywhere,
+    // Templars only on the elements' wards, Sentinels only on attack skills.
+    static constexpr int kOrderSkillPoints = 5;
+    static bool orderSkillAllowed(Order order, const std::string& skill);
     // Equips the chosen starting weapon (the others leave the pack).
     void applyStartingKit(StartingKit kit);
     // Name, origin lean, kit and the creator's attribute points - once, on a
