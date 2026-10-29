@@ -60,9 +60,19 @@ class CampDialogue(
         line.text = reply.getOrElse(1) { "" }
         options.removeAllViews()
         val density = root.resources.displayMetrics.density
+        // Two buttons a row; more wrap onto the next.
+        var row: LinearLayout? = null
         for (i in 2 until reply.size) {
             val option = i - 2
-            options.addView(Button(root.context).apply {
+            if (option % 2 == 0) {
+                row = LinearLayout(root.context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.END
+                }
+                options.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (option > 0) topMargin = (4 * density).toInt() })
+            }
+            row!!.addView(Button(root.context).apply {
                 text = reply[i]
                 textSize = 12f
                 isAllCaps = false

@@ -1393,6 +1393,7 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
             if (src == playerGear_.end()) continue;
             g.model->shareTextures(*src->model);
         }
+        g.lod = loadLod(assetManager, "models/" + p.value("file", std::string()), *g.model);
         if (g.slot == Slot::CLOAK) {
             g.cloth = std::make_shared<ClothSim>();
             g.cloth->init(*g.model);
@@ -2979,6 +2980,14 @@ void Renderer::applyCreatorRequests() {
     }
 }
 
+std::shared_ptr<SkeletalModel> Renderer::loadLod(AAssetManager* assetManager, const std::string& path,
+                                                 const SkeletalModel& full) {
+    // <name>_lod.glb ships without images: it wears the full model's.
+    auto lod = SkeletalModel::load(assetManager, path.substr(0, path.size() - 4) + "_lod.glb", "", {});
+    if (lod) lod->shareTextures(full);
+    return lod;
+}
+
 void Renderer::loadHeads(AAssetManager* assetManager) {
     AAsset* asset = AAssetManager_open(assetManager, "models/heads.json", AASSET_MODE_BUFFER);
     if (!asset) return;
@@ -2997,6 +3006,7 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
             if (h.contains("file")) {
                 p.model = SkeletalModel::load(assetManager, "models/" + h.value("file", std::string()), "", {});
                 if (!p.model) continue;
+                p.lod = loadLod(assetManager, "models/" + h.value("file", std::string()), *p.model);
                 p.regionMap = TextureAsset::loadAsset(assetManager, "models/" + h.value("mask", std::string()));
             } else {
                 p.regionMap = TextureAsset::loadAsset(assetManager, bodyMaps[g]);
@@ -3739,7 +3749,6 @@ void Renderer::updateCamp(float deltaTime) {
         float x = Camp::kX + n.x, z = Camp::kZ + n.z;
         if (!st.placed) {
             st.yawDeg = yawDegFromDirection(Camp::kX - x, Camp::kZ - z);   // facing the fire
-            st.anim.time = 0.37f * i;   // not all breathing in step
             st.placed = true;
         }
         if (!Camp::present(n, player_->getOrder())) continue;
@@ -3747,10 +3756,6 @@ void Renderer::updateCamp(float deltaTime) {
         float d = sqrtf(px * px + pz * pz);
         float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::kX - x, Camp::kZ - z);
         st.yawDeg = turnToward(st.yawDeg, face, 120.0f * deltaTime);
-        if (d < 40.0f) {
-            const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
-            advanceAnimState(st.anim, skel, false, false, deltaTime);
-        }
         if (d < nearestD) { nearestD = d; nearest = i; }
     }
     campNearbyNpc_.store(nearest);
@@ -3771,12 +3776,47 @@ void Renderer::updateCamp(float deltaTime) {
     for (auto& m : squadMonsters_) holdOut(m.pos);
 }
 
+void Renderer::poseCampNpc(int i) {
+    const auto& n = Camp::kNpcs[i];
+    auto& st = campNpcs_[i];
+    st.posed.clear();
+    const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
+    if (!skel) return;
+    const auto& heads = playerHeads_[n.female ? 1 : 0];
+    const HeadPreset* head = n.head > 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
+    std::vector<const SkeletalModel*> gear;
+    uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+    for (const auto& g : playerGear_)
+        if (g.set == n.gearSet && g.female == n.female && g.model) {
+            gear.push_back(g.lod ? g.lod.get() : g.model.get());
+            hide |= 1u << g.coverBit;
+        }
+    std::vector<float> bones;
+    std::vector<Vector3> pos, nrm;
+    skel->poseSkinMatrices("idle", 0.37f * i, "", 0.0f, 0.0f, bones);
+    // The body, minus what the gear and head cover.
+    skel->skinWith(bones, pos, nrm);
+    Model body = skel->assembleModel(pos, nrm);
+    const auto& src = skel->vertices();
+    const auto& all = *skel->sharedIndices();
+    std::vector<Index> kept;
+    for (size_t t = 0; t + 2 < all.size(); t += 3) {
+        bool hidden = true;
+        for (int k = 0; k < 3 && hidden; k++) hidden = (src[all[t + k]].coverMask & hide) != 0;
+        if (!hidden) kept.insert(kept.end(), {all[t], all[t + 1], all[t + 2]});
+    }
+    st.posed.emplace_back(body.vertices(), std::move(kept), body.sharedTexture());
+    if (head) gear.push_back(head->lod ? head->lod.get() : head->model.get());
+    for (const SkeletalModel* piece : gear) {
+        piece->skinWith(bones, pos, nrm);
+        st.posed.push_back(piece->assembleModel(pos, nrm, skel->normOrigin(), skel->normScale()));
+    }
+}
+
 void Renderer::drawCamp(const float* viewProj) {
     if (!player_) return;
-    // The fire.
+    // Only near the player: the camera sees about this far.
     float fx = Camp::kX, fz = Camp::kZ, fy = groundHeight(fx, fz);
-    // Only near the player: the camera sees about this far, and every
-    // camp member is a fully dressed skinned body.
     float pdx = playerPos_.x - fx, pdz = playerPos_.z - fz;
     if (pdx * pdx + pdz * pdz > (kCampDrawDistance + Camp::kRadius) * (kCampDrawDistance + Camp::kRadius)) return;
     spellFx_.castGlow(Element::FIRE, 1, {fx, fy + 0.35f, fz}, {fx, fy, fz}, frameDeltaTime_);
@@ -3784,28 +3824,14 @@ void Renderer::drawCamp(const float* viewProj) {
     for (int i = 0; i < Camp::kNpcCount; i++) {
         const auto& n = Camp::kNpcs[i];
         if (!Camp::present(n, player_->getOrder())) continue;
-        const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
-        if (!skel) continue;
         float x = Camp::kX + n.x, z = Camp::kZ + n.z;
         float ndx = playerPos_.x - x, ndz = playerPos_.z - z;
         if (ndx * ndx + ndz * ndz > kCampDrawDistance * kCampDrawDistance) continue;
+        if (campNpcs_[i].posed.empty()) poseCampNpc(i);
+        float s = kPlayerDrawScale * (n.female ? 1.70f / 1.80f : 1.0f);
         Vector3 pos = {x, groundHeight(x, z), z};
         Vector3 rot = {0, campNpcs_[i].yawDeg, 0};
-        float s = kPlayerDrawScale * (n.female ? 1.70f / 1.80f : 1.0f);
-        Vector3 scale = {s, s, s};
-        const auto& heads = playerHeads_[n.female ? 1 : 0];
-        const HeadPreset* head = n.head > 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
-        uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
-        for (const auto& g : playerGear_)
-            if (g.set == n.gearSet && g.female == n.female) hide |= 1u << g.coverBit;
-        drawSkinned(*skel, campNpcs_[i].anim, viewProj, pos, rot, scale, tint, nullptr, nullptr, hide, nullptr);
-        float modelMatrix[16], mvp[16];
-        Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
-        Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
-        for (const auto& g : playerGear_)
-            if (g.set == n.gearSet && g.female == n.female && g.model)
-                gpuSkinner_.draw(*g.model, gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint);
-        if (head) gpuSkinner_.draw(*head->model, gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint);
+        for (const Model& m : campNpcs_[i].posed) renderModel(m, viewProj, pos, rot, {s, s, s}, tint);
     }
 }
 

@@ -331,6 +331,7 @@ private:
         uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
         bool female = false;        // fitted to the female body (manifests *_gear_f.json)
         std::shared_ptr<SkeletalModel> model;
+        std::shared_ptr<SkeletalModel> lod;   // low-detail copy for small figures (tools/warden/make_lod.py)
         std::shared_ptr<ClothSim> cloth;   // the cloak: CPU-skinned and swung by its own sim
     };
     std::vector<GearPiece> playerGear_;
@@ -345,7 +346,12 @@ private:
     bool playerIsFemale() const;
 
     // --- The camp (Camp.h): its people, the sanctuary and their dialogue ---
-    struct CampNpcState { CharacterAnimState anim; float yawDeg = 0.0f; bool placed = false; };
+    // Camp people stand posed, not animated: each is skinned once on the CPU
+    // (body with covered skin dropped, gear, head) and drawn as static
+    // meshes - GPU-skinning half a dozen dressed figures costs more than the
+    // whole fight on a phone.
+    struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed; };
+    void poseCampNpc(int i);
     CampNpcState campNpcs_[Camp::kNpcCount];
     bool campSpoke_[Camp::kNpcCount] = {};   // a kind/hard word already said this visit
     std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
@@ -701,12 +707,14 @@ private:
     struct HeadPreset {
         std::string name;
         std::shared_ptr<SkeletalModel> model;
+        std::shared_ptr<SkeletalModel> lod;
         std::shared_ptr<TextureAsset> regionMap;
         float luma[3] = {0.7f, 0.4f, 0.35f};
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
     void loadHeads(AAssetManager* assetManager);
+    std::shared_ptr<SkeletalModel> loadLod(AAssetManager* assetManager, const std::string& path, const SkeletalModel& full);
     // The worn head preset, or null for the body's own head.
     const HeadPreset* playerHeadPreset() const;
     // The player's chosen colours for the skinned shader (null map = none):
