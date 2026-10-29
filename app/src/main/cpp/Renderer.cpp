@@ -175,6 +175,7 @@ namespace {
     constexpr float kSwingSpeedAtMastery = 0.4f;
     constexpr float kSwingSteadyAtMastery = 0.8f;
     constexpr float kSwipeTrailSeconds = 0.12f;
+    constexpr float kCampDrawDistance = 18.0f;
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
     constexpr float kBowRange = 26.0f;
@@ -393,6 +394,12 @@ void Renderer::render() {
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
     applyCreatorRequests();
+    if (player_ && !creatorMode_ && debugTeleportPending_.exchange(false)) {
+        playerPos_.x = debugTeleportX_.load();
+        playerPos_.z = debugTeleportZ_.load();
+        playerVelocity_ = {0, 0, 0};
+        playerGroundedYInitialized_ = false;
+    }
 
     if (!player_) {
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -430,6 +437,7 @@ void Renderer::render() {
     }
 
     updatePlayerMovement(deltaTime);
+    if (player_ && !creatorMode_) updateCamp(deltaTime);
 
     Vector3 playerGroundedPos = playerPos_;
     if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
@@ -828,6 +836,7 @@ void Renderer::render() {
             }
         }
 
+        if (!creatorMode_) drawCamp(viewProjection);
         if (creatorMode_) {
             // Only the character in the creator.
         } else if (state_ == GameState::BASE) {
@@ -978,7 +987,8 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms) | swap " << frameStats_.swapMs / n << "ms" << std::endl;
+             << "ms) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << std::endl;
         frameStats_ = FrameStats{};
     }
 }
@@ -2648,7 +2658,11 @@ std::string Renderer::getClassSummaryText() {
     if (!player_->getName().empty()) ss << player_->getName() << "  ·  ";
     ss << "Level " << player_->getLevel() << "  ·  " << player_->getClassName()
        << "  ·  " << player_->getOrderName() << "  ·  " << Character::getOriginName(player_->getOrigin())
-       << "\n" << player_->getArmorSummary();
+       << "\nRenown: " << Camp::renownName(player_->getRenown()) << " (" << player_->getRenown() << ")";
+    for (Order o : {Order::SENTINEL, Order::WARDEN, Order::TEMPLAR})
+        if (o != player_->getOrder())
+            ss << "  ·  " << Character::getOrderName(o) << "s: " << Camp::standingName(player_->getRecognition(o));
+    ss << "\n" << player_->getArmorSummary();
     return ss.str();
 }
 
@@ -2682,7 +2696,7 @@ std::string Renderer::getForgeWeaponInfo() {
 }
 
 bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeIndex) {
-    if (!player_ || state_ != GameState::BASE) return false;
+    if (!player_ || !inSafePlace()) return false;
     if (metalIndex < 0 || metalIndex > (int)MetalType::ADAMANTIUM) return false;
     if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return false;
     if (weaponTypeIndex < 0 || weaponTypeIndex > (int)WeaponType::RANGED) return false;
@@ -2714,7 +2728,7 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
 }
 
 bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
-    if (!player_ || state_ != GameState::BASE) return false;
+    if (!player_ || !inSafePlace()) return false;
     if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return false;
 
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
@@ -2777,6 +2791,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
         }
     }
 
+    entities.push_back("CAMP|" + std::to_string(Camp::kX) + "|" + std::to_string(Camp::kZ));
     // If cartographer, add secrets
     if (player_->hasCartographerSkill()) {
         entities.push_back("SECRET|10|-10");
@@ -2790,7 +2805,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
 }
 
 bool Renderer::handleForgeRequest() {
-    if (state_ != GameState::BASE) {
+    if (!inSafePlace()) {
         aout << "Cannot forge in combat!" << std::endl;
         return false;
     }
@@ -3707,6 +3722,159 @@ void Renderer::beginCrossfade(CharacterAnimState& st) {
     st.fadeClip = st.oneShot.empty() ? st.clip : st.oneShot;
     st.fadeTime = st.oneShot.empty() ? st.time : st.oneShotTime;
     st.fadeRemaining = kAnimCrossfadeSeconds;
+}
+
+void Renderer::updateCamp(float deltaTime) {
+    float dx = playerPos_.x - Camp::kX, dz = playerPos_.z - Camp::kZ;
+    bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
+    if (!inCamp && playerInCamp_.load()) std::fill(std::begin(campSpoke_), std::end(campSpoke_), false);
+    playerInCamp_.store(inCamp);
+
+    // People: idle, turning to the player when they come close.
+    int nearest = -1;
+    float nearestD = Camp::kTalkRange;
+    for (int i = 0; i < Camp::kNpcCount; i++) {
+        const auto& n = Camp::kNpcs[i];
+        auto& st = campNpcs_[i];
+        float x = Camp::kX + n.x, z = Camp::kZ + n.z;
+        if (!st.placed) {
+            st.yawDeg = yawDegFromDirection(Camp::kX - x, Camp::kZ - z);   // facing the fire
+            st.anim.time = 0.37f * i;   // not all breathing in step
+            st.placed = true;
+        }
+        if (!Camp::present(n, player_->getOrder())) continue;
+        float px = playerPos_.x - x, pz = playerPos_.z - z;
+        float d = sqrtf(px * px + pz * pz);
+        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::kX - x, Camp::kZ - z);
+        st.yawDeg = turnToward(st.yawDeg, face, 120.0f * deltaTime);
+        if (d < 40.0f) {
+            const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
+            advanceAnimState(st.anim, skel, false, false, deltaTime);
+        }
+        if (d < nearestD) { nearestD = d; nearest = i; }
+    }
+    campNearbyNpc_.store(nearest);
+
+    // Sanctuary: nothing hostile crosses the camp's edge.
+    if (state_ != GameState::COMBAT) return;
+    const float edge = Camp::kRadius + 0.8f;
+    auto holdOut = [&](Vector3& p) {
+        float ex = p.x - Camp::kX, ez = p.z - Camp::kZ;
+        float d = sqrtf(ex * ex + ez * ez);
+        if (d >= edge) return;
+        if (d < 0.01f) { ex = 1.0f; ez = 0.0f; d = 1.0f; }
+        p.x = Camp::kX + ex / d * edge;
+        p.z = Camp::kZ + ez / d * edge;
+    };
+    if (currentMonster_) holdOut(enemyPos_);
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& m : squadMonsters_) holdOut(m.pos);
+}
+
+void Renderer::drawCamp(const float* viewProj) {
+    if (!player_) return;
+    // The fire.
+    float fx = Camp::kX, fz = Camp::kZ, fy = groundHeight(fx, fz);
+    // Only near the player: the camera sees about this far, and every
+    // camp member is a fully dressed skinned body.
+    float pdx = playerPos_.x - fx, pdz = playerPos_.z - fz;
+    if (pdx * pdx + pdz * pdz > (kCampDrawDistance + Camp::kRadius) * (kCampDrawDistance + Camp::kRadius)) return;
+    spellFx_.castGlow(Element::FIRE, 1, {fx, fy + 0.35f, fz}, {fx, fy, fz}, frameDeltaTime_);
+    const Vector4 tint = {1, 1, 1, 1};
+    for (int i = 0; i < Camp::kNpcCount; i++) {
+        const auto& n = Camp::kNpcs[i];
+        if (!Camp::present(n, player_->getOrder())) continue;
+        const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
+        if (!skel) continue;
+        float x = Camp::kX + n.x, z = Camp::kZ + n.z;
+        float ndx = playerPos_.x - x, ndz = playerPos_.z - z;
+        if (ndx * ndx + ndz * ndz > kCampDrawDistance * kCampDrawDistance) continue;
+        Vector3 pos = {x, groundHeight(x, z), z};
+        Vector3 rot = {0, campNpcs_[i].yawDeg, 0};
+        float s = kPlayerDrawScale * (n.female ? 1.70f / 1.80f : 1.0f);
+        Vector3 scale = {s, s, s};
+        const auto& heads = playerHeads_[n.female ? 1 : 0];
+        const HeadPreset* head = n.head > 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
+        uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+        for (const auto& g : playerGear_)
+            if (g.set == n.gearSet && g.female == n.female) hide |= 1u << g.coverBit;
+        drawSkinned(*skel, campNpcs_[i].anim, viewProj, pos, rot, scale, tint, nullptr, nullptr, hide, nullptr);
+        float modelMatrix[16], mvp[16];
+        Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+        Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+        for (const auto& g : playerGear_)
+            if (g.set == n.gearSet && g.female == n.female && g.model)
+                gpuSkinner_.draw(*g.model, gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint);
+        if (head) gpuSkinner_.draw(*head->model, gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint);
+    }
+}
+
+std::vector<std::string> Renderer::campDialogue(int npc, int option) {
+    enum Act { TRADE, FORGE, HEAL, ERRAND_ASK, ERRAND_TURN_IN, ERRAND_STATUS, KIND, HARD, LEAVE };
+    if (!player_ || npc < 0 || npc >= Camp::kNpcCount) return {"@close"};
+    const auto& n = Camp::kNpcs[npc];
+    const std::string orders = Character::getOrderName(n.order) + "s";
+    std::string line;
+    if (option >= 0 && option < (int) campOptions_.size()) {
+        switch (campOptions_[option]) {
+            case TRADE: return {"@shop"};
+            case FORGE: return {"@forge"};
+            case LEAVE: return {"@close"};
+            case HEAL:
+                player_->restoreAll();
+                line = "There - good as new. Try not to undo my work too quickly.";
+                break;
+            case ERRAND_ASK:
+                player_->startErrand(n.order);
+                line = "Then hear the " + orders + "' errand. " + player_->getErrandText() +
+                       ". Come back to me when it's done.";
+                break;
+            case ERRAND_TURN_IN: {
+                int pay = player_->turnInErrand();
+                line = "Well done. Take this - " + std::to_string(pay) + " gold. The " + orders + " count you " +
+                       (player_->getRecognition(n.order) < 3 ? "an " : "a ") +
+                       Camp::standingName(player_->getRecognition(n.order)) + " now.";
+                break;
+            }
+            case ERRAND_STATUS:
+                line = "Still at it? " + player_->getErrandText() + ".";
+                break;
+            case KIND:
+            case HARD: {
+                auto& p = player_->getPersonality();
+                p.addChoice(campOptions_[option] == KIND ? ResponseType::FRIENDLY : ResponseType::AGGRESSIVE);
+                campSpoke_[npc] = true;
+                line = Camp::reply(campOptions_[option] == KIND ? 0 : 1, Camp::tone(p));
+                break;
+            }
+        }
+    } else {
+        line = Camp::greeting(n, *player_);
+    }
+
+    std::vector<std::string> labels;
+    campOptions_.clear();
+    auto add = [&](int act, const char* label) { campOptions_.push_back(act); labels.push_back(label); };
+    switch (n.role) {
+        case Camp::Role::QUARTERMASTER: add(TRADE, "Trade"); break;
+        case Camp::Role::SMITH:         add(FORGE, "Use the forge"); break;
+        case Camp::Role::HEALER:        add(HEAL, "Heal me"); break;
+        case Camp::Role::EMISSARY:
+            if (player_->getErrandOrder() == n.order) {
+                if (player_->errandDone()) add(ERRAND_TURN_IN, "The errand is done");
+                else add(ERRAND_STATUS, "About my errand...");
+            } else if (player_->getErrandOrder() == Order::NONE) {
+                add(ERRAND_ASK, "Any work for me?");
+            } else if (option < 0) {
+                line += " You already run an errand for the " + Character::getOrderName(player_->getErrandOrder()) + "s.";
+            }
+            break;
+    }
+    if (!campSpoke_[npc]) { add(KIND, "Kind word"); add(HARD, "Hard word"); }
+    add(LEAVE, "Farewell");
+    std::vector<std::string> out = {std::string(n.name) + "  \u00b7  " + n.title, line};
+    out.insert(out.end(), labels.begin(), labels.end());
+    return out;
 }
 
 // Flat plane for now (ROADMAP.md Phase 0) - every caller already routes

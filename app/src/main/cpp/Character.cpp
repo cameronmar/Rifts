@@ -134,6 +134,13 @@ void Character::startContract(int index) {
 }
 
 void Character::onOrderEvent(OrderSystem::ContractKind kind, int amount) {
+    if (errandOrder_ != Order::NONE && !errandDone()) {
+        auto errands = OrderSystem::contractPool(errandOrder_);
+        if (errands[errandIndex_ % errands.size()].kind == kind) {
+            errandProgress_ = std::min(errandTarget_, errandProgress_ + amount);
+            if (errandDone()) aout << "ORDER: Errand for the " << getOrderName(errandOrder_) << " done - report back" << std::endl;
+        }
+    }
     auto pool = OrderSystem::contractPool(order_ == Order::NONE ? Order::WARDEN : order_);
     if (contractTarget_ <= 0) startContract(contractIndex_);
     if (pool[contractIndex_].kind != kind) return;
@@ -158,6 +165,42 @@ std::string Character::getArmorSummary() const {
         if (have < need) ss << ": stamina penalty";
     }
     return ss.str();
+}
+
+int Character::getRenown() const {
+    int recog = recognition_[0] + recognition_[1] + recognition_[2];
+    return (int) currentRank_ * 100 + std::max(0, reputation_.getReputation()) / 4 + recog * 50;
+}
+
+void Character::startErrand(Order o) {
+    if (o == Order::NONE || o == order_) return;
+    auto pool = OrderSystem::contractPool(o);
+    errandOrder_ = o;
+    // Each errand for an order is the next in its pool, and grows a little
+    // with the standing already earned there.
+    errandIndex_ = recognition_[(int)o] % (int) pool.size();
+    errandProgress_ = 0;
+    errandTarget_ = (int) std::ceil(pool[errandIndex_].baseTarget * (1.0f + 0.25f * recognition_[(int)o]));
+}
+
+int Character::turnInErrand() {
+    if (!errandDone()) return 0;
+    int& rec = recognition_[(int)errandOrder_];
+    int pay = 120 + 60 * rec;
+    rec++;
+    gold_ += pay;
+    reputation_.addReputation(40);
+    errandOrder_ = Order::NONE;
+    errandProgress_ = errandTarget_ = 0;
+    return pay;
+}
+
+std::string Character::getErrandText() const {
+    if (errandOrder_ == Order::NONE) return "";
+    auto pool = OrderSystem::contractPool(errandOrder_);
+    const auto& c = pool[errandIndex_ % pool.size()];
+    return std::string(c.title) + ": " + c.verb + " (" + std::to_string(errandProgress_) + "/" +
+           std::to_string(errandTarget_) + ")";
 }
 
 std::string Character::getContractText() const {

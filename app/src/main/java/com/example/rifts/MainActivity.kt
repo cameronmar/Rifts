@@ -44,6 +44,7 @@ class MainActivity : GameActivity() {
     private lateinit var startScreenView: FrameLayout
     private lateinit var creatorView: FrameLayout
     private lateinit var creator: CharacterCreator
+    private lateinit var campDialogue: CampDialogue
     private lateinit var hudView: View
     private lateinit var pauseView: FrameLayout
     private lateinit var deathView: FrameLayout
@@ -114,6 +115,15 @@ class MainActivity : GameActivity() {
 
         creatorView = layoutInflater.inflate(R.layout.character_creator, root, false) as FrameLayout
         root.addView(creatorView)
+
+        val campView = layoutInflater.inflate(R.layout.camp_dialogue, root, false)
+        root.addView(campView)
+        campDialogue = CampDialogue(campView,
+            nearbyNpc = { campNearbyNpc() },
+            talk = { npc, option -> campDialogue(npc, option) },
+            hudShowing = { currentUIState == UIState.HUD },
+            openShop = { showShop(1) },
+            openForge = { switchUI(UIState.FORGE) })
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -766,6 +776,12 @@ class MainActivity : GameActivity() {
             rotate = { creatorRotate(it) },
             begin = { name, origin, attributes, skillNames, skillLevels ->
                 creatorFinish(name, origin, attributes, skillNames, skillLevels)
+                // Device tests: `am start ... --es debug_spawn x,z` starts the new
+                // character there (debuggable builds only).
+                if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    intent.getStringExtra("debug_spawn")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
+                        ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
+                }
                 Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
                 switchUI(UIState.HUD)
             },
@@ -1018,14 +1034,16 @@ class MainActivity : GameActivity() {
             val ex = (parts[1].toFloat() + 25).toInt().coerceIn(0, 49)
             val ez = (parts[2].toFloat() + 25).toInt().coerceIn(0, 49)
             
-            if (fog[ex * size + ez]) {
+            if (type == "CAMP" || fog[ex * size + ez]) {
                 paint.color = when(type) {
                     "PLAYER" -> android.graphics.Color.WHITE
                     "ENEMY" -> android.graphics.Color.RED
                     "SECRET" -> android.graphics.Color.YELLOW
+                    "CAMP" -> android.graphics.Color.rgb(230, 190, 90)
                     else -> android.graphics.Color.BLUE
                 }
-                canvas.drawPoint(ex.toFloat(), ez.toFloat(), paint)
+                if (type == "CAMP") canvas.drawRect(ex - 1f, ez - 1f, ex + 2f, ez + 2f, paint)
+                else canvas.drawPoint(ex.toFloat(), ez.toFloat(), paint)
             }
         }
         
@@ -1049,6 +1067,9 @@ class MainActivity : GameActivity() {
         runOnUiThread { switchUI(UIState.FORGE) }
     }
 
+    private external fun debugTeleport(x: Float, z: Float)
+    private external fun campNearbyNpc(): Int
+    private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun onMove(dx: Float, dy: Float)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onSpellClicked(index: Int)

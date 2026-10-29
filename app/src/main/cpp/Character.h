@@ -118,6 +118,22 @@ public:
     void setOtherOrderRank(Order o, int rank) { if (o != Order::NONE && o != order_) otherOrderRank_[(int)o] = rank; }
     std::string getContractText() const;
 
+    // --- Renown and recognition (the camp's people react to them; Camp.h) ---
+    // Renown: how widely the character is known - rank in their own order,
+    // reputation, and standing with the other orders.
+    int getRenown() const;
+    // Recognition: errands done for another order (index = Order).
+    int getRecognition(Order o) const { return o == Order::NONE ? 0 : recognition_[(int)o]; }
+    // One errand at a time, for an order other than your own: a task from
+    // that order's contract pool, counted by onOrderEvent like a contract.
+    Order getErrandOrder() const { return errandOrder_; }
+    bool errandDone() const { return errandOrder_ != Order::NONE && errandProgress_ >= errandTarget_; }
+    void startErrand(Order o);
+    // Hands in a finished errand: recognition with that order, gold and
+    // reputation. Returns the gold paid (0 if there was nothing to hand in).
+    int turnInErrand();
+    std::string getErrandText() const;   // "Spellwork: Land spells on enemies (3/12)"
+
     // --- Armour (see ArmorSystem.h) ---
     float getMagicDamageMult() const { return magicDamageMult_; }
     float getDamageReduction() const { return damageReduction_; }
@@ -565,8 +581,9 @@ public:
     int getHealthPercent() const { return (int)((currentHealth_ / maxHealth_) * 100.0f); }
     int getManaPercent() const { return (int)((currentMana_ / maxMana_) * 100.0f); }
     int getStaminaPercent() const { return (int)((currentStamina_ / maxStamina_) * 100.0f); }
-    std::string getOrderName() const {
-        switch (order_) {
+    std::string getOrderName() const { return getOrderName(order_); }
+    static std::string getOrderName(Order o) {
+        switch (o) {
             case Order::SENTINEL: return "Sentinel";
             case Order::WARDEN: return "Warden";
             case Order::TEMPLAR: return "Templar";
@@ -673,6 +690,9 @@ public:
            << "|contract" << contractIndex_ << "," << contractProgress_ << "," << contractTarget_;
         for (int o = 0; o < 3; ++o)
             if (otherOrderRank_[o] >= 0) ss << "|xrank" << o << "," << otherOrderRank_[o];
+        ss << "|recog" << recognition_[0] << "," << recognition_[1] << "," << recognition_[2];
+        if (errandOrder_ != Order::NONE)
+            ss << "|errand" << (int)errandOrder_ << "," << errandIndex_ << "," << errandProgress_ << "," << errandTarget_;
         const Appearance& a = appearance_;
         ss << "|origin" << (int)origin_ << "|look" << (int)a.gender << "," << a.skin << "," << a.hair << ","
            << a.eyes << "," << a.face << "," << a.hairStyle << "," << a.height << "," << a.build;
@@ -774,6 +794,21 @@ public:
                 if (std::getline(ls, v, ',')) a.build = std::clamp(std::stof(v), 0.85f, 1.15f);
                 setAppearance(a);
             }
+            else if (item.rfind("recog", 0) == 0) {
+                std::stringstream rs(item.substr(5));
+                std::string v;
+                for (int o = 0; o < 3 && std::getline(rs, v, ','); ++o) recognition_[o] = std::max(0, std::stoi(v));
+            }
+            else if (item.rfind("errand", 0) == 0) {
+                std::stringstream es(item.substr(6));
+                std::string v;
+                int f[4] = {-1, 0, 0, 0};
+                for (int k = 0; k < 4 && std::getline(es, v, ','); ++k) f[k] = std::stoi(v);
+                if (f[0] >= 0 && f[0] < 3) {
+                    errandOrder_ = (Order) f[0];
+                    errandIndex_ = f[1]; errandProgress_ = f[2]; errandTarget_ = std::max(1, f[3]);
+                }
+            }
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
             else if (item.rfind("xrank", 0) == 0) {
@@ -849,6 +884,9 @@ private:
     int contractProgress_ = 0;
     int contractTarget_ = 0;
     int otherOrderRank_[3] = {-1, -1, -1};
+    int recognition_[3] = {0, 0, 0};
+    Order errandOrder_ = Order::NONE;
+    int errandIndex_ = 0, errandProgress_ = 0, errandTarget_ = 0;
     void startContract(int index);
     std::map<MetalType, ManagementSystem::Mine> mines_;
     long long lastUpdateTimestamp_;

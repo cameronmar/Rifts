@@ -662,3 +662,29 @@ Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jst
     Renderer::finishCreator(c);
 }
 }
+
+extern "C" {
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTeleport(JNIEnv *env, jobject thiz, jfloat x, jfloat z) {
+    Renderer::debugTeleport(x, z);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_campNearbyNpc(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return -1;
+    return reinterpret_cast<Renderer *>(g_pApp->userData)->campNearbyNpc();
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_campDialogue(JNIEnv *env, jobject thiz, jint npc, jint option) {
+    std::vector<std::string> lines = {"@close"};
+    if (g_pApp && g_pApp->userData) lines = reinterpret_cast<Renderer *>(g_pApp->userData)->campDialogue(npc, option);
+    jobjectArray out = env->NewObjectArray((jsize) lines.size(), env->FindClass("java/lang/String"), nullptr);
+    for (jsize i = 0; i < (jsize) lines.size(); i++) {
+        jstring s = env->NewStringUTF(lines[i].c_str());
+        env->SetObjectArrayElement(out, i, s);
+        env->DeleteLocalRef(s);
+    }
+    return out;
+}
+}

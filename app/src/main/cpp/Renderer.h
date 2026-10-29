@@ -25,6 +25,7 @@
 #include "Item.h"
 #include "ClothSim.h"
 #include "Character.h"
+#include "Camp.h"
 #include "TextureAsset.h"
 
 struct android_app;
@@ -118,6 +119,13 @@ public:
     static void rotateCreator(float degrees);
     // Turns the preview into the player's character and starts the game.
     static void finishCreator(const CreationChoices& choices);
+    // Device tests (debuggable builds only, see MainActivity): put the player
+    // at x,z once a character is in the world.
+    static void debugTeleport(float x, float z) {
+        debugTeleportX_.store(x); debugTeleportZ_.store(z); debugTeleportPending_.store(true);
+    }
+    inline static std::atomic<float> debugTeleportX_{0}, debugTeleportZ_{0};
+    inline static std::atomic<bool> debugTeleportPending_{false};
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
@@ -335,6 +343,26 @@ private:
     // of the male piece they were refitted from (loaded first).
     void loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female = false);
     bool playerIsFemale() const;
+
+    // --- The camp (Camp.h): its people, the sanctuary and their dialogue ---
+    struct CampNpcState { CharacterAnimState anim; float yawDeg = 0.0f; bool placed = false; };
+    CampNpcState campNpcs_[Camp::kNpcCount];
+    bool campSpoke_[Camp::kNpcCount] = {};   // a kind/hard word already said this visit
+    std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
+    std::atomic<int> campNearbyNpc_{-1};
+    std::atomic<bool> playerInCamp_{false};
+    void updateCamp(float deltaTime);
+    void drawCamp(const float* viewProj);
+public:
+    // Nearest camp NPC in talking range, or -1 (polled by the HUD).
+    int campNearbyNpc() const { return campNearbyNpc_.load(); }
+    // Talks to a camp NPC: option -1 opens, otherwise picks one of the last
+    // reply's buttons. Returns {title, line, button labels...}, or a single
+    // command: "@shop", "@forge", "@close".
+    std::vector<std::string> campDialogue(int npc, int option);
+private:
+    // In the base or the camp: where forging and peaceful business happen.
+    bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load(); }
     // Draw scale of the player's body: each rig is normalized to the same
     // height, so the female body (1.70 m against 1.80 m) is drawn smaller.
     float playerBodyScale() const;

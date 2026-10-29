@@ -1,0 +1,85 @@
+package com.example.rifts
+
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+
+// The camp's talk button and dialogue (layout/camp_dialogue.xml). The engine
+// says who is in talking range (Renderer::campNearbyNpc) and writes every
+// reply (Renderer::campDialogue): {title, line, button labels...}, or a
+// command - "@shop", "@forge", "@close".
+class CampDialogue(
+    private val root: View,
+    private val nearbyNpc: () -> Int,
+    private val talk: (npc: Int, option: Int) -> Array<String>,
+    private val hudShowing: () -> Boolean,
+    private val openShop: () -> Unit,
+    private val openForge: () -> Unit,
+) {
+    private val talkButton: Button = root.findViewById(R.id.camp_talk)
+    private val panel: View = root.findViewById(R.id.camp_panel)
+    private val title: TextView = root.findViewById(R.id.camp_title)
+    private val line: TextView = root.findViewById(R.id.camp_line)
+    private val options: LinearLayout = root.findViewById(R.id.camp_options)
+    private val handler = Handler(Looper.getMainLooper())
+    private var talkingTo = -1
+
+    init {
+        talkButton.setOnClickListener { open(nearbyNpc()) }
+        handler.post(object : Runnable {
+            override fun run() {
+                poll()
+                handler.postDelayed(this, 250)
+            }
+        })
+    }
+
+    private fun poll() {
+        val near = if (hudShowing()) nearbyNpc() else -1
+        // Walking away ends the conversation.
+        if (talkingTo >= 0 && near != talkingTo) close()
+        talkButton.visibility = if (near >= 0 && talkingTo < 0) View.VISIBLE else View.GONE
+    }
+
+    private fun open(npc: Int) {
+        if (npc < 0) return
+        talkingTo = npc
+        show(talk(npc, -1))
+    }
+
+    private fun show(reply: Array<String>) {
+        when (reply.firstOrNull()) {
+            null, "@close" -> { close(); return }
+            "@shop" -> { close(); openShop(); return }
+            "@forge" -> { close(); openForge(); return }
+        }
+        title.text = reply[0]
+        line.text = reply.getOrElse(1) { "" }
+        options.removeAllViews()
+        val density = root.resources.displayMetrics.density
+        for (i in 2 until reply.size) {
+            val option = i - 2
+            options.addView(Button(root.context).apply {
+                text = reply[i]
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(context.getColor(R.color.rifts_gold_light))
+                setBackgroundResource(if (i == 2) R.drawable.pause_row_button_primary else R.drawable.pause_row_button)
+                setPadding((12 * density).toInt(), 0, (12 * density).toInt(), 0)
+                setOnClickListener { show(talk(talkingTo, option)) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, (38 * density).toInt()).apply {
+                marginStart = (6 * density).toInt()
+            })
+        }
+        panel.visibility = View.VISIBLE
+        talkButton.visibility = View.GONE
+    }
+
+    fun close() {
+        talkingTo = -1
+        panel.visibility = View.GONE
+    }
+}
