@@ -51,6 +51,10 @@ namespace {
     // --- Player movement tuning (see Renderer::updatePlayerMovement()) ---
     // Uniform draw scale for the rigged player.
     constexpr float kPlayerDrawScale = 0.95f;
+    // Character creator camera: distance in front of the character, and how
+    // far the view is shifted so they stand right of centre.
+    constexpr float kCreatorCameraDistance = 3.9f;
+    constexpr float kCreatorFrameShift = 0.75f;
     // Characters are normalized to 2 units tall; the orc foot soldier is
     // ~8 ft against the Warden's ~6 ft.
     constexpr float kOrcDrawScale = 1.25f;
@@ -383,6 +387,7 @@ void Renderer::render() {
     spellFx_.update(deltaTime);
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
+    applyCreatorRequests();
 
     if (!player_) {
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
@@ -511,6 +516,17 @@ void Renderer::render() {
                        cameraFocus_.z - kCameraFollowOffset.x * sy + kCameraFollowOffset.z * cy};
     // Never inside a hill behind the player (the mountains at the edges).
     camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
+    if (creatorMode_) {
+        // Character creator: a close, level view from the front, the
+        // character standing right of centre (the creator's panels are on
+        // the left); the player turns them with a drag.
+        playerYawDeg_ = creatorYawDeg_.load();
+        float h = player_->getAppearance().height;
+        Vector3 focus = {playerGroundedPos.x - kCreatorFrameShift, playerGroundedPos.y + 0.9f * h, playerGroundedPos.z};
+        camEye = {focus.x, focus.y + 0.35f, focus.z + kCreatorCameraDistance};
+        cameraFocus_ = focus;
+        camera_->setTarget(focus);
+    }
     camera_->setPosition(camEye);
     camera_->updateViewMatrix();
 
@@ -724,17 +740,23 @@ void Renderer::render() {
             ClothFrame cloakFrame;
             cloakFrame.worldOrigin = playerRenderPos;
             cloakFrame.yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
-            cloakFrame.scale = pSkel->normScale() * kPlayerDrawScale;
+            // Height and build from character creation scale the body and
+            // its gear together, about the feet.
+            const Appearance& look = player_->getAppearance();
+            cloakFrame.scale = pSkel->normScale() * kPlayerDrawScale * look.height;
             cloakFrame.normOrigin = pSkel->normOrigin();
-            Vector3 drawScale = {kPlayerDrawScale, kPlayerDrawScale, kPlayerDrawScale};
+            Vector3 drawScale = {kPlayerDrawScale * look.build, kPlayerDrawScale * look.height, kPlayerDrawScale * look.build};
+            GpuSkinner::Recolor recolor = playerRecolor();
+            bool bareBody = creatorMode_ && creatorBareBody_;
             if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
                 // Cloth moves vertices after skinning, so this one is CPU-skinned.
                 Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame);
                 renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             } else {
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
-                            &skinJoints_, &skinJointMatrices_, wornGearMask());
-                drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
+                            &skinJoints_, &skinJointMatrices_, bareBody ? 0u : wornGearMask(), &recolor);
+                if (!bareBody)
+                    drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
             Model weapon({}, std::vector<Index>{}, nullptr);
             if (buildWeaponModel(*pSkel, weapon)) {
@@ -745,7 +767,7 @@ void Renderer::render() {
                 Vector3 raw = skinJoints_[playerLeftHandJoint_];
                 Vector3 o = pSkel->normOrigin();
                 float s = pSkel->normScale() * kPlayerDrawScale;
-                float lx = (raw.x - o.x) * s, ly = (raw.y - o.y) * s, lz = (raw.z - o.z) * s;
+                float lx = (raw.x - o.x) * s * look.build, ly = (raw.y - o.y) * s * look.height, lz = (raw.z - o.z) * s * look.build;
                 float c = cosf(cloakFrame.yawRad), sn = sinf(cloakFrame.yawRad);
                 offhandX_.store(playerRenderPos.x + c * lx + sn * lz);
                 offhandY_.store(playerRenderPos.y + ly);
@@ -765,7 +787,9 @@ void Renderer::render() {
             }
         }
 
-        if (state_ == GameState::BASE) {
+        if (creatorMode_) {
+            // Only the character in the creator.
+        } else if (state_ == GameState::BASE) {
             // 3. Draw Settlement NPCs
             float xOffset = -4.0f;
             for (const auto& npc : currentZone_.settlementNPCs) {
@@ -1013,7 +1037,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
 void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                            Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                            std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
-                           uint32_t hideMask) {
+                           uint32_t hideMask, const GpuSkinner::Recolor* recolor) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
@@ -1022,7 +1046,7 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     float modelMatrix[16], mvp[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
-    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask);
+    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
 }
@@ -2552,8 +2576,10 @@ std::vector<std::string> Renderer::getEquipmentSlotsInfo() {
 std::string Renderer::getClassSummaryText() {
     if (!player_) return "";
     std::stringstream ss;
+    if (!player_->getName().empty()) ss << player_->getName() << "  ·  ";
     ss << "Level " << player_->getLevel() << "  ·  " << player_->getClassName()
-       << "  ·  " << player_->getOrderName() << "\n" << player_->getArmorSummary();
+       << "  ·  " << player_->getOrderName() << "  ·  " << Character::getOriginName(player_->getOrigin())
+       << "\n" << player_->getArmorSummary();
     return ss.str();
 }
 
@@ -2761,6 +2787,13 @@ void Renderer::loadSerializedCharacterData(const std::string& data) {
 }
 
 void Renderer::initializeCharacter(int order, int gender) {
+    {
+        // Continue after backing out of the creator: drop its pending
+        // requests (a queued cancel would delete this character).
+        std::lock_guard<std::mutex> lock(creatorMutex_);
+        creatorRequest_ = CreatorRequest();
+        creatorMode_ = false;
+    }
     Order chosenOrder = (Order)order;
     Gender chosenGender = (Gender)gender;
     player_ = std::make_unique<Character>(chosenOrder, chosenGender);
@@ -2770,6 +2803,116 @@ void Renderer::initializeCharacter(int order, int gender) {
 
     // Immediately jump to Forest Stage 1 for Test
     enterStage(1);
+}
+
+void Renderer::beginCreator() {
+    std::lock_guard<std::mutex> lock(creatorMutex_);
+    creatorRequest_ = CreatorRequest();
+    creatorRequest_.begin = true;
+    creatorYawDeg_.store(0.0f);
+}
+
+void Renderer::cancelCreator() {
+    std::lock_guard<std::mutex> lock(creatorMutex_);
+    creatorRequest_.cancel = true;
+}
+
+void Renderer::updateCreator(int order, int kit, const Appearance& look, bool bareBody) {
+    std::lock_guard<std::mutex> lock(creatorMutex_);
+    creatorRequest_.update = true;
+    creatorRequest_.order = std::clamp(order, 0, 2);
+    creatorRequest_.kit = std::clamp(kit, 0, (int)StartingKit::COUNT - 1);
+    creatorRequest_.look = look;
+    creatorRequest_.bareBody = bareBody;
+}
+
+void Renderer::rotateCreator(float degrees) {
+    creatorYawDeg_.store(remainderf(creatorYawDeg_.load() + degrees, 360.0f));
+}
+
+void Renderer::finishCreator(const CreationChoices& choices) {
+    std::lock_guard<std::mutex> lock(creatorMutex_);
+    creatorRequest_.finish = true;
+    creatorRequest_.choices = choices;
+}
+
+void Renderer::applyCreatorRequests() {
+    CreatorRequest req;
+    {
+        std::lock_guard<std::mutex> lock(creatorMutex_);
+        if (!creatorRequest_.begin && !creatorRequest_.cancel && !creatorRequest_.update && !creatorRequest_.finish) return;
+        req = creatorRequest_;
+        creatorRequest_.begin = creatorRequest_.cancel = creatorRequest_.update = creatorRequest_.finish = false;
+    }
+    if (req.cancel) {
+        creatorMode_ = false;
+        player_.reset();
+        return;
+    }
+    if (req.begin) {
+        creatorMode_ = true;
+        creatorOrder_ = creatorKit_ = -1;
+        state_ = GameState::BASE;
+        currentMonster_ = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            squadMonsters_.clear();
+        }
+        playerPos_ = {0, 0, 0};
+        playerVelocity_ = {0, 0, 0};
+        playerGroundedYInitialized_ = false;
+        if (!req.update) { req.update = true; req.order = (int)Order::WARDEN; req.kit = 0; }
+    }
+    if (!creatorMode_) return;
+    if (req.update) {
+        // A new order wears different armour and a new kit holds a different
+        // weapon: build a fresh preview character for either.
+        if (req.order != creatorOrder_ || req.kit != creatorKit_ || !player_) {
+            player_ = std::make_unique<Character>((Order)req.order, req.look.gender);
+            player_->applyStartingKit((StartingKit)req.kit);
+            lastKnownPlayerLevel_ = player_->getLevel();
+            creatorOrder_ = req.order;
+            creatorKit_ = req.kit;
+        }
+        player_->setAppearance(req.look);
+        playerGender_ = req.look.gender;
+        creatorBareBody_ = req.bareBody;
+    }
+    if (req.finish && player_) {
+        CreationChoices c = req.choices;
+        // The kit is already in hand from the preview.
+        c.kit = (StartingKit)creatorKit_;
+        Appearance look = player_->getAppearance();
+        auto order = (Order)creatorOrder_;
+        player_ = std::make_unique<Character>(order, look.gender);
+        player_->setAppearance(look);
+        player_->applyCreation(c);
+        lastKnownPlayerLevel_ = player_->getLevel();
+        creatorMode_ = false;
+        aout << "CREATOR: " << player_->getName() << ", " << player_->getOrderName() << ", "
+             << Character::getOriginName(player_->getOrigin()) << std::endl;
+        enterStage(1);
+    }
+}
+
+GpuSkinner::Recolor Renderer::playerRecolor() const {
+    GpuSkinner::Recolor r;
+    if (!player_ || !playerRegionMap_) return r;
+    // Mean luminance of each region's texels in the body texture, printed by
+    // tools/warden/region_mask.py (skin, hair, eyes).
+    static constexpr float kRegionRefLuma[3] = {0.708f, 0.392f, 0.5f};
+    const Appearance& a = player_->getAppearance();
+    const uint32_t colors[3] = {a.skin, a.hair, a.eyes};
+    bool any = false;
+    for (int k = 0; k < 3; k++) {
+        uint32_t c = colors[k];
+        // 0 keeps the texture's colour (w = 0 skips the region in the shader).
+        r.colors[k] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
+                       c ? kRegionRefLuma[k] : 0.0f};
+        any = any || c;
+    }
+    if (any) r.regionMap = playerRegionMap_->getTextureID();
+    return r;
 }
 
 // Resets to the fixed combat spot at the world's center. There's one
@@ -3206,6 +3349,7 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}});
+    playerRegionMap_ = TextureAsset::loadAsset(assetManager, "models/warden_regions.png");
     if (playerSkeletalMale_) {
         playerSkeletalMale_->loadSockets(assetManager, "models/warden_sockets.json");
         // The left hand's grip (for the bow) mirrors the right hand's across

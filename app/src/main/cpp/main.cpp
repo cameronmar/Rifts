@@ -602,4 +602,50 @@ void android_main(struct android_app *pApp) {
         }
     }
 }
+
+// --- Character creator (see Renderer::beginCreator) ---
+// Static on Renderer: these work before the renderer has finished loading.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorBegin(JNIEnv *env, jobject thiz) {
+    Renderer::beginCreator();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorCancel(JNIEnv *env, jobject thiz) {
+    Renderer::cancelCreator();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorUpdate(JNIEnv *env, jobject thiz, jint order, jint kit, jint gender,
+                                                 jint skin, jint hair, jint eyes, jint face, jint hairStyle,
+                                                 jfloat height, jfloat build, jboolean bareBody) {
+    Appearance a;
+    a.gender = gender == 1 ? Gender::FEMALE : Gender::MALE;
+    a.skin = (uint32_t) skin & 0xFFFFFF;
+    a.hair = (uint32_t) hair & 0xFFFFFF;
+    a.eyes = (uint32_t) eyes & 0xFFFFFF;
+    a.face = face;
+    a.hairStyle = hairStyle;
+    a.height = std::clamp((float) height, 0.85f, 1.15f);
+    a.build = std::clamp((float) build, 0.85f, 1.15f);
+    Renderer::updateCreator(order, kit, a, bareBody);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorRotate(JNIEnv *env, jobject thiz, jfloat degrees) {
+    Renderer::rotateCreator(degrees);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jstring name, jint origin,
+                                                 jintArray attributes) {
+    CreationChoices c;
+    const char *utf = env->GetStringUTFChars(name, nullptr);
+    c.name = utf ? utf : "";
+    if (utf) env->ReleaseStringUTFChars(name, utf);
+    c.origin = (Origin) std::clamp((int) origin, 0, (int) Origin::COUNT - 1);
+    jsize n = std::min<jsize>(env->GetArrayLength(attributes), 6);
+    env->GetIntArrayRegion(attributes, 0, n, c.attributes);
+    Renderer::finishCreator(c);
+}
 }

@@ -56,12 +56,32 @@ uniform sampler2D uNormalMap;
 uniform float uNormalStrength;
 uniform vec4 uTintColor;
 uniform float uEmissive;
+// Character-creation colours: uRegionMap marks skin (r), hair (g) and eyes
+// (b) in the body's UVs; each region is repainted in its colour, keeping
+// the texture's shading as luminance relative to the region's mean (w).
+uniform float uRecolor;
+uniform sampler2D uRegionMap;
+uniform vec4 uSkinColor;
+uniform vec4 uHairColor;
+uniform vec4 uEyeColor;
 
 out vec4 outColor;
+
+vec3 repaint(vec3 c, float weight, vec4 target, float luma) {
+    if (target.w <= 0.0) return c;   // keep the texture's own colour
+    return mix(c, target.rgb * (luma / target.w), weight);
+}
 
 void main() {
     vec4 c = texture(uTexture, fragUV);
     if (c.a < 0.5) discard;
+    if (uRecolor > 0.5) {
+        vec3 m = texture(uRegionMap, fragUV).rgb;
+        float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+        c.rgb = repaint(c.rgb, m.r, uSkinColor, luma);
+        c.rgb = repaint(c.rgb, m.g, uHairColor, luma);
+        c.rgb = repaint(c.rgb, m.b, uEyeColor, luma);
+    }
     vec3 n = normalize(fragNormal);
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
@@ -140,9 +160,14 @@ bool GpuSkinner::init() {
     uTint_ = glGetUniformLocation(p, "uTintColor");
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
+    uRecolor_ = glGetUniformLocation(p, "uRecolor");
+    uRegionColors_[0] = glGetUniformLocation(p, "uSkinColor");
+    uRegionColors_[1] = glGetUniformLocation(p, "uHairColor");
+    uRegionColors_[2] = glGetUniformLocation(p, "uEyeColor");
     glUseProgram(p);
     glUniform1i(glGetUniformLocation(p, "uTexture"), 0);
     glUniform1i(glGetUniformLocation(p, "uNormalMap"), 1);
+    glUniform1i(glGetUniformLocation(p, "uRegionMap"), 2);
     aout << "GpuSkinner ready" << std::endl;
     return true;
 }
@@ -248,7 +273,8 @@ const GpuSkinner::Indices &GpuSkinner::indicesFor(const SkeletalModel &skel, Mes
 }
 
 bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
-                      Vector3 normOrigin, float normScale, Vector4 tint, float emissive, uint32_t hideMask) {
+                      Vector3 normOrigin, float normScale, Vector4 tint, float emissive, uint32_t hideMask,
+                      const Recolor *recolor) {
     size_t joints = skel.jointCount();
     if (!program_ || joints == 0 || joints > (size_t) kMaxJoints || skinMatrices16.size() < joints * 16 || !skel.texture())
         return false;
@@ -263,6 +289,16 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
     glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
+    bool repaint = recolor && recolor->regionMap;
+    glUniform1f(uRecolor_, repaint ? 1.0f : 0.0f);
+    if (repaint) {
+        for (int r = 0; r < 3; r++) {
+            const Vector4 &c = recolor->colors[r];
+            glUniform4f(uRegionColors_[r], c.r, c.g, c.b, c.a);
+        }
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, recolor->regionMap);
+    }
 
     glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx.ibo);

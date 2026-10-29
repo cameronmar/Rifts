@@ -39,6 +39,24 @@ struct ActiveMission {
     long long endTime;
 };
 
+// How the player's character looks, chosen in character creation. Colours
+// are 0xRRGGBB; 0 keeps the body texture's own colour. Height and build
+// scale the drawn body (and its gear) about the feet.
+struct Appearance {
+    Gender gender = Gender::MALE;
+    uint32_t skin = 0, hair = 0, eyes = 0;
+    int face = 0, hairStyle = 0;
+    float height = 1.0f, build = 1.0f;
+};
+
+// Everything chosen in character creation besides looks.
+struct CreationChoices {
+    std::string name;
+    Origin origin = Origin::SOLDIER;
+    StartingKit kit = StartingKit::ONE_HANDED;
+    int attributes[6] = {};   // creation points spent, by Attribute
+};
+
 class Character {
 public:
     Character(Order order = Order::NONE, Gender gender = Gender::NONE);
@@ -56,6 +74,23 @@ public:
         if (currentTitleIndex_ >= 0) return unlockedTitles_[currentTitleIndex_].name;
         return "";
     }
+
+    // --- Identity (character creation) ---
+    const std::string& getName() const { return name_; }
+    Origin getOrigin() const { return origin_; }
+    const Appearance& getAppearance() const { return appearance_; }
+    void setAppearance(const Appearance& a) { appearance_ = a; gender_ = a.gender; }
+    // Points a new character spends in the creator (on top of level 1's).
+    static constexpr int kCreationAttributePoints = 5;
+    // Equips the chosen starting weapon (the others leave the pack).
+    void applyStartingKit(StartingKit kit);
+    // Name, origin lean, kit and the creator's attribute points - once, on a
+    // fresh character.
+    void applyCreation(const CreationChoices& c);
+    static std::string getOriginName(Origin o);
+    // Keeps letters, digits, spaces, apostrophes and hyphens (the save
+    // format splits on '|' and ','), at most 20 characters.
+    static std::string sanitizeName(const std::string& raw);
 
     // --- Management & Ranking ---
     void incrementKills() { monsterKills_++; onOrderEvent(OrderSystem::ContractKind::SLAY); }
@@ -563,6 +598,8 @@ public:
     // Fills empty slots; anything already worn there goes to the inventory.
     static constexpr int kGearVersion = 4;
     void grantWardenSet();
+    // The new character's own order's armour set, worn (Warden set for Wardens).
+    void grantOrderSet();
     // A second full set (steel plate, crimson cloak) in the pack - gear version 3.
     void grantVanguardSet();
     // Placeholder gear in the pack (alternate weapon, ring, amulet) so equipping
@@ -613,6 +650,10 @@ public:
            << "|contract" << contractIndex_ << "," << contractProgress_ << "," << contractTarget_;
         for (int o = 0; o < 3; ++o)
             if (otherOrderRank_[o] >= 0) ss << "|xrank" << o << "," << otherOrderRank_[o];
+        const Appearance& a = appearance_;
+        ss << "|origin" << (int)origin_ << "|look" << (int)a.gender << "," << a.skin << "," << a.hair << ","
+           << a.eyes << "," << a.face << "," << a.hairStyle << "," << a.height << "," << a.build;
+        if (!name_.empty()) ss << "|name" << name_;
         return ss.str();
     }
 
@@ -692,7 +733,24 @@ public:
         bool sawOrder = false;
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
-            if (item.rfind("order", 0) == 0) { order_ = (Order) num(5); sawOrder = true; }
+            if (item.rfind("origin", 0) == 0) origin_ = (Origin) std::clamp(num(6), 0, (int)Origin::COUNT - 1);
+            else if (item.rfind("order", 0) == 0) { order_ = (Order) num(5); sawOrder = true; }
+            else if (item.rfind("name", 0) == 0) name_ = sanitizeName(item.substr(4));
+            else if (item.rfind("look", 0) == 0) {
+                // gender,skin,hair,eyes,face,hairStyle,height,build
+                std::stringstream ls(item.substr(4));
+                std::string v;
+                Appearance a;
+                if (std::getline(ls, v, ',')) a.gender = std::stoi(v) == 1 ? Gender::FEMALE : Gender::MALE;
+                if (std::getline(ls, v, ',')) a.skin = (uint32_t) std::stoul(v);
+                if (std::getline(ls, v, ',')) a.hair = (uint32_t) std::stoul(v);
+                if (std::getline(ls, v, ',')) a.eyes = (uint32_t) std::stoul(v);
+                if (std::getline(ls, v, ',')) a.face = std::stoi(v);
+                if (std::getline(ls, v, ',')) a.hairStyle = std::stoi(v);
+                if (std::getline(ls, v, ',')) a.height = std::clamp(std::stof(v), 0.85f, 1.15f);
+                if (std::getline(ls, v, ',')) a.build = std::clamp(std::stof(v), 0.85f, 1.15f);
+                setAppearance(a);
+            }
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
             else if (item.rfind("xrank", 0) == 0) {
@@ -732,6 +790,9 @@ public:
 private:
     Order order_;
     Gender gender_;
+    std::string name_;
+    Origin origin_ = Origin::SOLDIER;
+    Appearance appearance_;
     int level_;
     float experience_;
     int skillPoints_;

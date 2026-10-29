@@ -36,8 +36,17 @@ public:
     // whose three vertices are all covered (SkinnedVertexSource::coverMask)
     // by a worn gear piece in this mask are skipped. False if this skeleton
     // can't use the GPU path (too many joints / not initialized).
+    // Repaints regions of the texture (character-creation colours): the
+    // region map's r/g/b mark skin/hair/eyes; colors[k].rgb is the region's
+    // new colour and .a the mean luminance of its texels in the texture.
+    struct Recolor {
+        GLuint regionMap = 0;
+        Vector4 colors[3];
+    };
+
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
-              Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0);
+              Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
+              const Recolor *recolor = nullptr);
 
 private:
     struct Indices {
@@ -54,7 +63,8 @@ private:
     GLuint program_ = 0;
     GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aTangent_ = -1, aJoints_ = -1, aWeights_ = -1;
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
-    GLint uNormalStrength_ = -1;
+    GLint uNormalStrength_ = -1, uRecolor_ = -1;
+    GLint uRegionColors_[3] = {-1, -1, -1};
     std::unordered_map<const SkeletalModel *, Mesh> meshes_;
 };
 

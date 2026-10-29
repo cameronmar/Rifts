@@ -47,6 +47,14 @@ enum class ClassType { ADEPT, WARRIOR, TANK, CRUSADER, PALADIN, ASSASSIN, ADVENT
 
 enum class Gender { MALE, FEMALE, NONE };
 
+// Chosen in character creation: where the character came from before
+// joining an order - a small starting lean (see Character::applyCreation).
+// Neutral names until the novel's world supplies real ones.
+enum class Origin { SOLDIER, HEDGE_MAGE, SMITH, HUNTER, WANDERER, ACOLYTE, COUNT };
+
+// The weapon a new character starts with (one per moveset).
+enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, COUNT };
+
 // Which physical skill a weapon's attacks feed usage-XP into (see
 // Renderer::handleAttack / Character::addCombatSkillExperience). NONE means
 // unarmed/no weapon tag - falls back to Athleticism.

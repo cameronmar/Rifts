@@ -172,7 +172,9 @@ private:
         it.metal = m;
         return it;
     }
-    // Six pieces per order, in its favoured armour class.
+public:
+    // Six pieces per order, in its favoured armour class (also a new
+    // character's starting armour, see Character::grantOrderSet).
     static ShopItem armourPiece(Order o, int piece, MetalType m, MilitaryRank minRank) {
         static const Slot kSlots[] = {Slot::CLOAK, Slot::TORSO, Slot::FOREARM_L, Slot::FOREARM_R, Slot::LEG_L, Slot::FOOT_R};
         static const char* kNames[3][6] = {
@@ -188,6 +190,7 @@ private:
         it.metal = m; it.slot = kSlots[piece]; it.armorClass = kClass[oi];
         return it;
     }
+private:
     static ShopItem weaponItem(Order o, MetalType m, MilitaryRank minRank) {
         static const char* kNames[] = {"Sentinel Spellblade", "Warden Blade", "Templar Longsword"};
         int oi = std::clamp((int)o, 0, 2);

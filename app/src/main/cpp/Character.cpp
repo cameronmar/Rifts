@@ -1,5 +1,7 @@
 #include "Character.h"
 #include "SmithingSystem.h"
+#include "ShopSystem.h"
+#include <cctype>
 
 Character::Character(Order order, Gender gender) : order_(order), gender_(gender), level_(1), experience_(0.0f), skillPoints_(0),
     attributePoints_(0),
@@ -10,6 +12,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
     lastUpdateTimestamp_ = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    appearance_.gender = gender == Gender::FEMALE ? Gender::FEMALE : Gender::MALE;
 
     initSkillTrees();
     initManagement();
@@ -25,7 +28,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     // sword.glb, see Renderer's weapon attachment), magic from the off hand.
     equipItem(SmithingSystem::createGear("Warden's Blade", Slot::HAND_R, MetalType::IRON, 0,
                                          ManaStoneRank::COMMON, WeaponType::ONE_HANDED));
-    grantWardenSet();
+    grantOrderSet();
     grantPlaceholderItems();
     grantWeaponSamples();
     grantVanguardSet();
@@ -524,6 +527,111 @@ std::vector<std::string> Character::getInventoryItemNames() const {
         names.push_back(item->getName() + "|" + std::to_string((int)item->getSlot()));
     }
     return names;
+}
+
+void Character::grantOrderSet() {
+    // A new character wears their own order's armour: the Warden set, or
+    // the Sentinels' light / Templars' heavy set as their quartermaster
+    // sells it at the bottom grade.
+    if (order_ != Order::SENTINEL && order_ != Order::TEMPLAR) { grantWardenSet(); return; }
+    for (int piece = 0; piece < 6; ++piece) {
+        ShopItem s = ShopSystem::armourPiece(order_, piece, MetalType::IRON, MilitaryRank::CORPORAL);
+        auto item = SmithingSystem::createGear(s.name, s.slot, s.metal, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+        item->setArmorClass(s.armorClass);
+        if (getEquippedItem(s.slot)) inventory_.push_back(item);
+        else equipment_[s.slot] = item;
+    }
+    recalculateStats();
+}
+
+void Character::applyStartingKit(StartingKit kit) {
+    // Every new character is handed one weapon of each moveset (see the
+    // constructor); the kit decides which is in hand, the rest are dropped.
+    static const char* kKitWeapons[] = {"Warden's Blade", "Steel Greatsword", "Hunter's Longbow"};
+    auto isKitWeapon = [](const std::shared_ptr<Item>& it) {
+        if (!it) return false;
+        for (const char* n : kKitWeapons) if (it->getName() == n) return true;
+        return false;
+    };
+    std::shared_ptr<Item> chosen;
+    int want = (int)kit;
+    auto take = [&](const std::shared_ptr<Item>& it) {
+        if (want < 3 && it && it->getName() == kKitWeapons[want]) chosen = it;
+    };
+    if (auto hand = getEquippedItem(Slot::HAND_R)) {
+        take(hand);
+        if (isKitWeapon(hand)) equipment_.erase(Slot::HAND_R);
+    }
+    for (const auto& it : inventory_) take(it);
+    inventory_.erase(std::remove_if(inventory_.begin(), inventory_.end(), isKitWeapon), inventory_.end());
+    if (chosen) equipment_[Slot::HAND_R] = chosen;
+    recalculateStats();
+}
+
+std::string Character::getOriginName(Origin o) {
+    switch (o) {
+        case Origin::SOLDIER:    return "Soldier";
+        case Origin::HEDGE_MAGE: return "Hedge Mage";
+        case Origin::SMITH:      return "Smith's Apprentice";
+        case Origin::HUNTER:     return "Hunter";
+        case Origin::WANDERER:   return "Wanderer";
+        case Origin::ACOLYTE:    return "Acolyte";
+        default:                 return "";
+    }
+}
+
+std::string Character::sanitizeName(const std::string& raw) {
+    std::string out;
+    for (char ch : raw) {
+        bool ok = std::isalnum((unsigned char)ch) || ch == ' ' || ch == '\'' || ch == '-';
+        if (ok && !(ch == ' ' && (out.empty() || out.back() == ' '))) out += ch;
+        if (out.size() >= 20) break;
+    }
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    return out;
+}
+
+void Character::applyCreation(const CreationChoices& c) {
+    using namespace SkillTreeData;
+    name_ = sanitizeName(c.name);
+    origin_ = c.origin;
+    // Origin lean: a few levels in one skill line and two attribute points.
+    auto raise = [this](const char* skill, int levels) {
+        auto it = skills_.find(skill);
+        if (it != skills_.end()) it->second->setLevel(it->second->getLevel() + levels);
+    };
+    auto bump = [this](Attribute a, int n) { attributes_[a] += n; };
+    switch (c.origin) {
+        case Origin::SOLDIER:
+            raise(kOneHandedTree[0].name, 3); bump(Attribute::ATTACK, 1); bump(Attribute::CONSTITUTION, 1); break;
+        case Origin::HEDGE_MAGE:
+            for (const char* n : {kFireTree[0].name, kWaterTree[0].name, kWindTree[0].name, kEarthTree[0].name}) raise(n, 1);
+            bump(Attribute::INTELLIGENCE, 2); break;
+        case Origin::SMITH:
+            raise(kSmithingTree[0].name, 3); bump(Attribute::CONSTITUTION, 1); bump(Attribute::ATTACK, 1);
+            addMetal(MetalType::IRON, 10); addMetal(MetalType::STEEL, 5); break;
+        case Origin::HUNTER:
+            raise(kRangedTree[0].name, 3); bump(Attribute::DEXTERITY, 2); break;
+        case Origin::WANDERER:
+            raise(kAthleticismTree[0].name, 3); bump(Attribute::LUCK, 1); bump(Attribute::DEXTERITY, 1);
+            gold_ += 150; break;
+        case Origin::ACOLYTE:
+            raise(kSupportTree[0].name, 3); bump(Attribute::DEFENSE, 1); bump(Attribute::INTELLIGENCE, 1); break;
+        default: break;
+    }
+    applyStartingKit(c.kit);
+    // The creator's points: whatever wasn't spent stays in the pool; going
+    // unarmed leaves two more.
+    int spent = 0;
+    for (int a = 0; a < 6; ++a) {
+        int n = std::clamp(c.attributes[a], 0, kCreationAttributePoints - spent);
+        attributes_[(Attribute)a] += n;
+        spent += n;
+    }
+    attributePoints_ += kCreationAttributePoints - spent + (c.kit == StartingKit::UNARMED ? 2 : 0);
+    syncTreeSpells();
+    recalculateStats();
+    restoreAll();   // start at full health/mana/stamina for the final stats
 }
 
 void Character::grantWardenSet() {

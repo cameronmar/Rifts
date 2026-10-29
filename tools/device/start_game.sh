@@ -16,4 +16,6 @@ tap_text() {   # tap the centre of the first node whose text matches $1
   done
   echo "start_game: '$1' never appeared" >&2; return 1
 }
-tap_text "PLAY" && sleep 1 && tap_text "WARDEN[^\"]*" && sleep 1 && tap_text "MALE" && sleep 3 && echo "in game"
+# PLAY opens the character creator; its defaults (a Warden with a random
+# name) are fine for tests - set CREATOR_ONLY=1 to stop there.
+tap_text "PLAY" && sleep 2 && { [ -n "${CREATOR_ONLY:-}" ] && echo "in creator" || { tap_text "(Begin|BEGIN)" && sleep 3 && echo "in game"; }; }

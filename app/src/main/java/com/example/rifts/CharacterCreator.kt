@@ -1,0 +1,333 @@
+package com.example.rifts
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.InputFilter
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+
+// The character creator screen (layout/character_creator.xml). The engine
+// draws the character behind it; every change is sent straight on through
+// `preview` so the model updates as the player picks. Indices match the
+// native enums: Order (0 Sentinel, 1 Warden, 2 Templar), Origin, StartingKit
+// and Attribute in GameEnums.h.
+class CharacterCreator(
+    private val root: View,
+    private val preview: (order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
+                          face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean) -> Unit,
+    private val rotate: (degrees: Float) -> Unit,
+    private val begin: (name: String, origin: Int, attributes: IntArray) -> Unit,
+    private val back: () -> Unit,
+) {
+    private class Choice(val title: String, val desc: String)
+
+    private val orders = listOf(
+        Choice("Sentinels", "Spell and blade in equal measure. Promotion weighs magic mastery and combat mastery. Favour light armour: more mana and magic damage."),
+        Choice("Wardens", "Guardians who do a little of everything. Promotion weighs magic mastery, physical skills and combat mastery. Favour medium armour: a little of every stat."),
+        Choice("Templars", "The shield of the realm. Promotion weighs defence, protection, physical skills, conditioning and defensive spells. Favour heavy armour: the most protection."),
+    )
+    private val origins = listOf(
+        Choice("Soldier", "Drilled with sword and shield.\nSword skill +3, Attack +1, Constitution +1."),
+        Choice("Hedge Mage", "Taught yourself the elements.\nEach element's first spell +1, Intelligence +2."),
+        Choice("Smith's Apprentice", "Raised at the anvil.\nSmithing +3, Attack +1, Constitution +1, extra iron and steel."),
+        Choice("Hunter", "Lived off the wilds with a bow.\nMarksman +3, Dexterity +2."),
+        Choice("Wanderer", "Walked every road there is.\nAthletics +3, Luck +1, Dexterity +1, 150 gold."),
+        Choice("Acolyte", "Served at a sanctuary.\nSupport magic +3, Defense +1, Intelligence +1."),
+    )
+    private val kits = listOf(
+        Choice("Sword", "One-handed blade in the right hand, spells from the left."),
+        Choice("Greatsword", "Two-handed: slow, heavy, wide swings."),
+        Choice("Longbow", "Shoot from range; spells still from the off hand."),
+        Choice("Unarmed", "Fists, kicks and spells. Travel light: +2 attribute points."),
+    )
+    private val attributeNames = listOf("Attack", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
+    private val attributeHints = listOf(
+        "Weapon damage", "Damage taken", "Health; heavy armour needs it",
+        "Speed and evasion", "Spell power and mana", "Drops and criticals",
+    )
+    // Origin attribute leans, by Attribute (mirrors Character::applyCreation).
+    private val originAttributes = listOf(
+        intArrayOf(1, 0, 1, 0, 0, 0), intArrayOf(0, 0, 0, 0, 2, 0), intArrayOf(1, 0, 1, 0, 0, 0),
+        intArrayOf(0, 0, 0, 2, 0, 0), intArrayOf(0, 0, 0, 1, 0, 1), intArrayOf(0, 1, 0, 0, 1, 0),
+    )
+    // Colours: 0 keeps the body texture's own.
+    private val skinTones = intArrayOf(0, 0xF6D5C3, 0xE3B08F, 0xC98B62, 0xA2683F, 0x7B4A2B, 0x55321D, 0x3A2215)
+    private val hairColors = intArrayOf(0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B56A, 0xA9A6A1, 0xEDEBE4)
+    private val randomNames = listOf(
+        "Aren", "Kaela", "Doran", "Mira", "Tamsin", "Corvin", "Ysolde", "Bran",
+        "Liora", "Edric", "Senna", "Halric", "Rowan", "Isra", "Caden", "Elowen",
+    )
+
+    private val creationPoints = 5   // Character::kCreationAttributePoints
+    private var order = 1
+    private var origin = 0
+    private var kit = 0
+    private var skin = 0
+    private var hair = 0
+    private var height = 1.0f
+    private var build = 1.0f
+    private val attributes = IntArray(6)
+    private var tab = 0
+
+    private val context: Context = root.context
+    private val density = context.resources.displayMetrics.density
+    private val tabs: LinearLayout = root.findViewById(R.id.creator_tabs)
+    private val content: LinearLayout = root.findViewById(R.id.creator_panel_content)
+    private val title: TextView = root.findViewById(R.id.creator_panel_title)
+    private val hint: TextView = root.findViewById(R.id.creator_panel_hint)
+    private val summary: TextView = root.findViewById(R.id.creator_summary)
+    private val nameField: EditText = root.findViewById(R.id.creator_name)
+    private val tabNames = listOf("Order", "Origin", "Look", "Kit", "Stats")
+
+    init {
+        tabNames.forEachIndexed { i, label ->
+            val b = Button(context).apply {
+                text = label
+                textSize = 11f
+                maxLines = 1
+                setOnClickListener { showTab(i) }
+            }
+            tabs.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(42)).apply { topMargin = dp(4) })
+        }
+        nameField.filters = arrayOf(InputFilter.LengthFilter(20), InputFilter { src, start, end, _, _, _ ->
+            val kept = src.subSequence(start, end).filter { it.isLetterOrDigit() || it == ' ' || it == '\'' || it == '-' }
+            if (kept.length == end - start) null else kept
+        })
+        nameField.setOnEditorActionListener { v, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) { hideKeyboard(v); v.clearFocus() }
+            false
+        }
+        root.findViewById<Button>(R.id.creator_random_name).setOnClickListener { nameField.setText(randomNames.random()) }
+        root.findViewById<Button>(R.id.creator_back).setOnClickListener { hideKeyboard(nameField); back() }
+        root.findViewById<Button>(R.id.creator_begin).setOnClickListener { onBegin() }
+        setupDrag(root.findViewById(R.id.creator_drag_area))
+    }
+
+    // Fresh choices each time the screen opens.
+    fun open() {
+        order = 1; origin = 0; kit = 0; skin = 0; hair = 0; height = 1.0f; build = 1.0f
+        attributes.fill(0)
+        nameField.setText(randomNames.random())
+        showTab(0)
+    }
+
+    private fun onBegin() {
+        val name = nameField.text.toString().trim()
+        if (name.isEmpty()) {
+            Toast.makeText(context, "Give your character a name", Toast.LENGTH_SHORT).show()
+            return
+        }
+        hideKeyboard(nameField)
+        begin(name, origin, attributes.copyOf())
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupDrag(area: View) {
+        var lastX = 0f
+        area.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> lastX = e.x
+                MotionEvent.ACTION_MOVE -> {
+                    rotate((e.x - lastX) / density * 0.9f)
+                    lastX = e.x
+                }
+            }
+            true
+        }
+    }
+
+    private fun sendPreview() {
+        // The Look tab shows the bare body so skin, hair and shape read clearly.
+        preview(order, kit, 0, skin, hair, 0, 0, 0, height, build, tab == 2)
+        summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
+    }
+
+    private fun showTab(index: Int) {
+        tab = index
+        for (i in 0 until tabs.childCount) {
+            val selected = i == index
+            tabs.getChildAt(i).setBackgroundResource(if (selected) R.drawable.pause_row_button_primary else R.drawable.pause_row_button)
+            (tabs.getChildAt(i) as Button).setTextColor(context.getColor(if (selected) R.color.rifts_gold_light else R.color.rifts_text_dim))
+        }
+        content.removeAllViews()
+        when (index) {
+            0 -> choiceList("Choose your order", "Your order sets your quests, ranks and first armour. Your skills decide what you become.",
+                            orders, { order }) { order = it }
+            1 -> choiceList("Origin", "Where you came from before your order found you.", origins, { origin }) { origin = it }
+            2 -> lookPanel()
+            3 -> choiceList("Starting weapon", "Every weapon can be learned later; this is the one in your hand.", kits, { kit }) { kit = it }
+            4 -> attributePanel()
+        }
+        sendPreview()
+    }
+
+    private fun choiceList(heading: String, sub: String, choices: List<Choice>, current: () -> Int, pick: (Int) -> Unit) {
+        title.text = heading.uppercase()
+        hint.text = sub
+        choices.forEachIndexed { i, c ->
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(6), dp(10), dp(7))
+                background = cardBackground(i == current())
+                setOnClickListener {
+                    pick(i)
+                    showTab(tab)
+                }
+            }
+            card.addView(TextView(context).apply {
+                text = c.title
+                textSize = 13f
+                setTextColor(context.getColor(R.color.rifts_gold))
+                paint.isFakeBoldText = true
+            })
+            card.addView(TextView(context).apply {
+                text = c.desc
+                textSize = 10.5f
+                setTextColor(context.getColor(R.color.rifts_text))
+            })
+            content.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(5) })
+        }
+    }
+
+    private fun lookPanel() {
+        title.text = "APPEARANCE"
+        hint.text = "Armour is set aside while you choose."
+        sectionLabel("Skin")
+        swatchRow(skinTones, { skin }) { skin = it }
+        sectionLabel("Hair")
+        swatchRow(hairColors, { hair }) { hair = it }
+        slider("Height", height, 0.92f, 1.08f) { height = it }
+        slider("Build", build, 0.9f, 1.1f) { build = it }
+        content.addView(TextView(context).apply {
+            text = "More bodies, faces and hairstyles are on the way."
+            textSize = 10f
+            setTextColor(context.getColor(R.color.rifts_text_dim))
+            setPadding(0, dp(8), 0, 0)
+        })
+    }
+
+    private fun sectionLabel(text: String) {
+        content.addView(TextView(context).apply {
+            this.text = text
+            textSize = 11f
+            setTextColor(context.getColor(R.color.rifts_gold))
+            paint.isFakeBoldText = true
+            setPadding(0, dp(6), 0, dp(3))
+        })
+    }
+
+    private fun swatchRow(palette: IntArray, current: () -> Int, pick: (Int) -> Unit) {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        palette.forEach { c ->
+            val selected = c == current()
+            val swatch = View(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    if (c == 0) {
+                        // "As made": the texture's own colour.
+                        colors = intArrayOf(Color.parseColor("#E6BBA6"), Color.parseColor("#6B5236"))
+                        gradientType = GradientDrawable.LINEAR_GRADIENT
+                    } else setColor(Color.rgb(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF))
+                    setStroke(dp(if (selected) 3 else 1), context.getColor(if (selected) R.color.rifts_gold_light else R.color.rifts_border))
+                }
+                contentDescription = if (c == 0) "Natural" else String.format("#%06X", c)
+                setOnClickListener {
+                    pick(c)
+                    showTab(tab)
+                }
+            }
+            row.addView(swatch, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(5) })
+        }
+        content.addView(row)
+    }
+
+    private fun slider(label: String, value: Float, min: Float, max: Float, set: (Float) -> Unit) {
+        sectionLabel(label)
+        val bar = SeekBar(context).apply {
+            this.max = 100
+            progress = ((value - min) / (max - min) * 100f).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    set(min + (max - min) * p / 100f)
+                    sendPreview()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+        content.addView(bar)
+    }
+
+    private fun attributePanel() {
+        val left = creationPoints - attributes.sum()
+        title.text = "ATTRIBUTES"
+        hint.text = "$left of $creationPoints points left. Unspent points keep."
+        attributeNames.forEachIndexed { i, name ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(3), dp(4), dp(3))
+                background = cardBackground(attributes[i] > 0)
+            }
+            val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            labels.addView(TextView(context).apply {
+                text = name
+                textSize = 12f
+                setTextColor(context.getColor(R.color.rifts_gold))
+            })
+            labels.addView(TextView(context).apply {
+                text = attributeHints[i]
+                textSize = 9.5f
+                setTextColor(context.getColor(R.color.rifts_text_dim))
+            })
+            row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            val bonus = originAttributes[origin][i]
+            row.addView(TextView(context).apply {
+                text = buildString {
+                    append(attributes[i] + bonus)
+                    if (bonus > 0) append("  (+$bonus origin)")
+                }
+                textSize = 11f
+                setTextColor(context.getColor(R.color.rifts_text))
+            })
+            row.addView(stepButton("-", attributes[i] > 0) { attributes[i]--; showTab(tab) })
+            row.addView(stepButton("+", left > 0) { attributes[i]++; showTab(tab) })
+            content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) })
+        }
+    }
+
+    private fun stepButton(label: String, enabled: Boolean, onTap: () -> Unit): Button = Button(context).apply {
+        text = label
+        textSize = 14f
+        isEnabled = enabled
+        alpha = if (enabled) 1f else 0.35f
+        setOnClickListener { onTap() }
+        layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply { marginStart = dp(4) }
+    }
+
+    private fun cardBackground(selected: Boolean) = GradientDrawable().apply {
+        cornerRadius = dp(6).toFloat()
+        setColor(Color.parseColor(if (selected) "#5A3E1A" else "#26232B"))
+        setStroke(dp(if (selected) 2 else 1), context.getColor(if (selected) R.color.rifts_gold else R.color.rifts_border))
+    }
+
+    private fun hideKeyboard(v: View) {
+        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+    }
+
+    private fun dp(v: Int) = (v * density).toInt()
+}

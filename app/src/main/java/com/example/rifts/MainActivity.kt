@@ -42,17 +42,20 @@ class MainActivity : GameActivity() {
     private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     
     private lateinit var startScreenView: FrameLayout
-    private lateinit var orderSelectView: FrameLayout
-    private lateinit var charSelectView: FrameLayout
+    private lateinit var creatorView: FrameLayout
+    private lateinit var creator: CharacterCreator
+    private lateinit var hudView: View
     private lateinit var pauseView: FrameLayout
     private lateinit var deathView: FrameLayout
 
-    private var chosenOrder = 0 // 0: SENTINEL, 1: WARDEN, 2: TEMPLAR
-    private var chosenGender = 0 // 0: MALE, 1: FEMALE
+    // Continue builds a placeholder character for the save to load into
+    // (the save carries the order and looks).
+    private val continueOrder = 1 // WARDEN
+    private val continueGender = 0 // MALE
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, ORDER_SELECT, CHAR_SELECT, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -77,6 +80,7 @@ class MainActivity : GameActivity() {
         root.addView(DamagePopupView(this) { getDamagePopups() })
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
+        hudView = hud
 
         inventoryView = layoutInflater.inflate(R.layout.inventory_ui, root, false) as FrameLayout
         root.addView(inventoryView)
@@ -108,11 +112,8 @@ class MainActivity : GameActivity() {
         startScreenView = layoutInflater.inflate(R.layout.start_screen, root, false) as FrameLayout
         root.addView(startScreenView)
 
-        orderSelectView = layoutInflater.inflate(R.layout.order_selection, root, false) as FrameLayout
-        root.addView(orderSelectView)
-
-        charSelectView = layoutInflater.inflate(R.layout.character_selection, root, false) as FrameLayout
-        root.addView(charSelectView)
+        creatorView = layoutInflater.inflate(R.layout.character_creator, root, false) as FrameLayout
+        root.addView(creatorView)
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -143,8 +144,9 @@ class MainActivity : GameActivity() {
     private fun switchUI(state: UIState) {
         val previous = currentUIState
         currentUIState = state
-        // Menus freeze the battle behind them; only the HUD and dialogue run it.
-        setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE)
+        // Menus freeze the battle behind them; only the HUD and dialogue run
+        // it (and the creator, so the character there keeps breathing).
+        setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE && state != UIState.CREATOR)
         runOnUiThread {
             if (state == UIState.SKILL_CATEGORIES && previous != state) refreshSkillWeb()
             if (state == UIState.FORTRESS_HQ && previous != state) refreshHqHeader()
@@ -156,8 +158,8 @@ class MainActivity : GameActivity() {
             skillTreeView.visibility = if (state == UIState.SKILLS) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
             startScreenView.visibility = if (state == UIState.START_SCREEN) View.VISIBLE else View.GONE
-            orderSelectView.visibility = if (state == UIState.ORDER_SELECT) View.VISIBLE else View.GONE
-            charSelectView.visibility = if (state == UIState.CHAR_SELECT) View.VISIBLE else View.GONE
+            creatorView.visibility = if (state == UIState.CREATOR) View.VISIBLE else View.GONE
+            hudView.visibility = if (state == UIState.CREATOR) View.GONE else View.VISIBLE
             pauseView.visibility = if (state == UIState.PAUSED) View.VISIBLE else View.GONE
             deathView.visibility = if (state == UIState.DEATH) View.VISIBLE else View.GONE
             skillCategoriesView.visibility = if (state == UIState.SKILL_CATEGORIES) View.VISIBLE else View.GONE
@@ -175,8 +177,7 @@ class MainActivity : GameActivity() {
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
-        UIState.ORDER_SELECT -> orderSelectView
-        UIState.CHAR_SELECT -> charSelectView
+        UIState.CREATOR -> creatorView
         UIState.PAUSED -> pauseView
         UIState.DEATH -> deathView
         UIState.SKILL_CATEGORIES -> skillCategoriesView
@@ -740,10 +741,10 @@ class MainActivity : GameActivity() {
         startScreenView.findViewById<Button>(R.id.btn_continue_game).visibility = if (hasSave) View.VISIBLE else View.GONE
 
         startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
-            switchUI(UIState.ORDER_SELECT)
+            openCreator()
         }
         startScreenView.findViewById<Button>(R.id.btn_continue_game).setOnClickListener {
-            finalizeStart(continueGame = true)
+            continueSavedGame()
         }
         startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener {
             Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
@@ -757,49 +758,41 @@ class MainActivity : GameActivity() {
         }
         startScreenView.findViewById<Button>(R.id.btn_title_quit).setOnClickListener { finishAffinity() }
 
-        orderSelectView.findViewById<Button>(R.id.btn_select_sentinel).setOnClickListener {
-            chosenOrder = 0
-            switchUI(UIState.CHAR_SELECT)
-        }
-        orderSelectView.findViewById<Button>(R.id.btn_select_warden).setOnClickListener {
-            chosenOrder = 1
-            switchUI(UIState.CHAR_SELECT)
-        }
-        orderSelectView.findViewById<Button>(R.id.btn_select_templar).setOnClickListener {
-            chosenOrder = 2
-            switchUI(UIState.CHAR_SELECT)
-        }
-
-        // Reaching CHAR_SELECT only happens via PLAY (ORDER_SELECT -> CHAR_SELECT),
-        // never via CONTINUE, so this is always a fresh character.
-        charSelectView.findViewById<Button>(R.id.btn_select_male).setOnClickListener {
-            chosenGender = 0
-            finalizeStart(continueGame = false)
-        }
-        charSelectView.findViewById<Button>(R.id.btn_select_female).setOnClickListener {
-            chosenGender = 1
-            finalizeStart(continueGame = false)
-        }
+        creator = CharacterCreator(
+            creatorView,
+            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare ->
+                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare)
+            },
+            rotate = { creatorRotate(it) },
+            begin = { name, origin, attributes ->
+                creatorFinish(name, origin, attributes)
+                Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
+                switchUI(UIState.HUD)
+            },
+            back = { leaveCreator() },
+        )
     }
 
-    private fun finalizeStart(continueGame: Boolean) {
-        onInitializeCharacter(chosenOrder, chosenGender)
+    private fun openCreator() {
+        creatorBegin()
+        creator.open()
+        switchUI(UIState.CREATOR)
+    }
 
-        if (continueGame) {
-            // The save carries the order (and rank/contracts) - loading it
-            // replaces chosenOrder; saves from before that load as a Warden.
-            // Gender isn't saved yet, so Continue keeps the chosenGender default.
-            val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
-            if (savedData != null) {
-                loadSerializedCharacterData(savedData)
-                Toast.makeText(this, "Welcome back, Adventurer!", Toast.LENGTH_LONG).show()
-            }
-        } else {
-            // A fresh PLAY never touches the existing save - it's only
-            // overwritten if the player explicitly hits Save again.
-            Toast.makeText(this, "Welcome, Adventurer!", Toast.LENGTH_LONG).show()
+    private fun leaveCreator() {
+        creatorCancel()
+        switchUI(UIState.START_SCREEN)
+    }
+
+    private fun continueSavedGame() {
+        onInitializeCharacter(continueOrder, continueGender)
+        // The save carries the order, name and looks (saves from before
+        // them load as a Warden with the default look).
+        val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
+        if (savedData != null) {
+            loadSerializedCharacterData(savedData)
+            Toast.makeText(this, "Welcome back!", Toast.LENGTH_LONG).show()
         }
-
         switchUI(UIState.HUD)
     }
 
@@ -1069,6 +1062,12 @@ class MainActivity : GameActivity() {
     private external fun getEquippedSpells(): Array<String>?
     private external fun areSpellSlotsFull(): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
+    private external fun creatorBegin()
+    private external fun creatorCancel()
+    private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
+                                       face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean)
+    private external fun creatorRotate(degrees: Float)
+    private external fun creatorFinish(name: String, origin: Int, attributes: IntArray)
     private external fun onPortalClicked()
     private external fun onGauntletClicked()
     private external fun isRankTrialUnlocked(): Boolean
@@ -1465,8 +1464,7 @@ class MainActivity : GameActivity() {
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }
-                UIState.CHAR_SELECT -> { switchUI(UIState.ORDER_SELECT); return true }
-                UIState.ORDER_SELECT -> { switchUI(UIState.START_SCREEN); return true }
+                UIState.CREATOR -> { leaveCreator(); return true }
                 // Back during play now opens Pause instead of silently exiting
                 // the app (which is what used to happen - HUD covers both the
                 // BASE and COMBAT native states, so this catches both).

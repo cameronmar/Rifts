@@ -19,6 +19,18 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 9. [x] **Movesets** - two-handed, unarmed, ranged. Done: 11 Meshy clips on the Warden's own rig (two-handed: charged chop, hammer swing, spin, charged slash; unarmed: jab, hook, uppercut, roundhouse kick; bow: quick shot, full draw, draw-from-back) - the equipped weapon type picks the moveset; bows loose arrows at the release frame (range 26); Meshy greatsword (right hand) and longbow (left hand); both sold at the Market and given once to existing saves. Impact/release times measured from the clips; numbers are placeholders for the combat pass
 10. [ ] **Recognition + renown NPCs** - other orders' NPCs and optional quests, reacting to your renown
 
+## Character creation (set 2026-10-29 with the user)
+Presets and colours (no morph sliders), a typed name, an origin, starting attribute points and a starting weapon, shown on a live 3D preview.
+- [x] **Creator screen** (CharacterCreator.kt): PLAY opens it; the engine draws the character behind the menus (Renderer::beginCreator - close front camera, character right of centre, drag to turn). Tabs: Order / Origin / Look / Kit / Stats; name with a random-name button; Begin / Back. Creator requests are queued statically, so it works while the engine is still loading
+- [x] **Order** previews its starting armour: Wardens the Warden set, Sentinels the light set, Templars the heavy set (new characters now start in their own order's armour)
+- [x] **Origin** (neutral names until the story export): Soldier, Hedge Mage, Smith's Apprentice, Hunter, Wanderer, Acolyte - a few levels in one skill line plus two attribute points (Character::applyCreation)
+- [x] **Kit**: sword, greatsword, longbow or unarmed (+2 attribute points); the other sample weapons are no longer handed out to new characters
+- [x] **Stats**: 5 creation points over the six attributes, origin bonus shown; unspent points stay in the pool
+- [x] **Look**: skin and hair colour repaint the body texture by region (tools/warden/region_mask.py bakes models/warden_regions.png; the skinned shader recolours, keeping the texture's shading), height and build sliders scale body and gear; armour is set aside on the Look tab
+- [x] Saved: name, origin and look ride in the save (`|origin`, `|look`, `|name`); older saves load with the default look. A new character starts at full health for its final stats
+- [ ] **Female base body** on the shared skeleton (Meshy concept -> model -> rig, clips re-applied), every gear set refitted to it
+- [ ] **Face and hair presets** (and eye colour - the current body's eyes are too soft in the texture to recolour)
+
 Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.
 
 ## Work order (set 2026-10-25)
@@ -32,7 +44,7 @@ Needs the user: real rank titles, real order quest lines, balance numbers, story
    - [x] The Fallen (your lore: 12 ft corrupted angels, black feathered wings, jagged broken armour, long hair, sharp teeth): wings folded behind and rebound to the torso, broken greatsword, 9 sword clips; leads every Commander/General wave (10th/20th) with an orc warband, and is the race of stage 4
    - [x] Sythael, the Fallen general (13 ft), from your own Meshy prompt: refined handsome face, circlet, ornate majestic plate with silver filigree and feather pauldrons, still jagged and purple-cracked; his own winged greatsword; leads every General wave (20th)
    - [x] Direction set (2026-10-28): the book's characters are not playable - the game runs in parallel in the novel's world; the player builds their own character (or a hybrid); pure RPG
-   - [x] Character creation: choose your order (Wardens, Sentinels or Templars) - skills and skill points decide what you become (classless; class emerges from spending). The order is now saved (older saves load as Wardens)
+   - [x] Character creation: choose your order (Wardens, Sentinels or Templars) - skills and skill points decide what you become (classless; class emerges from spending). The order is now saved (older saves load as Wardens). Full creator: see Character creation below
    - [x] Orders promote for different things - Sentinels: magic + combat mastery; Wardens: magic mastery, physical skills, combat mastery; Templars: defence, protection, physical skills, physical conditioning, defensive spells. Each rank needs a % in every valued mastery + order contracts + enemies defeated; then a rank trial in Quell the Horde (score target) earns it. Rank & Honours shows the checklist (OrderSystem.h)
    - [ ] OPEN THREAD (user): real order quest lines - order contracts (Patrol, Spellwork, Bulwark...) are placeholders
    - [ ] Tune the rank numbers (mastery %, contracts, kills, trial scores) with balance

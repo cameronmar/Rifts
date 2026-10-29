@@ -24,6 +24,8 @@
 #include "SkeletalModel.h"
 #include "Item.h"
 #include "ClothSim.h"
+#include "Character.h"
+#include "TextureAsset.h"
 
 struct android_app;
 class Character;
@@ -53,6 +55,15 @@ enum ModelIndex {
     MODEL_SUBMAP,
     MODEL_BEAM,
     MODEL_COUNT
+};
+
+// A character-creator request from the UI thread (see Renderer::beginCreator).
+struct CreatorRequest {
+    bool begin = false, cancel = false, update = false, finish = false;
+    int order = 1, kit = 0;
+    Appearance look;
+    bool bareBody = false;
+    CreationChoices choices;
 };
 
 class Renderer {
@@ -93,6 +104,20 @@ public:
     void loadSerializedCharacterData(const std::string& data);
 
     void initializeCharacter(int order, int gender);
+
+    // Character creator: a preview character stands in front of a close
+    // camera while the creator screen is up. Called from the UI thread; each
+    // request is applied on the GL thread at the start of the next frame.
+    // Static: the creator can open while the renderer is still loading, and
+    // its requests wait for it.
+    static void beginCreator();
+    static void cancelCreator();
+    // order/kit rebuild the preview (its armour and weapon); looks are live.
+    // bareBody: show the base body without armour (the Look tab).
+    static void updateCreator(int order, int kit, const Appearance& look, bool bareBody);
+    static void rotateCreator(float degrees);
+    // Turns the preview into the player's character and starts the game.
+    static void finishCreator(const CreationChoices& choices);
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
@@ -286,7 +311,7 @@ private:
     void drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                      Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                      std::vector<Vector3>* jointOrigins = nullptr, std::vector<float>* jointMatrices = nullptr,
-                     uint32_t hideMask = 0);
+                     uint32_t hideMask = 0, const GpuSkinner::Recolor* recolor = nullptr);
 
     // Equippable gear drawn on the player's body: one skinned mesh per piece,
     // sharing the body's skeleton, shown while an item is worn in its slot
@@ -624,6 +649,20 @@ private:
     // animated female rig exists yet, so both genders currently share the
     // Warden skeletal model - see currentPlayerSkeletal().
     std::shared_ptr<SkeletalModel> playerSkeletalMale_;
+    // Skin/hair/eye regions of the body texture (tools/warden/region_mask.py).
+    std::shared_ptr<TextureAsset> playerRegionMap_;
+    // The player's chosen colours for the skinned shader (null map = none).
+    GpuSkinner::Recolor playerRecolor() const;
+
+    // Character creator (see beginCreator()). creatorRequest_ is written by
+    // the UI thread under creatorMutex_ and taken by applyCreatorRequests().
+    inline static std::mutex creatorMutex_;
+    inline static CreatorRequest creatorRequest_;
+    inline static std::atomic<float> creatorYawDeg_{0.0f};
+    bool creatorMode_ = false;
+    bool creatorBareBody_ = false;
+    int creatorOrder_ = -1, creatorKit_ = -1;
+    void applyCreatorRequests();
     std::shared_ptr<SkeletalModel> orcSkeletalModel_;
     CharacterAnimState playerAnim_;
     CharacterAnimState enemyAnim_;
