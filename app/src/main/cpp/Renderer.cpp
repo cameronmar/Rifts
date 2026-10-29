@@ -170,6 +170,11 @@ namespace {
         }
     }
     constexpr int kComboLength = 3;
+    // Weapon mastery (0..1): up to this much faster swings, and this much of
+    // a swing's sideways root motion removed.
+    constexpr float kSwingSpeedAtMastery = 0.4f;
+    constexpr float kSwingSteadyAtMastery = 0.8f;
+    constexpr float kSwipeTrailSeconds = 0.12f;
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
     constexpr float kBowRange = 26.0f;
@@ -771,8 +776,32 @@ void Renderer::render() {
                     drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
             Model weapon({}, std::vector<Index>{}, nullptr);
+            bool bladeOut = false;
             if (buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+                auto held = player_->getEquippedItem(Slot::HAND_R);
+                bladeOut = held && held->getWeaponType() != WeaponType::RANGED;
+            }
+            // Swipe trail: the blade's last moments while a melee swing plays,
+            // brighter and warmer the better the player knows the weapon.
+            for (auto& sm : swipeTrail_) sm.age += frameDeltaTime_;
+            swipeTrail_.erase(std::remove_if(swipeTrail_.begin(), swipeTrail_.end(),
+                              [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), swipeTrail_.end());
+            if (bladeOut && currentMove_ >= 0 && !playerAnim_.oneShot.empty()) {
+                float mm[16];
+                Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
+                auto world = [&](const Vector3& p) {
+                    return Vector3{mm[0] * p.x + mm[4] * p.y + mm[8] * p.z + mm[12],
+                                   mm[1] * p.x + mm[5] * p.y + mm[9] * p.z + mm[13],
+                                   mm[2] * p.x + mm[6] * p.y + mm[10] * p.z + mm[14]};
+                };
+                swipeTrail_.push_back({world(playerBlade_[0]), world(playerBlade_[1]), 0.0f});
+            }
+            if (swipeTrail_.size() >= 2) {
+                std::vector<Vector3> base, tip;
+                for (const auto& sm : swipeTrail_) { base.push_back(sm.base); tip.push_back(sm.tip); }
+                float k = swingMastery_;
+                spellFx_.swipe(base, tip, {0.75f + 0.25f * k, 0.8f + 0.05f * k, 0.9f - 0.45f * k, 0.3f + 0.4f * k});
             }
             // Off-hand position in the world, for spells cast from it.
             if (playerLeftHandJoint_ >= 0 && playerLeftHandJoint_ < (int) skinJoints_.size()) {
@@ -969,7 +998,8 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     // The model follows the equipped item (placeholder until items carry a model id).
     switch (weapon->getWeaponType()) {
         case WeaponType::TWO_HANDED:
-            return greatswordModel_ && buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_);
+            return greatswordModel_ && buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_,
+                                                      "RightHand", playerBlade_);
         case WeaponType::RANGED:   // the bow sits in the left hand
             return bowModel_ && buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, &playerAnim_, "LeftHand");
         case WeaponType::ONE_HANDED: break;
@@ -977,11 +1007,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     }
     const Model* model = swordModel_.get();
     if (weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
-    return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_);
+    return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_, "RightHand", playerBlade_);
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                              Model& out, const CharacterAnimState* st, const char* hand) const {
+                              Model& out, const CharacterAnimState* st, const char* hand, Vector3* blade) const {
     // The weapon is in the shared weapon convention and sits at
     // jointWorld * socket (see SkeletalModel::Socket).
     const Socket* grip = skel.socket(hand);
@@ -1013,7 +1043,9 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
     const auto& src = weapon.vertices();
     std::vector<Vertex> verts;
     verts.reserve(src.size());
+    float bladeLen = 0.0f;
     for (const auto& v : src) {
+        bladeLen = std::max(bladeLen, v.position.y);   // weapons point their blade up +Y
         const Vector3& p = v.position;
         const Vector3& n = v.normal;
         Vector3 raw = {m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12],
@@ -1027,6 +1059,14 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
         verts.emplace_back(Vector3{(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s}, v.uv, rn);
     }
     out = Model(std::move(verts), weapon.sharedIndices(), weapon.sharedTexture());
+    if (blade) {
+        // Blade base (just past the guard) and tip, in the body's model space.
+        for (int k = 0; k < 2; k++) {
+            float y = bladeLen * (k ? 1.0f : 0.25f);
+            Vector3 raw = {m[4] * y + m[12], m[5] * y + m[13], m[6] * y + m[14]};
+            blade[k] = {(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s};
+        }
+    }
     return true;
 }
 
@@ -1892,10 +1932,13 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         // Root-motion action: move by exactly the clip's own travel this
         // frame, turned to the facing the action started with - the feet
         // and the body's path stay in sync by construction.
-        float nextTime = std::min(playerAnim_.oneShotTime + deltaTime, skel->clipDuration(current));
+        float nextTime = std::min(playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate, skel->clipDuration(current));
         Vector3 motion = skel->rootMotion(current, nextTime);
         float dx = motion.x - rootMotionPrev_.x, dz = motion.z - rootMotionPrev_.z;
         rootMotionPrev_ = motion;
+        // Swings: the sideways lurch in the clip steadies with mastery
+        // (forward steps stay - they carry the blow).
+        if (currentMove_ >= 0) dx *= 1.0f - kSwingSteadyAtMastery * swingMastery_;
         float actionYaw = rootMotionYawDeg_ * (3.14159265f / 180.0f);
         float c = cosf(actionYaw), s = sinf(actionYaw);
         // Same yaw rotation Utility::buildModelMatrix() applies to the mesh.
@@ -2015,7 +2058,13 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     const AttackMove& m = movesOf(currentMoveset_)[move];
     if (!skel || !skel->hasClip(m.clip)) return;
     triggerOneShot(playerAnim_, skel, m.clip);
-    playerAnim_.oneShotRate = m.rate;
+    // Mastery of the weapon in hand quickens the swing (looser and slower
+    // while learning, crisp at mastery).
+    {
+        auto w = player_->getEquippedItem(Slot::HAND_R);
+        swingMastery_ = player_->weaponMastery(w ? w->getWeaponType() : WeaponType::NONE);
+    }
+    playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_);
     rootMotionPrev_ = {0, 0, 0};
     lockOnNearest();
     if (currentMoveset_ == BOW_SET && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {

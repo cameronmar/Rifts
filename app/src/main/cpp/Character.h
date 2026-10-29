@@ -586,6 +586,27 @@ public:
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
     int getLuckLevel() const { return getAttributeValue(Attribute::LUCK); }
     int getAppraisalLevel() const { return getTreeEffectiveLevel(SkillTreeData::kAppraisalTree); }
+    // How well the character knows a weapon type, 0..1: the levels in its
+    // tree (SkillTreeData) out of every level the tree holds. Unarmed is
+    // Athleticism.
+    float weaponMastery(WeaponType type) const {
+        using namespace SkillTreeData;
+        auto share = [this](const auto& tree) {
+            int sum = 0, cap = 0;
+            for (const auto& node : tree) {
+                cap += kTierCaps[node.tier];
+                if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
+            }
+            return cap ? std::min(1.0f, (float) sum / cap) : 0.0f;
+        };
+        switch (type) {
+            case WeaponType::ONE_HANDED: return share(kOneHandedTree);
+            case WeaponType::TWO_HANDED: return share(kTwoHandedTree);
+            case WeaponType::RANGED:     return share(kRangedTree);
+            default:                     return share(kAthleticismTree);
+        }
+    }
+
     int getSkillLevel(const std::string& name) const {
         if (skills_.count(name)) return skills_.at(name)->getLevel();
         return 0;

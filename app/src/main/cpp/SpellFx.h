@@ -35,6 +35,9 @@ public:
     void arrow(const Vector3& pos, const Vector3& dir);
     // A ward raised around the caster.
     void ward(Element element, const Vector3& center);
+    // A weapon's swipe this frame: the blade's recent path as a ribbon from
+    // base[i] to tip[i] (oldest first), fading toward the old end and the base.
+    void swipe(const std::vector<Vector3>& base, const std::vector<Vector3>& tip, const Vector4& color);
 
     void update(float dt);
     // camRight/camUp: unit vectors spanning the screen plane in world space.
@@ -64,6 +67,8 @@ private:
     static Vector3 rndDir();
 
     std::vector<Particle> particles_;
+    struct Swipe { std::vector<Vector3> base, tip; Vector4 color; };
+    std::vector<Swipe> swipes_;    // this frame's, cleared after drawing
     struct FxVertex { float pos[3]; float uv[2]; float color[4]; };
     std::vector<FxVertex> verts_;
     std::vector<GLushort> indices_;

@@ -369,7 +369,16 @@ private:
     // posed by jointMatrices from that character's skinning this frame.
     // st: the wielder's animation, for the socket's per-clip wrist corrections.
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                        Model& out, const CharacterAnimState* st = nullptr, const char* hand = "RightHand") const;
+                        Model& out, const CharacterAnimState* st = nullptr, const char* hand = "RightHand",
+                        Vector3* blade = nullptr) const;
+    // The player's blade this frame (base, tip) in the body's model space,
+    // from buildWeaponModel(); and the swipe trail drawn behind it in swings.
+    Vector3 playerBlade_[2] = {};
+    struct SwipeSample { Vector3 base, tip; float age; };
+    std::vector<SwipeSample> swipeTrail_;
+    // How well the player handles the weapon of the current swing (0..1,
+    // Character::weaponMastery) - faster, steadier swings and a brighter trail.
+    float swingMastery_ = 0.0f;
     std::shared_ptr<Model> orcWeaponModel_;
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
     std::shared_ptr<SkeletalModel> captainSkeletalModel_;

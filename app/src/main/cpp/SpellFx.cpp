@@ -507,8 +507,12 @@ void SpellFx::update(float dt) {
     particles_.resize(w);
 }
 
+void SpellFx::swipe(const std::vector<Vector3>& base, const std::vector<Vector3>& tip, const Vector4& color) {
+    if (base.size() >= 2 && base.size() == tip.size()) swipes_.push_back({base, tip, color});
+}
+
 void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
-    if (!program_ || particles_.empty()) return;
+    if (!program_ || (particles_.empty() && swipes_.empty())) { swipes_.clear(); return; }
     // Screen-plane normal, for velocity-aligned streaks.
     Vector3 N = {R.y * U.z - R.z * U.y, R.z * U.x - R.x * U.z, R.x * U.y - R.y * U.x};
     glUseProgram(program_);
@@ -564,6 +568,30 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
             indices_.insert(indices_.end(), {base, (GLushort) (base + 1), (GLushort) (base + 2),
                                              base, (GLushort) (base + 2), (GLushort) (base + 3)});
         }
+        // Weapon swipes: light, with the additive pass. The DOT cell's bright
+        // centre row, so colour and alpha come from the vertices.
+        for (const Swipe& sw : swipes_) {
+            if (!additive || verts_.size() > 65000) break;
+            size_t n = sw.base.size();
+            float u = (DOT + 0.5f) / kCells;
+            auto first = (GLushort) verts_.size();
+            for (size_t i = 0; i < n; i++) {
+                float age = (float) i / (float) (n - 1);   // 0 oldest .. 1 newest
+                for (int side = 0; side < 2; side++) {
+                    const Vector3& q = side ? sw.tip[i] : sw.base[i];
+                    FxVertex fv{};
+                    fv.pos[0] = q.x; fv.pos[1] = q.y; fv.pos[2] = q.z;
+                    fv.uv[0] = u; fv.uv[1] = 0.5f;
+                    for (int k = 0; k < 3; k++) fv.color[k] = sw.color.idx[k];
+                    fv.color[3] = sw.color.w * age * age * (side ? 1.0f : 0.15f);
+                    verts_.push_back(fv);
+                }
+            }
+            for (size_t i = 0; i + 1 < n; i++) {
+                auto a = (GLushort) (first + i * 2);
+                indices_.insert(indices_.end(), {a, (GLushort) (a + 1), (GLushort) (a + 3), a, (GLushort) (a + 3), (GLushort) (a + 2)});
+            }
+        }
         if (indices_.empty()) continue;
         glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
         const GLsizei stride = sizeof(FxVertex);
@@ -577,4 +605,5 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthMask(GL_TRUE);
     glBindTexture(GL_TEXTURE_2D, 0);
+    swipes_.clear();
 }
