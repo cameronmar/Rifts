@@ -754,8 +754,19 @@ void Renderer::render() {
                 Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame);
                 renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             } else {
+                // A head preset replaces the body's own head (hidden by its cover bit).
+                const HeadPreset* head = playerHeadPreset();
+                uint32_t hide = (bareBody ? 0u : wornGearMask()) | (head ? 1u << kHeadCoverBit : 0u);
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
-                            &skinJoints_, &skinJointMatrices_, bareBody ? 0u : wornGearMask(), &recolor);
+                            &skinJoints_, &skinJointMatrices_, hide, &recolor);
+                if (head) {
+                    float modelMatrix[16], mvp[16];
+                    Utility::buildModelMatrix(modelMatrix, playerRenderPos, playerRot, drawScale);
+                    Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
+                    GpuSkinner::Recolor headRecolor = playerRecolor(true);
+                    gpuSkinner_.draw(*head->model, gpuBones_, mvp, pSkel->normOrigin(), pSkel->normScale(), playerTint,
+                                     0.0f, 0u, &headRecolor);
+                }
                 if (!bareBody)
                     drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
@@ -2904,14 +2915,49 @@ void Renderer::applyCreatorRequests() {
     }
 }
 
-GpuSkinner::Recolor Renderer::playerRecolor() const {
+void Renderer::loadHeads(AAssetManager* assetManager) {
+    AAsset* asset = AAssetManager_open(assetManager, "models/heads.json", AASSET_MODE_BUFFER);
+    if (!asset) return;
+    std::string text((const char*) AAsset_getBuffer(asset), AAsset_getLength(asset));
+    AAsset_close(asset);
+    auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_discarded()) return;
+    const char* bodyMaps[2] = {"models/warden_regions.png", "models/warden_f_regions.png"};
+    for (int g = 0; g < 2; g++) {
+        playerHeads_[g].clear();
+        for (const auto& h : doc.value(g ? "female" : "male", nlohmann::json::array())) {
+            HeadPreset p;
+            p.name = h.value("name", std::string());
+            auto luma = h.value("luma", std::vector<float>{});
+            for (int k = 0; k < 3 && k < (int) luma.size(); k++) p.luma[k] = luma[k];
+            if (h.contains("file")) {
+                p.model = SkeletalModel::load(assetManager, "models/" + h.value("file", std::string()), "", {});
+                if (!p.model) continue;
+                p.regionMap = TextureAsset::loadAsset(assetManager, "models/" + h.value("mask", std::string()));
+            } else {
+                p.regionMap = TextureAsset::loadAsset(assetManager, bodyMaps[g]);
+            }
+            playerHeads_[g].push_back(p);
+        }
+    }
+    aout << "Heads: " << playerHeads_[0].size() << " male, " << playerHeads_[1].size() << " female" << std::endl;
+}
+
+const Renderer::HeadPreset* Renderer::playerHeadPreset() const {
+    if (!player_) return nullptr;
+    const auto& heads = playerHeads_[playerIsFemale() ? 1 : 0];
+    int face = player_->getAppearance().face;
+    if (face <= 0 || face >= (int) heads.size() || !heads[face].model) return nullptr;
+    return &heads[face];
+}
+
+GpuSkinner::Recolor Renderer::playerRecolor(bool forHead) const {
     GpuSkinner::Recolor r;
-    bool female = playerIsFemale();
-    const auto& map = female ? playerRegionMapFemale_ : playerRegionMap_;
-    if (!player_ || !map) return r;
-    // Mean luminance of each region's texels in each body texture, printed by
-    // tools/warden/region_mask.py (skin, hair, eyes).
-    static constexpr float kRegionRefLuma[2][3] = {{0.708f, 0.392f, 0.5f}, {0.782f, 0.265f, 0.257f}};
+    const auto& heads = playerHeads_[playerIsFemale() ? 1 : 0];
+    const HeadPreset* src = forHead ? playerHeadPreset() : (heads.empty() ? nullptr : &heads[0]);
+    if (!player_ || !src || !src->regionMap) return r;
+    const auto& map = src->regionMap;
+    const float* kRegionRefLuma = src->luma;
     const Appearance& a = player_->getAppearance();
     const uint32_t colors[3] = {a.skin, a.hair, a.eyes};
     bool any = false;
@@ -2919,7 +2965,7 @@ GpuSkinner::Recolor Renderer::playerRecolor() const {
         uint32_t c = colors[k];
         // 0 keeps the texture's colour (w = 0 skips the region in the shader).
         r.colors[k] = {((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f,
-                       c ? kRegionRefLuma[female][k] : 0.0f};
+                       c ? kRegionRefLuma[k] : 0.0f};
         any = any || c;
     }
     if (any) r.regionMap = map->getTextureID();
@@ -3382,8 +3428,7 @@ void Renderer::createModels() {
     };
     playerSkeletalMale_ = loadPlayerBody("models/warden.glb", "models/warden_sockets.json");
     playerSkeletalFemale_ = loadPlayerBody("models/warden_f.glb", "models/warden_f_sockets.json");
-    playerRegionMap_ = TextureAsset::loadAsset(assetManager, "models/warden_regions.png");
-    playerRegionMapFemale_ = TextureAsset::loadAsset(assetManager, "models/warden_f_regions.png");
+    loadHeads(assetManager);
     if (playerSkeletalMale_) {
         playerGear_.clear();
         for (const char* set : {"warden", "vanguard", "sentinel", "templar"}) {

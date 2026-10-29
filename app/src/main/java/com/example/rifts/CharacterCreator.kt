@@ -95,6 +95,12 @@ class CharacterCreator(
     // Colours: 0 keeps the body texture's own.
     private val skinTones = intArrayOf(0, 0xF6D5C3, 0xE3B08F, 0xC98B62, 0xA2683F, 0x7B4A2B, 0x55321D, 0x3A2215)
     private val hairColors = intArrayOf(0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B56A, 0xA9A6A1, 0xEDEBE4)
+    private val eyeColors = intArrayOf(0, 0x3B2414, 0x7A5A2A, 0x4E7A3A, 0x3D6FA8, 0x7C8A96, 0xB8862A, 0x5B4A8A)
+    // Head presets by body (models/heads.json; 0 is the body's own head).
+    private val faceNames = listOf(
+        listOf("Bearded", "Clean-cut", "Veteran", "Shaven"),
+        listOf("Bun", "Pixie", "Bob", "Crown braids"),
+    )
     private val randomNames = listOf(
         "Aren", "Kaela", "Doran", "Mira", "Tamsin", "Corvin", "Ysolde", "Bran",
         "Liora", "Edric", "Senna", "Halric", "Rowan", "Isra", "Caden", "Elowen",
@@ -108,6 +114,8 @@ class CharacterCreator(
     private var gender = 0   // Gender: 0 male, 1 female
     private var skin = 0
     private var hair = 0
+    private var eyes = 0
+    private var face = 0
     private var height = 1.0f
     private var build = 1.0f
     private val attributes = IntArray(6)
@@ -150,7 +158,7 @@ class CharacterCreator(
 
     // Fresh choices each time the screen opens.
     fun open() {
-        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; height = 1.0f; build = 1.0f
+        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f
         attributes.fill(0)
         skills.fill(0)
         nameField.setText(randomNames.random())
@@ -186,7 +194,7 @@ class CharacterCreator(
 
     private fun sendPreview() {
         // The Look tab shows the bare body so skin, hair and shape read clearly.
-        preview(order, kit, gender, skin, hair, 0, 0, 0, height, build, tab == 2)
+        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
     }
 
@@ -243,30 +251,37 @@ class CharacterCreator(
         title.text = "APPEARANCE"
         hint.text = "Armour is set aside while you choose."
         sectionLabel("Body")
-        val bodies = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Male", "Female").forEachIndexed { i, label ->
-            bodies.addView(TextView(context).apply {
-                text = label
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setTextColor(context.getColor(if (i == gender) R.color.rifts_gold_light else R.color.rifts_text))
-                background = cardBackground(i == gender)
-                setOnClickListener { gender = i; showTab(tab) }
-            }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { if (i == 0) marginEnd = dp(6) })
-        }
-        content.addView(bodies)
+        optionRows(listOf("Male", "Female"), gender) { gender = it }
+        sectionLabel("Face and hair")
+        optionRows(faceNames[gender], face) { face = it }
         sectionLabel("Skin")
         swatchRow(skinTones, { skin }) { skin = it }
-        sectionLabel("Hair")
+        sectionLabel("Hair colour")
         swatchRow(hairColors, { hair }) { hair = it }
+        sectionLabel("Eyes")
+        swatchRow(eyeColors, { eyes }) { eyes = it }
         slider("Height", height, 0.92f, 1.08f) { height = it }
         slider("Build", build, 0.9f, 1.1f) { build = it }
-        content.addView(TextView(context).apply {
-            text = "More faces and hairstyles are on the way."
-            textSize = 10f
-            setTextColor(context.getColor(R.color.rifts_text_dim))
-            setPadding(0, dp(8), 0, 0)
-        })
+    }
+
+    // Toggle cards, two per row.
+    private fun optionRows(labels: List<String>, current: Int, pick: (Int) -> Unit) {
+        labels.chunked(2).forEachIndexed { r, pair ->
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            pair.forEachIndexed { c, label ->
+                val i = r * 2 + c
+                row.addView(TextView(context).apply {
+                    text = label
+                    textSize = 12f
+                    gravity = Gravity.CENTER
+                    setTextColor(context.getColor(if (i == current) R.color.rifts_gold_light else R.color.rifts_text))
+                    background = cardBackground(i == current)
+                    setOnClickListener { pick(i); showTab(tab) }
+                }, LinearLayout.LayoutParams(0, dp(32), 1f).apply { if (c == 0) marginEnd = dp(6) })
+            }
+            content.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (r > 0) topMargin = dp(5) })
+        }
     }
 
     private fun sectionLabel(text: String) {

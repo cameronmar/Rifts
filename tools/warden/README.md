@@ -76,3 +76,9 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    out of her skin), writes `<piece>_f.glb` without images plus `<set>_gear_f.json`, her cover masks and the
    glove-matched weapon socket. Finish the body with `strip_textures.py` + `add_normal_map.py`, and
    `region_mask.py` for her recolour map (put its means in Renderer::playerRecolor).
+13. Head presets (2026-10-30): image-to-image the base body's front render with only the head changed, `meshy.py model`,
+   then `head_fit.py <body.glb> <donor model.glb> <head.glb> [<body out>]` fits the donor onto the body (crotch-height
+   scale + torso/leg ICP), keeps the head and neck above the neck joint, weights it neck -> Head, and (with a body out)
+   sets cover bit 6 on the body's own head. `strip_textures.py <head> <head> 1536` shrinks its image, and
+   `head_mask.py <head.glb> <mask.png>` writes its skin/hair/iris mask (for a whole body add its region_mask.py png as
+   the 4th argument). List them, with the printed luma, in models/heads.json.

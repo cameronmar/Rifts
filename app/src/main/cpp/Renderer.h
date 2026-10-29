@@ -656,11 +656,25 @@ private:
     // gear set refitted to her (refit_gear.py) - see currentPlayerSkeletal().
     std::shared_ptr<SkeletalModel> playerSkeletalMale_;
     std::shared_ptr<SkeletalModel> playerSkeletalFemale_;
-    // Skin/hair/eye regions of each body texture (tools/warden/region_mask.py).
-    std::shared_ptr<TextureAsset> playerRegionMap_;
-    std::shared_ptr<TextureAsset> playerRegionMapFemale_;
-    // The player's chosen colours for the skinned shader (null map = none).
-    GpuSkinner::Recolor playerRecolor() const;
+    // Head presets per body (models/heads.json; tools/warden/head_fit.py),
+    // picked by Appearance::face. Entry 0 is the body's own head (no model);
+    // the others are drawn on the body's skeleton with the body's own head
+    // hidden (cover bit kHeadCoverBit). Each texture has its skin/hair/iris
+    // regions (regionMap) and their mean luminance (the recolour reference).
+    struct HeadPreset {
+        std::string name;
+        std::shared_ptr<SkeletalModel> model;
+        std::shared_ptr<TextureAsset> regionMap;
+        float luma[3] = {0.7f, 0.4f, 0.35f};
+    };
+    static constexpr uint32_t kHeadCoverBit = 6;
+    std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
+    void loadHeads(AAssetManager* assetManager);
+    // The worn head preset, or null for the body's own head.
+    const HeadPreset* playerHeadPreset() const;
+    // The player's chosen colours for the skinned shader (null map = none):
+    // for the body, or for the worn head preset.
+    GpuSkinner::Recolor playerRecolor(bool forHead = false) const;
 
     // Character creator (see beginCreator()). creatorRequest_ is written by
     // the UI thread under creatorMutex_ and taken by applyCreatorRequests().

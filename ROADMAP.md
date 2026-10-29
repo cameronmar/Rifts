@@ -9,12 +9,13 @@ The previous open world (forest/tundra/swamp terrain meshes) is preserved at git
 
 ## Today (2026-10-30) - worked top to bottom
 1. [x] **Phone-test and merge** branch character-creation-2 (30 attribute / 10 skill points, female body in all four sets): sword in her fist, gear in a fight, 60 fps, save round trip - done: female Templar in the creator and in a fight at 60 fps (draw 3.1 ms); +/- buttons restyled so the signs show
-2. [ ] **Hair presets**: 3-4 hairstyles per body as separate meshes on the Head bone, recoloured by the hair tint; hidden under hoods/helmets
-3. [ ] **Face presets + eye colour**: 3 faces per body as head-texture variants, with a clean eye region in each so eye colour works; Look tab gets Face / Hair / Eyes rows
+2. [x] **Hair presets** - done as whole-head presets (face and hairstyle together): 3 extra heads per body (male: Clean-cut, Veteran, Shaven; female: Pixie, Bob, Crown braids) from Meshy concepts of the same person-shape (144 credits), cut at the neck and skinned to the body's skeleton (tools/warden/head_fit.py); the body's own head hides under cover bit 6. Hair colour tints each head's hair, beard and brows
+3. [x] **Face presets + eye colour** - each head (and both bodies' own heads) has a skin/hair/iris mask (tools/warden/head_mask.py: cheeks vs crown colour, irises found beside the nose); Look tab has Face and hair / Hair colour / Eyes rows. Phone-tested at 60 fps (draw 4.7 ms)
 4. [ ] **Combat feel** (work queue 4): swings faster and steadier with weapon mastery, no stagger at high levels; weapon swipe trails
 5. [ ] **Renown** (work queue 2): rank raises renown; settlement NPCs greet, defer to or fear you by it
 6. [ ] **Recognition NPCs** (work queue 10): one NPC per other order at the settlement, with an optional quest each, reacting to renown
 7. [ ] Results write-up with screenshots for the user (docs/away-results)
+8. [ ] **Smoother graphics** (user, 2026-10-30): character and scenery look smoother - anti-aliasing, texture filtering/mipmaps, smooth shading; keep 60 fps
 
 ## Work queue (set 2026-10-28 with the user - worked top to bottom)
 1. [x] **Rank benefits** - item quality in shops climbs with rank; growing discount at your own order's quartermaster; NPC shops outside your order give a cumulative discount that grows with multi-order ranks (the payoff of the secret quest). Done: ShopSystem.h - the quartermaster (HQ Rank station) sells your order's style at a metal/mana-stone grade set by rank (Iron -> Adamantium) with 5%/rank off and a locked preview of the next grade; the Market discounts 3% per rank step held in other orders (cap 40%); the forge works Orichalcum/Titanium/Adamantium from Lieutenant/Major/General
@@ -39,7 +40,7 @@ Presets and colours (no morph sliders), a typed name, an origin, starting attrib
 - [x] **Look**: skin and hair colour repaint the body texture by region (tools/warden/region_mask.py bakes models/warden_regions.png; the skinned shader recolours, keeping the texture's shading), height and build sliders scale body and gear; armour is set aside on the Look tab
 - [x] Saved: name, origin and look ride in the save (`|origin`, `|look`, `|name`); older saves load with the default look. A new character starts at full health for its final stats
 - [x] **Female base body** (2026-10-30, 38 Meshy credits): concept from a render of the male base body, Meshy model + rig (same 24 joints); the male's 28 clips retargeted onto her rig (tools/warden/retarget_clips.py) and all four gear sets refitted to her (refit_gear.py: swing per bone, pushed out of the skin, cover masks, images dropped - the pieces borrow the male pieces' textures, +5.7 MB). Body choice on the Look tab; drawn at 1.70 m. Phone-tested
-- [ ] **Face and hair presets** (and eye colour - the current body's eyes are too soft in the texture to recolour)
+- [x] **Face and hair presets** and eye colour (2026-10-30, see Today)
 
 Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.
 

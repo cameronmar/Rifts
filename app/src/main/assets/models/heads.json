@@ -1,0 +1,15 @@
+{
+ "_comment": "Head presets for the character creator (tools/warden/head_fit.py + head_mask.py). luma = mean luminance of skin, hair and iris texels in each texture (the recolour reference). Index 0 is the body's own head.",
+ "male": [
+  {"name": "Bearded", "luma": [0.659, 0.38, 0.353]},
+  {"name": "Clean-cut", "file": "head_m1.glb", "mask": "head_m1_regions.png", "luma": [0.784, 0.187, 0.294]},
+  {"name": "Veteran", "file": "head_m2.glb", "mask": "head_m2_regions.png", "luma": [0.694, 0.525, 0.374]},
+  {"name": "Shaven", "file": "head_m3.glb", "mask": "head_m3_regions.png", "luma": [0.7, 0.286, 0.395]}
+ ],
+ "female": [
+  {"name": "Bun", "luma": [0.721, 0.274, 0.335]},
+  {"name": "Pixie", "file": "head_f1.glb", "mask": "head_f1_regions.png", "luma": [0.727, 0.099, 0.31]},
+  {"name": "Bob", "file": "head_f2.glb", "mask": "head_f2_regions.png", "luma": [0.687, 0.54, 0.334]},
+  {"name": "Crown braids", "file": "head_f3.glb", "mask": "head_f3_regions.png", "luma": [0.774, 0.121, 0.359]}
+ ]
+}
