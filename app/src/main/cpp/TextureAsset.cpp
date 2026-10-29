@@ -1,3 +1,5 @@
+#include <cstring>
+#include <algorithm>
 #include <android/imagedecoder.h>
 #include "TextureAsset.h"
 #include "AndroidOut.h"
@@ -49,6 +51,7 @@ TextureAsset::loadAsset(AAssetManager *assetManager, const std::string &assetPat
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    applyAnisotropy();
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
     // Load the texture into VRAM
@@ -102,6 +105,19 @@ TextureAsset::createSolidColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     return std::shared_ptr<TextureAsset>(new TextureAsset(textureId));
 }
 
+void TextureAsset::applyAnisotropy() {
+    // Sharp ground and cloth at the camera's grazing angle instead of a
+    // mip-blurred smear. EXT_texture_filter_anisotropic is near-universal on
+    // phones; without it this is a no-op.
+    static float maxAniso = -1.0f;
+    if (maxAniso < 0.0f) {
+        const char* ext = (const char*) glGetString(GL_EXTENSIONS);
+        maxAniso = 0.0f;
+        if (ext && strstr(ext, "GL_EXT_texture_filter_anisotropic")) glGetFloatv(0x84FF, &maxAniso);
+    }
+    if (maxAniso >= 2.0f) glTexParameterf(GL_TEXTURE_2D, 0x84FE, std::min(maxAniso, 4.0f));   // MAX_ANISOTROPY_EXT
+}
+
 std::shared_ptr<TextureAsset>
 TextureAsset::createFromEncodedBytes(const unsigned char* data, size_t length) {
     AImageDecoder *pDecoder = nullptr;
@@ -133,6 +149,7 @@ TextureAsset::createFromEncodedBytes(const unsigned char* data, size_t length) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    applyAnisotropy();
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, imageData.data());

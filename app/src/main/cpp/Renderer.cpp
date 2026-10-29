@@ -217,6 +217,17 @@ namespace {
     constexpr float kStrikeOffset = 0.9f;
     constexpr float kStrikeRadius = 1.4f;
 
+    // The rotation part of a model matrix (column-major 3x3, scale removed),
+    // which turns normals for lighting.
+    void normalMatrixOf(const float* m, float* out) {
+        for (int c = 0; c < 3; c++) {
+            float x = m[c * 4], y = m[c * 4 + 1], z = m[c * 4 + 2];
+            float len = sqrtf(x * x + y * y + z * z);
+            if (len < 1e-6f) len = 1.0f;
+            out[c * 3] = x / len; out[c * 3 + 1] = y / len; out[c * 3 + 2] = z / len;
+        }
+    }
+
     float yawDegFromDirection(float dirX, float dirZ) {
         return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
     }
@@ -296,10 +307,12 @@ out vec2 fragUV;
 out vec3 fragNormal;
 
 uniform mat4 uMVP;
+// The model's rotation, so normals (and the light on them) turn with it.
+uniform mat3 uNormalMat;
 
 void main() {
     fragUV = inUV;
-    fragNormal = inNormal;
+    fragNormal = uNormalMat * inNormal;
     gl_Position = uMVP * vec4(inPosition, 1.0);
 }
 )vertex";
@@ -325,9 +338,13 @@ void main() {
     vec4 c = texture(uTexture, fragUV);
     if (c.a < 0.5) discard;
     vec3 n = normalize(fragNormal);
-    vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
-    float ndotl = max(dot(n, lightDir), 0.0);
-    float lighting = mix(min(0.6 + 0.5 * ndotl, 1.2), 1.0, uEmissive);
+    // Soft light: the sun wrapped past the terminator so shading rolls off
+    // smoothly, over sky light from above and warm bounce from the ground.
+    // Same in GpuSkinning.cpp, Terrain.cpp and Props.cpp - keep them in step.
+    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
+    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
+    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
+    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap, vec3(1.0), uEmissive);
     outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
@@ -1105,9 +1122,11 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices);
-    float modelMatrix[16], mvp[16];
+    float modelMatrix[16], mvp[16], normalMat[9];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    normalMatrixOf(modelMatrix, normalMat);
+    gpuSkinner_.setNormalMatrix(normalMat);   // gear and heads drawn next share it
     bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
@@ -1545,8 +1564,11 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
     float mvp[16];
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
 
+    float normalMat[9];
+    normalMatrixOf(modelMatrix, normalMat);
     shader_->activate();
     shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
     shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
     shader_->setEmissive(0.0f);
     shader_->drawModel(model);

@@ -44,6 +44,10 @@ public:
         Vector4 colors[3];
     };
 
+    // The rotation (column-major 3x3) of the model matrix in the following
+    // draws, for lighting; gear drawn after its body shares the body's.
+    void setNormalMatrix(const float *m3) { std::copy(m3, m3 + 9, normalMat_); }
+
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
               Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
               const Recolor *recolor = nullptr);
@@ -62,6 +66,8 @@ private:
 
     GLuint program_ = 0;
     GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aTangent_ = -1, aJoints_ = -1, aWeights_ = -1;
+    GLint uNormalMat_ = -1;
+    float normalMat_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
     GLint uNormalStrength_ = -1, uRecolor_ = -1;
     GLint uRegionColors_[3] = {-1, -1, -1};

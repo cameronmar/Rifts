@@ -1,4 +1,5 @@
 #include "Terrain.h"
+#include "TextureAsset.h"
 
 #include <cmath>
 #include <cstdint>
@@ -97,8 +98,11 @@ void main() {
     float d = texture(uDetail, vWorld * 0.31).r * 0.55 + texture(uDetail, vWorld * 1.37).r * 0.45;
     c *= 0.7 + 0.6 * d;
     vec3 n = normalize(vNormal);
-    float ndotl = max(dot(n, normalize(vec3(0.4, 1.0, 0.35))), 0.0);
-    outColor = vec4(c * min(0.6 + 0.5 * ndotl, 1.2), 1.0);
+    // Soft light - same as the static shader in Renderer.cpp.
+    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
+    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
+    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
+    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap), 1.0);
 }
 )fragment";
 
@@ -125,6 +129,7 @@ void main() {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, size, size, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
         glGenerateMipmap(GL_TEXTURE_2D);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        TextureAsset::applyAnisotropy();
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         GLint wrap = repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);

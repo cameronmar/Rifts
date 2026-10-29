@@ -32,8 +32,11 @@ out vec4 outColor;
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
     vec3 n = normalize(vNormal);
-    float ndotl = max(dot(n, normalize(vec3(0.4, 1.0, 0.35))), 0.0);
-    outColor = vec4(c * min(0.6 + 0.5 * ndotl, 1.2), 1.0);
+    // Soft light - same as the static shader in Renderer.cpp.
+    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
+    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
+    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
+    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap), 1.0);
 }
 )fragment";
 

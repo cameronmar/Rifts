@@ -9,6 +9,9 @@
 
 class TextureAsset {
 public:
+    // Anisotropic filtering (up to 4x) on the bound, mipmapped texture.
+    static void applyAnisotropy();
+
     /*!
      * Loads a texture asset from the assets/ directory
      * @param assetManager Asset manager to use

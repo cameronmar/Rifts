@@ -35,6 +35,9 @@ public:
     void setTintColor(float r, float g, float b, float a) const;
     // 1 = unlit glow (ignores the light direction, for effects), 0 = normal.
     void setEmissive(float emissive) const;
+    // The model's rotation (column-major 3x3) for lighting. setProjectionMatrix
+    // resets it to none, so draws that don't set it never inherit another's.
+    void setNormalMatrix(const float *m3) const;
 
 private:
     static GLuint loadShader(GLenum shaderType, const std::string &shaderSource);
@@ -46,14 +49,16 @@ private:
             GLint normal,
             GLint projectionMatrix,
             GLint tintColor,
-            GLint emissive)
+            GLint emissive,
+            GLint normalMat)
             : program_(program),
               position_(position),
               uv_(uv),
               normal_(normal),
               projectionMatrix_(projectionMatrix),
               tintColor_(tintColor),
-              emissive_(emissive) {}
+              emissive_(emissive),
+              normalMat_(normalMat) {}
 
     GLuint program_;
     GLint position_;
@@ -62,6 +67,7 @@ private:
     GLint projectionMatrix_;
     GLint tintColor_;
     GLint emissive_;
+    GLint normalMat_;
 };
 
 #endif //ANDROIDGLINVESTIGATIONS_SHADER_H

@@ -24,6 +24,8 @@ out vec4 fragTangent;
 
 uniform mat4 uMVP;
 uniform mat4 uBones[48];
+// The model's rotation, so the light stays put as the character turns.
+uniform mat3 uNormalMat;
 uniform vec3 uNormOrigin;
 uniform float uNormScale;
 
@@ -33,8 +35,8 @@ void main() {
               + uBones[int(inJoints.z)] * inWeights.z
               + uBones[int(inJoints.w)] * inWeights.w;
     vec3 p = (skin * vec4(inPosition, 1.0)).xyz;
-    fragNormal = mat3(skin) * inNormal;
-    fragTangent = vec4(mat3(skin) * inTangent.xyz, inTangent.w);
+    fragNormal = uNormalMat * (mat3(skin) * inNormal);
+    fragTangent = vec4(uNormalMat * (mat3(skin) * inTangent.xyz), inTangent.w);
     fragUV = inUV;
     gl_Position = uMVP * vec4((p - uNormOrigin) * uNormScale, 1.0);
 }
@@ -90,9 +92,11 @@ void main() {
         m.xy *= uNormalStrength;
         n = normalize(t * m.x + b * m.y + n * m.z);
     }
-    vec3 lightDir = normalize(vec3(0.4, 1.0, 0.35));
-    float ndotl = max(dot(n, lightDir), 0.0);
-    float lighting = mix(min(0.6 + 0.5 * ndotl, 1.2), 1.0, uEmissive);
+    // Soft light - same as the static shader in Renderer.cpp.
+    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
+    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
+    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
+    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap, vec3(1.0), uEmissive);
     outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
@@ -154,6 +158,7 @@ bool GpuSkinner::init() {
     aJoints_ = glGetAttribLocation(p, "inJoints");
     aWeights_ = glGetAttribLocation(p, "inWeights");
     uMVP_ = glGetUniformLocation(p, "uMVP");
+    uNormalMat_ = glGetUniformLocation(p, "uNormalMat");
     uBones_ = glGetUniformLocation(p, "uBones");
     uNormOrigin_ = glGetUniformLocation(p, "uNormOrigin");
     uNormScale_ = glGetUniformLocation(p, "uNormScale");
@@ -283,6 +288,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
 
     glUseProgram(program_);
     glUniformMatrix4fv(uMVP_, 1, GL_FALSE, mvp);
+    if (uNormalMat_ != -1) glUniformMatrix3fv(uNormalMat_, 1, GL_FALSE, normalMat_);
     glUniformMatrix4fv(uBones_, (GLsizei) joints, GL_FALSE, skinMatrices16.data());
     glUniform3f(uNormOrigin_, normOrigin.x, normOrigin.y, normOrigin.z);
     glUniform1f(uNormScale_, normScale);
