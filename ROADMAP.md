@@ -7,6 +7,15 @@ The RPG systems and menus (stats, XP, skills, inventory, shop, guilds, quests, f
 
 The previous open world (forest/tundra/swamp terrain meshes) is preserved at git tag `pre-reset`.
 
+## Today (2026-10-30) - worked top to bottom
+1. [x] **Phone-test and merge** branch character-creation-2 (30 attribute / 10 skill points, female body in all four sets): sword in her fist, gear in a fight, 60 fps, save round trip - done: female Templar in the creator and in a fight at 60 fps (draw 3.1 ms); +/- buttons restyled so the signs show
+2. [ ] **Hair presets**: 3-4 hairstyles per body as separate meshes on the Head bone, recoloured by the hair tint; hidden under hoods/helmets
+3. [ ] **Face presets + eye colour**: 3 faces per body as head-texture variants, with a clean eye region in each so eye colour works; Look tab gets Face / Hair / Eyes rows
+4. [ ] **Combat feel** (work queue 4): swings faster and steadier with weapon mastery, no stagger at high levels; weapon swipe trails
+5. [ ] **Renown** (work queue 2): rank raises renown; settlement NPCs greet, defer to or fear you by it
+6. [ ] **Recognition NPCs** (work queue 10): one NPC per other order at the settlement, with an optional quest each, reacting to renown
+7. [ ] Results write-up with screenshots for the user (docs/away-results)
+
 ## Work queue (set 2026-10-28 with the user - worked top to bottom)
 1. [x] **Rank benefits** - item quality in shops climbs with rank; growing discount at your own order's quartermaster; NPC shops outside your order give a cumulative discount that grows with multi-order ranks (the payoff of the secret quest). Done: ShopSystem.h - the quartermaster (HQ Rank station) sells your order's style at a metal/mana-stone grade set by rank (Iron -> Adamantium) with 5%/rank off and a locked preview of the next grade; the Market discounts 3% per rank step held in other orders (cap 40%); the forge works Orichalcum/Titanium/Adamantium from Lieutenant/Major/General
 2. [ ] **Renown** - rank raises renown; NPC respect and fear rise with it and show in their interactions (needs NPCs - built with recognition)
@@ -29,7 +38,7 @@ Presets and colours (no morph sliders), a typed name, an origin, starting attrib
 - [x] **Skills** (2026-10-30): 10 skill points over the first skill of every tree (weapons, the four elements' three branches, crafts and arts), origin levels shown; spent through investPoint so caps hold, unspent points stay for the skill web
 - [x] **Look**: skin and hair colour repaint the body texture by region (tools/warden/region_mask.py bakes models/warden_regions.png; the skinned shader recolours, keeping the texture's shading), height and build sliders scale body and gear; armour is set aside on the Look tab
 - [x] Saved: name, origin and look ride in the save (`|origin`, `|look`, `|name`); older saves load with the default look. A new character starts at full health for its final stats
-- [x] **Female base body** (2026-10-30, 38 Meshy credits): concept from a render of the male base body, Meshy model + rig (same 24 joints); the male's 28 clips retargeted onto her rig (tools/warden/retarget_clips.py) and all four gear sets refitted to her (refit_gear.py: swing per bone, pushed out of the skin, cover masks, images dropped - the pieces borrow the male pieces' textures, +5.7 MB). Body choice on the Look tab; drawn at 1.70 m. Needs a phone test
+- [x] **Female base body** (2026-10-30, 38 Meshy credits): concept from a render of the male base body, Meshy model + rig (same 24 joints); the male's 28 clips retargeted onto her rig (tools/warden/retarget_clips.py) and all four gear sets refitted to her (refit_gear.py: swing per bone, pushed out of the skin, cover masks, images dropped - the pieces borrow the male pieces' textures, +5.7 MB). Body choice on the Look tab; drawn at 1.70 m. Phone-tested
 - [ ] **Face and hair presets** (and eye colour - the current body's eyes are too soft in the texture to recolour)
 
 Needs the user: real rank titles, real order quest lines, balance numbers, story export (hidden multi-order mission, reader gems), stronger lighting, a hands-on playtest.

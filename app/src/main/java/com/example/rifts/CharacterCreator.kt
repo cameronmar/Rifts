@@ -408,8 +408,18 @@ class CharacterCreator(
 
     // Tap steps by one, long-press by five.
     private fun stepButton(label: String, enabled: Boolean, onStep: (Int) -> Unit): Button = Button(context).apply {
-        text = label
-        textSize = 14f
+        text = if (label == "-") "−" else label
+        textSize = 16f
+        paint.isFakeBoldText = true
+        setPadding(0, 0, 0, 0)
+        // Plain gold-on-dark, not the theme's ornate button art (which hid the sign).
+        background = GradientDrawable().apply {
+            cornerRadius = dp(5).toFloat()
+            setColor(Color.parseColor("#3A2C16"))
+            setStroke(dp(1), context.getColor(R.color.rifts_gold_dim))
+        }
+        setTextColor(context.getColor(R.color.rifts_gold_light))
+        stateListAnimator = null
         isEnabled = enabled
         alpha = if (enabled) 1f else 0.35f
         setOnClickListener { onStep(1) }
