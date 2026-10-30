@@ -1277,7 +1277,11 @@ class MainActivity : GameActivity() {
     }
 
     private fun refreshCharacterSheet() {
-        characterView.findViewById<TextView>(R.id.text_class_summary).text = getClassSummaryText()
+        // First line (who you are) sits in the slim header; renown, standings
+        // and armour sit above the attributes.
+        val summary = getClassSummaryText().split("\n")
+        characterView.findViewById<TextView>(R.id.text_class_summary).text = summary.first()
+        characterView.findViewById<TextView>(R.id.text_class_detail).text = summary.drop(1).joinToString("\n")
         characterView.findViewById<TextView>(R.id.text_attribute_points).text = getAttributePoints().toString()
 
         val attrsRaw = getAttributesInfo() ?: emptyArray()
