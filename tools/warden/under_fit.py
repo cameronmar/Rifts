@@ -157,6 +157,7 @@ for side, (ul, ll, ft) in LEGS.items():
 hip_split = crotch_y + 0.10
 def piece_for(p, j):
     if j in ("Head", "head_end", "headfront"): return None
+    if any(f in j for f in ("Thumb", "Index", "Middle", "Ring", "Pinky")): return None   # the body's own fingers
     if p[1] > neck_y and (p[1] >= head_y or np.linalg.norm(p[[0, 2]] - neck_axis) < NECK_RADIUS): return None
     for side, (ua, fa, hd) in ARMS.items():
         if j in (fa, hd):
@@ -181,10 +182,16 @@ def linen(v):
     c = px[min(ih - 1, max(0, int((1 - w) * ih))), min(iw - 1, max(0, int(u * iw)))][:3]
     mx, mn = c.max(), c.min()
     return mx > 0.55 and (mx - mn) / mx < 0.2
+neck_z = jpos["neck"][2]
 collar = 0
 for i, (p, n) in enumerate(zip(D, near)):
+    # Behind the neck the collar sits in shadow and takes on the neck's tint
+    # (neither reads as linen), and the body there follows the head: the
+    # whole collar is kept, and under_clean.py repaints its pink as linen.
+    back = p[2] < neck_z - 0.01 and p[1] < neck_y + 0.08
     if dpiece[i] is None and p[1] < head_y and np.linalg.norm(p - jpos["neck"]) < 0.2 \
-            and dom[n[1]] not in ("Head", "head_end", "headfront", "LeftHand", "RightHand") and linen(i):
+            and dom[n[1]] not in ("LeftHand", "RightHand") \
+            and (back or (dom[n[1]] not in ("Head", "head_end", "headfront") and linen(i))):
         dpiece[i] = "torso"; collar += 1
 print("under_fit: %d collar vertices kept" % collar)
 # At the cuffs only linen: the donor's skin past its sleeve ends is dropped.
@@ -401,7 +408,10 @@ json.dump(manifest, open(os.path.join(OUT_DIR, "under_gear%s.json" % SUFFIX), "w
 # above it the legs piece also holds the shirt hem) and of the shirt.
 uvt = lambda t: [list(DUV[v]) for v in t]
 clean = {"trousers": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("legs", "boots") and P[list(t), 1].mean() < crotch_y - 0.03],
-         "shirt": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("torso", "forearm_l", "forearm_r")]}
+         "shirt": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("torso", "forearm_l", "forearm_r")],
+         # the shirt away from the laced neckline (whose cords are meant to be dark)
+         "plain_shirt": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("torso", "forearm_l", "forearm_r")
+                         and np.linalg.norm(P[list(t)].mean(0) - (jpos["neck"] + np.array([0, -0.08, 0.06]))) > 0.11]}
 json.dump(clean, open(os.path.join(OUT_DIR, "under_clean%s.json" % SUFFIX), "w"))
 
 # --- Cover bits on the body: a body vertex is hidden by a piece when that
@@ -418,26 +428,50 @@ for attr in ("COLOR_0", "COLOR_1"):
     assert n == 4 and fmt in ("B", "H") and a.get("normalized"), attr
     layout[attr] = (fmt, off, st, (1, 255) if fmt == "B" else (2, 65535))
 channel = {0: ("COLOR_0", 2), 1: ("COLOR_0", 3), 2: ("COLOR_1", 2), 3: ("COLOR_1", 3)}
+# A sleeve hides the arm only as far as its cloth reaches (4 cm
+# short of the cuff): past it the wrist shows, rather than a gap to the hand.
+cuff_end = {}
+for name in ("forearm_l", "forearm_r"):
+    hd = ARMS[name[-1]][2]
+    f, fa = fdir[name[-1]], jpos[ARMS[name[-1]][1]]
+    ends = []
+    for t, tp in zip(tris, tpiece):
+        if tp != name: continue
+        q = P[list(t)]; c = q.mean(0)
+        n = np.cross(q[1] - q[0], q[2] - q[0])
+        out = (c - fa) - ((c - fa) @ f) * f
+        # Only cloth facing out of the arm shows (a cuff's turned-in lining is culled).
+        if n @ out > 0: ends.append((c - jpos[hd]) @ f)
+    cuff_end[name] = max(ends, default=-1.0) - 0.04
+def hidden_by(p, j):
+    name = piece_for(p, j)
+    if name in cuff_end and (p - jpos[ARMS[name[-1]][2]]) @ fdir[name[-1]] > cuff_end[name]: return None
+    # The back of the neck follows the head, so it isn't torso - but the
+    # collar lies over it there, and the skin would show through the cloth.
+    if name is None and j not in ("LeftHand", "RightHand") and p[1] < neck_y + 0.04 \
+            and p[2] < neck_z - 0.01 and pkd["torso"].find(Vector(p))[2] < 0.02:
+        return "torso"
+    return name
 counts = {}
 for i, p in enumerate(BP):
-    j = dom[i]
-    if piece_for(p, j) is None: continue
-    for name, (slot, bit) in PIECES.items():
-        if piece_for(p, j) != name: continue
+    name = hidden_by(p, dom[i])
+    for other, (slot, bit) in PIECES.items():
         attr, ch = channel[bit // 8]
         fmt, off, st, (size, top) = layout[attr]
         o = off + i * st + ch * size
         v = struct.unpack_from("<" + fmt, base.bin, o)[0]
-        byte = int(round(v * 255 / top)) | (1 << (bit % 8))
+        byte = int(round(v * 255 / top)) & ~(1 << (bit % 8))   # a rerun starts clean
+        if other == name:
+            byte |= 1 << (bit % 8)
+            counts[name] = counts.get(name, 0) + 1
         struct.pack_into("<" + fmt, base.bin, o, int(round(byte * top / 255)))
-        counts[name] = counts.get(name, 0) + 1
 base.save(OUT_BODY)
 # Where the body still shows - hands and neck - its dark base layer reaches past
 # the shirt's cuffs and collar; list those triangles' UVs so skin_bands.py can
 # paint the base layer there as skin.
 BUV = base.read(bp["attributes"]["TEXCOORD_0"])
 BI = base.read(bp["indices"])
-bare = lambda i: piece_for(BP[i], dom[i]) is None and BP[i][1] < head_y
+bare = lambda i: hidden_by(BP[i], dom[i]) is None and BP[i][1] < head_y
 paint = [[list(BUV[v]) for v in BI[k:k + 3]] for k in range(0, len(BI), 3) if any(bare(v) for v in BI[k:k + 3])]
 json.dump(paint, open(OUT_BODY + ".paint.json", "w"))
 print("under_fit: %d bare triangles listed for skin_bands.py" % len(paint))

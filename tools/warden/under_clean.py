@@ -7,7 +7,8 @@ seams. None of it follows the creator's skin colour. under_fit.py lists the
 UVs of the lower trousers and shoes and of the shirt (under_clean<suffix>.json);
 here, inside those:
   trousers, shoes: bright texels (the skin, the pale lines)
-  shirt:           skin-coloured texels (warm: red well above green)
+  shirt:           skin-coloured texels (warm: red well above green), and
+                   away from the laces, thin dark strokes
 are dropped and refilled from the cloth around them (pad_textures.grow).
 Run it after pad_textures.py: padding refills each island's rim from the
 nearest island, which near a shirt island can be linen - the corners of
@@ -24,6 +25,7 @@ from pad_textures import grow, image_bytes, set_images, used_images
 PIECES = ("torso", "forearm_l", "forearm_r", "legs", "boots")
 BRIGHT = 125     # trousers/shoes: any channel above this is skin or a seam line (0-255)
 WARM = 35        # shirt: red this far above green is skin (linen and the cord are near grey)
+STROKE = 35      # plain shirt: this much darker than the cloth around it is a drawn line
 
 
 def uv_mask(tris, size):
@@ -49,6 +51,12 @@ def main():
     grown = lambda m: m.filter(ImageFilter.MaxFilter(3))   # and the texels filtering blends in
     bad = ImageChops.lighter(ImageChops.subtract(ImageChops.multiply(grown(trousers), bright), shirt),
                              ImageChops.subtract(ImageChops.multiply(grown(shirt), warm), trousers))
+    # The plain shirt: thin dark strokes Meshy drew across the linen (a texel
+    # well below the cloth around it), not the laced neckline's cords.
+    if "plain_shirt" in clean:
+        lum = tex.convert("L")
+        dark = ImageMath.lambda_eval(lambda a: (a["m"] - a["l"] > STROKE) * 255, m=lum.filter(ImageFilter.MedianFilter(15)), l=lum).convert("L")
+        bad = ImageChops.lighter(bad, ImageChops.multiply(grown(uv_mask(clean["plain_shirt"], tex.size)), dark))
     bad = grown(bad)
     n = sum(bad.histogram()[128:])
     # Refill only from texels the cloth's triangles cover (padded rims included).
