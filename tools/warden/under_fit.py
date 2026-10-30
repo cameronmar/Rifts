@@ -183,8 +183,8 @@ def linen(v):
     return mx > 0.55 and (mx - mn) / mx < 0.2
 collar = 0
 for i, (p, n) in enumerate(zip(D, near)):
-    if dpiece[i] is None and p[1] < head_y and dom[n[1]] not in ("Head", "head_end", "headfront", "LeftHand", "RightHand") \
-            and linen(i):
+    if dpiece[i] is None and p[1] < head_y and np.linalg.norm(p - jpos["neck"]) < 0.2 \
+            and dom[n[1]] not in ("Head", "head_end", "headfront", "LeftHand", "RightHand") and linen(i):
         dpiece[i] = "torso"; collar += 1
 print("under_fit: %d collar vertices kept" % collar)
 # At the cuffs only linen: the donor's skin past its sleeve ends is dropped.
@@ -203,9 +203,30 @@ tpiece = []
 for t in tris:
     nn = [dpiece[v] for v in t if dpiece[v]]
     tpiece.append(max(set(nn), key=nn.count) if len(nn) >= 2 else None)
+# Shirt hem and belt cord hanging below the hip split belong to the shirt (the
+# trousers follow the feet - a cord tail there stretched after the back foot):
+# linen-coloured triangles, and anything hanging loose off the body.
+def shirtish(v):
+    u, w = DUV[v]
+    c = px[min(ih - 1, max(0, int((1 - w) * ih))), min(iw - 1, max(0, int(u * iw)))][:3]
+    mx, mn = c.max(), c.min()
+    return mx > 0.5 and (mx - mn) / mx < 0.25
+moved = 0
+for k, t in enumerate(tris):
+    if tpiece[k] == "legs" and D[list(t), 1].min() > crotch_y - 0.2 and (
+            all(shirtish(v) for v in t) or all(near[v][2] > 0.025 for v in t)):
+        tpiece[k] = "torso"; moved += 1
+print("under_fit: %d hem and cord triangles moved to the shirt" % moved)
+# The donor has a few junk triangles spanning ankle to head; their far corner
+# finds no joint of the piece to follow - a thin line across the body.
+junk = 0
+for k, t in enumerate(tris):
+    if tpiece[k] and max(np.linalg.norm(D[t[a]] - D[t[b]]) for a, b in ((0, 1), (1, 2), (2, 0))) > 0.25:
+        tpiece[k] = None; junk += 1
+print("under_fit: %d junk triangles dropped" % junk)
 live = sorted({v for t, tp in zip(tris, tpiece) if tp for v in t})
 
-# --- Push the cloth outside the skin, weight it from the nearest body vertices.
+# --- Push the cloth outside the skin; weights come from the nearest body vertices.
 P = D.copy()
 for i in live:
     p = D[i]
@@ -214,17 +235,58 @@ for i in live:
     n /= np.linalg.norm(n) or 1
     out = np.dot(p - q, n)
     if out < GAP: P[i] = p + n * (GAP - out)
-J = np.zeros((len(D), 4), dtype=int); W = np.zeros((len(D), 4))
-for i in live:
-    p = P[i]
+# Each piece follows only its own joints: cloth hanging loose (the belt cord's
+# tail beside the hand, the shirt hem over the thighs) would otherwise take
+# the weights of whatever body part hangs nearest in the A-pose and stretch
+# after it.
+SIDE = lambda s: ("%sArm" % s, "%sForeArm" % s, "%sHand" % s)
+FOLLOW = {"torso": {"Hips", "Spine", "Spine01", "Spine02", "neck", "LeftShoulder", "RightShoulder",
+                    "LeftArm", "RightArm", "LeftUpLeg", "RightUpLeg"},
+          "forearm_l": set(SIDE("Left")), "forearm_r": set(SIDE("Right")),
+          "legs": {"Hips", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"},
+          "boots": {"LeftLeg", "LeftFoot", "LeftToeBase", "RightLeg", "RightFoot", "RightToeBase"}}
+# A vertex pieces share follows all their joints (so they meet at the seams),
+# except where the donor's hanging hand is welded to the hem and cord (well
+# below the elbows): there each piece's copy follows its own, so the sleeve and
+# the hem part rather than stretch a triangle between hand and hips.
+# (by position: a corner split across a UV seam is one corner)
+ORIG = {}   # sliver corner copies (below) -> the vertex each copies
+corner = lambda v: tuple(np.round(DP[ORIG.get(v, v)], 5))
+vpieces = {}
+for t, tp in zip(tris, tpiece):
+    if tp:
+        for v in t: vpieces.setdefault(corner(v), set()).add(tp)
+elbow_y = min(jpos["LeftForeArm"][1], jpos["RightForeArm"][1])
+_wcache = {}
+def skin_weights(v, piece):
+    p, pcs = P[v], vpieces.get(corner(v), {piece})
+    if p[1] < elbow_y - 0.1 and "torso" in pcs and pcs & {"forearm_l", "forearm_r"}: pcs = {piece}
+    key = (corner(v), tuple(sorted(pcs)))
+    if key not in _wcache: _wcache[key] = _skin(p, pcs)
+    return _wcache[key]
+
+
+def _skin(p, pcs):
+    follow = set().union(*(FOLLOW[pc] for pc in pcs))
+    if pcs == {"torso"}:   # the upper arms only near them (not the hem by the hands)
+        for side, (ua, fa, hd) in ARMS.items():
+            seg = jpos[fa] - jpos[ua]
+            t_ = min(1.0, max(0.0, float((p - jpos[ua]) @ seg / (seg @ seg))))
+            if np.linalg.norm(p - jpos[ua] - t_ * seg) > 0.12: follow = follow - {ua}
+    ok = {jnames.index(n) for n in follow}
     acc = {}
-    for co, b, dist in kd.find_n(Vector(p), 6):
-        w = 1.0 / max(dist, 0.004) ** 2
-        for jj, ww in zip(BJ[b], BWt[b]):
-            if ww > 0: acc[jj] = acc.get(jj, 0) + w * ww
+    for nn in (6, 24, 96):   # widen the search until some allowed joint is found
+        for co, b, dist in kd.find_n(Vector(p), nn):
+            w = 1.0 / max(dist, 0.004) ** 2
+            for jj, ww in zip(BJ[b], BWt[b]):
+                if ww > 0 and jj in ok: acc[jj] = acc.get(jj, 0) + w * ww
+        if acc: break
     top = sorted(acc.items(), key=lambda kv: -kv[1])[:4]
     tot = sum(v for _, v in top)
-    for k, (jj, v) in enumerate(top): J[i][k] = jj; W[i][k] = v / tot
+    j4, w4 = [0] * 4, [0.0] * 4
+    for k, (jj, v) in enumerate(top): j4[k] = int(jj); w4[k] = v / tot
+    return j4, w4
+
 
 # --- Textures, shared by every piece (identical bytes -> one GPU texture):
 # color.jpg and normal.jpg in the donor dir, shrunk from Meshy's PNGs first
@@ -243,6 +305,43 @@ acc = np.zeros((len(weld), 3))
 for c in range(3): np.add.at(acc, wid[Ia[:, c]], fn)
 SN = acc[wid]
 SN /= np.linalg.norm(SN, axis=1, keepdims=True) + 1e-12
+# --- Slivers: Meshy's UVs include triangles too thin to hold a texel of their
+# own; once the texture is padded (pad_textures.py drops island rims) they
+# sample a neighbouring island - white specks and lines on the trousers. Such
+# a triangle takes the UV of one solid texel of the nearest triangle that has
+# one (its corners get their own copies, so its neighbours keep their UVs).
+TEX = iw
+cov = np.zeros((TEX, TEX), bool)
+tsamp = []
+for t in tris:
+    uv = np.array([DUV[v] for v in t]) * TEX
+    n = int(np.ceil(max(np.linalg.norm(uv[a] - uv[b]) for a, b in ((0, 1), (1, 2), (2, 0))) * 2)) + 1
+    gi, gj = np.mgrid[0:n + 1, 0:n + 1]; k = gi + gj <= n
+    pts = np.clip((np.stack([gi[k], gj[k], n - gi[k] - gj[k]], 1) / n @ uv).astype(int), 0, TEX - 1)
+    cov[pts[:, 1], pts[:, 0]] = True
+    tsamp.append(pts)
+solid = cov.copy()
+for dy in (-1, 0, 1):
+    for dx in (-1, 0, 1): solid &= np.roll(np.roll(cov, dy, 0), dx, 1)
+DUV = [list(u) for u in DUV]
+P, SN = list(P), list(SN)
+slivers = 0
+for name in PIECES:
+    good = [(k, pts[solid[pts[:, 1], pts[:, 0]]][0]) for k, (tp, pts) in enumerate(zip(tpiece, tsamp))
+            if tp == name and solid[pts[:, 1], pts[:, 0]].any()]
+    gkd = KDTree(len(good))
+    for g, (k, _) in enumerate(good): gkd.insert(Vector(np.mean([P[v] for v in tris[k]], 0)), g)
+    gkd.balance()
+    for k, (tp, pts) in enumerate(zip(tpiece, tsamp)):
+        if tp != name or solid[pts[:, 1], pts[:, 0]].any(): continue
+        px_ = good[gkd.find(Vector(np.mean([P[v] for v in tris[k]], 0)))[1]][1]
+        nt = []
+        for v in tris[k]:
+            P.append(P[v]); SN.append(SN[v])
+            DUV.append([(px_[0] + 0.5) / TEX, (px_[1] + 0.5) / TEX]); nt.append(len(P) - 1); ORIG[len(P) - 1] = v
+        tris[k] = nt; slivers += 1
+P, SN = np.array(P), np.array(SN)
+print("under_fit: %d sliver triangles given a solid texel" % slivers)
 manifest = {"character": "under", "set": "under", "pieces": {}}
 for name, (slot, bit) in PIECES.items():
     keep = [t for t, tp in zip(tris, tpiece) if tp == name]
@@ -277,12 +376,13 @@ for name, (slot, bit) in PIECES.items():
         return len(out.json["textures"]) - 1
 
     pp = P[used]
+    jw = [skin_weights(v, name) for v in used]
     nn = SN[used].tolist()
     attrs = {"POSITION": add(flat(pp.tolist(), "f"), 5126, "VEC3", len(used), 34962, (pp.min(0).tolist(), pp.max(0).tolist())),
              "NORMAL": add(flat(nn, "f"), 5126, "VEC3", len(used), 34962),
              "TEXCOORD_0": add(flat([list(DUV[v]) for v in used], "f"), 5126, "VEC2", len(used), 34962),
-             "JOINTS_0": add(flat(J[used].tolist(), "B"), 5121, "VEC4", len(used), 34962),
-             "WEIGHTS_0": add(flat(W[used].tolist(), "f"), 5126, "VEC4", len(used), 34962)}
+             "JOINTS_0": add(flat([j for j, w in jw], "B"), 5121, "VEC4", len(used), 34962),
+             "WEIGHTS_0": add(flat([w for j, w in jw], "f"), 5126, "VEC4", len(used), 34962)}
     i_a = add(struct.pack("<%dI" % len(idx), *idx), 5125, "SCALAR", len(idx), 34963)
     ibm_a = add(flat([list(m) for m in IBM], "f"), 5126, "MAT4", len(IBM))
     ct, nt = add_image(color_img), add_image(normal_img)
@@ -297,6 +397,12 @@ for name, (slot, bit) in PIECES.items():
     manifest["pieces"][name] = {"file": fname, "slot": slot, "coverBit": bit, "vertices": len(used), "triangles": len(keep)}
     print("under_fit: %-9s %5d verts %5d tris -> %s" % (name, len(used), len(keep), fname))
 json.dump(manifest, open(os.path.join(OUT_DIR, "under_gear%s.json" % SUFFIX), "w"), indent=1)
+# For under_clean.py: the UVs of the lower trousers and shoes (below the crotch -
+# above it the legs piece also holds the shirt hem) and of the shirt.
+uvt = lambda t: [list(DUV[v]) for v in t]
+clean = {"trousers": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("legs", "boots") and P[list(t), 1].mean() < crotch_y - 0.03],
+         "shirt": [uvt(t) for t, tp in zip(tris, tpiece) if tp in ("torso", "forearm_l", "forearm_r")]}
+json.dump(clean, open(os.path.join(OUT_DIR, "under_clean%s.json" % SUFFIX), "w"))
 
 # --- Cover bits on the body: a body vertex is hidden by a piece when that
 # piece's cloth lies just outside it (and it isn't head or hand).

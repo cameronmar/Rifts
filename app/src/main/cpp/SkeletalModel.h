@@ -106,6 +106,14 @@ struct Socket {
     std::map<std::string, Vector3> clipAdjustDeg;
 };
 
+// A partial pose laid over a clip's: per joint, a local rotation and how much
+// of it replaces the clip's own (0 = the clip's). Weapon stances hold the arms
+// this way over idle/walk/run (tools/warden/stance.py writes them).
+struct PoseOverlay {
+    std::vector<Quaternion> rotation;
+    std::vector<float> weight;
+};
+
 class SkeletalModel {
 public:
     // meshAssetPath supplies the mesh, skin, bind pose, texture, and its own
@@ -130,9 +138,11 @@ public:
     // unknown. With fadeWeight > 0, the pose is crossfaded with fadeClip at
     // fadeTime (fadeWeight 1 = entirely fadeClip) so clip changes blend
     // instead of snapping.
+    // overlay (scaled by overlayWeight) is laid over the result - see PoseOverlay.
     Model buildSkinnedModel(const std::string &clipName, float timeSeconds,
                             const std::string &fadeClip = std::string(), float fadeTime = 0.0f,
-                            float fadeWeight = 0.0f) const;
+                            float fadeWeight = 0.0f, const PoseOverlay *overlay = nullptr,
+                            float overlayWeight = 0.0f) const;
 
     // The two halves of buildSkinnedModel(), for callers that post-process
     // the posed mesh (ClothSim) before drawing it: skinRaw() poses the mesh
@@ -143,7 +153,8 @@ public:
                  const std::string &fadeClip, float fadeTime, float fadeWeight,
                  std::vector<Vector3> &positions, std::vector<Vector3> &normals,
                  std::vector<Vector3> *jointOrigins = nullptr,
-                 std::vector<float> *jointMatrices = nullptr) const;
+                 std::vector<float> *jointMatrices = nullptr,
+                 const PoseOverlay *overlay = nullptr, float overlayWeight = 0.0f) const;
     Model assembleModel(const std::vector<Vector3> &positions, const std::vector<Vector3> &normals) const;
     // Same, normalized with another model's origin/scale - gear pieces are
     // posed by their wearer's skeleton and must line up with its body.
@@ -161,7 +172,8 @@ public:
                           const std::string &fadeClip, float fadeTime, float fadeWeight,
                           std::vector<float> &skinMatrices16,
                           std::vector<Vector3> *jointOrigins = nullptr,
-                          std::vector<float> *jointMatrices = nullptr) const;
+                          std::vector<float> *jointMatrices = nullptr,
+                          const PoseOverlay *overlay = nullptr, float overlayWeight = 0.0f) const;
     size_t jointCount() const { return joints_.size(); }
     const std::shared_ptr<const std::vector<Index>> &sharedIndices() const { return indices_; }
     const std::shared_ptr<TextureAsset> &texture() const { return texture_; }
@@ -180,6 +192,13 @@ public:
     const Socket *socket(const std::string &name) const {
         auto it = sockets_.find(name);
         return it != sockets_.end() ? &it->second : nullptr;
+    }
+    // Reads {"<stance>": {"weight": w, "joints": {"<joint>": [x, y, z, w]}}}
+    // (tools/warden/stance.py); false if the asset is missing or malformed.
+    bool loadStances(AAssetManager *assetManager, const std::string &assetPath);
+    const PoseOverlay *stance(const std::string &name) const {
+        auto it = stances_.find(name);
+        return it != stances_.end() ? &it->second : nullptr;
     }
     // Raw skinned space -> normalized model space is (p - normOrigin()) * normScale().
     Vector3 normOrigin() const { return {normCenterX_, normMinY_, normCenterZ_}; }
@@ -226,6 +245,7 @@ private:
 
     std::map<std::string, AnimationClip> clips_;
     std::map<std::string, Socket> sockets_;
+    std::map<std::string, PoseOverlay> stances_;
 };
 
 #endif //RIFTS_SKELETALMODEL_H

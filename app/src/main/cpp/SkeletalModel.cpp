@@ -627,10 +627,42 @@ bool SkeletalModel::loadSockets(AAssetManager *assetManager, const std::string &
     return !sockets_.empty();
 }
 
+bool SkeletalModel::loadStances(AAssetManager *assetManager, const std::string &assetPath) {
+    AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
+    if (!asset) return false;
+    std::string text((const char *) AAsset_getBuffer(asset), AAsset_getLength(asset));
+    AAsset_close(asset);
+    auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_discarded() || !doc.is_object()) {
+        aout << "Stances: can't parse " << assetPath << std::endl;
+        return false;
+    }
+    for (auto it = doc.begin(); it != doc.end(); ++it) {
+        const auto &st = it.value();
+        if (!st.contains("joints") || !st["joints"].is_object()) continue;
+        float w = st.value("weight", 1.0f);
+        PoseOverlay ov;
+        ov.rotation.resize(joints_.size());
+        ov.weight.assign(joints_.size(), 0.0f);
+        for (auto j = st["joints"].begin(); j != st["joints"].end(); ++j) {
+            int k = jointIndex(j.key());
+            if (k < 0 || j.value().size() != 4) continue;
+            ov.rotation[k] = {j.value()[0].get<float>(), j.value()[1].get<float>(), j.value()[2].get<float>(),
+                              j.value()[3].get<float>()};
+            ov.weight[k] = w;
+        }
+        stances_[it.key()] = std::move(ov);
+    }
+    aout << "Stances: " << stances_.size() << " from " << assetPath << std::endl;
+    return !stances_.empty();
+}
+
 Model SkeletalModel::buildSkinnedModel(const std::string &clipName, float timeSeconds,
-                                       const std::string &fadeClip, float fadeTime, float fadeWeight) const {
+                                       const std::string &fadeClip, float fadeTime, float fadeWeight,
+                                       const PoseOverlay *overlay, float overlayWeight) const {
     std::vector<Vector3> positions, normals;
-    skinRaw(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, positions, normals);
+    skinRaw(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, positions, normals, nullptr, nullptr, overlay,
+            overlayWeight);
     return assembleModel(positions, normals);
 }
 
@@ -638,7 +670,8 @@ void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeco
                                      const std::string &fadeClip, float fadeTime, float fadeWeight,
                                      std::vector<float> &skinMatrices16,
                                      std::vector<Vector3> *jointOrigins,
-                                     std::vector<float> *jointMatrices) const {
+                                     std::vector<float> *jointMatrices,
+                                     const PoseOverlay *overlay, float overlayWeight) const {
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
@@ -673,6 +706,8 @@ void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeco
             s = lerp(s, fs, fadeWeight);
             r = nlerp(r, fr, fadeWeight);
         }
+        if (overlay && k < overlay->weight.size() && overlay->weight[k] * overlayWeight > 0.0f)
+            r = nlerp(r, overlay->rotation[k], overlay->weight[k] * overlayWeight);
         localMatrices[k] = Mat4::fromTRS(t, r, s);
     }
 
@@ -718,9 +753,11 @@ void SkeletalModel::skinRaw(const std::string &clipName, float timeSeconds,
                             const std::string &fadeClip, float fadeTime, float fadeWeight,
                             std::vector<Vector3> &positions, std::vector<Vector3> &normals,
                             std::vector<Vector3> *jointOrigins,
-                            std::vector<float> *jointMatrices) const {
+                            std::vector<float> *jointMatrices,
+                            const PoseOverlay *overlay, float overlayWeight) const {
     std::vector<float> skin16;
-    poseSkinMatrices(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, skin16, jointOrigins, jointMatrices);
+    poseSkinMatrices(clipName, timeSeconds, fadeClip, fadeTime, fadeWeight, skin16, jointOrigins, jointMatrices,
+                     overlay, overlayWeight);
     skinWith(skin16, positions, normals);
 }
 

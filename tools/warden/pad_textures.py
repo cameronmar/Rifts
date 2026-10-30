@@ -57,13 +57,18 @@ def pad(im, tris):
     # Drop the rim texels the polygon fill grazes - they hold gutter colour.
     mask = mask.filter(ImageFilter.MinFilter(3))
     covered = sum(mask.histogram()[128:]) / (w * h)
-    # Grow the covered area a texel per round; each new texel takes the mean of
-    # the covered texels around it (premultiplied box blur / blurred mask).
+    return grow(im, mask), covered
+
+
+def grow(im, mask, rounds=ROUNDS):
+    """Refills every texel outside mask from the masked texels, growing the
+    masked area a texel per round; each new texel takes the mean of the masked
+    texels around it (premultiplied box blur / blurred mask)."""
     chans = list(im.split())
     black = Image.new("L", im.size, 0)
     pm = [Image.composite(c, black, mask) for c in chans]
     m = mask
-    for r in range(ROUNDS):
+    for r in range(rounds):
         bm = m.filter(ImageFilter.BoxBlur(1))
         new = ImageMath.lambda_eval(lambda a: (a["m"] < 128) * (a["b"] > 2) * 255, m=m, b=bm).convert("L")
         for k in range(len(pm)):
@@ -73,7 +78,7 @@ def pad(im, tris):
         m = ImageChops.lighter(m, new)
     # Anything still unreached keeps its old colour.
     out = [Image.composite(p_, c, m) for p_, c in zip(pm, chans)]
-    return Image.merge(im.mode, out), covered
+    return Image.merge(im.mode, out)
 
 
 def main():
@@ -104,19 +109,25 @@ def main():
         repl = {}
         for grp in groups.values():
             for uf, img_i in grp["uses"]:
-                if uf == f: repl[g.json["images"][img_i]["bufferView"]] = (img_i, grp["new"])
+                if uf == f: repl[img_i] = grp["new"]
         if not repl: continue
-        new_bin, views = bytearray(), []
-        for k, view in enumerate(g.json["bufferViews"]):
-            view = dict(view)
-            chunk = repl[k][1] if k in repl else bytes(g.bin[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]])
-            while len(new_bin) % 4: new_bin += b"\0"
-            view["byteOffset"] = len(new_bin); view["byteLength"] = len(chunk)
-            new_bin += chunk; views.append(view)
-        g.json["bufferViews"] = views
-        for img_i, _ in repl.values(): g.json["images"][img_i]["mimeType"] = "image/jpeg"
-        g.bin = new_bin
+        set_images(g, repl)
         g.save(f)
+
+
+def set_images(g, repl):
+    """Replaces images' bytes ({image index: JPEG bytes}), repacking the binary chunk."""
+    by_view = {g.json["images"][i]["bufferView"]: data for i, data in repl.items()}
+    new_bin, views = bytearray(), []
+    for k, view in enumerate(g.json["bufferViews"]):
+        view = dict(view)
+        chunk = by_view[k] if k in by_view else bytes(g.bin[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]])
+        while len(new_bin) % 4: new_bin += b"\0"
+        view["byteOffset"] = len(new_bin); view["byteLength"] = len(chunk)
+        new_bin += chunk; views.append(view)
+    g.json["bufferViews"] = views
+    for i in repl: g.json["images"][i]["mimeType"] = "image/jpeg"
+    g.bin = new_bin
 
 
 if __name__ == "__main__":

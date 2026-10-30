@@ -93,3 +93,13 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
 15. Texture seams: `pad_textures.py <glb...> [mask.png=model.glb ...]` refills every texel outside the UV islands from
    the nearest island (Meshy blends neighbouring islands into its gutters, which shows as thin lines along seams).
    Images shared by several files are padded once against all their UVs. Run it after any new model or refit.
+   For the underclothes run `pad_textures.py` on the pieces, then `under_clean.py <models dir> <"" or _f>
+   <under_clean.json from under_fit.py>`: it refills the donor's own skin (ankles, cuffs, neckline) and pale seam
+   lines inside the cloth from the cloth around them. under_fit.py also drops the donor's junk ankle-to-head
+   triangles, gives UV slivers too thin to hold a texel one solid texel, moves the hem and belt cord to the shirt,
+   and weights each piece only from joints it can follow (the hanging hand's weld to the hem parts rather than stretch).
+16. Weapon stances (2026-10-31): `blender -b -P stance.py -- <body.glb> <sockets.json> <models dir> <out stances.json>
+   [preview.png]` solves how the arms hold each weapon type over idle/walk/run (two-bone IK to the grip through the
+   hand sockets: a raised two-handed guard, a low one-handed ready with a straight wrist) and writes the arm joints'
+   local rotations to models/<body>_stances.json. The engine lays them over the locomotion clips (PoseOverlay),
+   easing out while attacks and rolls play.

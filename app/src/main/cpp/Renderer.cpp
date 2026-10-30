@@ -116,6 +116,8 @@ namespace {
 
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
+    // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
+    constexpr float kStanceBlendSeconds = 0.2f;
     // Fraction of the dodge clip after which stick input can cut it short.
     constexpr float kDodgeCancelableAt = 0.6f;
 
@@ -772,6 +774,7 @@ void Renderer::render() {
 
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
+            easeStance(playerAnim_, playerStanceName(), frameDeltaTime_);
             ClothFrame cloakFrame;
             cloakFrame.worldOrigin = playerRenderPos;
             cloakFrame.yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
@@ -1100,15 +1103,35 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
     return true;
 }
 
+void Renderer::easeStance(CharacterAnimState& st, const std::string& want, float deltaTime) {
+    float target = want.empty() || st.stance != want || !st.oneShot.empty() ? 0.0f : 1.0f;
+    float step = deltaTime / kStanceBlendSeconds;
+    st.stanceWeight = target > st.stanceWeight ? std::min(target, st.stanceWeight + step)
+                                               : std::max(target, st.stanceWeight - step);
+    if (st.stance != want && st.stanceWeight <= 0.0f) st.stance = want;
+}
+
+std::string Renderer::playerStanceName() const {
+    auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    if (!weapon) return {};
+    switch (weapon->getWeaponType()) {
+        case WeaponType::ONE_HANDED: return "one_handed";
+        case WeaponType::TWO_HANDED: return "two_handed";
+        default: return {};
+    }
+}
+
 Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, ClothSim* cloth, const ClothFrame* frame) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    const PoseOverlay* stance = st.stance.empty() ? nullptr : skel.stance(st.stance);
     Model skinned = [&]() {
-        if (!cloth || !frame) return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight);
+        if (!cloth || !frame)
+            return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight, stance, st.stanceWeight);
         skel.skinRaw(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skinPositions_, skinNormals_, &skinJoints_,
-                     &skinJointMatrices_);
+                     &skinJointMatrices_, stance, st.stanceWeight);
         if (cloth->ready()) cloth->step(frameDeltaTime_, skinPositions_, skinNormals_, skinJoints_, *frame);
         return skel.assembleModel(skinPositions_, skinNormals_);
     }();
@@ -1124,7 +1147,9 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
-    skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices);
+    const PoseOverlay* stance = st.stance.empty() ? nullptr : skel.stance(st.stance);
+    skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
+                          stance, st.stanceWeight);
     float modelMatrix[16], mvp[16], normalMat[9];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
@@ -3508,10 +3533,11 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}};
-    auto loadPlayerBody = [&](const char* glb, const char* sockets) {
+    auto loadPlayerBody = [&](const char* glb, const char* sockets, const char* stances) {
         auto body = SkeletalModel::load(assetManager, glb, "", {}, 55, 110, 195, playerClips);
         if (!body) return body;
         body->loadSockets(assetManager, sockets);
+        body->loadStances(assetManager, stances);
         // The left hand's grip (for the bow) mirrors the right hand's across
         // the rig's symmetric joint frames.
         if (const Socket* rh = body->socket("RightHand")) {
@@ -3528,8 +3554,9 @@ void Renderer::createModels() {
         }
         return body;
     };
-    playerSkeletalMale_ = loadPlayerBody("models/warden.glb", "models/warden_sockets.json");
-    playerSkeletalFemale_ = loadPlayerBody("models/warden_f.glb", "models/warden_f_sockets.json");
+    playerSkeletalMale_ = loadPlayerBody("models/warden.glb", "models/warden_sockets.json", "models/warden_stances.json");
+    playerSkeletalFemale_ = loadPlayerBody("models/warden_f.glb", "models/warden_f_sockets.json",
+                                           "models/warden_f_stances.json");
     loadHeads(assetManager);
     if (playerSkeletalMale_) {
         playerGear_.clear();

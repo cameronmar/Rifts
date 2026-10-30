@@ -6,8 +6,8 @@
    "file": "under_torso_f.glb",
    "slot": "TORSO",
    "coverBit": 7,
-   "vertices": 3972,
-   "triangles": 3773
+   "vertices": 4496,
+   "triangles": 3705
   },
   "forearm_l": {
    "file": "under_forearm_l_f.glb",
@@ -27,14 +27,14 @@
    "file": "under_legs_f.glb",
    "slot": "LEG_L",
    "coverBit": 22,
-   "vertices": 548,
-   "triangles": 683
+   "vertices": 520,
+   "triangles": 663
   },
   "boots": {
    "file": "under_boots_f.glb",
    "slot": "FOOT_R",
    "coverBit": 23,
-   "vertices": 3380,
+   "vertices": 3623,
    "triangles": 2756
   }
  }

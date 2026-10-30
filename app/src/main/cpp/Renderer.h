@@ -278,7 +278,17 @@ private:
         std::string fadeClip;
         float fadeTime = 0.0f;
         float fadeRemaining = 0.0f;
+        // Weapon stance laid over the locomotion clips (a SkeletalModel
+        // stance name, empty = none) and how much of it shows - see easeStance().
+        std::string stance;
+        float stanceWeight = 0.0f;
     };
+    // Eases st's stance toward `want` (empty = none): out while a one-shot
+    // plays (attacks and rolls move the arms themselves), back in after, and
+    // through zero when the weapon changes.
+    static void easeStance(CharacterAnimState& st, const std::string& want, float deltaTime);
+    // The stance for the player's held weapon ("one_handed", "two_handed" or none).
+    std::string playerStanceName() const;
     // Freezes st's currently displayed pose as the crossfade source; call
     // right before changing st's clip or one-shot.
     static void beginCrossfade(CharacterAnimState& st);
