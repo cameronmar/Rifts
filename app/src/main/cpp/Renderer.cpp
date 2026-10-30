@@ -118,6 +118,24 @@ namespace {
     constexpr float kAnimCrossfadeSeconds = 0.18f;
     // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
     constexpr float kStanceBlendSeconds = 0.2f;
+    // The creator's weapon draw: seconds from away to its stance, and the
+    // point (0-1) where the hand closes on the weapon and it appears.
+    constexpr float kDrawSeconds = 1.1f;
+    constexpr float kDrawGrab = 0.4f;
+    float smoothStep(float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    }
+
+    // Hand shapes: each digit's two joint curls in degrees (thumb, index,
+    // middle, ring, pinky).
+    using HandShape = float[HandRig::kDigits][2];
+    const HandShape kHandRelaxed = {{12, 8}, {14, 18}, {20, 24}, {26, 30}, {32, 36}};
+    const HandShape kHandLoose = {{25, 20}, {40, 45}, {45, 50}, {50, 55}, {55, 60}};
+    const HandShape kHandFist = {{45, 40}, {88, 100}, {90, 100}, {92, 100}, {94, 100}};
+    const HandShape kHandGrip = {{40, 25}, {75, 82}, {80, 85}, {84, 85}, {88, 85}};
+    const HandShape kHandOpen = {{0, 0}, {4, 4}, {3, 3}, {4, 4}, {6, 6}};
+    const HandShape kHandBowString = {{40, 30}, {35, 45}, {35, 45}, {70, 80}, {80, 85}};
     // Fraction of the dodge clip after which stick input can cut it short.
     constexpr float kDodgeCancelableAt = 0.6f;
 
@@ -774,7 +792,10 @@ void Renderer::render() {
 
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
-            easeStance(playerAnim_, playerStanceName(), frameDeltaTime_);
+            if (creatorMode_) updateCreatorDraw(frameDeltaTime_);
+            else easeStance(playerAnim_, playerStanceName(), frameDeltaTime_);
+            updatePlayerHands(frameDeltaTime_);
+            buildPlayerPose(*pSkel);
             ClothFrame cloakFrame;
             cloakFrame.worldOrigin = playerRenderPos;
             cloakFrame.yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
@@ -788,14 +809,14 @@ void Renderer::render() {
             GpuSkinner::Recolor recolor = playerRecolor();
             if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
                 // Cloth moves vertices after skinning, so this one is CPU-skinned.
-                Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame);
+                Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame, &playerPose_);
                 renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             } else {
                 // A head preset replaces the body's own head (hidden by its cover bit).
                 const HeadPreset* head = playerHeadPreset();
                 uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
-                            &skinJoints_, &skinJointMatrices_, hide, &recolor);
+                            &skinJoints_, &skinJointMatrices_, hide, &recolor, &playerPose_);
                 if (head) {
                     float modelMatrix[16], mvp[16];
                     Utility::buildModelMatrix(modelMatrix, playerRenderPos, playerRot, drawScale);
@@ -1027,9 +1048,8 @@ void Renderer::render() {
 bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
-    if (!weapon) return false;
-    // The model follows the equipped item (placeholder until items carry a model id).
-    switch (weapon->getWeaponType()) {
+    // The model follows the held weapon's type (placeholder until items carry a model id).
+    switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
             return greatswordModel_ && buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_,
                                                       "RightHand", playerBlade_);
@@ -1039,7 +1059,7 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
         default: return false;
     }
     const Model* model = swordModel_.get();
-    if (weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
+    if (weapon && weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
     return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_, "RightHand", playerBlade_);
 }
 
@@ -1112,26 +1132,167 @@ void Renderer::easeStance(CharacterAnimState& st, const std::string& want, float
 }
 
 std::string Renderer::playerStanceName() const {
-    auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
-    if (!weapon) return {};
-    switch (weapon->getWeaponType()) {
+    switch (heldWeaponType()) {
         case WeaponType::ONE_HANDED: return "one_handed";
         case WeaponType::TWO_HANDED: return "two_handed";
         default: return {};
     }
 }
 
-Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, ClothSim* cloth, const ClothFrame* frame) {
+WeaponType Renderer::heldWeaponType() const {
+    if (creatorMode_) return creatorDraw_ >= kDrawGrab ? creatorHeld_ : WeaponType::NONE;
+    auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    return weapon ? weapon->getWeaponType() : WeaponType::NONE;
+}
+
+void Renderer::updateCreatorDraw(float deltaTime) {
+    auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    WeaponType kit = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+    // A different weapon is only taken up once the last one is put away.
+    if (creatorHeld_ != kit && creatorDraw_ <= 0.0f) creatorHeld_ = kit;
+    float target = creatorArmed_ && creatorHeld_ == kit && kit != WeaponType::NONE ? 1.0f : 0.0f;
+    // The greatsword comes up and over the shoulder: a longer draw.
+    float step = deltaTime / (creatorHeld_ == WeaponType::TWO_HANDED ? kDrawSeconds * 1.4f : kDrawSeconds);
+    creatorDraw_ = target > creatorDraw_ ? std::min(target, creatorDraw_ + step) : std::max(target, creatorDraw_ - step);
+}
+
+void Renderer::addHands(PoseOverlay& pose, const SkeletalModel& skel, const HandPose* hands) {
+    const HandRig& rig = skel.hands();
+    if (rig.firstJoint < 0) return;
+    const float d2r = 3.14159265f / 180.0f;
+    for (int h = 0; h < 2; h++)
+        for (int d = 0; d < HandRig::kDigits; d++)
+            for (int k = 0; k < 2; k++) {
+                int j = rig.joint[h][d][k];
+                if (j >= (int) pose.weight.size()) continue;
+                pose.rotation[j] = quatAxisAngle(rig.axis[h][d], hands[h].deg[d][k] * d2r);
+                pose.weight[j] = 1.0f;
+            }
+}
+
+void Renderer::updatePlayerHands(float deltaTime) {
+    handClock_ += deltaTime;
+    const std::string& action = playerAnim_.oneShot;
+    const std::string& clip = action.empty() ? playerAnim_.clip : action;
+    WeaponType held = heldWeaponType();
+    // Unarmed: fists for punches - and in the creator once the Kit tab is up.
+    bool fists = clip.rfind("fist", 0) == 0 || (creatorMode_ && creatorArmed_ && creatorHeld_ == WeaponType::NONE);
+    bool bowShot = clip.rfind("bow", 0) == 0;
+    // How loosely curled a free hand is: at rest, walking, running.
+    float loose = clip == "run" || clip == "roll" || clip == "dodge" || clip == "hit" ? 1.0f
+                : clip == "walk" ? 0.4f : action.empty() ? 0.0f : 0.6f;
+    // The creator's draw: the drawing hand opens as it reaches, then closes on the weapon.
+    float reachOpen = 0.0f, reachClose = 0.0f;
+    if (creatorMode_ && creatorDraw_ > 0.0f && creatorDraw_ < kDrawGrab) {
+        float p = creatorDraw_ / kDrawGrab;
+        reachOpen = smoothStep(p / 0.6f);
+        reachClose = smoothStep((p - 0.7f) / 0.3f);
+    }
+    int drawingHand = creatorHeld_ == WeaponType::RANGED ? 1 : 0;
+    for (int h = 0; h < 2; h++) {
+        float target[HandRig::kDigits][2];
+        for (int d = 0; d < HandRig::kDigits; d++)
+            for (int k = 0; k < 2; k++) target[d][k] = kHandRelaxed[d][k] + (kHandLoose[d][k] - kHandRelaxed[d][k]) * loose;
+        auto mix = [&](const HandShape& s, float w) {
+            for (int d = 0; d < HandRig::kDigits; d++)
+                for (int k = 0; k < 2; k++) target[d][k] += (s[d][k] - target[d][k]) * w;
+        };
+        // How much of the drift a hand keeps: one holding something barely moves.
+        float drift = 1.0f;
+        if (fists) { mix(kHandFist, 1.0f); drift = 0.3f; }
+        if (h == 0) {
+            if (held == WeaponType::ONE_HANDED || held == WeaponType::TWO_HANDED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
+            else if (held == WeaponType::RANGED && bowShot) mix(kHandBowString, 1.0f);
+        } else {
+            if (held == WeaponType::RANGED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
+            else if (held == WeaponType::TWO_HANDED) {
+                // On the grip while the guard is held: the stance, or in the
+                // creator's draw the last of its three swings (the guard).
+                float on = creatorMode_ ? std::clamp(smoothStep((creatorDraw_ - kDrawGrab) / (1.0f - kDrawGrab)) * 3.0f - 2.0f, 0.0f, 1.0f)
+                                        : playerAnim_.stanceWeight;
+                mix(kHandGrip, on);
+                drift -= 0.8f * on;
+            }
+            if (isCastClip(clip)) mix(kHandOpen, 1.0f);
+        }
+        if (h == drawingHand && reachOpen > 0.0f) {
+            mix(kHandOpen, reachOpen);
+            mix(kHandGrip, reachClose);
+        }
+        // Slow, uneven drift: each digit on its own rhythm, the whole hand
+        // breathing a little - so a resting hand is never quite still.
+        float breath = 3.0f * sinf(handClock_ * 0.35f + h * 1.7f);
+        float ease = 1.0f - expf(-deltaTime * 10.0f);
+        for (int d = 0; d < HandRig::kDigits; d++) {
+            float wave = 5.0f * sinf(handClock_ * (0.55f + 0.13f * d) + d * 2.1f + h * 0.9f);
+            for (int k = 0; k < 2; k++) {
+                float want = target[d][k] + drift * (wave * (k ? 1.2f : 0.8f) + breath);
+                playerHands_[h].deg[d][k] += (want - playerHands_[h].deg[d][k]) * ease;
+            }
+        }
+    }
+}
+
+void Renderer::buildPlayerPose(const SkeletalModel& skel) {
+    size_t n = skel.jointCount();
+    playerPose_.rotation.assign(n, Quaternion{});
+    playerPose_.weight.assign(n, 0.0f);
+    auto lay = [&](const PoseOverlay* p, float w) {
+        if (!p || w <= 0.0f) return;
+        for (size_t k = 0; k < n && k < p->weight.size(); k++)
+            if (p->weight[k] > 0.0f) { playerPose_.rotation[k] = p->rotation[k]; playerPose_.weight[k] = p->weight[k] * w; }
+    };
+    if (creatorMode_) {
+        // The draw: the reach to where the weapon is carried eases in while
+        // it's away; once the hand has it, the arm runs through the chain of
+        // poses into the weapon's stance (or, with no stance, back into the
+        // idle clip). Put away, the same in reverse.
+        const PoseOverlay* chain[4] = {};
+        int len = 0;
+        auto add = [&](const char* name) { chain[len++] = name ? skel.stance(name) : nullptr; };
+        switch (creatorHeld_) {
+            case WeaponType::ONE_HANDED: add("reach_hip"); add("one_handed"); break;
+            // Up out of the back and over the shoulder: straight from the
+            // back to the guard would swing the blade through the head.
+            case WeaponType::TWO_HANDED: add("reach_back"); add("draw_lift"); add("draw_over"); add("two_handed"); break;
+            case WeaponType::RANGED: add("reach_back_l"); add(nullptr); break;
+            default: break;
+        }
+        float p = creatorDraw_;
+        if (len && p < kDrawGrab) {
+            lay(chain[0], smoothStep(p / kDrawGrab));
+        } else if (len) {
+            float at = smoothStep((p - kDrawGrab) / (1.0f - kDrawGrab)) * (len - 1);
+            int i = std::min((int) at, len - 2);
+            float c = at - i;
+            const PoseOverlay *x = chain[i], *y = chain[i + 1];
+            for (size_t k = 0; k < n; k++) {
+                bool inX = x && k < x->weight.size() && x->weight[k] > 0.0f;
+                bool inY = y && k < y->weight.size() && y->weight[k] > 0.0f;
+                if (inX && inY) { playerPose_.rotation[k] = quatNlerp(x->rotation[k], y->rotation[k], c); playerPose_.weight[k] = 1.0f; }
+                else if (inX) { playerPose_.rotation[k] = x->rotation[k]; playerPose_.weight[k] = 1.0f - c; }
+                else if (inY) { playerPose_.rotation[k] = y->rotation[k]; playerPose_.weight[k] = c; }
+            }
+        }
+    } else if (!playerAnim_.stance.empty()) {
+        lay(skel.stance(playerAnim_.stance), playerAnim_.stanceWeight);
+    }
+    addHands(playerPose_, skel, playerHands_);
+}
+
+Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, ClothSim* cloth, const ClothFrame* frame,
+                       const PoseOverlay* pose) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
-    const PoseOverlay* stance = st.stance.empty() ? nullptr : skel.stance(st.stance);
+    const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
+    float stanceWeight = pose ? 1.0f : st.stanceWeight;
     Model skinned = [&]() {
         if (!cloth || !frame)
-            return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight, stance, st.stanceWeight);
+            return skel.buildSkinnedModel(clip, time, st.fadeClip, st.fadeTime, fadeWeight, stance, stanceWeight);
         skel.skinRaw(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skinPositions_, skinNormals_, &skinJoints_,
-                     &skinJointMatrices_, stance, st.stanceWeight);
+                     &skinJointMatrices_, stance, stanceWeight);
         if (cloth->ready()) cloth->step(frameDeltaTime_, skinPositions_, skinNormals_, skinJoints_, *frame);
         return skel.assembleModel(skinPositions_, skinNormals_);
     }();
@@ -1142,14 +1303,14 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
 void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                            Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                            std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
-                           uint32_t hideMask, const GpuSkinner::Recolor* recolor) {
+                           uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
-    const PoseOverlay* stance = st.stance.empty() ? nullptr : skel.stance(st.stance);
+    const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
-                          stance, st.stanceWeight);
+                          stance, pose ? 1.0f : st.stanceWeight);
     float modelMatrix[16], mvp[16], normalMat[9];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
@@ -1157,7 +1318,7 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     gpuSkinner_.setNormalMatrix(normalMat);   // gear and heads drawn next share it
     bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    if (!drawn) renderModel(skinFor(skel, st), viewProj, pos, rot, scale, tint);
+    if (!drawn) renderModel(skinFor(skel, st, nullptr, nullptr, pose), viewProj, pos, rot, scale, tint);
 }
 
 void Renderer::updateEnemies(float deltaTime) {
@@ -1404,8 +1565,18 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
             g.cloth->step(frameDeltaTime_, gearPositions_, gearNormals_, skinJoints_, cloakFrame);
             renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
                         viewProj, pos, rot, scale, tint);
-        } else if (!gpuSkinner_.draw(*g.model, gpuBones_, mvp, body.normOrigin(), body.normScale(), tint)) {
-            g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
+            continue;
+        }
+        // A glove has finger joints of its own, at its own knuckles.
+        const std::vector<float>* bones = &gpuBones_;
+        int fingers = body.hands().firstJoint;
+        if (fingers >= 0 && g.model->jointCount() == body.jointCount()) {
+            gearBones_ = gpuBones_;
+            g.model->reposeFrom(fingers, skinJointMatrices_, &playerPose_, gearBones_);
+            bones = &gearBones_;
+        }
+        if (!gpuSkinner_.draw(*g.model, *bones, mvp, body.normOrigin(), body.normScale(), tint)) {
+            g.model->skinWith(*bones, gearPositions_, gearNormals_);
             renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
                         viewProj, pos, rot, scale, tint);
         }
@@ -1436,7 +1607,7 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.female = female;
         g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
         if (!g.model) continue;
-        if (female && !g.model->texture()) {
+        if (female && !g.model->hasOwnTexture()) {
             // Refitted pieces ship without images: they wear the male piece's.
             auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
                 return !m.female && m.set == g.set && m.name == g.name; });
@@ -2955,13 +3126,14 @@ void Renderer::cancelCreator() {
     creatorRequest_.cancel = true;
 }
 
-void Renderer::updateCreator(int order, int kit, const Appearance& look, bool bareBody) {
+void Renderer::updateCreator(int order, int kit, const Appearance& look, bool bareBody, bool armed) {
     std::lock_guard<std::mutex> lock(creatorMutex_);
     creatorRequest_.update = true;
     creatorRequest_.order = std::clamp(order, 0, 2);
     creatorRequest_.kit = std::clamp(kit, 0, (int)StartingKit::COUNT - 1);
     creatorRequest_.look = look;
     creatorRequest_.bareBody = bareBody;
+    creatorRequest_.armed = armed;
 }
 
 void Renderer::rotateCreator(float degrees) {
@@ -2990,6 +3162,9 @@ void Renderer::applyCreatorRequests() {
     if (req.begin) {
         creatorMode_ = true;
         creatorOrder_ = creatorKit_ = -1;
+        creatorArmed_ = false;
+        creatorHeld_ = WeaponType::NONE;
+        creatorDraw_ = 0.0f;
         state_ = GameState::BASE;
         currentMonster_ = nullptr;
         {
@@ -3015,6 +3190,7 @@ void Renderer::applyCreatorRequests() {
         player_->setAppearance(req.look);
         playerGender_ = req.look.gender;
         creatorBareBody_ = req.bareBody;
+        creatorArmed_ = req.armed;
     }
     if (req.finish && player_) {
         CreationChoices c = req.choices;
@@ -3507,7 +3683,7 @@ void Renderer::createModels() {
     // the animation itself, so their root motion is extracted and applied
     // to the player in updatePlayerMovement() instead of sliding the mesh.
     const std::vector<EmbeddedClip> playerClips =
-            {{"idle", "Idle_02"},
+            {{"idle", "Idle_Life"},   // Idle_02 with weight shifts (tools/warden/idle_life.py)
              {"walk", "Casual_Walk"},
              {"run", "Run_03"},
              {"roll", "Roll_Dodge_1", true},
@@ -3538,6 +3714,7 @@ void Renderer::createModels() {
         if (!body) return body;
         body->loadSockets(assetManager, sockets);
         body->loadStances(assetManager, stances);
+        body->loadFingers(assetManager, std::string(glb).substr(0, strlen(glb) - 4) + "_fingers.json");
         // The left hand's grip (for the bow) mirrors the right hand's across
         // the rig's symmetric joint frames.
         if (const Socket* rh = body->socket("RightHand")) {
@@ -3847,9 +4024,18 @@ void Renderer::poseCampNpc(int i) {
             gear.push_back(g.lod ? g.lod.get() : g.model.get());
             hide |= 1u << g.coverBit;
         }
-    std::vector<float> bones;
+    std::vector<float> bones, joints;
     std::vector<Vector3> pos, nrm;
-    skel->poseSkinMatrices("idle", 0.37f * i, "", 0.0f, 0.0f, bones);
+    // Resting hands, each figure's fingers a little different.
+    PoseOverlay pose;
+    pose.rotation.assign(skel->jointCount(), Quaternion{});
+    pose.weight.assign(skel->jointCount(), 0.0f);
+    HandPose hands[2];
+    for (int h = 0; h < 2; h++)
+        for (int d = 0; d < HandRig::kDigits; d++)
+            for (int k = 0; k < 2; k++) hands[h].deg[d][k] = kHandRelaxed[d][k] + 6.0f * sinf(i * 2.3f + d * 1.1f + h);
+    addHands(pose, *skel, hands);
+    skel->poseSkinMatrices("idle", 0.37f * i, "", 0.0f, 0.0f, bones, nullptr, &joints, &pose, 1.0f);
     // The body, minus what the gear and head cover.
     skel->skinWith(bones, pos, nrm);
     Model body = skel->assembleModel(pos, nrm);
@@ -3864,7 +4050,10 @@ void Renderer::poseCampNpc(int i) {
     st.posed.emplace_back(body.vertices(), std::move(kept), body.sharedTexture());
     if (head) gear.push_back(head->lod ? head->lod.get() : head->model.get());
     for (const SkeletalModel* piece : gear) {
-        piece->skinWith(bones, pos, nrm);
+        std::vector<float> own = bones;
+        if (skel->hands().firstJoint >= 0 && piece->jointCount() == skel->jointCount())
+            piece->reposeFrom(skel->hands().firstJoint, joints, &pose, own);
+        piece->skinWith(own, pos, nrm);
         st.posed.push_back(piece->assembleModel(pos, nrm, skel->normOrigin(), skel->normScale()));
     }
 }

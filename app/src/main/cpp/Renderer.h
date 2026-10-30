@@ -64,6 +64,7 @@ struct CreatorRequest {
     int order = 1, kit = 0;
     Appearance look;
     bool bareBody = false;
+    bool armed = false;
     CreationChoices choices;
 };
 
@@ -115,7 +116,9 @@ public:
     static void cancelCreator();
     // order/kit rebuild the preview (its armour and weapon); looks are live.
     // bareBody: show the base body without armour (the Look tab).
-    static void updateCreator(int order, int kit, const Appearance& look, bool bareBody);
+    // armed: the kit's weapon is drawn (the Kit tab and after); before, the
+    // character stands unarmed.
+    static void updateCreator(int order, int kit, const Appearance& look, bool bareBody, bool armed);
     static void rotateCreator(float degrees);
     // Turns the preview into the player's character and starts the game.
     static void finishCreator(const CreationChoices& choices);
@@ -289,6 +292,26 @@ private:
     static void easeStance(CharacterAnimState& st, const std::string& want, float deltaTime);
     // The stance for the player's held weapon ("one_handed", "two_handed" or none).
     std::string playerStanceName() const;
+    // The weapon in the player's hand as drawn: the equipped one, or in the
+    // creator the one being drawn or put away (NONE while it's away).
+    WeaponType heldWeaponType() const;
+
+    // --- Hands (the finger joints of tools/warden/finger_rig.py) ---
+    // Each digit's two joint curls in degrees, per hand (0 right, 1 left).
+    struct HandPose { float deg[HandRig::kDigits][2] = {}; };
+    HandPose playerHands_[2];
+    float handClock_ = 0.0f;
+    // Picks each hand's grip for what it's doing (a weapon's handle, fists
+    // for punches, an open casting hand, loose while running...), eases
+    // toward it and adds a slow uneven drift so a resting hand never freezes.
+    void updatePlayerHands(float deltaTime);
+    // The finger joints of hands[0..1] as overlay rotations (weight 1).
+    static void addHands(PoseOverlay& pose, const SkeletalModel& skel, const HandPose* hands);
+    // What's laid over the player's clip this frame: the weapon stance (or
+    // the creator's draw), and the fingers.
+    PoseOverlay playerPose_;
+    void buildPlayerPose(const SkeletalModel& skel);
+    std::vector<float> gearBones_;   // a glove's bones (its own finger joints)
     // Freezes st's currently displayed pose as the crossfade source; call
     // right before changing st's clip or one-shot.
     static void beginCrossfade(CharacterAnimState& st);
@@ -320,8 +343,9 @@ private:
     // from the previous pose), timing it into frameStats_.skinMs.
     // With cloth/frame, the posed mesh runs through that ClothSim before
     // it's assembled (see ClothSim.h).
+    // pose: laid over the clip instead of st's stance (the player's playerPose_).
     Model skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
-                  ClothSim* cloth = nullptr, const ClothFrame* frame = nullptr);
+                  ClothSim* cloth = nullptr, const ClothFrame* frame = nullptr, const PoseOverlay* pose = nullptr);
     // Draws skel in st's pose, skinned on the GPU when it can be (bone
     // matrices only - see GpuSkinner), else through skinFor()'s CPU path.
     // jointOrigins/jointMatrices: same optional outputs as skinRaw().
@@ -329,7 +353,8 @@ private:
     void drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                      Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                      std::vector<Vector3>* jointOrigins = nullptr, std::vector<float>* jointMatrices = nullptr,
-                     uint32_t hideMask = 0, const GpuSkinner::Recolor* recolor = nullptr);
+                     uint32_t hideMask = 0, const GpuSkinner::Recolor* recolor = nullptr,
+                     const PoseOverlay* pose = nullptr);
 
     // Equippable gear drawn on the player's body: one skinned mesh per piece,
     // sharing the body's skeleton, shown while an item is worn in its slot
@@ -739,6 +764,14 @@ private:
     bool creatorMode_ = false;
     bool creatorBareBody_ = false;
     int creatorOrder_ = -1, creatorKit_ = -1;
+    // The kit's weapon in the creator: away until the Kit tab (armed), then
+    // drawn - a reach to where it's carried, then out into its stance - and
+    // put away the same way (before a new kit's is drawn). creatorHeld_ is
+    // the weapon in or headed for the hand; creatorDraw_ runs 0 (away) to 1.
+    bool creatorArmed_ = false;
+    WeaponType creatorHeld_ = WeaponType::NONE;
+    float creatorDraw_ = 0.0f;
+    void updateCreatorDraw(float deltaTime);
     void applyCreatorRequests();
     std::shared_ptr<SkeletalModel> orcSkeletalModel_;
     CharacterAnimState playerAnim_;

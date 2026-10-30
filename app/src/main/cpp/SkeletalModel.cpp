@@ -238,6 +238,9 @@ namespace {
     // Gear pieces cut from one model all embed the same images: identical
     // bytes share one GL texture (per context - a new context's textures
     // are new objects).
+    // Coarsest mip a character texture samples (2 = a quarter size).
+    constexpr float kMaxCharacterMip = 2.0f;
+
     std::shared_ptr<TextureAsset> sharedTexture(const unsigned char *bytes, size_t length) {
         static std::map<std::tuple<EGLContext, size_t, uint64_t>, std::weak_ptr<TextureAsset>> cache;
         uint64_t h = 1469598103934665603ull;
@@ -245,6 +248,14 @@ namespace {
         auto key = std::make_tuple(eglGetCurrentContext(), length, h);
         if (auto hit = cache[key].lock()) return hit;
         auto tex = TextureAsset::createFromEncodedBytes(bytes, length);
+        if (tex) {
+            // Characters' UV islands sit edge to edge in their atlases: from
+            // the 256-texel mip down, neighbouring islands blur together
+            // (dark cracks along a face's seams), so stop at the 512 one.
+            glBindTexture(GL_TEXTURE_2D, tex->getTextureID());
+            glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_LOD, kMaxCharacterMip);
+            glBindTexture(GL_TEXTURE_2D, 0);
+        }
         cache[key] = tex;
         return tex;
     }
@@ -440,6 +451,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 
     result->texture_ = loadMaterialTexture(model, prim.material, false);
     result->normalTexture_ = loadMaterialTexture(model, prim.material, true);
+    result->ownTexture_ = result->texture_ != nullptr;
     if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);
 
     // --- Skeleton: build joints_[] from skin.joints (node index list),
@@ -625,6 +637,61 @@ bool SkeletalModel::loadSockets(AAssetManager *assetManager, const std::string &
     }
     aout << "Sockets: " << sockets_.size() << " from " << assetPath << std::endl;
     return !sockets_.empty();
+}
+
+Quaternion quatNlerp(Quaternion a, const Quaternion &b, float t) { return nlerp(a, b, t); }
+
+Quaternion quatAxisAngle(const Vector3 &axis, float radians) {
+    float s = std::sin(radians * 0.5f);
+    return {axis.x * s, axis.y * s, axis.z * s, std::cos(radians * 0.5f)};
+}
+
+bool SkeletalModel::loadFingers(AAssetManager *assetManager, const std::string &assetPath) {
+    AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
+    if (!asset) return false;
+    std::string text((const char *) AAsset_getBuffer(asset), AAsset_getLength(asset));
+    AAsset_close(asset);
+    auto doc = nlohmann::json::parse(text, nullptr, false);
+    if (doc.is_discarded() || !doc.contains("joints")) return false;
+    static const char *kSides[2] = {"Right", "Left"};
+    static const char *kDigitNames[HandRig::kDigits] = {"Thumb", "Index", "Middle", "Ring", "Pinky"};
+    HandRig rig;
+    rig.firstJoint = (int) joints_.size();
+    for (int h = 0; h < 2; h++) {
+        for (int d = 0; d < HandRig::kDigits; d++) {
+            for (int k = 0; k < 2; k++) {
+                std::string name = std::string(kSides[h]) + kDigitNames[d] + (k ? "2" : "1");
+                int j = jointIndex(name);
+                if (j < 0 || !doc["joints"].contains(name)) return false;
+                rig.joint[h][d][k] = j;
+                rig.firstJoint = std::min(rig.firstJoint, j);
+                const auto &a = doc["joints"][name]["axis"];
+                if (k == 0) rig.axis[h][d] = {a[0].get<float>(), a[1].get<float>(), a[2].get<float>()};
+            }
+        }
+    }
+    hands_ = rig;
+    aout << "Fingers: " << assetPath << " (joints from " << rig.firstJoint << ")" << std::endl;
+    return true;
+}
+
+void SkeletalModel::reposeFrom(int first, const std::vector<float> &wearerJointMatrices, const PoseOverlay *overlay,
+                               std::vector<float> &skinMatrices16) const {
+    size_t n = joints_.size();
+    if (first < 0 || (size_t) first >= n || wearerJointMatrices.size() < n * 16 || skinMatrices16.size() < n * 16)
+        return;
+    std::vector<Mat4> world(n);
+    for (size_t k = first; k < n; k++) {
+        const Joint &j = joints_[k];
+        if (j.parent < 0) continue;
+        Quaternion r = j.bindRotation;
+        if (overlay && k < overlay->weight.size() && overlay->weight[k] > 0.0f)
+            r = nlerp(r, overlay->rotation[k], overlay->weight[k]);
+        Mat4 parent = j.parent < first ? Mat4::fromColumnMajor16(&wearerJointMatrices[j.parent * 16]) : world[j.parent];
+        world[k] = Mat4::multiply(parent, Mat4::fromTRS(j.bindTranslation, r, j.bindScale));
+        Mat4 skin = Mat4::multiply(world[k], Mat4::fromColumnMajor16(&inverseBindMatrices_[k * 16]));
+        std::copy(skin.m, skin.m + 16, skinMatrices16.data() + k * 16);
+    }
 }
 
 bool SkeletalModel::loadStances(AAssetManager *assetManager, const std::string &assetPath) {

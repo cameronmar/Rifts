@@ -207,6 +207,53 @@ print("stance: one_handed wrist error %.1f mm" % (err * 1000))
 stances["one_handed"] = {"weight": 1.0, "joints": joint_quats(ARM_JOINTS("Right"))}
 previews["one_handed"] = ({k: [list(v) for v in local[k]] for k in local}, "sword.glb", "RightHand")
 
+# --- Reaches for drawing and sheathing (the character creator draws the
+# kit's weapon): the hand on the weapon where it's carried. The engine blends
+# from the reach to the weapon's stance, so the blade swings out from there.
+# A greatsword over the right shoulder, the blade down the back toward the
+# left hip; the edge to the rear.
+reset()
+grip = pos("RightArm") + UP * 0.17 - FWD * 0.12 - RIGHT * 0.06
+blade = unit(-UP * 1.0 - RIGHT * 0.55 - FWD * 0.15)
+G = reachable(weapon_frame(grip, blade, -FWD), [("Right", 0.0)])
+err = solve_arm("Right", G @ np.linalg.inv(socket("RightHand")), pos("RightArm") + UP * 0.5 + RIGHT * 0.35 + FWD * 0.1)
+print("stance: reach_back wrist error %.1f mm" % (err * 1000))
+stances["reach_back"] = {"weight": 1.0, "joints": joint_quats(ARM_JOINTS("Right"))}
+previews["reach_back"] = ({k: [list(v) for v in local[k]] for k in local}, "greatsword.glb", "RightHand")
+
+# Between the back and the guard (a straight blend would swing the blade
+# through the head): pulled up out of the back, the blade still hanging
+# behind; then over the shoulder, the blade pointing back.
+for name, grip_off, blade_dir, pole_off in (
+        ("draw_lift", UP * 0.42 - FWD * 0.06 - RIGHT * 0.02, -UP * 0.8 - FWD * 0.5 - RIGHT * 0.25, UP * 0.3 + RIGHT * 0.45),
+        ("draw_over", UP * 0.36 + FWD * 0.14 - RIGHT * 0.06, -FWD * 1.0 + UP * 0.45, UP * 0.1 + RIGHT * 0.45 + FWD * 0.2)):
+    reset()
+    G = reachable(weapon_frame(pos("RightArm") + grip_off, unit(blade_dir), -FWD + UP * 0.3), [("Right", 0.0)])
+    err = solve_arm("Right", G @ np.linalg.inv(socket("RightHand")), pos("RightArm") + pole_off)
+    print("stance: %s wrist error %.1f mm" % (name, err * 1000))
+    stances[name] = {"weight": 1.0, "joints": joint_quats(ARM_JOINTS("Right"))}
+    previews[name] = ({k: [list(v) for v in local[k]] for k in local}, "greatsword.glb", "RightHand")
+
+# A sword at the left hip, the hilt forward and the blade back and down.
+reset()
+grip = pos("Hips") - RIGHT * 0.14 + FWD * 0.14 + UP * 0.04
+blade = unit(-FWD * 0.75 - UP * 0.6 - RIGHT * 0.15)
+G = reachable(weapon_frame(grip, blade, UP + FWD * 0.3), [("Right", 0.0)])
+err = solve_arm("Right", G @ np.linalg.inv(socket("RightHand")), pos("RightArm") + RIGHT * 0.25 + FWD * 0.35 - UP * 0.3)
+print("stance: reach_hip wrist error %.1f mm" % (err * 1000))
+stances["reach_hip"] = {"weight": 1.0, "joints": joint_quats(ARM_JOINTS("Right"))}
+previews["reach_hip"] = ({k: [list(v) for v in local[k]] for k in local}, "sword.glb", "RightHand")
+
+# A bow over the left shoulder for the left hand, slung down the back.
+reset()
+grip = pos("LeftArm") + UP * 0.17 - FWD * 0.12 + RIGHT * 0.06
+blade = unit(-UP * 1.0 + RIGHT * 0.55 - FWD * 0.15)
+G = reachable(weapon_frame(grip, blade, -FWD), [("Left", 0.0)])
+err = solve_arm("Left", G @ np.linalg.inv(socket("LeftHand")), pos("LeftArm") + UP * 0.5 - RIGHT * 0.35 + FWD * 0.1)
+print("stance: reach_back_l wrist error %.1f mm" % (err * 1000))
+stances["reach_back_l"] = {"weight": 1.0, "joints": joint_quats(ARM_JOINTS("Left"))}
+previews["reach_back_l"] = ({k: [list(v) for v in local[k]] for k in local}, "longbow.glb", "LeftHand")
+
 json.dump(stances, open(OUT, "w"), indent=1)
 print("stance: wrote", OUT)
 

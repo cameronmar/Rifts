@@ -77,26 +77,34 @@ vec3 repaint(vec3 c, float weight, vec4 target, float luma) {
 }
 
 void main() {
-    vec4 c = texture(uTexture, fragUV);
+    // Half a mip finer than usual: crisper faces at a figure's size on screen.
+    vec4 c = texture(uTexture, fragUV, -0.5);
     if (c.a < 0.5) discard;
+    float skin = 0.0;
     if (uRecolor > 0.5) {
-        vec3 m = texture(uRegionMap, fragUV).rgb;
+        vec3 m = texture(uRegionMap, fragUV, -0.5).rgb;
         float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         c.rgb = repaint(c.rgb, m.r, uSkinColor, luma);
         c.rgb = repaint(c.rgb, m.g, uHairColor, luma);
         c.rgb = repaint(c.rgb, m.b, uEyeColor, luma);
+        skin = m.r;
     }
     vec3 n = normalize(fragNormal);
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
         vec3 b = cross(n, t) * fragTangent.w;
         vec3 m = texture(uNormalMap, fragUV).xyz * 2.0 - 1.0;
-        m.xy *= uNormalStrength;
+        // Skin keeps a third of the map's bumps: at a face's size on screen
+        // they only read as grime.
+        m.xy *= uNormalStrength * (1.0 - 0.65 * skin);
         n = normalize(t * m.x + b * m.y + n * m.z);
     }
-    // Soft light - same as the static shader in Renderer.cpp.
+    // Soft light - same as the static shader in Renderer.cpp. Skin wraps
+    // further round (light carried under it), so a face's shaded side
+    // falls off gently instead of splitting at the nose.
     vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
-    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
+    float spread = mix(0.4, 0.9, skin);
+    float wrap = clamp((dot(n, sun) + spread) / (1.0 + spread), 0.0, 1.0);
     vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
     // A soft sky-coloured rim where the surface turns away from the camera:
     // lifts the silhouette off the background and rounds the shading.

@@ -25,7 +25,8 @@ import android.widget.Toast
 class CharacterCreator(
     private val root: View,
     private val preview: (order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                          face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean) -> Unit,
+                          face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
+                          armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
     private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray) -> Unit,
     private val back: () -> Unit,
@@ -216,8 +217,9 @@ class CharacterCreator(
     }
 
     private fun sendPreview() {
-        // The Look tab shows the bare body so skin, hair and shape read clearly.
-        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2)
+        // The Look tab shows the bare body so skin, hair and shape read clearly;
+        // the weapon comes out from the Kit tab on.
+        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2, tab >= 3)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
     }
 

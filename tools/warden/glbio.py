@@ -44,6 +44,23 @@ class Glb:
             a['min'] = [min(r[c] for r in rows) for c in range(n)]
             a['max'] = [max(r[c] for r in rows) for c in range(n)]
 
+    def append(self, rows, component, type_, target=None):
+        """Adds an accessor (own buffer view at the end of the binary) and
+        returns its index - for data whose count or type changes."""
+        fmt, size = _FMT[component]
+        n = _N[type_]
+        while len(self.bin) % 4: self.bin += b'\0'
+        off = len(self.bin)
+        for r in rows:
+            self.bin += struct.pack('<%d%s' % (n, fmt), *(r if n > 1 else (r,)))
+        bv = {'buffer': 0, 'byteOffset': off, 'byteLength': len(self.bin) - off}
+        if target: bv['target'] = target
+        self.json['bufferViews'].append(bv)
+        acc = {'bufferView': len(self.json['bufferViews']) - 1, 'componentType': component,
+               'count': len(rows), 'type': type_}
+        self.json['accessors'].append(acc)
+        return len(self.json['accessors']) - 1
+
     def node_index(self, name):
         return next(k for k, nd in enumerate(self.json['nodes']) if nd.get('name') == name)
 

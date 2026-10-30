@@ -114,6 +114,21 @@ struct PoseOverlay {
     std::vector<float> weight;
 };
 
+// Normalized lerp between rotations (the shorter way round).
+Quaternion quatNlerp(Quaternion a, const Quaternion &b, float t);
+// A rotation of `radians` about unit `axis`.
+Quaternion quatAxisAngle(const Vector3 &axis, float radians);
+
+// The finger joints tools/warden/finger_rig.py adds: per hand (0 right,
+// 1 left) and digit (thumb, index, middle, ring, pinky), its two joints and
+// the axis, in the joints' local space, a positive angle curls it about.
+struct HandRig {
+    enum { kThumb, kIndex, kMiddle, kRing, kPinky, kDigits };
+    int joint[2][kDigits][2];
+    Vector3 axis[2][kDigits];
+    int firstJoint = -1;   // lowest finger joint index; -1 = no finger rig
+};
+
 class SkeletalModel {
 public:
     // meshAssetPath supplies the mesh, skin, bind pose, texture, and its own
@@ -182,6 +197,8 @@ public:
     // For meshes shipped without images (refitted gear, tools/warden/refit_gear.py):
     // draw with another model's textures. Call before the first draw.
     void shareTextures(const SkeletalModel &other) { texture_ = other.texture_; normalTexture_ = other.normalTexture_; }
+    // False when the file had no image of its own (texture() is then a plain fallback colour).
+    bool hasOwnTexture() const { return ownTexture_; }
 
     const std::vector<SkinnedVertexSource> &vertices() const { return baseVertices_; }
     int jointIndex(const std::string &name) const;
@@ -200,6 +217,16 @@ public:
         auto it = stances_.find(name);
         return it != stances_.end() ? &it->second : nullptr;
     }
+    // Reads {"joints": {"<finger joint>": {"axis": [x, y, z]}}} (finger_rig.py);
+    // false (and no finger rig) if the asset is missing or a joint is absent.
+    bool loadFingers(AAssetManager *assetManager, const std::string &assetPath);
+    const HandRig &hands() const { return hands_; }
+    // Gear fitted with finger joints of its own (a glove's knuckles are not
+    // the bare hand's): rewrites skinMatrices16 from joint `first` on with
+    // this model's own joints, hung from the wearer's joint world matrices
+    // (poseSkinMatrices' jointMatrices) and turned by overlay's rotations.
+    void reposeFrom(int first, const std::vector<float> &wearerJointMatrices, const PoseOverlay *overlay,
+                    std::vector<float> &skinMatrices16) const;
     // Raw skinned space -> normalized model space is (p - normOrigin()) * normScale().
     Vector3 normOrigin() const { return {normCenterX_, normMinY_, normCenterZ_}; }
 
@@ -221,6 +248,7 @@ private:
     std::shared_ptr<const std::vector<Index>> indices_; // shared by every per-frame Model
     std::shared_ptr<TextureAsset> texture_;
     std::shared_ptr<TextureAsset> normalTexture_;
+    bool ownTexture_ = false;
 
     std::vector<Joint> joints_;                 // joints_[0] is the skeleton root (Hips)
     std::vector<float> inverseBindMatrices_;     // 16 column-major floats per joint
@@ -246,6 +274,7 @@ private:
     std::map<std::string, AnimationClip> clips_;
     std::map<std::string, Socket> sockets_;
     std::map<std::string, PoseOverlay> stances_;
+    HandRig hands_;
 };
 
 #endif //RIFTS_SKELETALMODEL_H

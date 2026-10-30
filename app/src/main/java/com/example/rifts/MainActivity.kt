@@ -770,8 +770,8 @@ class MainActivity : GameActivity() {
 
         creator = CharacterCreator(
             creatorView,
-            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare ->
-                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare)
+            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed ->
+                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed)
             },
             rotate = { creatorRotate(it) },
             begin = { name, origin, attributes, skillNames, skillLevels ->
@@ -1086,7 +1086,8 @@ class MainActivity : GameActivity() {
     private external fun creatorBegin()
     private external fun creatorCancel()
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                                       face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean)
+                                       face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
+                                       armed: Boolean)
     private external fun creatorRotate(degrees: Float)
     private external fun creatorFinish(name: String, origin: Int, attributes: IntArray,
                                        skillNames: Array<String>, skillLevels: IntArray)

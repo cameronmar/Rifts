@@ -103,3 +103,19 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    hand sockets: a raised two-handed guard, a low one-handed ready with a straight wrist) and writes the arm joints'
    local rotations to models/<body>_stances.json. The engine lays them over the locomotion clips (PoseOverlay),
    easing out while attacks and rolls play.
+17. Faces at a distance (2026-10-31): `face_clean.py <model.glb> <regions.png> <out.glb> [--head]` halves the mid-sized
+   dark patches baked into skin (measured over the head in 3D, across UV seams), then `pad_textures.py`;
+   `smooth_normals.py <model.glb> <out.glb> --head [passes]` averages the head's shading normals (14 passes on the
+   shipped bodies and head presets) so a lumpy face doesn't light as blotches. The engine stops character textures at
+   mip 2 (islands sit edge to edge in Meshy's atlases and blur together below that) and samples half a level finer.
+18. Fingers (2026-10-31): `uncurl_hand.py --socket <sockets.json> <body.glb> <out.glb> [<glove.glb> <out.glb>...]`
+   opens the sword hand grip_hand.py closed (exactly: the socket holds the arc; the female's grip socket was
+   scratchpad/female/female_sockets.json), then `finger_rig.py <body.glb> <out.glb> <body>_fingers.json
+   [<piece.glb> <out.glb>...]` adds two bones per finger and thumb (joints 24-43, both hands, every hand file) and
+   weights each mesh to its own fingers - a glove's joints sit at the glove's knuckles, and the engine poses them from
+   the body's hand (SkeletalModel::reposeFrom). Hand shapes (relaxed, loose, grip, fist, open, bow string) and their
+   drift live in Renderer::updatePlayerHands.
+19. Idle (2026-10-31): `idle_life.py <body.glb> <out.glb>` bakes Idle_Life - five loops of Idle_02 with weight shifts
+   (hips over one leg then the other, planted feet by IK, the free heel lifting, a far turned-out foot brought round,
+   wrists and head moving a little). `drop_strays.py <piece.glb...>` drops gear scraps lying below a piece's hem.
+   stance.py also writes the creator's draw poses: reach_hip, reach_back (+ draw_lift, draw_over), reach_back_l.
