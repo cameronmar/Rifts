@@ -82,3 +82,14 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    sets cover bit 6 on the body's own head. `strip_textures.py <head> <head> 1536` shrinks its image, and
    `head_mask.py <head.glb> <mask.png>` writes its skin/hair/iris mask (for a whole body add its region_mask.py png as
    the 4th argument). List them, with the printed luma, in models/heads.json.
+14. Underclothes (2026-10-30): image-to-image the base body's front render wearing a linen shirt, trousers and shoes,
+   `meshy.py model`, shrink its images to color.jpg / normal.jpg beside it (usage line in the script), then
+   `under_fit.py <body.glb> <donor.glb> <donor dir> <models dir> <"" or _f> <out body.glb> <armour boots piece.glb>`:
+   fits the donor (crotch scale + ICP, then each arm and leg swung about its root onto the body's), drops head and
+   hands (keeping linen at the collar and cuffs), cuts it into the armour slots' pieces, pushes it outside the skin,
+   weights it from the body and sets cover bits 7/14/15/22/23 on the body. `skin_bands.py` paints the body's dark base
+   layer as skin where it still shows (wrists, neck) and adds it to the skin recolour region. The engine wears set
+   "under" in any slot with nothing equipped.
+15. Texture seams: `pad_textures.py <glb...> [mask.png=model.glb ...]` refills every texel outside the UV islands from
+   the nearest island (Meshy blends neighbouring islands into its gutters, which shows as thin lines along seams).
+   Images shared by several files are padded once against all their UVs. Run it after any new model or refit.

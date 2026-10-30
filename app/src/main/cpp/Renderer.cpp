@@ -558,6 +558,11 @@ void Renderer::render() {
         camera_->setTarget(focus);
     }
     camera_->setPosition(camEye);
+    {
+        Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
+        float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+        if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
+    }
     camera_->updateViewMatrix();
 
     // 1. Day/Night Background Color based on Real Time
@@ -778,7 +783,6 @@ void Renderer::render() {
             cloakFrame.normOrigin = pSkel->normOrigin();
             Vector3 drawScale = {bodyScale * look.build, bodyScale * look.height, bodyScale * look.build};
             GpuSkinner::Recolor recolor = playerRecolor();
-            bool bareBody = creatorMode_ && creatorBareBody_;
             if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
                 // Cloth moves vertices after skinning, so this one is CPU-skinned.
                 Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame);
@@ -786,7 +790,7 @@ void Renderer::render() {
             } else {
                 // A head preset replaces the body's own head (hidden by its cover bit).
                 const HeadPreset* head = playerHeadPreset();
-                uint32_t hide = (bareBody ? 0u : wornGearMask()) | (head ? 1u << kHeadCoverBit : 0u);
+                uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
                             &skinJoints_, &skinJointMatrices_, hide, &recolor);
                 if (head) {
@@ -797,8 +801,7 @@ void Renderer::render() {
                     gpuSkinner_.draw(*head->model, gpuBones_, mvp, pSkel->normOrigin(), pSkel->normScale(), playerTint,
                                      0.0f, 0u, &headRecolor);
                 }
-                if (!bareBody)
-                    drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
+                drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
             Model weapon({}, std::vector<Index>{}, nullptr);
             bool bladeOut = false;
@@ -1345,9 +1348,11 @@ std::string Renderer::gearSetOf(const Item& item) {
 }
 
 const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
-    auto item = player_ ? player_->getEquippedItem(slot) : nullptr;
-    if (!item) return nullptr;
-    std::string set = gearSetOf(*item);
+    if (!player_) return nullptr;
+    // An empty slot - and every slot while the creator sets armour aside -
+    // shows the underclothes (which have no cloak or helm).
+    auto item = creatorMode_ && creatorBareBody_ ? nullptr : player_->getEquippedItem(slot);
+    std::string set = item ? gearSetOf(*item) : "under";
     bool female = playerIsFemale();
     for (const auto& g : playerGear_) if (g.slot == slot && g.set == set && g.female == female) return &g;
     return nullptr;
@@ -1406,7 +1411,8 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.female = female;
         g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
         if (!g.model) continue;
-        if (female) {
+        if (female && !g.model->texture()) {
+            // Refitted pieces ship without images: they wear the male piece's.
             auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
                 return !m.female && m.set == g.set && m.name == g.name; });
             if (src == playerGear_.end()) continue;
@@ -3527,7 +3533,8 @@ void Renderer::createModels() {
     loadHeads(assetManager);
     if (playerSkeletalMale_) {
         playerGear_.clear();
-        for (const char* set : {"warden", "vanguard", "sentinel", "templar"}) {
+        // "under": the linen underclothes worn in any slot without armour.
+        for (const char* set : {"warden", "vanguard", "sentinel", "templar", "under"}) {
             loadGear(assetManager, std::string("models/") + set + "_gear.json");
             if (playerSkeletalFemale_) loadGear(assetManager, std::string("models/") + set + "_gear_f.json", true);
         }

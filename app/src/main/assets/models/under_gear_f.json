@@ -1,0 +1,41 @@
+{
+ "character": "under",
+ "set": "under",
+ "pieces": {
+  "torso": {
+   "file": "under_torso_f.glb",
+   "slot": "TORSO",
+   "coverBit": 7,
+   "vertices": 3972,
+   "triangles": 3773
+  },
+  "forearm_l": {
+   "file": "under_forearm_l_f.glb",
+   "slot": "FOREARM_L",
+   "coverBit": 14,
+   "vertices": 205,
+   "triangles": 226
+  },
+  "forearm_r": {
+   "file": "under_forearm_r_f.glb",
+   "slot": "FOREARM_R",
+   "coverBit": 15,
+   "vertices": 201,
+   "triangles": 215
+  },
+  "legs": {
+   "file": "under_legs_f.glb",
+   "slot": "LEG_L",
+   "coverBit": 22,
+   "vertices": 548,
+   "triangles": 683
+  },
+  "boots": {
+   "file": "under_boots_f.glb",
+   "slot": "FOOT_R",
+   "coverBit": 23,
+   "vertices": 3380,
+   "triangles": 2756
+  }
+ }
+}

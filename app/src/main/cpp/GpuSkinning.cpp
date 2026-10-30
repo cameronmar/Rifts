@@ -58,6 +58,8 @@ uniform sampler2D uNormalMap;
 uniform float uNormalStrength;
 uniform vec4 uTintColor;
 uniform float uEmissive;
+// Camera's forward direction in world space, for the rim light.
+uniform vec3 uViewDir;
 // Character-creation colours: uRegionMap marks skin (r), hair (g) and eyes
 // (b) in the body's UVs; each region is repainted in its colour, keeping
 // the texture's shading as luminance relative to the region's mean (w).
@@ -96,7 +98,11 @@ void main() {
     vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
     float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
     vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap, vec3(1.0), uEmissive);
+    // A soft sky-coloured rim where the surface turns away from the camera:
+    // lifts the silhouette off the background and rounds the shading.
+    float facing = clamp(dot(n, -uViewDir), 0.0, 1.0);
+    float rim = pow(1.0 - facing, 3.0) * 0.32;
+    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim, vec3(1.0), uEmissive);
     outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
@@ -164,6 +170,7 @@ bool GpuSkinner::init() {
     uNormScale_ = glGetUniformLocation(p, "uNormScale");
     uTint_ = glGetUniformLocation(p, "uTintColor");
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
+    uViewDir_ = glGetUniformLocation(p, "uViewDir");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
     uRecolor_ = glGetUniformLocation(p, "uRecolor");
     uRegionColors_[0] = glGetUniformLocation(p, "uSkinColor");
@@ -294,6 +301,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform1f(uNormScale_, normScale);
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
+    if (uViewDir_ != -1) glUniform3f(uViewDir_, viewDir_.x, viewDir_.y, viewDir_.z);
     glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
     bool repaint = recolor && recolor->regionMap;
     glUniform1f(uRecolor_, repaint ? 1.0f : 0.0f);
