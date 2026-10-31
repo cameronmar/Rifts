@@ -637,6 +637,11 @@ Java_com_example_rifts_MainActivity_creatorRotate(JNIEnv *env, jobject thiz, jfl
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorCloseUp(JNIEnv *env, jobject thiz, jboolean closeUp) {
+    Renderer::setCreatorCloseUp(closeUp);
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jstring name, jint origin,
                                                  jintArray attributes, jobjectArray skillNames,
                                                  jintArray skillLevels) {

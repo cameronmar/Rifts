@@ -42,6 +42,20 @@ namespace {
     constexpr float kWorldHalfExtent = 40.0f;
     constexpr float kGroundThickness = 0.1f;
 
+    // Model files come in two tiers: models/game/ for normal play and
+    // models/hero/ for close-ups (the creator, cutscenes) - the same names,
+    // the hero ones more detailed. A hero scene takes the hero file where
+    // there is one, else the game one.
+    std::string modelFile(AAssetManager* assetManager, const std::string& name, bool hero = false) {
+        if (hero) {
+            std::string path = "models/hero/" + name;
+            if (AAsset* a = AAssetManager_open(assetManager, path.c_str(), AASSET_MODE_UNKNOWN)) {
+                AAsset_close(a);
+                return path;
+            }
+        }
+        return "models/game/" + name;
+    }
     constexpr float kVoidDeathY = -15.0f;
     constexpr float kVoidGravity = 9.8f;
     // How long the white hit-flash tint lasts on player/monster after a hit
@@ -55,6 +69,13 @@ namespace {
     // far the view is shifted so they stand right of centre.
     constexpr float kCreatorCameraDistance = 3.9f;
     constexpr float kCreatorFrameShift = 0.75f;
+    // Close-up on the face: distance, aim height (fraction of body height,
+    // like the 0.9 the whole-figure view aims at), shift (the face in the
+    // gap between the panels) and how long the move takes.
+    constexpr float kCreatorFaceDistance = 0.95f;
+    constexpr float kCreatorFaceHeight = 1.62f;
+    constexpr float kCreatorFaceShift = 0.24f;
+    constexpr float kCreatorZoomSeconds = 0.6f;
     // Characters are normalized to 2 units tall; the orc foot soldier is
     // ~8 ft against the Warden's ~6 ft.
     constexpr float kOrcDrawScale = 1.25f;
@@ -571,9 +592,17 @@ void Renderer::render() {
         // character standing right of centre (the creator's panels are on
         // the left); the player turns them with a drag.
         playerYawDeg_ = creatorYawDeg_.load();
+        // Picking the face, the camera eases in on it.
+        float zoomTarget = creatorCloseUp_.load() ? 1.0f : 0.0f;
+        float zoomStep = deltaTime / kCreatorZoomSeconds;
+        creatorZoom_ = zoomTarget > creatorZoom_ ? std::min(zoomTarget, creatorZoom_ + zoomStep)
+                                                 : std::max(zoomTarget, creatorZoom_ - zoomStep);
+        float z = smoothStep(creatorZoom_);
         float h = player_->getAppearance().height;
-        Vector3 focus = {playerGroundedPos.x - kCreatorFrameShift, playerGroundedPos.y + 0.9f * h, playerGroundedPos.z};
-        camEye = {focus.x, focus.y + 0.35f, focus.z + kCreatorCameraDistance};
+        float dist = kCreatorCameraDistance + (kCreatorFaceDistance - kCreatorCameraDistance) * z;
+        Vector3 focus = {playerGroundedPos.x - (kCreatorFrameShift + (kCreatorFaceShift - kCreatorFrameShift) * z),
+                         playerGroundedPos.y + (0.9f + (kCreatorFaceHeight - 0.9f) * z) * h, playerGroundedPos.z};
+        camEye = {focus.x, focus.y + 0.35f * (1.0f - z) + 0.03f * z, focus.z + dist};
         cameraFocus_ = focus;
         camera_->setTarget(focus);
     }
@@ -1605,7 +1634,7 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.slot = slot->second;
         g.coverBit = p.value("coverBit", 0);
         g.female = female;
-        g.model = SkeletalModel::load(assetManager, "models/" + p.value("file", std::string()), "", {});
+        g.model = SkeletalModel::load(assetManager, modelFile(assetManager, p.value("file", std::string())), "", {});
         if (!g.model) continue;
         if (female && !g.model->hasOwnTexture()) {
             // Refitted pieces ship without images: they wear the male piece's.
@@ -1614,7 +1643,7 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
             if (src == playerGear_.end()) continue;
             g.model->shareTextures(*src->model);
         }
-        g.lod = loadLod(assetManager, "models/" + p.value("file", std::string()), *g.model);
+        g.lod = loadLod(assetManager, modelFile(assetManager, p.value("file", std::string())), *g.model);
         if (g.slot == Slot::CLOAK) {
             g.cloth = std::make_shared<ClothSim>();
             g.cloth->init(*g.model);
@@ -3119,6 +3148,7 @@ void Renderer::beginCreator() {
     creatorRequest_ = CreatorRequest();
     creatorRequest_.begin = true;
     creatorYawDeg_.store(0.0f);
+    creatorCloseUp_.store(false);
 }
 
 void Renderer::cancelCreator() {
@@ -3138,6 +3168,10 @@ void Renderer::updateCreator(int order, int kit, const Appearance& look, bool ba
 
 void Renderer::rotateCreator(float degrees) {
     creatorYawDeg_.store(remainderf(creatorYawDeg_.load() + degrees, 360.0f));
+}
+
+void Renderer::setCreatorCloseUp(bool closeUp) {
+    creatorCloseUp_.store(closeUp);
 }
 
 void Renderer::finishCreator(const CreationChoices& choices) {
@@ -3218,13 +3252,13 @@ std::shared_ptr<SkeletalModel> Renderer::loadLod(AAssetManager* assetManager, co
 }
 
 void Renderer::loadHeads(AAssetManager* assetManager) {
-    AAsset* asset = AAssetManager_open(assetManager, "models/heads.json", AASSET_MODE_BUFFER);
+    AAsset* asset = AAssetManager_open(assetManager, modelFile(assetManager, "heads.json").c_str(), AASSET_MODE_BUFFER);
     if (!asset) return;
     std::string text((const char*) AAsset_getBuffer(asset), AAsset_getLength(asset));
     AAsset_close(asset);
     auto doc = nlohmann::json::parse(text, nullptr, false);
     if (doc.is_discarded()) return;
-    const char* bodyMaps[2] = {"models/warden_regions.png", "models/warden_f_regions.png"};
+    const std::string bodyMaps[2] = {modelFile(assetManager, "warden_regions.png"), modelFile(assetManager, "warden_f_regions.png")};
     for (int g = 0; g < 2; g++) {
         playerHeads_[g].clear();
         for (const auto& h : doc.value(g ? "female" : "male", nlohmann::json::array())) {
@@ -3233,10 +3267,10 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
             auto luma = h.value("luma", std::vector<float>{});
             for (int k = 0; k < 3 && k < (int) luma.size(); k++) p.luma[k] = luma[k];
             if (h.contains("file")) {
-                p.model = SkeletalModel::load(assetManager, "models/" + h.value("file", std::string()), "", {});
+                p.model = SkeletalModel::load(assetManager, modelFile(assetManager, h.value("file", std::string())), "", {});
                 if (!p.model) continue;
-                p.lod = loadLod(assetManager, "models/" + h.value("file", std::string()), *p.model);
-                p.regionMap = TextureAsset::loadAsset(assetManager, "models/" + h.value("mask", std::string()));
+                p.lod = loadLod(assetManager, modelFile(assetManager, h.value("file", std::string())), *p.model);
+                p.regionMap = TextureAsset::loadAsset(assetManager, modelFile(assetManager, h.value("mask", std::string())));
             } else {
                 p.regionMap = TextureAsset::loadAsset(assetManager, bodyMaps[g]);
             }
@@ -3670,11 +3704,11 @@ void Renderer::createModels() {
     refreshGroundColor();
 
     // --- High-Res 3D Model Loading (from Desktop assets) ---
-    playerModelMale_ = GLBLoader::load(assetManager, "models/warden_male.glb", 55, 110, 195);
-    playerModelFemale_ = GLBLoader::load(assetManager, "models/warden_female.glb", 55, 110, 195);
-    orcModel_ = GLBLoader::load(assetManager, "models/orc.glb", 145, 55, 30);
-    guardianModel_ = GLBLoader::load(assetManager, "models/celestial_guardian.glb", 200, 200, 230);
-    weaponModel_ = GLBLoader::load(assetManager, "models/stonehorn_maul.glb", 120, 120, 130);
+    playerModelMale_ = GLBLoader::load(assetManager, modelFile(assetManager, "warden_male.glb"), 55, 110, 195);
+    playerModelFemale_ = GLBLoader::load(assetManager, modelFile(assetManager, "warden_female.glb"), 55, 110, 195);
+    orcModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc.glb"), 145, 55, 30);
+    guardianModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "celestial_guardian.glb"), 200, 200, 230);
+    weaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "stonehorn_maul.glb"), 120, 120, 130);
 
     // --- Rigged/animated characters (idle clip supplies mesh+skin+texture,
     // the rest are animation-only clips merged in by shared node index).
@@ -3709,12 +3743,12 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"}};
-    auto loadPlayerBody = [&](const char* glb, const char* sockets, const char* stances) {
+    auto loadPlayerBody = [&](const std::string& glb, const std::string& sockets, const std::string& stances) {
         auto body = SkeletalModel::load(assetManager, glb, "", {}, 55, 110, 195, playerClips);
         if (!body) return body;
         body->loadSockets(assetManager, sockets);
         body->loadStances(assetManager, stances);
-        body->loadFingers(assetManager, std::string(glb).substr(0, strlen(glb) - 4) + "_fingers.json");
+        body->loadFingers(assetManager, glb.substr(0, glb.size() - 4) + "_fingers.json");
         // The left hand's grip (for the bow) mirrors the right hand's across
         // the rig's symmetric joint frames.
         if (const Socket* rh = body->socket("RightHand")) {
@@ -3731,16 +3765,16 @@ void Renderer::createModels() {
         }
         return body;
     };
-    playerSkeletalMale_ = loadPlayerBody("models/warden.glb", "models/warden_sockets.json", "models/warden_stances.json");
-    playerSkeletalFemale_ = loadPlayerBody("models/warden_f.glb", "models/warden_f_sockets.json",
-                                           "models/warden_f_stances.json");
+    playerSkeletalMale_ = loadPlayerBody(modelFile(assetManager, "warden.glb"), modelFile(assetManager, "warden_sockets.json"), modelFile(assetManager, "warden_stances.json"));
+    playerSkeletalFemale_ = loadPlayerBody(modelFile(assetManager, "warden_f.glb"), modelFile(assetManager, "warden_f_sockets.json"),
+                                           modelFile(assetManager, "warden_f_stances.json"));
     loadHeads(assetManager);
     if (playerSkeletalMale_) {
         playerGear_.clear();
         // "under": the linen underclothes worn in any slot without armour.
         for (const char* set : {"warden", "vanguard", "sentinel", "templar", "under"}) {
-            loadGear(assetManager, std::string("models/") + set + "_gear.json");
-            if (playerSkeletalFemale_) loadGear(assetManager, std::string("models/") + set + "_gear_f.json", true);
+            loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear.json"));
+            if (playerSkeletalFemale_) loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear_f.json"), true);
         }
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
@@ -3748,9 +3782,9 @@ void Renderer::createModels() {
     }
     // Weapons are separate resources now (see buildWeaponModel()), loaded
     // un-normalized because they're authored in the hand joint's space.
-    swordModel_ = GLBLoader::load(assetManager, "models/sword.glb", 150, 150, 160, false);
-    greatswordModel_ = GLBLoader::load(assetManager, "models/greatsword.glb", 160, 160, 170, false);
-    bowModel_ = GLBLoader::load(assetManager, "models/longbow.glb", 110, 80, 50, false);
+    swordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sword.glb"), 150, 150, 160, false);
+    greatswordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "greatsword.glb"), 160, 160, 170, false);
+    bowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longbow.glb"), 110, 80, 50, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -3763,13 +3797,13 @@ void Renderer::createModels() {
             {"hit", "Hit_Reaction_1"},
             {"death", "dying_backwards"},
             {"taunt", "Chest_Pound_Taunt"}};
-    orcSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_footsoldier.glb", "", {}, 145, 55, 30, orcClips);
-    if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, "models/orc_sockets.json");
+    orcSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_footsoldier.glb"), "", {}, 145, 55, 30, orcClips);
+    if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
     // The Captain: same rig and clips, taller and more muscular, a war axe.
-    captainSkeletalModel_ = SkeletalModel::load(assetManager, "models/orc_captain.glb", "", {}, 145, 55, 30, orcClips);
-    if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, "models/orc_captain_sockets.json");
-    captainWeaponModel_ = GLBLoader::load(assetManager, "models/orc_waraxe.glb", 120, 110, 100, false);
-    lizardSkeletalModel_ = SkeletalModel::load(assetManager, "models/lizardman.glb", "", {}, 40, 40, 40,
+    captainSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_captain.glb"), "", {}, 145, 55, 30, orcClips);
+    if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_captain_sockets.json"));
+    captainWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_waraxe.glb"), 120, 110, 100, false);
+    lizardSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "lizardman.glb"), "", {}, 40, 40, 40,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
              {"run", "Run_03"},
@@ -3779,13 +3813,13 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
              {"taunt", "Zombie_Scream"}});
-    if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, "models/lizardman_sockets.json");
-    lizardWeaponModel_ = GLBLoader::load(assetManager, "models/lizard_blade.glb", 220, 210, 190, false);
+    if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
+    lizardWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "lizard_blade.glb"), 220, 210, 190, false);
     // The Frost Troll swings its club with the orc's heavy-weapon clips.
-    trollSkeletalModel_ = SkeletalModel::load(assetManager, "models/frost_troll.glb", "", {}, 170, 190, 210, orcClips);
-    if (trollSkeletalModel_) trollSkeletalModel_->loadSockets(assetManager, "models/frost_troll_sockets.json");
-    trollWeaponModel_ = GLBLoader::load(assetManager, "models/troll_club.glb", 200, 210, 220, false);
-    bogLizardSkeletalModel_ = SkeletalModel::load(assetManager, "models/bog_lizard.glb", "", {}, 70, 90, 50,
+    trollSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "frost_troll.glb"), "", {}, 170, 190, 210, orcClips);
+    if (trollSkeletalModel_) trollSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "frost_troll_sockets.json"));
+    trollWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "troll_club.glb"), 200, 210, 220, false);
+    bogLizardSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "bog_lizard.glb"), "", {}, 70, 90, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
              {"run", "Run_03"},
@@ -3795,8 +3829,8 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
              {"taunt", "Zombie_Scream"}});
-    if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, "models/bog_lizard_sockets.json");
-    fallenSkeletalModel_ = SkeletalModel::load(assetManager, "models/fallen.glb", "", {}, 40, 35, 50,
+    if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
+    fallenSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "fallen.glb"), "", {}, 40, 35, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
              {"run", "Run_03"},
@@ -3806,9 +3840,9 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
              {"taunt", "Zombie_Scream"}});
-    if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, "models/fallen_sockets.json");
-    fallenWeaponModel_ = GLBLoader::load(assetManager, "models/fallen_blade.glb", 40, 35, 50, false);
-    sythaelSkeletalModel_ = SkeletalModel::load(assetManager, "models/sythael.glb", "", {}, 40, 35, 50,
+    if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "fallen_sockets.json"));
+    fallenWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "fallen_blade.glb"), 40, 35, 50, false);
+    sythaelSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "sythael.glb"), "", {}, 40, 35, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
              {"run", "Run_03"},
@@ -3818,9 +3852,9 @@ void Renderer::createModels() {
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
              {"taunt", "Zombie_Scream"}});
-    if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, "models/sythael_sockets.json");
-    sythaelWeaponModel_ = GLBLoader::load(assetManager, "models/sythael_blade.glb", 60, 55, 70, false);
-    orcWeaponModel_ = GLBLoader::load(assetManager, "models/orc_cleaver.glb", 120, 110, 100, false);
+    if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
+    sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);
+    orcWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_cleaver.glb"), 120, 110, 100, false);
 }
 
 /*!

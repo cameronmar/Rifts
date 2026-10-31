@@ -21,7 +21,7 @@ body as gear_fit.py / add_cover_set.py lay them out: set 1 in COLOR_0 blue,
 bytes. The right hand's weapon socket is moved the same way as the gloves,
 so weapons still sit in the gloved fist.
 
-Usage: blender -b -P refit_gear.py -- <source_body.glb> <target_body.glb> <assets/models dir>
+Usage: blender -b -P refit_gear.py -- <source_body.glb> <target_body.glb> <assets/models/game dir>
         <out_body.glb> <out_sockets.json> <suffix> <set_manifest.json>...
 Pieces are written next to the originals as <file stem><suffix>.glb, with
 manifests <set>_gear<suffix>.json.

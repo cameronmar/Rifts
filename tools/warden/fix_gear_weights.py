@@ -16,7 +16,7 @@ copy thigh/hip weights; in a swing those edges tear open by up to a metre
 Removed weight goes to the spine joint at the vertex's height (torso) or
 to that side's forearm (bracer).
 
-Usage: python fix_gear_weights.py <assets/models dir> [name]
+Usage: python fix_gear_weights.py <assets/models/game dir> [name]
 """
 import struct, sys
 from glbio import Glb, mat_inv

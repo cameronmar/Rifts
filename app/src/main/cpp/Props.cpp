@@ -68,12 +68,12 @@ void main() {
     struct KindSpec { const char* file; float height; float solidRadius; };
     // solidRadius is at the base height; it scales with each instance.
     const KindSpec kSpecs[KIND_COUNT] = {
-        {"models/props/oak.glb", 7.0f, 0.55f},
-        {"models/props/bush.glb", 1.1f, 0.0f},
-        {"models/props/pine.glb", 9.0f, 0.4f},
-        {"models/props/deadtree.glb", 6.0f, 0.4f},
-        {"models/props/boulder.glb", 1.6f, 0.75f},
-        {"models/props/reeds.glb", 1.5f, 0.0f},
+        {"models/game/props/oak.glb", 7.0f, 0.55f},
+        {"models/game/props/bush.glb", 1.1f, 0.0f},
+        {"models/game/props/pine.glb", 9.0f, 0.4f},
+        {"models/game/props/deadtree.glb", 6.0f, 0.4f},
+        {"models/game/props/boulder.glb", 1.6f, 0.75f},
+        {"models/game/props/reeds.glb", 1.5f, 0.0f},
     };
 }
 

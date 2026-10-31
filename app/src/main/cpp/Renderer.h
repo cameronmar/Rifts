@@ -120,6 +120,8 @@ public:
     // character stands unarmed.
     static void updateCreator(int order, int kit, const Appearance& look, bool bareBody, bool armed);
     static void rotateCreator(float degrees);
+    // closeUp: the camera moves in on the face (picking face, hair, skin, eyes).
+    static void setCreatorCloseUp(bool closeUp);
     // Turns the preview into the player's character and starts the game.
     static void finishCreator(const CreationChoices& choices);
     // Device tests (debuggable builds only, see MainActivity): put the player
@@ -761,6 +763,8 @@ private:
     inline static std::mutex creatorMutex_;
     inline static CreatorRequest creatorRequest_;
     inline static std::atomic<float> creatorYawDeg_{0.0f};
+    inline static std::atomic<bool> creatorCloseUp_{false};
+    float creatorZoom_ = 0.0f;   // eases 0 (whole figure) to 1 (face)
     bool creatorMode_ = false;
     bool creatorBareBody_ = false;
     int creatorOrder_ = -1, creatorKit_ = -1;

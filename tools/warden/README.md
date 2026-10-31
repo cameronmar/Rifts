@@ -1,10 +1,15 @@
 # Warden model pipeline (Blender 5.2, run headless)
 
-Rebuilds `app/src/main/assets/models/warden.glb` from the Meshy-rigged export
+Rebuilds `app/src/main/assets/models/game/warden.glb` from the Meshy-rigged export
 (`3D Assets/Characters/Warden/meshy-2026-10/warden_anims.glb`, kept locally - git-ignored).
 
+Models live in two tiers under `app/src/main/assets/models/`: `game/` (normal
+play) and `hero/` (close-ups: the character creator, cutscenes), with the same
+file names. A hero scene loads the hero file where there is one, else the game
+one (`modelFile()` in Renderer.cpp). Everything below writes into `game/`.
+
 ```
-tools/warden/build.sh "3D Assets/Characters/Warden/meshy-2026-10/warden_anims.glb" app/src/main/assets/models/warden.glb
+tools/warden/build.sh "3D Assets/Characters/Warden/meshy-2026-10/warden_anims.glb" app/src/main/assets/models/game/warden.glb
 ```
 
 Steps (each a headless Blender script):

@@ -8,7 +8,7 @@
 #   body_raw.glb    the base body, unrigged, straight from Meshy
 #
 # Optional env: BODY_NORMAL, GEAR_NORMAL = the Meshy normal maps (tex_normal.png).
-# Usage: build_reforged.sh <body_anims.glb> <geared.glb> <body_raw.glb> <assets/models dir> [name] [workdir]
+# Usage: build_reforged.sh <body_anims.glb> <geared.glb> <body_raw.glb> <assets/models/game dir> [name] [workdir]
 # The Meshy steps that make the inputs are in tools/meshy/meshy.py (image ->
 # model -> rig -> anim), see tools/warden/README.md.
 set -euo pipefail

@@ -774,6 +774,7 @@ class MainActivity : GameActivity() {
                 creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed)
             },
             rotate = { creatorRotate(it) },
+            closeUp = { creatorCloseUp(it) },
             begin = { name, origin, attributes, skillNames, skillLevels ->
                 creatorFinish(name, origin, attributes, skillNames, skillLevels)
                 // Device tests: `am start ... --es debug_spawn x,z` starts the new
@@ -1089,6 +1090,7 @@ class MainActivity : GameActivity() {
                                        face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
                                        armed: Boolean)
     private external fun creatorRotate(degrees: Float)
+    private external fun creatorCloseUp(closeUp: Boolean)
     private external fun creatorFinish(name: String, origin: Int, attributes: IntArray,
                                        skillNames: Array<String>, skillLevels: IntArray)
     private external fun onPortalClicked()

@@ -28,6 +28,7 @@ class CharacterCreator(
                           face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
                           armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
+    private val closeUp: (Boolean) -> Unit,
     private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray) -> Unit,
     private val back: () -> Unit,
 ) {
@@ -140,6 +141,9 @@ class CharacterCreator(
     private val attributes = IntArray(6)
     private val skills = IntArray(skillList.size)
     private var tab = 0
+    // Last picked on the Look tab was a face, hair, skin or eye choice: the
+    // camera moves in on the face (body, height and build pull back out).
+    private var faceFocus = false
 
     private val context: Context = root.context
     private val density = context.resources.displayMetrics.density
@@ -177,6 +181,7 @@ class CharacterCreator(
 
     // Fresh choices each time the screen opens.
     fun open() {
+        faceFocus = false
         order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f
         attributes.fill(0)
         skills.fill(0)
@@ -221,9 +226,11 @@ class CharacterCreator(
         // the weapon comes out from the Kit tab on.
         preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2, tab >= 3)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
+        closeUp(tab == 2 && faceFocus)
     }
 
     private fun showTab(index: Int) {
+        if (index != tab) faceFocus = false
         tab = index
         for (i in 0 until tabs.childCount) {
             val selected = i == index
@@ -276,17 +283,17 @@ class CharacterCreator(
         title.text = "APPEARANCE"
         hint.text = "Armour is set aside while you choose."
         sectionLabel("Body")
-        optionRows(listOf("Male", "Female"), gender) { gender = it }
+        optionRows(listOf("Male", "Female"), gender) { gender = it; faceFocus = false }
         sectionLabel("Face and hair")
-        optionRows(faceNames[gender], face) { face = it }
+        optionRows(faceNames[gender], face) { face = it; faceFocus = true }
         sectionLabel("Skin")
-        swatchRow(skinTones, { skin }) { skin = it }
+        swatchRow(skinTones, { skin }) { skin = it; faceFocus = true }
         sectionLabel("Hair colour")
-        swatchRow(hairColors, { hair }) { hair = it }
+        swatchRow(hairColors, { hair }) { hair = it; faceFocus = true }
         sectionLabel("Eyes")
-        swatchRow(eyeColors, { eyes }) { eyes = it }
-        slider("Height", height, 0.92f, 1.08f) { height = it }
-        slider("Build", build, 0.9f, 1.1f) { build = it }
+        swatchRow(eyeColors, { eyes }) { eyes = it; faceFocus = true }
+        slider("Height", height, 0.92f, 1.08f) { height = it; faceFocus = false }
+        slider("Build", build, 0.9f, 1.1f) { build = it; faceFocus = false }
     }
 
     // Toggle cards, two per row.
