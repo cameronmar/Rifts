@@ -301,14 +301,16 @@ for name, (V, P, N, UV, J4, W4, T, F) in garments.items():
         # Where the donor has no cloth near (below its shirt's hem; round the
         # hips of trousers it hid under a long tunic), a texel takes the weave
         # from LIFT further up the shirt or down the trousers (same folds,
-        # same light), stepping again if that misses too.
+        # same light), stepping again if that misses too; the trousers' cuffs
+        # (the donor's stop at its boots' tops) look up instead.
         step = np.array([0.0, LIFT if name == "shirt" else -LIFT, 0.0])
+        tries = [k * step for k in range(3)] + ([] if name == "shirt" else [-step, -2 * step])
         look = pos.copy()
         if name == "shirt":
             look[pos[:, 1] < hips[1] + HEM + 0.10] += step   # (the donor's hem band: cord and shadow)
         for m, p in enumerate(look):
-            for k in range(3):
-                loc, _, f, dist = bvh_donor.find_nearest(Vector(p + k * step), 0.06)
+            for off in tries:
+                loc, _, f, dist = bvh_donor.find_nearest(Vector(p + off), 0.06)
                 if loc is not None and dist < 0.025: break
             if loc is None: continue
             tri = dI[f]; A, B_, C = dP[tri]

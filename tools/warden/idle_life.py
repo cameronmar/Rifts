@@ -11,6 +11,9 @@ wrists bent back - stiff, and the hands read as claws: the upper arms are
 brought in to hang ARM_HANG from vertical (swaying a little), each elbow
 eased to ELBOW_BEND, and each wrist straightened by WRIST_EASE toward its
 forearm. Its feet stand wide: they're planted FEET_IN closer to the middle.
+And it stands with bent knees and the hips low: the hips are raised until
+the legs reach LEG_REACH of their length (never past what either can reach),
+and the head, bowed toward the ground, is lifted HEAD_LIFT.
 Everything is periodic in the clip's length, so it loops seamlessly.
 
 Writes the clip as a new animation (Idle_Life) in the same file.
@@ -37,6 +40,8 @@ ARM_SWAY = 1.5        # deg it sways about that
 WRIST_EASE = 0.6      # fraction of the wrist's bend away from the forearm taken out
 ELBOW_BEND = 15.0     # deg the elbows bend at most
 FEET_IN = 0.3         # fraction of each foot's distance from the middle taken in
+HEAD_LIFT = 8.0       # deg
+LEG_REACH = 0.993     # hip-to-ankle distance as a fraction of the leg's length (0.97 still bends a knee ~28 deg)
 UP, FWD = np.array([0, 1.0, 0]), np.array([0, 0, 1.0])
 
 
@@ -206,6 +211,17 @@ def main():
         P.set_world_rot(hips, axis_angle(FWD, roll) @ axis_angle(UP, HIP_YAW * math.sin(ph + 1.2)) @ P.rot(hips))
         sp = idx["Spine01"]
         P.set_world_rot(sp, axis_angle(FWD, -roll * 0.8) @ P.rot(sp))
+        # Up onto straighter legs (the lower of the two raises decides).
+        raise_ = None
+        for side in ("Left", "Right"):
+            ul, lo, ft = idx[side + "UpLeg"], idx[side + "Leg"], idx[side + "Foot"]
+            L = np.linalg.norm(P.pos(lo) - P.pos(ul)) + np.linalg.norm(P.pos(ft) - P.pos(lo))
+            d = feet[side][0] - P.pos(ul)
+            h2 = d[0] ** 2 + d[2] ** 2
+            want = math.sqrt(max((L * LEG_REACH) ** 2 - h2, 0.0))
+            r = want - (-d[1])
+            raise_ = r if raise_ is None else min(raise_, r)
+        if raise_ and raise_ > 0: P.move_world(hips, UP * raise_)
         # Legs back onto the planted feet.
         for side in ("Left", "Right"):
             ap, R, toeR, pole = feet[side]
@@ -236,6 +252,7 @@ def main():
             hd = idx[side + "Hand"]
             P.set_world_rot(hd, axis_angle(FWD, WRIST * math.sin(2 * ph + off)) @ axis_angle(np.array([1.0, 0, 0]), WRIST * 0.7 * math.sin(3 * ph + off * 1.3)) @ P.rot(hd))
         head = idx["Head"]
+        P.set_world_rot(head, axis_angle(np.array([1.0, 0, 0]), -HEAD_LIFT) @ P.rot(head))
         P.set_world_rot(head, axis_angle(UP, HEAD * math.sin(2 * ph + 0.5)) @ axis_angle(np.array([1.0, 0, 0]), HEAD * 0.4 * math.sin(3 * ph + 2.0)) @ P.rot(head))
         for i in smp:
             for p, k in (("translation", 0), ("rotation", 1), ("scale", 2)):

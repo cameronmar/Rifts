@@ -142,4 +142,5 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    on the game head (before hero_head.py) and again on the hero head.
 23. `cloth_clean.py <piece.glb>` evens out a plain-cloth texture (scraps and smears off the local median) - run on
    the trousers (under_legs*) after body_clothes.py. idle_life.py now also brings the A-pose arms in to hang by the
-   sides, eases the elbows and wrists, and plants the feet closer together; run it on every body (both tiers).
+   sides, eases the elbows and wrists, plants the feet closer together, raises the hips onto nearly straight
+   legs (LEG_REACH) and lifts the bowed head; run it on every body (both tiers) after body_clothes.py.
