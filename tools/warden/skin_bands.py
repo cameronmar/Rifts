@@ -6,7 +6,9 @@ under_fit.py lists the body triangles that stay bare (hands, neck) in
 take the body's mean skin colour and join the skin region of its recolour
 mask, so they follow the creator's skin colour like the rest of the skin.
 
-Usage: python skin_bands.py <body.glb> <paint.json> <regions.png> <out body.glb> <out regions.png>
+Usage: python skin_bands.py <body.glb> <paint.json> <regions.png> <out body.glb> <out regions.png> [dark=40]
+  (a head preset's neck rim - the donor's collar - is a dark grey: use ~80)
+  dark=nonskin: dark-grey texels and every texel the region map doesn't call skin or hair (a rim's pale collar too)
 """
 import io, json, sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
@@ -25,6 +27,9 @@ def uv_mask(tris, size):
 
 def main():
     src, paint, regions, dst, dst_regions = sys.argv[1:6]
+    arg = sys.argv[6] if len(sys.argv) > 6 else str(DARK)
+    nonskin = arg == "nonskin"
+    dark_max = DARK if nonskin else int(arg)
     g = Glb(src)
     J = g.json
     tris = json.load(open(paint))
@@ -37,7 +42,9 @@ def main():
     reg_t = reg.resize(tex.size)
     r, gch, b = tex.split()
     bright = ImageChops.lighter(ImageChops.lighter(r, gch), b)
-    dark = bright.point(lambda x: 255 if x < DARK else 0)
+    dark = bright.point(lambda x: 255 if x < dark_max else 0)
+    if nonskin:   # (the dark collar may be marked skin in the map: dark-grey texels go too)
+        dark = ImageChops.lighter(bright.point(lambda x: 255 if x < 80 else 0), reg_t.split()[0].point(lambda x: 255 if x < 128 else 0))
     not_hair = reg_t.split()[1].point(lambda x: 255 if x < 80 else 0)
     mask = ImageChops.multiply(ImageChops.multiply(uv_mask(tris, tex.size), dark), not_hair)
     # The body's mean skin colour (strong skin texels).

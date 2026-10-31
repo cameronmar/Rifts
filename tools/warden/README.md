@@ -135,3 +135,11 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    then `hero_subdivide.py <in.glb> <models/hero/name.glb>` for the body and each piece (triangles split in four,
    rounded; original corners kept, so fits and cover bits carry over). The engine swaps hero files in while the
    creator is open (Renderer::useHeroModels).
+22. Hero heads (2026-10-31): `hero_head.py <game head.glb> <originals/heads/<h>/tex_base_color.png> <regions.png>
+   <models/hero/head.glb>` - the Meshy original at 2048, face_clean.py + pad_textures.py, then hero_subdivide.py.
+   The new round neckline shows each head preset's neck rim (the donor's collar, dark or pale): list the head's
+   triangles touching its bottom 4 cm and run `skin_bands.py <head> <list.json> <regions> <head> <regions> nonskin`
+   on the game head (before hero_head.py) and again on the hero head.
+23. `cloth_clean.py <piece.glb>` evens out a plain-cloth texture (scraps and smears off the local median) - run on
+   the trousers (under_legs*) after body_clothes.py. idle_life.py now also brings the A-pose arms in to hang by the
+   sides, eases the elbows and wrists, and plants the feet closer together; run it on every body (both tiers).

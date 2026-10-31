@@ -6,6 +6,11 @@ so the head stays level; the legs keep the feet planted (two-bone IK, knee
 toward where it was), the free foot lifts its heel at the far end of a shift
 (the toes bending to stay flat), a foot that Idle_02 turns far out comes
 round toward the front, the wrists sway and the head looks about a little.
+Idle_02 holds the arms well out from the body (the rig's A-pose) with the
+wrists bent back - stiff, and the hands read as claws: the upper arms are
+brought in to hang ARM_HANG from vertical (swaying a little), each elbow
+eased to ELBOW_BEND, and each wrist straightened by WRIST_EASE toward its
+forearm. Its feet stand wide: they're planted FEET_IN closer to the middle.
 Everything is periodic in the clip's length, so it loops seamlessly.
 
 Writes the clip as a new animation (Idle_Life) in the same file.
@@ -27,6 +32,11 @@ HEEL = 9.0            # deg the free heel lifts at the far end of a shift
 SPLAY = 22.0          # deg a foot may turn out from straight ahead
 WRIST = 4.0
 HEAD = 4.0
+ARM_HANG = 10.0       # deg an upper arm hangs out from vertical (seen from the front)
+ARM_SWAY = 1.5        # deg it sways about that
+WRIST_EASE = 0.6      # fraction of the wrist's bend away from the forearm taken out
+ELBOW_BEND = 15.0     # deg the elbows bend at most
+FEET_IN = 0.3         # fraction of each foot's distance from the middle taken in
 UP, FWD = np.array([0, 1.0, 0]), np.array([0, 0, 1.0])
 
 
@@ -165,6 +175,7 @@ def main():
         shift = math.sin(ph)                        # +1: on the left leg, -1: on the right
         # The planted feet, as Idle_02 has them (turned in if splayed far out).
         feet = {}
+        hips_i = idx["Hips"]
         for side, sgn in (("Left", 1), ("Right", -1)):
             f, toe = idx[side + "Foot"], idx[side + "ToeBase"]
             R, ap, tp = P.rot(f), P.pos(f).copy(), P.pos(toe).copy()
@@ -181,6 +192,9 @@ def main():
                 ap2 = tp + X @ (ap - tp)
                 if ap2[1] < ap[1]: X = axis_angle(lat, HEEL * free); ap2 = tp + X @ (ap - tp)
                 R, ap = X @ R, ap2
+            mid = P.pos(hips_i)
+            shift_in = np.array([(mid[0] - ap[0]) * FEET_IN, 0.0, 0.0])
+            ap, tp = ap + shift_in, tp + shift_in
             feet[side] = (ap, R, P.rot(toe) if out_deg <= SPLAY else axis_angle(UP, -(out_deg - SPLAY) * sgn) @ P.rot(toe),
                           P.pos(idx[side + "Leg"]) + FWD * 0.3)
         # Hips: over the standing leg, settled, tilted and turned a little.
@@ -198,6 +212,25 @@ def main():
             worst = max(worst, leg_ik(P, idx[side + "UpLeg"], idx[side + "Leg"], idx[side + "Foot"], ap, pole))
             P.set_world_rot(idx[side + "Foot"], R)
             P.set_world_rot(idx[side + "ToeBase"], toeR)
+        # Arms down to the sides, wrists eased straight.
+        for side, off in (("Left", 0.7), ("Right", 3.1)):
+            a, fa, hd = idx[side + "Arm"], idx[side + "ForeArm"], idx[side + "Hand"]
+            v = P.pos(fa) - P.pos(a)
+            r = math.hypot(v[0], v[1])
+            th = math.radians(ARM_HANG + ARM_SWAY * math.sin(ph + off))
+            want = np.array([math.copysign(math.sin(th) * r, v[0]), -math.cos(th) * r, v[2]])
+            P.set_world_rot(a, rot_between(v, want) @ P.rot(a))
+            up_dir, fore = unit(P.pos(fa) - P.pos(a)), unit(P.pos(hd) - P.pos(fa))
+            ax = np.cross(fore, up_dir)
+            bend = math.degrees(math.atan2(np.linalg.norm(ax), float(fore @ up_dir)))
+            if bend > ELBOW_BEND and np.linalg.norm(ax) > 1e-6:
+                P.set_world_rot(fa, axis_angle(ax, bend - ELBOW_BEND) @ P.rot(fa))
+            fore = unit(P.pos(hd) - P.pos(fa))
+            hand = unit(P.pos(idx[side + "Middle1"]) - P.pos(hd))
+            ax = np.cross(hand, fore)
+            if np.linalg.norm(ax) > 1e-6:
+                bend = math.degrees(math.atan2(np.linalg.norm(ax), float(hand @ fore)))
+                P.set_world_rot(hd, axis_angle(ax, bend * WRIST_EASE) @ P.rot(hd))
         # Wrists sway, the head looks about.
         for side, off in (("Left", 0.0), ("Right", 2.4)):
             hd = idx[side + "Hand"]

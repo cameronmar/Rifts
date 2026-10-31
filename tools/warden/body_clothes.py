@@ -146,8 +146,9 @@ def blend_weights(V):
 
 bvh_body = BVHTree.FromPolygons([tuple(p) for p in BP], [tuple(t) for t in BI])
 
-def drape(P, T, thick, rounds):
-    """Push out along welded normals, smooth, keep outside the skin."""
+def drape(P, T, thick, rounds, under=None):
+    """Push out along welded normals, smooth, keep outside the skin (and
+    outside the garment under, where they overlap)."""
     _, w = np.unique(np.round(P, 5), axis=0, return_inverse=True); w = w.ravel()
     n = w.max() + 1
     Q = np.zeros((n, 3)); np.add.at(Q, w, P); Q /= np.bincount(w, minlength=n)[:, None]
@@ -177,6 +178,11 @@ def drape(P, T, thick, rounds):
             if loc is None: continue
             out = float(np.dot(X[k] - np.array(loc), np.array(nrm)))
             if out < GAP: X[k] = X[k] + np.array(nrm) * (GAP - out)
+            if under is None: continue
+            loc, nrm, _, dist = under.find_nearest(Vector(X[k]), 0.03)
+            if loc is None: continue
+            out = float(np.dot(X[k] - np.array(loc), np.array(nrm)))
+            if out < GAP: X[k] = X[k] + np.array(nrm) * (GAP - out)
     return X[w], normals(X)[w], w, bnd[w], Q[w]
 
 def wall(P, N, UV, J4, W4, T, w, bnd, inner):
@@ -199,10 +205,12 @@ def wall(P, N, UV, J4, W4, T, w, bnd, inner):
     return np.array(P), np.array(N), np.array(UV), np.array(J4), np.array(W4), np.array(T), len(edges)
 
 garments = {}
-for name, F, thick, rounds in (("shirt", fields_shirt(), 0.008, 6), ("trousers", fields_trousers(), 0.006, 4)):
+under = None   # the shirt is draped over the trousers' waist
+for name, F, thick, rounds in (("trousers", fields_trousers(), 0.006, 4), ("shirt", fields_shirt(), 0.008, 6)):
     V, T = clip(F)
     P0 = blend(BP, V); UV = blend(BUV, V); J4, W4 = blend_weights(V)
-    P, N, w, bnd, Q = drape(P0, T, np.full(len(P0), thick), rounds)
+    P, N, w, bnd, Q = drape(P0, T, np.full(len(P0), thick), rounds, under)
+    under = BVHTree.FromPolygons([tuple(p) for p in P], [tuple(t) for t in T])
     P, N, UV, J4, W4, T, nw = wall(P, N, UV, J4, W4, T, w, bnd, P0)
     garments[name] = (V, P, N, UV, J4, W4, T, F)
     print("body_clothes: %s %d verts %d tris (%d edge strips)" % (name, len(P), len(T), nw))
@@ -235,6 +243,14 @@ for garment, names in (("shirt", ("torso", "forearm_l", "forearm_r")), ("trouser
     dP, dUV, dI = np.concatenate(dP), np.concatenate(dUV), np.concatenate(dI)
     donors[garment] = (dP, dUV, dI, BVHTree.FromPolygons([tuple(p) for p in dP], [tuple(t) for t in dI]))
 dcol, dnrm = image_of(donor_g, 0), image_of(donor_g, 1)
+# Each garment's usual brightness (the median over its donor's corners): the
+# cord is what's well above it - tan trousers aren't cord.
+cloth_mx = {}
+for garment, (dP, dUV, dI, _) in donors.items():
+    h, w, _ = dcol.shape
+    c = dcol[np.clip((dUV[:, 1] * h).astype(int), 0, h - 1), np.clip((dUV[:, 0] * w).astype(int), 0, w - 1)]
+    cloth_mx[garment] = float(np.median(c.max(1)))
+print("body_clothes: cloth brightness", {k: round(v, 2) for k, v in cloth_mx.items()})
 
 def tbn(P, UV, T):
     """Per-triangle tangent frames (columns T, B, N) from positions and UVs."""
@@ -282,14 +298,18 @@ for name, (V, P, N, UV, J4, W4, T, F) in garments.items():
         px_ = np.clip(q.astype(int), 0, TEX - 1)
         pos = P[t[0]] * l1[:, None] + P[t[1]] * l2[:, None] + P[t[2]] * l3[:, None]
         duv = np.zeros((len(pos), 2)); dn = np.zeros((len(pos), 3)); ok = np.zeros(len(pos), bool)
-        # Below the donor's own hem the shirt has no cloth to copy: it takes
-        # the weave from LIFT higher up instead (same folds, same light).
+        # Where the donor has no cloth near (below its shirt's hem; round the
+        # hips of trousers it hid under a long tunic), a texel takes the weave
+        # from LIFT further up the shirt or down the trousers (same folds,
+        # same light), stepping again if that misses too.
+        step = np.array([0.0, LIFT if name == "shirt" else -LIFT, 0.0])
         look = pos.copy()
         if name == "shirt":
-            low = pos[:, 1] < hips[1] + HEM + 0.10
-            look[low, 1] += LIFT
+            look[pos[:, 1] < hips[1] + HEM + 0.10] += step   # (the donor's hem band: cord and shadow)
         for m, p in enumerate(look):
-            loc, _, f, dist = bvh_donor.find_nearest(Vector(p), 0.06)
+            for k in range(3):
+                loc, _, f, dist = bvh_donor.find_nearest(Vector(p + k * step), 0.06)
+                if loc is not None and dist < 0.025: break
             if loc is None: continue
             tri = dI[f]; A, B_, C = dP[tri]
             v0, v1, v2 = B_ - A, C - A, np.array(loc) - A
@@ -309,7 +329,7 @@ for name, (V, P, N, UV, J4, W4, T, F) in garments.items():
         # shirt's hem, pale on the trousers' waist) is left out and filled in
         # from the cloth around it.
         mx, mn = c_.max(1), c_.min(1)
-        if name == "trousers": cord = (mx > 0.55) & ((mx - mn) / np.maximum(mx, 1e-6) < 0.25)
+        if name == "trousers": cord = (mx > cloth_mx[name] + 0.1) & ((mx - mn) / np.maximum(mx, 1e-6) < 0.25)
         else: cord = mx < 0.45   # (the laces stay - they're above the lifted band)
         keep = ~cord
         yy, xx = px_[ok, 1][keep], px_[ok, 0][keep]
@@ -397,10 +417,11 @@ full[inside_shirt] |= 1 << bodypart[inside_shirt]
 full[inside_trousers & ~is_arm] |= 1 << 22
 c0[:, 2], c0[:, 3], c1[:, 2], c1[:, 3] = full & 255, full >> 8 & 255, full >> 16 & 255, full >> 24 & 255
 for acc, c in ((at["COLOR_0"], c0), (at["COLOR_1"], c1)):
-    a = base.json["accessors"][acc]
-    assert a["componentType"] == 5121
+    # only blue and alpha (the bits) are rewritten; red and green keep their raw values
     a_, n_, fmt, off, st = base._layout(acc)
-    for k, r in enumerate(c): struct.pack_into("<4B", base.bin, off + k * st, *[int(x) for x in r])
+    size, scale = {"B": (1, 1), "H": (2, 257)}[fmt]
+    for k, r in enumerate(c):
+        struct.pack_into("<2" + fmt, base.bin, off + k * st + 2 * size, int(r[2]) * scale, int(r[3]) * scale)
 base.save(OUT_BODY)
 # The body's dark base layer shows wherever it is no longer covered (a
 # neckline cut lower than the donor's): list the bare triangles for
