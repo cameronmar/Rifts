@@ -149,3 +149,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    and `<out body>.inside.npy` (well inside them); run `base_layer.py <out body> <inside.npy> <regions> <tmp body>
    <tmp regions>` (old skin paint inside the clothes back to the base layer), then skin_bands.py with the .npy.
    Sleeves run CUFF (1 cm) past the wrist joint, as the old shirt's did, so the gauntlets cover the painted wrist.
+25. Cloaks (2026-10-31): `blender -b -P cloak_build.py -- <old cloak.glb> <out.glb> [tex]` (`--no-image` for the
+   _f cloaks) rebuilds each as one clean sheet measured from the old (originals: git history before this step):
+   smooth A-line sides, no holes, joints/weights/cloth weight from the old smoothed over the grid, texture
+   copied by angle and height. Then cloth_clean.py, hero_subdivide.py into models/hero/, make_lod.py 0.1.
+   A hero cloak needs its own ClothSim (bound to its mesh's vertices): Renderer::useHeroModels makes one.

@@ -46,8 +46,8 @@
    "file": "warden_cloak_f.glb",
    "slot": "CLOAK",
    "coverBit": 5,
-   "vertices": 4856,
-   "triangles": 5712,
+   "vertices": 2728,
+   "triangles": 5246,
    "source": "warden_cloak.glb"
   }
  }

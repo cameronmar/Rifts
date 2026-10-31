@@ -3744,8 +3744,19 @@ void Renderer::useHeroModels(bool on) {
             auto& p = playerGear_[i];
             if (p.file.empty() || !hasHero(p.file)) continue;
             if (auto hero = SkeletalModel::load(assetManager, modelFile(assetManager, p.file, true), "", {})) {
-                heroSwap_.gear.emplace_back(i, p.model);
+                if (p.female && !hero->hasOwnTexture()) {
+                    // A refitted piece wears the male piece's images (as loadGear()).
+                    auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
+                        return !m.female && m.set == p.set && m.name == p.name; });
+                    if (src == playerGear_.end()) continue;
+                    hero->shareTextures(*src->model);
+                }
+                heroSwap_.gear.push_back({i, p.model, p.cloth});
                 p.model = hero;
+                if (p.cloth) {
+                    p.cloth = std::make_shared<ClothSim>();
+                    p.cloth->init(*p.model);
+                }
             }
         }
         const char* maps[2] = {"warden_regions.png", "warden_f_regions.png"};
@@ -3772,9 +3783,10 @@ void Renderer::useHeroModels(bool on) {
                 *bodies[g] = heroSwap_.body[g];
                 heroSwap_.body[g].reset();
             }
-        for (auto& [i, model] : heroSwap_.gear) {
-            drop(playerGear_[i].model);
-            playerGear_[i].model = model;
+        for (auto& h : heroSwap_.gear) {
+            drop(playerGear_[h.i].model);
+            playerGear_[h.i].model = h.model;
+            playerGear_[h.i].cloth = h.cloth;
         }
         heroSwap_.gear.clear();
         for (auto& h : heroSwap_.heads) {

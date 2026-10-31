@@ -46,8 +46,8 @@
    "file": "sentinel_cloak_f.glb",
    "slot": "CLOAK",
    "coverBit": 21,
-   "vertices": 4560,
-   "triangles": 5160,
+   "vertices": 3124,
+   "triangles": 6020,
    "source": "sentinel_cloak.glb"
   }
  },

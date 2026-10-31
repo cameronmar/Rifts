@@ -41,8 +41,8 @@
    "file": "vanguard_cloak.glb",
    "slot": "CLOAK",
    "coverBit": 13,
-   "vertices": 1910,
-   "triangles": 2008
+   "vertices": 3124,
+   "triangles": 6020
   }
  },
  "set": "vanguard"

@@ -41,8 +41,8 @@
    "file": "templar_cloak.glb",
    "slot": "CLOAK",
    "coverBit": 29,
-   "vertices": 2061,
-   "triangles": 2230
+   "vertices": 3080,
+   "triangles": 5934
   }
  },
  "set": "templar"

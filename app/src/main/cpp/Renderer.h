@@ -762,7 +762,8 @@ private:
     struct HeroSwap {
         bool active = false;
         std::shared_ptr<SkeletalModel> body[2];
-        std::vector<std::pair<size_t, std::shared_ptr<SkeletalModel>>> gear;
+        struct Gear { size_t i; std::shared_ptr<SkeletalModel> model; std::shared_ptr<ClothSim> cloth; };
+        std::vector<Gear> gear;   // (a cloak's sim is bound to its own mesh's vertices)
         struct Head { int g, k; std::shared_ptr<SkeletalModel> model; std::shared_ptr<TextureAsset> regionMap; };
         std::vector<Head> heads;
     } heroSwap_;
