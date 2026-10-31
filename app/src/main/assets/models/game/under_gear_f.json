@@ -13,15 +13,15 @@
    "file": "under_forearm_l_f.glb",
    "slot": "FOREARM_L",
    "coverBit": 14,
-   "vertices": 218,
-   "triangles": 320
+   "vertices": 354,
+   "triangles": 513
   },
   "forearm_r": {
    "file": "under_forearm_r_f.glb",
    "slot": "FOREARM_R",
    "coverBit": 15,
-   "vertices": 196,
-   "triangles": 284
+   "vertices": 329,
+   "triangles": 471
   },
   "legs": {
    "file": "under_legs_f.glb",

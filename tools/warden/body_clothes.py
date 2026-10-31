@@ -43,6 +43,8 @@ GAP = 0.004        # cloth at least this far outside the skin (m)
 COVER_MARGIN = 0.012   # body hidden this far inside a garment's edges
 # Neck opening ellipsoid: centre above / ahead of the neck joint, then radii
 # across, up and front-to-back (m).
+CUFF = -0.01       # sleeves end this far before the wrist joint (m; past it, as the old shirt): with armour on, what
+                   # the shirt leaves bare shows between elbow plates and gauntlets
 HEM = 0.075        # shirt hem above the hip joint (m); the trousers reach 4 cm under it
 LIFT = 0.12       # the shirt's low band copies the donor's cloth this far up (m)
 SHOE = 0.08       # the donor shoes are kept up to this above the ankle joint (m)
@@ -85,7 +87,7 @@ def fields_shirt():
     F.append(BP[:, 1] - (neck[1] + 0.07))   # and the head above it
     for s, (sh, ua, fa, hd) in ARMS.items():
         d = (jpos[hd] - jpos[fa]) / np.linalg.norm(jpos[hd] - jpos[fa])
-        F.append(np.where(side_of == s, (BP - jpos[hd]) @ d + 0.035, -1.0))
+        F.append(np.where(side_of == s, (BP - jpos[hd]) @ d + CUFF, -1.0))
     return F
 
 def fields_trousers():
@@ -432,4 +434,52 @@ import json
 hidden_v = (full & sum(1 << b for b in PIECES.values())) != 0
 paint = [[list(map(float, BUV[v])) for v in t] for t in BI if not hidden_v[t].all()]
 json.dump(paint, open(OUT_BODY + ".paint.json", "w"))
+# ...texel by texel (OUT_BODY.paint.npy, for skin_bands.py): a forearm
+# triangle runs ~5 cm, and painting whole triangles the sleeve's edge crosses
+# showed skin under armour between the elbow plates and the gauntlets (the
+# base layer there reads as an undersleeve). Painted: what lies outside both
+# garments, or within PAINT_IN of an edge (so no dark rim shows at a cuff).
+PAINT_IN = 0.006
+cover = np.minimum(np.stack(fields_shirt(), 1).max(1),
+                   np.where(is_arm, 1.0, np.stack(fields_trousers(), 1).max(1)))
+S = 2048
+mask = np.zeros((S, S), np.uint8)
+for t in BI:
+    if (cover[t] < -PAINT_IN).all(): continue
+    uv = BUV[t] * S
+    lo = np.floor(uv.min(0)).astype(int); hi = np.ceil(uv.max(0)).astype(int) + 1
+    if (hi - lo).max() > S // 4: continue
+    gx, gy = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
+    q = np.stack([gx.ravel(), gy.ravel()], 1)
+    a, b, c = uv
+    den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    if abs(den) < 1e-9: continue
+    l1 = ((b[1] - c[1]) * (q[:, 0] - c[0]) + (c[0] - b[0]) * (q[:, 1] - c[1])) / den
+    l2 = ((c[1] - a[1]) * (q[:, 0] - c[0]) + (a[0] - c[0]) * (q[:, 1] - c[1])) / den
+    l3 = 1 - l1 - l2
+    ins = (l1 >= -0.05) & (l2 >= -0.05) & (l3 >= -0.05)
+    f = l1 * cover[t[0]] + l2 * cover[t[1]] + l3 * cover[t[2]]
+    sel = ins & (f > -PAINT_IN)
+    xy = np.clip(q[sel].astype(int), 0, S - 1)
+    mask[xy[:, 1], xy[:, 0]] = 255
+np.save(OUT_BODY + ".paint.npy", mask)
+# ...and what lies well inside them (OUT_BODY.inside.npy, for base_layer.py):
+# under armour that shows only between the plates.
+inside = np.zeros((S, S), np.uint8)
+for t in BI:
+    if (cover[t] > -PAINT_IN).any(): continue
+    uv = BUV[t] * S
+    lo = np.floor(uv.min(0)).astype(int); hi = np.ceil(uv.max(0)).astype(int) + 1
+    if (hi - lo).max() > S // 4: continue
+    gx, gy = np.meshgrid(np.arange(lo[0], hi[0]) + 0.5, np.arange(lo[1], hi[1]) + 0.5)
+    q = np.stack([gx.ravel(), gy.ravel()], 1)
+    a, b, c = uv
+    den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+    if abs(den) < 1e-9: continue
+    l1 = ((b[1] - c[1]) * (q[:, 0] - c[0]) + (c[0] - b[0]) * (q[:, 1] - c[1])) / den
+    l2 = ((c[1] - a[1]) * (q[:, 0] - c[0]) + (a[0] - c[0]) * (q[:, 1] - c[1])) / den
+    ins = (l1 >= 0) & (l2 >= 0) & (1 - l1 - l2 >= 0)
+    xy = np.clip(q[ins].astype(int), 0, S - 1)
+    inside[xy[:, 1], xy[:, 0]] = 255
+np.save(OUT_BODY + ".inside.npy", inside)
 print("body_clothes: body cover - shirt %d, trousers %d vertices -> %s" % (inside_shirt.sum(), (inside_trousers & ~is_arm).sum(), OUT_BODY))

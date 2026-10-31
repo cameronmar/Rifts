@@ -144,3 +144,8 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    the trousers (under_legs*) after body_clothes.py. idle_life.py now also brings the A-pose arms in to hang by the
    sides, eases the elbows and wrists, plants the feet closer together, raises the hips onto nearly straight
    legs (LEG_REACH) and lifts the bowed head; run it on every body (both tiers) after body_clothes.py.
+24. Under armour the body shows between the plates: what the underclothes cover must stay the base layer
+   (an undersleeve), not skin. body_clothes.py writes `<out body>.paint.npy` (texels past the garments' edges)
+   and `<out body>.inside.npy` (well inside them); run `base_layer.py <out body> <inside.npy> <regions> <tmp body>
+   <tmp regions>` (old skin paint inside the clothes back to the base layer), then skin_bands.py with the .npy.
+   Sleeves run CUFF (1 cm) past the wrist joint, as the old shirt's did, so the gauntlets cover the painted wrist.

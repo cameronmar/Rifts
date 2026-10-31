@@ -6,12 +6,15 @@ under_fit.py lists the body triangles that stay bare (hands, neck) in
 take the body's mean skin colour and join the skin region of its recolour
 mask, so they follow the creator's skin colour like the rest of the skin.
 
-Usage: python skin_bands.py <body.glb> <paint.json> <regions.png> <out body.glb> <out regions.png> [dark=40]
+<paint> may also be a texel mask (.npy, body_clothes.py writes one).
+
+Usage: python skin_bands.py <body.glb> <paint.json|.npy> <regions.png> <out body.glb> <out regions.png> [dark=40]
   (a head preset's neck rim - the donor's collar - is a dark grey: use ~80)
   dark=nonskin: dark-grey texels and every texel the region map doesn't call skin or hair (a rim's pale collar too)
 """
 import io, json, sys
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
+import numpy as np
 from glbio import Glb
 
 DARK = 40        # base layer: no channel above this (0-255)
@@ -32,7 +35,7 @@ def main():
     dark_max = DARK if nonskin else int(arg)
     g = Glb(src)
     J = g.json
-    tris = json.load(open(paint))
+    tris = [] if paint.endswith(".npy") else json.load(open(paint))
     mat = J["materials"][J["meshes"][0]["primitives"][0].get("material", 0)]
     img_i = J["textures"][mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]]["source"]
     bv = J["bufferViews"][J["images"][img_i]["bufferView"]]
@@ -46,7 +49,8 @@ def main():
     if nonskin:   # (the dark collar may be marked skin in the map: dark-grey texels go too)
         dark = ImageChops.lighter(bright.point(lambda x: 255 if x < 80 else 0), reg_t.split()[0].point(lambda x: 255 if x < 128 else 0))
     not_hair = reg_t.split()[1].point(lambda x: 255 if x < 80 else 0)
-    mask = ImageChops.multiply(ImageChops.multiply(uv_mask(tris, tex.size), dark), not_hair)
+    area = Image.fromarray(np.load(paint)).resize(tex.size) if paint.endswith(".npy") else uv_mask(tris, tex.size)
+    mask = ImageChops.multiply(ImageChops.multiply(area, dark), not_hair)
     # The body's mean skin colour (strong skin texels).
     skin_sel = reg_t.split()[0].point(lambda x: 255 if x > 230 else 0)
     n = sum(skin_sel.histogram()[255:]) or 1
