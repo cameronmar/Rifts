@@ -1,114 +1,123 @@
-"""Recuts a gear piece's neckline along a smooth curve.
+"""Drops the spikes round a gear piece's collar.
 
 gear_fit.py dropped each geared model's head by the nearest bone, which left
-the collars of the torso and cloak pieces ragged: thin spikes and shards in
-front of the neck and under the beard. Here everything inside an ellipsoid
-about the neck (set above and a little ahead of the neck joint) is cut away
-along the ellipsoid itself - each triangle the surface crosses is clipped,
-its new corners blending their edge's attributes - so the collar ends in a
-clean round line. Behind the neck (a hood, the cloak's back) is kept.
+loose scraps, needle-thin slivers and spikes round the collars of the torso
+pieces, in front of the neck and under the beard.
 
-Usage: python gear_neck.py <piece.glb> [...]   (in place; torso and cloak pieces,
-any body - the neck joint comes from the piece's own skin)
+1. Near the neck (within RADIUS of the neck joint): every welded fragment
+   smaller than FRAGMENT of the piece, and every triangle much longer than it
+   is wide (longest edge squared over area above SLIVER), is dropped.
+2. The neckline's teeth (whole triangles went with the head, so the edge
+   zigzags): near the neck, triangles with two open edges (tips) are dropped
+   for EAR_ROUNDS rounds, then each corner on the open edge is eased toward
+   its two neighbours along it, EDGE_ROUNDS times - a straighter line.
+
+A refitted (female) piece has the male piece's triangles but is split into
+many small fragments by the refit: give it --like <male piece as it was
+before gear_neck.py>, and the same triangles are dropped as on the male one
+(its own neckline is still eased).
+
+Usage: python gear_neck.py <piece.glb> [...]   (in place)
+       python gear_neck.py --like <male piece.glb> <female piece.glb>
 """
 import sys
 import numpy as np
 from glbio import Glb, mat_inv
 
-# Ellipsoid: centre above / ahead of the neck joint, radii across, up, front-to-back (m).
-CENTRE = (0.0, 0.075, 0.015)
-RADII = (0.088, 0.105, 0.085)
-BACK = 0.025     # kept: what lies this far behind the neck joint
-EASE = 6.0       # how sharply the back is spared (1/m)
+RADIUS = 0.2       # m round the neck joint
+FRAGMENT = 0.0     # fraction of the piece's triangles (off: the fragments near the
+                   # necks turned out to be buckles and small plates, in pairs)
+SLIVER = 40.0      # longest edge^2 / area
+EAR_ROUNDS = 8     # rounds of tooth tips dropped
+EDGE_ROUNDS = 12   # rounds of easing along the neckline
+EASE_R = 0.11      # m from the neck's vertical axis: the collar line eased
+EASE_BELOW = 0.04  # m below the neck joint it reaches
 
 
-def field(P, neck):
-    q = (P - (neck + np.array(CENTRE))) / np.array(RADII)
-    inside = 1.0 - (q ** 2).sum(1)                       # > 0: cut
-    behind = (P[:, 2] - (neck[2] - BACK)) * EASE        # < 0: behind the neck
-    return np.minimum(inside, behind)
+def load(path):
+    g = Glb(path); J = g.json
+    pr = J["meshes"][0]["primitives"][0]; at = pr["attributes"]
+    skin = J["skins"][0]
+    names = [J["nodes"][i]["name"] for i in skin["joints"]]
+    neck = np.array(mat_inv(list(g.read(skin["inverseBindMatrices"])[names.index("neck")]))[12:15])
+    P = np.array(g.read(at["POSITION"]))
+    I = np.array([x[0] if isinstance(x, (list, tuple)) else x for x in g.read(pr["indices"])]).reshape(-1, 3)
+    _, w = np.unique(np.round(P, 5), axis=0, return_inverse=True)
+    return g, pr, at, neck, P, I, w.ravel()
 
 
-def clip(I, F):
-    """Triangles clipped to F <= 0; vertices as ((index, weight), ...) blends."""
-    verts, key, tris = [], {}, []
-    def vid(q):
-        k = tuple(sorted((i, round(w, 6)) for i, w in q.items() if w > 1e-7))
-        if k not in key: key[k] = len(verts); verts.append(k)
-        return key[k]
-    for t in I:
-        if (F[t] > 0).all(): continue
-        poly = [{int(v): 1.0} for v in t]
-        if (F[t] > 0).any():
-            val = lambda q: sum(F[i] * w for i, w in q.items())
-            out = []
-            for k in range(len(poly)):
-                a, b = poly[k], poly[(k + 1) % len(poly)]
-                fa, fb = val(a), val(b)
-                if fa <= 0: out.append(a)
-                if (fa <= 0) != (fb <= 0):
-                    s = fa / (fa - fb); m = {}
-                    for i, w in a.items(): m[i] = m.get(i, 0) + w * (1 - s)
-                    for i, w in b.items(): m[i] = m.get(i, 0) + w * s
-                    out.append(m)
-            poly = out
-        if len(poly) < 3: continue
-        ids = [vid(q) for q in poly]
-        for k in range(1, len(ids) - 1):
-            if len({ids[0], ids[k], ids[k + 1]}) == 3: tris.append((ids[0], ids[k], ids[k + 1]))
-    return verts, np.array(tris)
+def open_edges(I, w):
+    fe = np.sort(np.concatenate([w[I[:, [0, 1]]], w[I[:, [1, 2]]], w[I[:, [2, 0]]]]), axis=1)
+    ue, inv, cnt = np.unique(fe, axis=0, return_inverse=True, return_counts=True)
+    return (cnt[inv.ravel()] == 1).reshape(3, -1).T
+
+
+def decide(P, I, w, neck):
+    """Which triangles stay: scraps, slivers and tooth tips near the neck go."""
+    par = list(range(w.max() + 1))
+    def find(x):
+        while par[x] != x: par[x] = par[par[x]]; x = par[x]
+        return x
+    for t in w[I]:
+        a = find(t[0]); par[find(t[1])] = a; par[find(t[2])] = a
+    root = np.array([find(x) for x in w[I[:, 0]]])
+    ids, cnt = np.unique(root, return_counts=True)
+    size = dict(zip(ids, cnt))
+    near = np.linalg.norm(P[I].mean(1) - neck, axis=1) < RADIUS
+    small = np.array([size[r] < FRAGMENT * len(I) for r in root])
+    e = np.stack([np.linalg.norm(P[I[:, a]] - P[I[:, b]], axis=1) for a, b in ((0, 1), (1, 2), (2, 0))], 1)
+    area = 0.5 * np.linalg.norm(np.cross(P[I[:, 1]] - P[I[:, 0]], P[I[:, 2]] - P[I[:, 0]]), axis=1)
+    thin = e.max(1) ** 2 / np.maximum(area, 1e-12) > SLIVER
+    keep = ~(near & (small | thin))
+    counts = [int((near & small).sum()), int((near & thin & ~small).sum()), 0]
+    for _ in range(EAR_ROUNDS):
+        idx = np.where(keep)[0]
+        ear = (open_edges(I[idx], w).sum(1) >= 2) & near[idx]
+        if not ear.any(): break
+        keep[idx[ear]] = False; counts[2] += int(ear.sum())
+    return keep, counts
+
+
+def ease(g, at, P, I, w, neck):
+    """The neckline straightened: open-edge corners eased toward their neighbours."""
+    fe = np.concatenate([w[I[:, [0, 1]]], w[I[:, [1, 2]]], w[I[:, [2, 0]]]])
+    ue, cnt = np.unique(np.sort(fe, axis=1), axis=0, return_counts=True)
+    nb = {}
+    for x, y in ue[cnt == 1]:
+        nb.setdefault(x, []).append(y); nb.setdefault(y, []).append(x)
+    nw = w.max() + 1
+    Q = np.zeros((nw, 3)); np.add.at(Q, w, P); Q /= np.bincount(w, minlength=nw)[:, None]
+    # (only the collar's own line: lower down, open edges are the tops of
+    # the breastplate and pauldrons, and easing them opened holes)
+    movable = [x for x, ys in nb.items() if len(ys) == 2 and Q[x][1] > neck[1] - EASE_BELOW
+               and np.linalg.norm(Q[x][[0, 2]] - neck[[0, 2]]) < EASE_R]
+    for _ in range(EDGE_ROUNDS):
+        Q2 = Q.copy()
+        for x in movable: Q2[x] = Q[x] * 0.5 + (Q[nb[x][0]] + Q[nb[x][1]]) * 0.25
+        Q = Q2
+    g.write(at["POSITION"], [tuple(map(float, p)) for p in Q[w]])
 
 
 def main():
-    for path in sys.argv[1:]:
-        g = Glb(path); J = g.json
-        pr = J["meshes"][0]["primitives"][0]; at = pr["attributes"]
-        skin = J["skins"][0]
-        names = [J["nodes"][i]["name"] for i in skin["joints"]]
-        neck = np.array(mat_inv(list(g.read(skin["inverseBindMatrices"])[names.index("neck")]))[12:15])
-        P = np.array(g.read(at["POSITION"]))
-        I = np.array([x[0] if isinstance(x, (list, tuple)) else x for x in g.read(pr["indices"])]).reshape(-1, 3)
-        F = field(P, neck)
-        if not (F[I] > 0).any():
-            print("gear_neck: %s - nothing at the neck" % path); continue
-        V, T = clip(I, F)
-        new = {}
-        for k, acc in at.items():
-            a = J["accessors"][acc]
-            rows = np.array(g.read(acc), dtype=float)   # (normalized ints read as 0..1)
-            if k == "JOINTS_0":
-                W = np.array(g.read(at["WEIGHTS_0"]), dtype=float)
-                jj, ww = [], []
-                for q in V:
-                    d = {}
-                    for i, t in q:
-                        for j, w in zip(rows[i], W[i] * t):
-                            if w > 0: d[int(j)] = d.get(int(j), 0) + w
-                    top = sorted(d.items(), key=lambda kv: -kv[1])[:4]; s = sum(w for _, w in top) or 1
-                    jj.append([j for j, _ in top] + [0] * (4 - len(top))); ww.append([w / s for _, w in top] + [0] * (4 - len(top)))
-                new[k] = np.array(jj); new["WEIGHTS_0"] = np.array(ww)
-                continue
-            if k == "WEIGHTS_0": continue
-            out = np.array([sum(rows[i] * t for i, t in q) for q in V])
-            if k in ("NORMAL",):
-                out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
-            new[k] = out
-        for k, out in new.items():
-            a = J["accessors"][at[k]]; comp = a["componentType"]; typ = a["type"]
-            if comp == 5126:
-                rows = [tuple(map(float, r)) for r in out]
-            else:
-                if a.get("normalized") and k != "JOINTS_0": out = out * {5121: 255, 5123: 65535}[comp]
-                rows = [tuple(int(round(x)) for x in r) for r in out]
-            idx = g.append(rows, comp, typ, 34962)
-            if a.get("normalized"): J["accessors"][idx]["normalized"] = True
-            at[k] = idx
-        Pn = new["POSITION"]
-        J["accessors"][at["POSITION"]]["min"] = Pn.min(0).tolist()
-        J["accessors"][at["POSITION"]]["max"] = Pn.max(0).tolist()
-        pr["indices"] = g.append([int(x) for x in T.ravel()], 5123 if len(V) < 65536 else 5125, "SCALAR", 34963)
+    args = sys.argv[1:]
+    like = None
+    if args and args[0] == "--like":
+        like, args = args[1], args[2:]
+    for path in args:
+        name = path.replace("\\", "/").split("/")[-1]
+        g, pr, at, neck, P, I, w = load(path)
+        if like:
+            _, _, _, mneck, mP, mI, mw = load(like)
+            assert mI.shape == I.shape and (mI == I).all(), "--like: not the same triangles"
+            keep, counts = decide(mP, mI, mw, mneck)
+        else:
+            keep, counts = decide(P, I, w, neck)
+        I = I[keep]
+        ease(g, at, P, I, w, neck)
+        comp = g.json["accessors"][pr["indices"]]["componentType"]
+        pr["indices"] = g.append([int(x) for x in I.ravel()], comp, "SCALAR", 34963)
         g.save(path)
-        print("gear_neck: %s - %d -> %d triangles" % (path.replace("\\", "/").split("/")[-1], len(I), len(T)))
+        print("gear_neck: %s - %d scrap, %d sliver and %d tooth-tip triangles dropped, neckline eased" % (name, *counts))
 
 
 if __name__ == "__main__":

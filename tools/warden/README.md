@@ -154,3 +154,9 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    smooth A-line sides, no holes, joints/weights/cloth weight from the old smoothed over the grid, texture
    copied by angle and height. Then cloth_clean.py, hero_subdivide.py into models/hero/, make_lod.py 0.1.
    A hero cloak needs its own ClothSim (bound to its mesh's vertices): Renderer::useHeroModels makes one.
+26. Collars and covers (2026-10-31): `gear_neck.py <torso.glb>...` drops slivers and tooth tips round the
+   neckline and eases the collar line; female torsos take the male's trims with
+   `gear_neck.py --like <male torso before gear_neck> <female torso>` (the refit splits them into fragments).
+   Cloaks now start at the base of the neck. Then `cover_fix.py <body> <body> <piece>=<bit> ...` (cloak and torso
+   of every set, game and hero bodies) clears cover bits the cut-back pieces no longer cover. Redo make_lod.py
+   for the changed pieces at their old ratios.

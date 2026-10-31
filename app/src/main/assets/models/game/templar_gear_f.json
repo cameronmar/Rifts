@@ -6,8 +6,8 @@
    "file": "templar_torso_f.glb",
    "slot": "TORSO",
    "coverBit": 24,
-   "vertices": 8482,
-   "triangles": 7305,
+   "vertices": 8532,
+   "triangles": 7201,
    "source": "templar_torso.glb"
   },
   "forearm_l": {
@@ -46,8 +46,8 @@
    "file": "templar_cloak_f.glb",
    "slot": "CLOAK",
    "coverBit": 29,
-   "vertices": 3080,
-   "triangles": 5934,
+   "vertices": 3124,
+   "triangles": 6020,
    "source": "templar_cloak.glb"
   }
  },

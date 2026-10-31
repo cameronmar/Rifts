@@ -1,4 +1,5 @@
-"""Rebuilds a cloak piece as one clean sheet, shaped and dressed like the old.
+"""Rebuilds a cloak piece as one clean sheet, shaped and dressed like the old
+(from the base of the neck down: the hoods don't survive as a sheet).
 
 gear_fit.py cut the cloaks out of the geared models along the arms, so their
 sides are ragged spikes from the shoulders to mid-back; some have holes, and
@@ -39,6 +40,8 @@ TEX = int(args[2]) if len(args) > 2 else 1024
 NO_IMAGE = "--no-image" in argv
 ROWS, SCAN, COLS = 72, 180, 44   # grid rows, scan angles round the body, columns of the new sheet
 GAP = 8                          # scan angles of missing cloak bridged inside a row
+TOP = 0.03                       # m above the neck joint the cloak starts (no hood: it was a flat sheet)
+TOP_SPAN = 70.0                  # deg either side of straight back it reaches round the neck
 
 g = Glb(SRC); J = g.json
 pr = J["meshes"][0]["primitives"][0]; at = pr["attributes"]
@@ -62,7 +65,7 @@ kd = KDTree(len(P))
 for i, p in enumerate(P): kd.insert(Vector(p), i)
 kd.balance()
 
-lo, hi = np.percentile(P[:, 1], 0.5), np.percentile(P[:, 1], 99.7)
+lo, hi = np.percentile(P[:, 1], 0.5), min(np.percentile(P[:, 1], 99.7), neck[1] + TOP)
 ys = np.linspace(hi, lo, ROWS)
 def axis(y):
     t = min(1.0, max(0.0, (y - neck[1]) / 0.12))
@@ -98,6 +101,11 @@ def reach(row, step):
     return last
 left = np.array([reach(R[r], -1) if not np.isnan(R[r, c0 - 3:c0 + 4]).all() else c0 for r in range(ROWS)], float)
 right = np.array([reach(R[r], 1) if not np.isnan(R[r, c0 - 3:c0 + 4]).all() else c0 for r in range(ROWS)], float)
+# Round the neck the cloak stays behind the shoulders (the old hoods wrapped
+# forward round the throat, through the armour's collar).
+for r in range(ROWS):
+    if ys[r] > neck[1] - 0.05:
+        left[r] = max(left[r], c0 - SCAN * TOP_SPAN / 360); right[r] = min(right[r], c0 + SCAN * TOP_SPAN / 360)
 valid = right - left > 4
 rows = np.where(valid)[0]
 r0, r1 = rows.min(), rows.max()

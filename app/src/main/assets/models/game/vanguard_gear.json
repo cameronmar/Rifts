@@ -6,8 +6,8 @@
    "file": "vanguard_torso.glb",
    "slot": "TORSO",
    "coverBit": 8,
-   "vertices": 5647,
-   "triangles": 7210
+   "vertices": 5663,
+   "triangles": 6665
   },
   "forearm_l": {
    "file": "vanguard_forearm_l.glb",
@@ -41,8 +41,8 @@
    "file": "vanguard_cloak.glb",
    "slot": "CLOAK",
    "coverBit": 13,
-   "vertices": 3124,
-   "triangles": 6020
+   "vertices": 3168,
+   "triangles": 6106
   }
  },
  "set": "vanguard"
