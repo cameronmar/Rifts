@@ -28,6 +28,8 @@ public:
     // Forgets every GL object without deleting it - call when the GL context
     // was destroyed (its objects died with it) before creating new ones.
     void contextLost();
+    // Frees skel's buffers (before skel itself goes - they're keyed by its address).
+    void release(const SkeletalModel &skel);
 
     // Draws skel posed by skinMatrices16 (from SkeletalModel::poseSkinMatrices).
     // mvp is the full model-view-projection for the draw; normOrigin/

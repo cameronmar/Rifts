@@ -367,6 +367,7 @@ private:
         Slot slot = Slot::TORSO;
         uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
         bool female = false;        // fitted to the female body (manifests *_gear_f.json)
+        std::string file;           // its .glb (models/<tier>/<file>)
         std::shared_ptr<SkeletalModel> model;
         std::shared_ptr<SkeletalModel> lod;   // low-detail copy for small figures (tools/warden/make_lod.py)
         std::shared_ptr<ClothSim> cloth;   // the cloak: CPU-skinned and swung by its own sim
@@ -746,10 +747,25 @@ private:
         std::shared_ptr<SkeletalModel> model;
         std::shared_ptr<SkeletalModel> lod;
         std::shared_ptr<TextureAsset> regionMap;
+        std::string file, mask;   // (none: the body's own head, masked by the body's region map)
         float luma[3] = {0.7f, 0.4f, 0.35f};
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
+    // The player's body ("warden" or "warden_f") with its sockets, stances
+    // and fingers; hero: the detailed file where there is one.
+    std::shared_ptr<SkeletalModel> loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero);
+    // Close-up scenes (the character creator) show the hero models: on swaps
+    // in the bodies, gear pieces and heads that have a models/hero/ file,
+    // keeping the game ones aside; off puts them back and frees the hero ones.
+    void useHeroModels(bool on);
+    struct HeroSwap {
+        bool active = false;
+        std::shared_ptr<SkeletalModel> body[2];
+        std::vector<std::pair<size_t, std::shared_ptr<SkeletalModel>>> gear;
+        struct Head { int g, k; std::shared_ptr<SkeletalModel> model; std::shared_ptr<TextureAsset> regionMap; };
+        std::vector<Head> heads;
+    } heroSwap_;
     void loadHeads(AAssetManager* assetManager);
     std::shared_ptr<SkeletalModel> loadLod(AAssetManager* assetManager, const std::string& path, const SkeletalModel& full);
     // The worn head preset, or null for the body's own head.

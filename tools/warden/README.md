@@ -124,3 +124,14 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    (hips over one leg then the other, planted feet by IK, the free heel lifting, a far turned-out foot brought round,
    wrists and head moving a little). `drop_strays.py <piece.glb...>` drops gear scraps lying below a piece's hem.
    stance.py also writes the creator's draw poses: reach_hip, reach_back (+ draw_lift, draw_over), reach_back_l.
+20. Body-shaped underclothes (2026-10-31): `body_clothes.py <body.glb> <donor pieces dir> <"" or _f> <out dir>
+   <out body.glb> [tex size] [--no-normal]` replaces under_fit.py's pieces: shirt and trousers are the body's own
+   triangles cut along smooth lines (hem, cuffs, round neckline), pushed out and draped, skinned with the body's
+   weights, and textured from the nearest point of the old fitted pieces (kept in
+   `3D Assets/Characters/originals/under_donor/`). The donor boots are trimmed to the shoes. Then
+   `skin_bands.py <out body> <out body>.paint.json <regions> <body> <regions>`. Use --no-normal: the carried-over
+   normal map shaded blotchy in game. Run it on the body as committed before the clothes (its cover bits are reset).
+21. Hero tier (models/hero/, the creator's close-ups): run body_clothes.py at 2048 into a work dir, skin_bands.py,
+   then `hero_subdivide.py <in.glb> <models/hero/name.glb>` for the body and each piece (triangles split in four,
+   rounded; original corners kept, so fits and cover bits carry over). The engine swaps hero files in while the
+   creator is open (Renderer::useHeroModels).

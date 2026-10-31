@@ -1634,7 +1634,8 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.slot = slot->second;
         g.coverBit = p.value("coverBit", 0);
         g.female = female;
-        g.model = SkeletalModel::load(assetManager, modelFile(assetManager, p.value("file", std::string())), "", {});
+        g.file = p.value("file", std::string());
+        g.model = SkeletalModel::load(assetManager, modelFile(assetManager, g.file), "", {});
         if (!g.model) continue;
         if (female && !g.model->hasOwnTexture()) {
             // Refitted pieces ship without images: they wear the male piece's.
@@ -3190,11 +3191,13 @@ void Renderer::applyCreatorRequests() {
     }
     if (req.cancel) {
         creatorMode_ = false;
+        useHeroModels(false);
         player_.reset();
         return;
     }
     if (req.begin) {
         creatorMode_ = true;
+        useHeroModels(true);
         creatorOrder_ = creatorKit_ = -1;
         creatorArmed_ = false;
         creatorHeld_ = WeaponType::NONE;
@@ -3237,6 +3240,7 @@ void Renderer::applyCreatorRequests() {
         player_->applyCreation(c);
         lastKnownPlayerLevel_ = player_->getLevel();
         creatorMode_ = false;
+        useHeroModels(false);
         aout << "CREATOR: " << player_->getName() << ", " << player_->getOrderName() << ", "
              << Character::getOriginName(player_->getOrigin()) << std::endl;
         enterStage(1);
@@ -3267,6 +3271,8 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
             auto luma = h.value("luma", std::vector<float>{});
             for (int k = 0; k < 3 && k < (int) luma.size(); k++) p.luma[k] = luma[k];
             if (h.contains("file")) {
+                p.file = h.value("file", std::string());
+                p.mask = h.value("mask", std::string());
                 p.model = SkeletalModel::load(assetManager, modelFile(assetManager, h.value("file", std::string())), "", {});
                 if (!p.model) continue;
                 p.lod = loadLod(assetManager, modelFile(assetManager, h.value("file", std::string())), *p.model);
@@ -3655,6 +3661,134 @@ void Renderer::updateRenderArea() {
     }
 }
 
+namespace {
+    // Rigged/animated characters (idle clip supplies mesh+skin+texture,
+    // the rest are animation-only clips merged in by shared node index).
+    const std::vector<EmbeddedClip> kPlayerClips =
+            {{"idle", "Idle_Life"},   // Idle_02 with weight shifts (tools/warden/idle_life.py)
+             {"walk", "Casual_Walk"},
+             {"run", "Run_03"},
+             {"roll", "Roll_Dodge_1", true},
+             {"dodge", "Stand_Dodge"},
+             {"combo1", "Right_Hand_Sword_Slash", true},
+             {"combo2", "Attack", true},
+             {"combo3", "Thrust_Slash", true},
+             {"heavy", "Basic_Jump", true},
+             {"2h1", "Charged_Axe_Chop", true},
+             {"2h2", "Heavy_Hammer_Swing", true},
+             {"2h3", "Axe_Spin_Attack", true},
+             {"2hHeavy", "Charged_Slash", true},
+             {"fist1", "Right_Jab_from_Guard", true},
+             {"fist2", "Left_Hook_from_Guard", true},
+             {"fist3", "Right_Uppercut_from_Guard", true},
+             {"fistHeavy", "Roundhouse_Kick", true},
+             {"bow1", "Archery_Shot_1"},
+             {"bow2", "Archery_Shot"},
+             {"bowHeavy", "Draw_and_Shoot_from_Back"},
+             {"cast", "Mage_Cast_Left"},
+             {"cast2", "Mage_Cast2_Left"},
+             {"cast3", "Mage_Cast3_Left"},
+             {"hit", "Hit_Reaction_1"},
+             {"parry", "Sword_Parry_Backward"},
+             {"death", "dying_backwards"}};
+}
+
+std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
+    // (sockets, stances and fingers are the same for both tiers)
+    std::string glb = modelFile(assetManager, name + ".glb", hero);
+    std::string sockets = modelFile(assetManager, name + "_sockets.json");
+    std::string stances = modelFile(assetManager, name + "_stances.json");
+    auto body = SkeletalModel::load(assetManager, glb, "", {}, 55, 110, 195, kPlayerClips);
+    if (!body) return body;
+    body->loadSockets(assetManager, sockets);
+    body->loadStances(assetManager, stances);
+    body->loadFingers(assetManager, modelFile(assetManager, name + "_fingers.json"));
+    // The left hand's grip (for the bow) mirrors the right hand's across
+    // the rig's symmetric joint frames.
+    if (const Socket* rh = body->socket("RightHand")) {
+        int lj = body->jointIndex("LeftHand");
+        if (lj >= 0 && !body->socket("LeftHand")) {
+            Socket lh = *rh;
+            lh.joint = lj;
+            lh.clipAdjustDeg.clear();
+            const float d[4] = {-1, 1, 1, 1};
+            for (int c = 0; c < 4; c++)
+                for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
+            body->setSocket("LeftHand", lh);
+        }
+    }
+    return body;
+}
+
+void Renderer::useHeroModels(bool on) {
+    if (on == heroSwap_.active) return;
+    auto assetManager = app_->activity->assetManager;
+    auto hasHero = [&](const std::string& name) {
+        return modelFile(assetManager, name, true) != modelFile(assetManager, name);
+    };
+    auto drop = [&](std::shared_ptr<SkeletalModel>& m) {
+        if (m) gpuSkinner_.release(*m);
+        m.reset();
+    };
+    std::shared_ptr<SkeletalModel>* bodies[2] = {&playerSkeletalMale_, &playerSkeletalFemale_};
+    const char* names[2] = {"warden", "warden_f"};
+    if (on) {
+        for (int g = 0; g < 2; g++) {
+            if (!*bodies[g] || !hasHero(std::string(names[g]) + ".glb")) continue;
+            if (auto hero = loadPlayerBody(assetManager, names[g], true)) {
+                heroSwap_.body[g] = *bodies[g];
+                *bodies[g] = hero;
+            }
+        }
+        for (size_t i = 0; i < playerGear_.size(); i++) {
+            auto& p = playerGear_[i];
+            if (p.file.empty() || !hasHero(p.file)) continue;
+            if (auto hero = SkeletalModel::load(assetManager, modelFile(assetManager, p.file, true), "", {})) {
+                heroSwap_.gear.emplace_back(i, p.model);
+                p.model = hero;
+            }
+        }
+        const char* maps[2] = {"warden_regions.png", "warden_f_regions.png"};
+        for (int g = 0; g < 2; g++)
+            for (int k = 0; k < (int) playerHeads_[g].size(); k++) {
+                auto& h = playerHeads_[g][k];
+                std::string mask = h.file.empty() ? maps[g] : h.mask;
+                bool model = !h.file.empty() && hasHero(h.file), map = !mask.empty() && hasHero(mask);
+                if (!model && !map) continue;
+                heroSwap_.heads.push_back({g, k, h.model, h.regionMap});
+                if (model) {
+                    if (auto hero = SkeletalModel::load(assetManager, modelFile(assetManager, h.file, true), "", {})) h.model = hero;
+                }
+                if (map) {
+                    if (auto hero = TextureAsset::loadAsset(assetManager, modelFile(assetManager, mask, true))) h.regionMap = hero;
+                }
+            }
+        aout << "Hero models in: " << (heroSwap_.body[0] ? 1 : 0) + (heroSwap_.body[1] ? 1 : 0) << " bodies, "
+             << heroSwap_.gear.size() << " gear pieces, " << heroSwap_.heads.size() << " heads" << std::endl;
+    } else {
+        for (int g = 0; g < 2; g++)
+            if (heroSwap_.body[g]) {
+                drop(*bodies[g]);
+                *bodies[g] = heroSwap_.body[g];
+                heroSwap_.body[g].reset();
+            }
+        for (auto& [i, model] : heroSwap_.gear) {
+            drop(playerGear_[i].model);
+            playerGear_[i].model = model;
+        }
+        heroSwap_.gear.clear();
+        for (auto& h : heroSwap_.heads) {
+            auto& p = playerHeads_[h.g][h.k];
+            if (p.model != h.model) drop(p.model);
+            p.model = h.model;
+            p.regionMap = h.regionMap;
+        }
+        heroSwap_.heads.clear();
+        aout << "Hero models out" << std::endl;
+    }
+    heroSwap_.active = on;
+}
+
 /**
  * @brief Build the low-poly "blocky" placeholder cast: one flat-colored unit cube
  * per part (Roblox/Minecraft-style voxel look) so the scene is visually testable
@@ -3716,58 +3850,8 @@ void Renderer::createModels() {
     // 2M-tri scan) holding every clip by name. Roll and attack travel in
     // the animation itself, so their root motion is extracted and applied
     // to the player in updatePlayerMovement() instead of sliding the mesh.
-    const std::vector<EmbeddedClip> playerClips =
-            {{"idle", "Idle_Life"},   // Idle_02 with weight shifts (tools/warden/idle_life.py)
-             {"walk", "Casual_Walk"},
-             {"run", "Run_03"},
-             {"roll", "Roll_Dodge_1", true},
-             {"dodge", "Stand_Dodge"},
-             {"combo1", "Right_Hand_Sword_Slash", true},
-             {"combo2", "Attack", true},
-             {"combo3", "Thrust_Slash", true},
-             {"heavy", "Basic_Jump", true},
-             {"2h1", "Charged_Axe_Chop", true},
-             {"2h2", "Heavy_Hammer_Swing", true},
-             {"2h3", "Axe_Spin_Attack", true},
-             {"2hHeavy", "Charged_Slash", true},
-             {"fist1", "Right_Jab_from_Guard", true},
-             {"fist2", "Left_Hook_from_Guard", true},
-             {"fist3", "Right_Uppercut_from_Guard", true},
-             {"fistHeavy", "Roundhouse_Kick", true},
-             {"bow1", "Archery_Shot_1"},
-             {"bow2", "Archery_Shot"},
-             {"bowHeavy", "Draw_and_Shoot_from_Back"},
-             {"cast", "Mage_Cast_Left"},
-             {"cast2", "Mage_Cast2_Left"},
-             {"cast3", "Mage_Cast3_Left"},
-             {"hit", "Hit_Reaction_1"},
-             {"parry", "Sword_Parry_Backward"},
-             {"death", "dying_backwards"}};
-    auto loadPlayerBody = [&](const std::string& glb, const std::string& sockets, const std::string& stances) {
-        auto body = SkeletalModel::load(assetManager, glb, "", {}, 55, 110, 195, playerClips);
-        if (!body) return body;
-        body->loadSockets(assetManager, sockets);
-        body->loadStances(assetManager, stances);
-        body->loadFingers(assetManager, glb.substr(0, glb.size() - 4) + "_fingers.json");
-        // The left hand's grip (for the bow) mirrors the right hand's across
-        // the rig's symmetric joint frames.
-        if (const Socket* rh = body->socket("RightHand")) {
-            int lj = body->jointIndex("LeftHand");
-            if (lj >= 0 && !body->socket("LeftHand")) {
-                Socket lh = *rh;
-                lh.joint = lj;
-                lh.clipAdjustDeg.clear();
-                const float d[4] = {-1, 1, 1, 1};
-                for (int c = 0; c < 4; c++)
-                    for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
-                body->setSocket("LeftHand", lh);
-            }
-        }
-        return body;
-    };
-    playerSkeletalMale_ = loadPlayerBody(modelFile(assetManager, "warden.glb"), modelFile(assetManager, "warden_sockets.json"), modelFile(assetManager, "warden_stances.json"));
-    playerSkeletalFemale_ = loadPlayerBody(modelFile(assetManager, "warden_f.glb"), modelFile(assetManager, "warden_f_sockets.json"),
-                                           modelFile(assetManager, "warden_f_stances.json"));
+    playerSkeletalMale_ = loadPlayerBody(assetManager, "warden", false);
+    playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
     loadHeads(assetManager);
     if (playerSkeletalMale_) {
         playerGear_.clear();

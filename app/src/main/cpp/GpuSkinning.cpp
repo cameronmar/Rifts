@@ -197,6 +197,14 @@ void GpuSkinner::contextLost() {
     meshes_.clear();
 }
 
+void GpuSkinner::release(const SkeletalModel &skel) {
+    auto it = meshes_.find(&skel);
+    if (it == meshes_.end()) return;
+    glDeleteBuffers(1, &it->second.vbo);
+    for (auto &m : it->second.byMask) glDeleteBuffers(1, &m.second.ibo);
+    meshes_.erase(it);
+}
+
 namespace {
     // Per-vertex tangents from the triangles' UV gradients (accumulated,
     // then made perpendicular to the normal). w is the handedness: glTF
