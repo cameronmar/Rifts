@@ -160,3 +160,14 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    Cloaks now start at the base of the neck. Then `cover_fix.py <body> <body> <piece>=<bit> ...` (cloak and torso
    of every set, game and hero bodies) clears cover bits the cut-back pieces no longer cover. Redo make_lod.py
    for the changed pieces at their old ratios.
+27. Hero shading (2026-11-01): the hero files carry baked ambient occlusion in their colour textures - the
+   engine has no shadows, so without it eye sockets, nostrils, the underside of the chin and the collar lit as
+   bright as the cheeks. `blender -b -P bake_ao.py -- <target.glb> <ao.png> [size] [samples] --occluder <worn
+   with.glb>... [--drop-head]` bakes it in the rest pose (Cycles, 0.35 m reach; a body with its underclothes,
+   a piece with the body, a head preset with the body minus its own head), then `apply_ao.py <in> <ao.png>
+   <out> [0.65 1.6 --regions <mask> 0.8]` multiplies it in (hair full, skin 80%), then `pad_textures.py`.
+   The hero heads also embed Meshy's full 2048 normal maps (`add_normal_map.py ... 2048`; the originals under
+   `3D Assets/Characters/originals/heads/<h>/`), and the female hero body its 2048 one. In the creator the
+   skinned shader switches to a portrait light (GpuSkinning.cpp, uHero: a key from the camera's upper left
+   with a short wrap, warm scatter at the terminator, a cool fill, dimmer sky, a highlight faint on skin and
+   wet on the eyes, the normal map near full strength on skin); in play the soft world light is unchanged.

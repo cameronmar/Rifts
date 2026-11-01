@@ -51,6 +51,10 @@ public:
     void setNormalMatrix(const float *m3) { std::copy(m3, m3 + 9, normalMat_); }
     // The camera's forward direction (world space, normalized), for the rim light.
     void setViewDir(Vector3 d) { viewDir_ = d; }
+    // Portrait light for close-ups (the character creator): amount 0..1 blends
+    // it over the world light; key and fill are unit world-space directions
+    // towards the lights.
+    void setHeroLight(float amount, Vector3 key, Vector3 fill) { hero_ = amount; keyDir_ = key; fillDir_ = fill; }
 
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
               Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
@@ -73,7 +77,11 @@ private:
     GLint uNormalMat_ = -1;
     float normalMat_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     GLint uViewDir_ = -1;
+    GLint uHero_ = -1, uKeyDir_ = -1, uFillDir_ = -1;
     Vector3 viewDir_ = {0, -0.5f, -0.85f};
+    float hero_ = 0.0f;
+    Vector3 keyDir_ = {-0.45f, 0.55f, 0.70f};
+    Vector3 fillDir_ = {0.8f, 0.1f, 0.6f};
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
     GLint uNormalStrength_ = -1, uRecolor_ = -1;
     GLint uRegionColors_[3] = {-1, -1, -1};

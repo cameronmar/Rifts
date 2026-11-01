@@ -611,6 +611,29 @@ void Renderer::render() {
         Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
         if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
+        if (creatorMode_ && len > 1e-4f) {
+            // The creator's portrait light rides with the camera: a key from
+            // its upper left and a fill from its right, so the face keeps its
+            // shade and highlight however the player turns the character.
+            Vector3 fwd = {f.x / len, f.y / len, f.z / len};
+            Vector3 right = {-fwd.z, 0.0f, fwd.x};
+            float rl = sqrtf(right.x * right.x + right.z * right.z);
+            if (rl > 1e-4f) { right.x /= rl; right.z /= rl; } else right = {1, 0, 0};
+            Vector3 up = {right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x};
+            auto unit = [](Vector3 v) {
+                float l = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+                return Vector3{v.x / l, v.y / l, v.z / l};
+            };
+            Vector3 key = unit({-fwd.x * 0.80f - right.x * 0.55f + up.x * 0.65f,
+                                -fwd.y * 0.80f - right.y * 0.55f + up.y * 0.65f,
+                                -fwd.z * 0.80f - right.z * 0.55f + up.z * 0.65f});
+            Vector3 fill = unit({-fwd.x * 0.55f + right.x * 0.90f + up.x * 0.10f,
+                                 -fwd.y * 0.55f + right.y * 0.90f + up.y * 0.10f,
+                                 -fwd.z * 0.55f + right.z * 0.90f + up.z * 0.10f});
+            gpuSkinner_.setHeroLight(1.0f, key, fill);
+        } else {
+            gpuSkinner_.setHeroLight(0.0f, {-0.45f, 0.55f, 0.70f}, {0.8f, 0.1f, 0.6f});
+        }
     }
     camera_->updateViewMatrix();
 

@@ -60,6 +60,12 @@ uniform vec4 uTintColor;
 uniform float uEmissive;
 // Camera's forward direction in world space, for the rim light.
 uniform vec3 uViewDir;
+// Creator close-ups: 1 = a portrait light (a key from the camera's upper
+// left, a cool fill from the other side, a highlight), 0 = the world's
+// soft light below. uKeyDir / uFillDir are world-space directions to the lights.
+uniform float uHero;
+uniform vec3 uKeyDir;
+uniform vec3 uFillDir;
 // Character-creation colours: uRegionMap marks skin (r), hair (g) and eyes
 // (b) in the body's UVs; each region is repainted in its colour, keeping
 // the texture's shading as luminance relative to the region's mean (w).
@@ -80,7 +86,7 @@ void main() {
     // Half a mip finer than usual: crisper faces at a figure's size on screen.
     vec4 c = texture(uTexture, fragUV, -0.5);
     if (c.a < 0.5) discard;
-    float skin = 0.0;
+    float skin = 0.0, eye = 0.0;
     if (uRecolor > 0.5) {
         vec3 m = texture(uRegionMap, fragUV, -0.5).rgb;
         float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
@@ -88,15 +94,16 @@ void main() {
         c.rgb = repaint(c.rgb, m.g, uHairColor, luma);
         c.rgb = repaint(c.rgb, m.b, uEyeColor, luma);
         skin = m.r;
+        eye = m.b;
     }
     vec3 n = normalize(fragNormal);
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
         vec3 b = cross(n, t) * fragTangent.w;
         vec3 m = texture(uNormalMap, fragUV).xyz * 2.0 - 1.0;
-        // Skin keeps a third of the map's bumps: at a face's size on screen
-        // they only read as grime.
-        m.xy *= uNormalStrength * (1.0 - 0.65 * skin);
+        // At a figure's size on screen skin keeps a third of the map's bumps
+        // (they only read as grime); in a close-up nearly all of them.
+        m.xy *= uNormalStrength * (1.0 - skin * mix(0.65, 0.15, uHero));
         n = normalize(t * m.x + b * m.y + n * m.z);
     }
     // Soft light - same as the static shader in Renderer.cpp. Skin wraps
@@ -110,8 +117,37 @@ void main() {
     // lifts the silhouette off the background and rounds the shading.
     float facing = clamp(dot(n, -uViewDir), 0.0, 1.0);
     float rim = pow(1.0 - facing, 3.0) * 0.32;
-    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim, vec3(1.0), uEmissive);
-    outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
+    vec3 lighting = ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim;
+    vec3 spec = vec3(0.0);
+    if (uHero > 0.0) {
+        // Portrait light: a warm key with a short wrap, so brows, nose and
+        // chin throw shade; the shade warms (light scattering under skin)
+        // instead of greying; a cool fill from the far side; a dimmer sky
+        // so the shade reads; a highlight - faint on skin, wet on the eyes,
+        // none to speak of on cloth and hair.
+        float ndl = dot(n, uKeyDir);
+        float soft = mix(0.12, 0.28, skin);
+        float key = clamp((ndl + soft) / (1.0 + soft), 0.0, 1.0);
+        key *= key * (3.0 - 2.0 * key);
+        vec3 scatter = vec3(0.26, 0.06, 0.02) * skin * (1.0 - key) * clamp(ndl + 0.7, 0.0, 1.0);
+        float fill = clamp(dot(n, uFillDir) * 0.5 + 0.5, 0.0, 1.0);
+        fill *= fill;
+        vec3 heroAmbient = mix(vec3(0.17, 0.15, 0.15), vec3(0.28, 0.31, 0.38), n.y * 0.5 + 0.5);
+        vec3 heroLight = heroAmbient + vec3(0.82, 0.76, 0.69) * key + scatter
+                       + vec3(0.24, 0.28, 0.38) * fill + vec3(0.70, 0.76, 0.86) * rim * 0.5;
+        vec3 h = normalize(uKeyDir - uViewDir);
+        float ndh = max(dot(n, h), 0.0);
+        float gloss = mix(mix(10.0, 26.0, skin), 120.0, eye);
+        float shine = mix(mix(0.035, 0.16, skin), 0.9, eye);
+        spec = vec3(0.95, 0.90, 0.85) * pow(ndh, gloss) * shine * key * uHero;
+        // Soft knee above 0.9 so pale cloth facing the key keeps its folds
+        // and occlusion instead of clipping to flat white.
+        vec3 over = max(heroLight - 0.9, vec3(0.0));
+        heroLight = heroLight - over + over / (1.0 + 1.6 * over);
+        lighting = mix(lighting, heroLight, uHero);
+    }
+    lighting = mix(lighting, vec3(1.0), uEmissive);
+    outColor = vec4((c.rgb * lighting + spec * (1.0 - uEmissive)) * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
 
@@ -179,6 +215,9 @@ bool GpuSkinner::init() {
     uTint_ = glGetUniformLocation(p, "uTintColor");
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
     uViewDir_ = glGetUniformLocation(p, "uViewDir");
+    uHero_ = glGetUniformLocation(p, "uHero");
+    uKeyDir_ = glGetUniformLocation(p, "uKeyDir");
+    uFillDir_ = glGetUniformLocation(p, "uFillDir");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
     uRecolor_ = glGetUniformLocation(p, "uRecolor");
     uRegionColors_[0] = glGetUniformLocation(p, "uSkinColor");
@@ -318,6 +357,11 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
     if (uViewDir_ != -1) glUniform3f(uViewDir_, viewDir_.x, viewDir_.y, viewDir_.z);
+    if (uHero_ != -1) {
+        glUniform1f(uHero_, hero_);
+        glUniform3f(uKeyDir_, keyDir_.x, keyDir_.y, keyDir_.z);
+        glUniform3f(uFillDir_, fillDir_.x, fillDir_.y, fillDir_.z);
+    }
     glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
     bool repaint = recolor && recolor->regionMap;
     glUniform1f(uRecolor_, repaint ? 1.0f : 0.0f);
