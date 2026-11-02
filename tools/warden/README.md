@@ -171,3 +171,30 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    skinned shader switches to a portrait light (GpuSkinning.cpp, uHero: a key from the camera's upper left
    with a short wrap, warm scatter at the terminator, a cool fill, dimmer sky, a highlight faint on skin and
    wet on the eyes, the normal map near full strength on skin); in play the soft world light is unchanged.
+28. Stance, boots and bust heads (2026-11-02). Idle_02 leans the trunk 7 deg back with the hips behind the
+   ankles and one foot 24 cm behind the other - it read as leaning backwards: idle_life.py now levels the feet
+   (STAGGER), moves the hips HIPS_AHEAD of the ankles and pitches the trunk and head to SPINE_LEAN / HEAD_LEAN
+   (re-run on every body, both tiers). The donor shoes (blobs) are replaced by a Meshy ankle boot
+   (`originals/shoe/`, `meshy.py image` + `meshy.py model --pose none`): `shoe_fit.py <body> <shoe.glb>
+   <out under_boots.glb> [tex] --legs <trousers in> <out> --body-out <body>` places and scales it on each foot
+   (mirrored for the right; the shaft over the trousers, stretched to SHAFT_TOP), weights it Foot/ToeBase/Leg,
+   drops the trousers' rolled cuff so the hem ends inside the shaft, and sets cover bit 23 on the body below
+   the shaft (the foot never pokes through). Hero at 2048; the game copy by `blender -b -P decimate_piece.py
+   -- <in> <out> 0.3 1024` (keeps images, unlike make_lod.py). The head presets were cut from whole-body
+   Meshy models, so a face had ~300 texels and no socket depth; each is now a Meshy bust (head and neck
+   only, `originals/busts/<h>/`: an image-to-image portrait from the old head's render, then image-to-3d at
+   20k polys) fitted by `head_fit_bust.py <body> <bust.glb> <out head.glb> [tex]` (scaled by head width,
+   similarity ICP against the base head, a bust's shoulders and bottom shelf dropped; the head ends
+   `--cut-above` the neck joint (0.04 m men, 0.01 women: the jaw line, where the busts' necks stop) and the
+   body's own neck shows below - two neck surfaces in one place fought in every pose, so the optional
+   `--skirt` tube (a neck-shaped tube down to a cut inside the collar, on a clean-skin texel disc that
+   `skirt_paint.py` flattens after the bake) is off; `--body-out` once per body sets cover bit 6 above the
+   Head joint and inside the bust's neck above the cut; `bust_head.sh
+   <id> <bust.glb> <"" or _f> <work dir>` runs fit, head_mask.py, decimate_piece.py, make_lod.py, bake_ao.py
+   and apply_ao.py). The body's own heads (Bearded, Bun) are presets with files too: heads.json index 0 keeps
+   the body's luma and adds file/mask/headLuma (Renderer::loadHeads, bodyRecolor_). The pink band above the
+   collar was the body's painted neck base: lighter than its skin above, the chest in the neckline darker,
+   so under every head it read as a bib. `neck_skin.py <body> <regions> <out> --tone <body>` marks the band
+   skin and flattens its tone to the skin median (fine detail kept); run on both tiers' bodies.
+   (`neck_uncover.py` clears a garment's cover bit where it doesn't actually sit in front of the body - not
+   used on the shirt: its collar bit was right and clearing it bared the shoulders.)

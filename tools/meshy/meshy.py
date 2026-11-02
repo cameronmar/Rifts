@@ -4,7 +4,7 @@ to credits_log.csv next to this file.
 Usage (MESHY_API_KEY in env):
   python meshy.py balance
   python meshy.py image <out.png> --prompt "..." [--ref a.png ...] [--aspect 3:4]
-  python meshy.py model <out_dir> --image img.png [--polys 15000] [--pose a-pose] [--texture-prompt "..."]
+  python meshy.py model <out_dir> --image img.png [--polys 15000] [--pose a-pose|t-pose|none] [--texture-prompt "..."]
   python meshy.py rig <out_dir> --task <image-to-3d task id> [--height 1.8]
   python meshy.py anim <out.glb> --rig <rig task id> --actions 0,30,15
 """
@@ -105,8 +105,9 @@ def main():
     elif a.cmd == "model":
         # Smart Topology: clean game topology at the target count; PBR adds the normal map.
         body = {"image_url": data_uri(a.image, 2048), "model_type": "smart-topology", "target_polycount": a.polys,
-                "pose_mode": a.pose, "should_texture": True, "enable_pbr": True, "texture_resolution": "2k",
+                "should_texture": True, "enable_pbr": True, "texture_resolution": "2k",
                 "multi_view_thumbnails": True}
+        if a.pose != "none": body["pose_mode"] = a.pose     # a-pose / t-pose for characters; none for objects
         if a.texture_prompt: body["texture_prompt"] = a.texture_prompt
         tid = call("POST", "/v1/image-to-3d", body)["result"]
         t = wait("/v1/image-to-3d", tid, os.path.basename(a.out.rstrip("/\\")))

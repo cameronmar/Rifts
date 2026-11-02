@@ -752,6 +752,9 @@ private:
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
+    // The body's own recolour reference (its region map and the first
+    // preset's "luma"), used whichever head is worn.
+    struct { std::shared_ptr<TextureAsset> map; float luma[3] = {0.7f, 0.4f, 0.35f}; } bodyRecolor_[2];
     // The player's body ("warden" or "warden_f") with its sockets, stances
     // and fingers; hero: the detailed file where there is one.
     std::shared_ptr<SkeletalModel> loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero);

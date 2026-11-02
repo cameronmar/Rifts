@@ -3293,16 +3293,27 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
             p.name = h.value("name", std::string());
             auto luma = h.value("luma", std::vector<float>{});
             for (int k = 0; k < 3 && k < (int) luma.size(); k++) p.luma[k] = luma[k];
+            if (playerHeads_[g].empty()) {
+                // The first entry's luma is the body's (its skin shows at the
+                // neck and hands whatever head is worn).
+                bodyRecolor_[g].map = TextureAsset::loadAsset(assetManager, bodyMaps[g]);
+                for (int k = 0; k < 3; k++) bodyRecolor_[g].luma[k] = p.luma[k];
+                auto headLuma = h.value("headLuma", std::vector<float>{});
+                for (int k = 0; k < 3 && k < (int) headLuma.size(); k++) p.luma[k] = headLuma[k];
+            }
             if (h.contains("file")) {
                 p.file = h.value("file", std::string());
                 p.mask = h.value("mask", std::string());
                 p.model = SkeletalModel::load(assetManager, modelFile(assetManager, h.value("file", std::string())), "", {});
-                if (!p.model) continue;
-                p.lod = loadLod(assetManager, modelFile(assetManager, h.value("file", std::string())), *p.model);
-                p.regionMap = TextureAsset::loadAsset(assetManager, modelFile(assetManager, h.value("mask", std::string())));
-            } else {
-                p.regionMap = TextureAsset::loadAsset(assetManager, bodyMaps[g]);
+                if (!p.model && !playerHeads_[g].empty()) continue;
+                if (p.model) {
+                    p.lod = loadLod(assetManager, modelFile(assetManager, h.value("file", std::string())), *p.model);
+                    p.regionMap = TextureAsset::loadAsset(assetManager, modelFile(assetManager, h.value("mask", std::string())));
+                } else {
+                    p.file.clear(); p.mask.clear();   // no file: the body's own head
+                }
             }
+            if (!p.model) p.regionMap = bodyRecolor_[g].map;
             playerHeads_[g].push_back(p);
         }
     }
@@ -3313,17 +3324,17 @@ const Renderer::HeadPreset* Renderer::playerHeadPreset() const {
     if (!player_) return nullptr;
     const auto& heads = playerHeads_[playerIsFemale() ? 1 : 0];
     int face = player_->getAppearance().face;
-    if (face <= 0 || face >= (int) heads.size() || !heads[face].model) return nullptr;
+    if (face < 0 || face >= (int) heads.size() || !heads[face].model) return nullptr;
     return &heads[face];
 }
 
 GpuSkinner::Recolor Renderer::playerRecolor(bool forHead) const {
     GpuSkinner::Recolor r;
-    const auto& heads = playerHeads_[playerIsFemale() ? 1 : 0];
-    const HeadPreset* src = forHead ? playerHeadPreset() : (heads.empty() ? nullptr : &heads[0]);
-    if (!player_ || !src || !src->regionMap) return r;
-    const auto& map = src->regionMap;
-    const float* kRegionRefLuma = src->luma;
+    const HeadPreset* head = forHead ? playerHeadPreset() : nullptr;
+    const auto& body = bodyRecolor_[playerIsFemale() ? 1 : 0];
+    const auto& map = head ? head->regionMap : body.map;
+    const float* kRegionRefLuma = head ? head->luma : body.luma;
+    if (!player_ || (forHead && !head) || !map) return r;
     const Appearance& a = player_->getAppearance();
     const uint32_t colors[3] = {a.skin, a.hair, a.eyes};
     bool any = false;
@@ -4169,7 +4180,7 @@ void Renderer::poseCampNpc(int i) {
     const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
     if (!skel) return;
     const auto& heads = playerHeads_[n.female ? 1 : 0];
-    const HeadPreset* head = n.head > 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
+    const HeadPreset* head = n.head >= 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
     std::vector<const SkeletalModel*> gear;
     uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
     for (const auto& g : playerGear_)

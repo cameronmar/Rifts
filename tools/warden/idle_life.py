@@ -13,7 +13,12 @@ eased to ELBOW_BEND, and each wrist straightened by WRIST_EASE toward its
 forearm. Its feet stand wide: they're planted FEET_IN closer to the middle.
 And it stands with bent knees and the hips low: the hips are raised until
 the legs reach LEG_REACH of their length (never past what either can reach),
-and the head, bowed toward the ground, is lifted HEAD_LIFT.
+and the head, bowed toward the ground, is lifted to HEAD_LEAN. Idle_02 also
+leans the trunk back (hips to neck 7 deg behind vertical, hips behind the
+ankles) with one foot 24 cm behind the other, which reads as leaning
+backwards: the feet are brought level to within STAGGER, the hips moved
+HIPS_AHEAD of the ankles, the trunk pitched so hips-to-neck leans SPINE_LEAN
+forward and the head so neck-to-crown leans HEAD_LEAN.
 Everything is periodic in the clip's length, so it loops seamlessly.
 
 Writes the clip as a new animation (Idle_Life) in the same file.
@@ -40,8 +45,11 @@ ARM_SWAY = 1.5        # deg it sways about that
 WRIST_EASE = 0.6      # fraction of the wrist's bend away from the forearm taken out
 ELBOW_BEND = 15.0     # deg the elbows bend at most
 FEET_IN = 0.3         # fraction of each foot's distance from the middle taken in
-HEAD_LIFT = 8.0       # deg
 LEG_REACH = 0.993     # hip-to-ankle distance as a fraction of the leg's length (0.97 still bends a knee ~28 deg)
+SPINE_LEAN = 3.0      # deg the hips-to-neck line leans forward of vertical (Idle_02 leans it 7 deg back)
+HEAD_LEAN = 7.0       # deg the neck-to-crown line leans forward (Idle_02 bows it 24 deg)
+HIPS_AHEAD = 0.02     # m the hips stand ahead of the ankles' midpoint (the body's weight over the balls of the feet)
+STAGGER = 0.06        # m at most one foot stands ahead of the other (Idle_02 has 24 cm)
 UP, FWD = np.array([0, 1.0, 0]), np.array([0, 0, 1.0])
 
 
@@ -180,6 +188,7 @@ def main():
         shift = math.sin(ph)                        # +1: on the left leg, -1: on the right
         # The planted feet, as Idle_02 has them (turned in if splayed far out).
         feet = {}
+        feet_z = {}
         hips_i = idx["Hips"]
         for side, sgn in (("Left", 1), ("Right", -1)):
             f, toe = idx[side + "Foot"], idx[side + "ToeBase"]
@@ -200,12 +209,29 @@ def main():
             mid = P.pos(hips_i)
             shift_in = np.array([(mid[0] - ap[0]) * FEET_IN, 0.0, 0.0])
             ap, tp = ap + shift_in, tp + shift_in
+            feet_z[side] = ap[2]
             feet[side] = (ap, R, P.rot(toe) if out_deg <= SPLAY else axis_angle(UP, -(out_deg - SPLAY) * sgn) @ P.rot(toe),
                           P.pos(idx[side + "Leg"]) + FWD * 0.3)
-        # Hips: over the standing leg, settled, tilted and turned a little.
+        # Feet level with each other (to within STAGGER, about their mean).
+        zm = (feet_z["Left"] + feet_z["Right"]) / 2
+        for side in ("Left", "Right"):
+            ap, R, toeR, pole = feet[side]
+            z = zm + max(-STAGGER / 2, min(STAGGER / 2, feet_z[side] - zm))
+            dz = FWD * (z - ap[2])
+            feet[side] = (ap + dz, R, toeR, pole + dz)
+        # Hips: over the standing leg, settled, tilted and turned a little,
+        # and a little ahead of the ankles.
         hips = idx["Hips"]
         lr = feet["Left"][0] - feet["Right"][0]; lr[1] = 0; lr = unit(lr)
-        P.move_world(hips, lr * SHIFT * shift - UP * (SINK + 0.004 * shift * shift))
+        ahead = (feet["Left"][0][2] + feet["Right"][0][2]) / 2 + HIPS_AHEAD - P.pos(hips)[2]
+        P.move_world(hips, lr * SHIFT * shift - UP * (SINK + 0.004 * shift * shift) + FWD * ahead)
+        # The trunk upright: the hips-to-neck line pitched to SPINE_LEAN, in
+        # three equal parts up the spine.
+        for _ in range(4):   # the bones pivot above the hips, so each pass closes most of the gap
+            d = P.pos(idx["neck"]) - P.pos(hips)
+            pitch = SPINE_LEAN - math.degrees(math.atan2(d[2], d[1]))
+            for b in ("Spine02", "Spine01", "Spine"):
+                P.set_world_rot(idx[b], axis_angle(np.array([1.0, 0, 0]), pitch / 3) @ P.rot(idx[b]))
         # The standing leg's hip rises (left is +X when lr points that way).
         roll = HIP_ROLL * shift * (1 if lr[0] > 0 else -1)
         P.set_world_rot(hips, axis_angle(FWD, roll) @ axis_angle(UP, HIP_YAW * math.sin(ph + 1.2)) @ P.rot(hips))
@@ -252,7 +278,9 @@ def main():
             hd = idx[side + "Hand"]
             P.set_world_rot(hd, axis_angle(FWD, WRIST * math.sin(2 * ph + off)) @ axis_angle(np.array([1.0, 0, 0]), WRIST * 0.7 * math.sin(3 * ph + off * 1.3)) @ P.rot(hd))
         head = idx["Head"]
-        P.set_world_rot(head, axis_angle(np.array([1.0, 0, 0]), -HEAD_LIFT) @ P.rot(head))
+        for _ in range(4):
+            d = P.pos(idx["head_end"]) - P.pos(idx["neck"])
+            P.set_world_rot(head, axis_angle(np.array([1.0, 0, 0]), HEAD_LEAN - math.degrees(math.atan2(d[2], d[1]))) @ P.rot(head))
         P.set_world_rot(head, axis_angle(UP, HEAD * math.sin(2 * ph + 0.5)) @ axis_angle(np.array([1.0, 0, 0]), HEAD * 0.4 * math.sin(3 * ph + 2.0)) @ P.rot(head))
         for i in smp:
             for p, k in (("translation", 0), ("rotation", 1), ("scale", 2)):
