@@ -38,6 +38,11 @@ public:
     // A weapon's swipe this frame: the blade's recent path as a ribbon from
     // base[i] to tip[i] (oldest first), fading toward the old end and the base.
     void swipe(const std::vector<Vector3>& base, const std::vector<Vector3>& tip, const Vector4& color);
+    // Sparks shed from the blade's tip while it moves (vel: the tip's speed).
+    void swipeSparks(const Vector3& tip, const Vector3& vel, const Vector4& color, float dt);
+    // A blade landing: a flash, a slash mark across the target along cutDir
+    // (unit) and sparks thrown along it; heavy blows are bigger.
+    void slashHit(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy);
 
     void update(float dt);
     // camRight/camUp: unit vectors spanning the screen plane in world space.

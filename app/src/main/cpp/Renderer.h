@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <atomic>
+#include <functional>
 
 #include "Model.h"
 #include "Shader.h"
@@ -246,7 +247,7 @@ private:
     void createModels();
     void refreshGroundColor();
     void applyMonsterAttack();
-    void grantKillRewards(const std::string& skillName = "", bool isHeavy = false);
+    void grantKillRewards(const Monster& monster, const Vector3& pos, const std::string& skillName = "", bool isHeavy = false);
     void enterSubMap();
     void exitSubMap();
     void handlePlayerDeath();
@@ -448,6 +449,12 @@ private:
     Vector3 playerBlade_[2] = {};
     struct SwipeSample { Vector3 base, tip; float age; };
     std::vector<SwipeSample> swipeTrail_;
+    Vector3 swipeVelocity_{0, 0, 0};   // the blade tip's, last swing frame (units/s)
+    // Cool steel, warming to gold as the player masters the weapon.
+    Vector4 swipeColor() const {
+        float k = swingMastery_;
+        return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.6f + 0.4f * k};
+    }
     // How well the player handles the weapon of the current swing (0..1,
     // Character::weaponMastery) - faster, steadier swings and a brighter trail.
     float swingMastery_ = 0.0f;
@@ -522,8 +529,9 @@ private:
 
     // Extra enemies visible alongside currentMonster_ for a wave - 4
     // concurrent rigged orcs total (see spawnMonster()) - and for Horde
-    // Mode's multi-entity stress test. Only currentMonster_ is the interactive
-    // target - see spawnMonster() for how a wave is rolled and the
+    // Mode's multi-entity stress test. Only currentMonster_ is the locked
+    // target, but a sword's arc catches these too (strikeCaught()) - see
+    // spawnMonster() for how a wave is rolled and the
     // isMonsterDying_ handling in render() for how the next squad member
     // gets promoted into currentMonster_ once it dies, instead of every
     // kill triggering a fresh spawnMonster() call.
@@ -535,6 +543,10 @@ private:
         // share one CharacterAnimState and end up perfectly synchronized.
         CharacterAnimState anim;
         float yawDeg = 180.0f;
+        float deathTimer = -1.0f;    // >= 0: cut down, falling; removed when it ends
+        float hitFlash = 0.0f;
+        Vector3 knock{0, 0, 0};
+        bool falling() const { return deathTimer >= 0.0f; }
     };
     std::vector<SquadMonster> squadMonsters_;
     // squadMonsters_ is written from the native render thread (spawnMonster()
@@ -705,6 +717,13 @@ private:
     // Deals one sword strike to whatever is in the strike zone in front of
     // the player - see kStrikeOffset/kStrikeRadius.
     void performMeleeStrike();
+    // Lands this swing on every enemy caught(ground position, body radius)
+    // accepts, each once a swing - the locked target and the squad alike.
+    void strikeCaught(const std::function<bool(const Vector3&, float)>& caught);
+    void strikeSquadMember(SquadMonster& m);
+    // The blade's sweep this frame (from the last sample to the newest).
+    void strikeAlongBlade(const SwipeSample& was, const SwipeSample& now);
+    std::vector<const Monster*> strikeHits_;   // who this swing has already hit
     void looseArrow();
     // Root-motion action in progress (roll/attack): the clip's travel so far
     // and the facing it's applied along (see updatePlayerMovement()).
@@ -749,6 +768,9 @@ private:
         std::shared_ptr<TextureAsset> regionMap;
         std::string file, mask;   // (none: the body's own head, masked by the body's region map)
         float luma[3] = {0.7f, 0.4f, 0.35f};
+        // Its natural skin colour: the body's neck and hands wear it while
+        // the skin swatch is Natural, so they match the face (0: no entry).
+        float skin[3] = {0.0f, 0.0f, 0.0f};
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female

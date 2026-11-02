@@ -511,6 +511,34 @@ void SpellFx::swipe(const std::vector<Vector3>& base, const std::vector<Vector3>
     if (base.size() >= 2 && base.size() == tip.size()) swipes_.push_back({base, tip, color});
 }
 
+void SpellFx::swipeSparks(const Vector3& tip, const Vector3& vel, const Vector4& color, float dt) {
+    if (rnd(0, 1) >= 70 * dt) return;
+    Particle s; s.pos = tip; s.cell = STREAK; s.stretch = 0.16f; s.life = rnd(0.16f, 0.3f); s.drag = 3.0f; s.gravity = -5.0f;
+    s.vel = {vel.x * 0.35f + rnd(-0.6f, 0.6f), vel.y * 0.35f + rnd(0, 0.8f), vel.z * 0.35f + rnd(-0.6f, 0.6f)};
+    s.size0 = 0.035f; s.size1 = 0.012f;
+    s.color0 = withAlpha({1.0f, 0.97f, 0.88f, 1}, 0.95f); s.color1 = withAlpha(color, 0); add(s);
+}
+
+void SpellFx::slashHit(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy) {
+    float s = heavy ? 1.5f : 1.0f;
+    Particle f; f.pos = pos; f.cell = STAR; f.life = 0.14f; f.size0 = 0.45f * s; f.size1 = 1.0f * s; f.rot = rnd(0, 1.5f);
+    f.color0 = {1.0f, 0.97f, 0.9f, 1.0f}; f.color1 = withAlpha(color, 0); add(f);
+    // The slash mark: a long bright streak with a broad glow behind it.
+    Particle m; m.pos = pos; m.vel = cutDir; m.cell = STREAK; m.stretch = 1.1f * s; m.life = 0.16f; m.size0 = 0.1f * s; m.size1 = 0.01f;
+    m.color0 = {1.0f, 1.0f, 1.0f, 1.0f}; m.color1 = withAlpha(color, 0); add(m);
+    m.stretch = 1.3f * s; m.size0 = 0.3f * s; m.size1 = 0.04f; m.life = 0.2f;
+    m.color0 = withAlpha(color, 0.65f); add(m);
+    int sparks = heavy ? 18 : 11;
+    for (int k = 0; k < sparks; k++) {
+        float along = rnd(0, 1) < 0.5f ? rnd(3.0f, 7.0f) : rnd(-3.0f, -1.0f);
+        Particle p; p.pos = pos; p.cell = STREAK; p.stretch = 0.2f; p.life = rnd(0.18f, 0.38f); p.drag = 3.5f; p.gravity = -7.0f;
+        Vector3 d = rndDir();
+        p.vel = {cutDir.x * along + d.x * 2.2f, cutDir.y * along + fabsf(d.y) * 2.5f, cutDir.z * along + d.z * 2.2f};
+        p.size0 = 0.045f; p.size1 = 0.012f;
+        p.color0 = {1.0f, 0.95f, 0.8f, 1.0f}; p.color1 = withAlpha(color, 0); add(p);
+    }
+}
+
 void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
     if (!program_ || (particles_.empty() && swipes_.empty())) { swipes_.clear(); return; }
     // Screen-plane normal, for velocity-aligned streaks.
@@ -572,24 +600,51 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
         // centre row, so colour and alpha come from the vertices.
         for (const Swipe& sw : swipes_) {
             if (!additive || verts_.size() > 65000) break;
-            size_t n = sw.base.size();
             float u = (DOT + 0.5f) / kCells;
-            auto first = (GLushort) verts_.size();
-            for (size_t i = 0; i < n; i++) {
-                float age = (float) i / (float) (n - 1);   // 0 oldest .. 1 newest
-                for (int side = 0; side < 2; side++) {
-                    const Vector3& q = side ? sw.tip[i] : sw.base[i];
-                    FxVertex fv{};
-                    fv.pos[0] = q.x; fv.pos[1] = q.y; fv.pos[2] = q.z;
-                    fv.uv[0] = u; fv.uv[1] = 0.5f;
-                    for (int k = 0; k < 3; k++) fv.color[k] = sw.color.idx[k];
-                    fv.color[3] = sw.color.w * age * age * (side ? 1.0f : 0.15f);
-                    verts_.push_back(fv);
+            // A few samples a frame apart would draw a polygon: smooth them
+            // into a crescent (Catmull-Rom through the samples).
+            constexpr int kSteps = 4;
+            auto curve = [](const std::vector<Vector3>& p, size_t i, float t) {
+                const Vector3& a = p[i ? i - 1 : 0];
+                const Vector3& b = p[i];
+                const Vector3& c = p[i + 1];
+                const Vector3& d = p[std::min(i + 2, p.size() - 1)];
+                auto at = [t](float p0, float p1, float p2, float p3) {
+                    return 0.5f * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t +
+                                   (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+                };
+                return Vector3{at(a.x, b.x, c.x, d.x), at(a.y, b.y, c.y, d.y), at(a.z, b.z, c.z, d.z)};
+            };
+            size_t rows = (sw.base.size() - 1) * kSteps + 1;
+            // Three bands across the blade's sweep: a soft wash from the
+            // hilt, a brighter body toward the tip, and a hot white edge.
+            struct Band { float from, to, fromAlpha, toAlpha; bool hot; };
+            const Band bands[] = {{0.0f, 0.82f, 0.2f, 0.8f, false},
+                                  {0.82f, 0.97f, 0.8f, 1.0f, false},
+                                  {0.97f, 1.04f, 1.0f, 0.0f, true}};
+            for (const Band& band : bands) {
+                auto first = (GLushort) verts_.size();
+                for (size_t r = 0; r < rows; r++) {
+                    size_t i = std::min(r / kSteps, sw.base.size() - 2);
+                    float t = (r - i * kSteps) / (float) kSteps;
+                    float age = (float) r / (float) (rows - 1);   // 0 oldest .. 1 newest
+                    Vector3 b = curve(sw.base, i, t), e = curve(sw.tip, i, t);
+                    for (int side = 0; side < 2; side++) {
+                        float along = side ? band.to : band.from;
+                        FxVertex fv{};
+                        fv.pos[0] = b.x + (e.x - b.x) * along;
+                        fv.pos[1] = b.y + (e.y - b.y) * along;
+                        fv.pos[2] = b.z + (e.z - b.z) * along;
+                        fv.uv[0] = u; fv.uv[1] = 0.5f;
+                        for (int k = 0; k < 3; k++) fv.color[k] = band.hot ? 1.0f : sw.color.idx[k];
+                        fv.color[3] = sw.color.w * age * age * (side ? band.toAlpha : band.fromAlpha);
+                        verts_.push_back(fv);
+                    }
                 }
-            }
-            for (size_t i = 0; i + 1 < n; i++) {
-                auto a = (GLushort) (first + i * 2);
-                indices_.insert(indices_.end(), {a, (GLushort) (a + 1), (GLushort) (a + 3), a, (GLushort) (a + 3), (GLushort) (a + 2)});
+                for (size_t i = 0; i + 1 < rows; i++) {
+                    auto a = (GLushort) (first + i * 2);
+                    indices_.insert(indices_.end(), {a, (GLushort) (a + 1), (GLushort) (a + 3), a, (GLushort) (a + 3), (GLushort) (a + 2)});
+                }
             }
         }
         if (indices_.empty()) continue;

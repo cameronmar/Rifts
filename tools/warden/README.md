@@ -180,7 +180,9 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    (mirrored for the right; the shaft over the trousers, stretched to SHAFT_TOP), weights it Foot/ToeBase/Leg,
    drops the trousers' rolled cuff so the hem ends inside the shaft, and sets cover bit 23 on the body below
    the shaft (the foot never pokes through). Hero at 2048; the game copy by `blender -b -P decimate_piece.py
-   -- <in> <out> 0.3 1024` (keeps images, unlike make_lod.py). The head presets were cut from whole-body
+   -- <in> <out> 0.3 1024` (keeps images, unlike make_lod.py) then `match_joints.py <body> <piece...>`: pieces
+   are posed by the body's bone index, and Blender's export sorts sibling joints by name, which moves every
+   joint after the fingers (the head went to joint 27 and flew off the neck). The head presets were cut from whole-body
    Meshy models, so a face had ~300 texels and no socket depth; each is now a Meshy bust (head and neck
    only, `originals/busts/<h>/`: an image-to-image portrait from the old head's render, then image-to-3d at
    20k polys) fitted by `head_fit_bust.py <body> <bust.glb> <out head.glb> [tex]` (scaled by head width,
@@ -196,5 +198,22 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    collar was the body's painted neck base: lighter than its skin above, the chest in the neckline darker,
    so under every head it read as a bib. `neck_skin.py <body> <regions> <out> --tone <body>` marks the band
    skin and flattens its tone to the skin median (fine detail kept); run on both tiers' bodies.
+   `throat.py <body> <out>` (male bodies, both tiers, once): folds the under-chin the busts leave showing back
+   into a throat that rises inside their jaws (the body's only neck surface there), and gives the neck's front
+   one clean skin texel from the chest; `--skin-only` does just the skin (female bodies).
    (`neck_uncover.py` clears a garment's cover bit where it doesn't actually sit in front of the body - not
    used on the shirt: its collar bit was right and clearing it bared the shoulders.)
+29. One neck, clean faces (2026-11-03). Run after bust_head.sh, in this order (hem 1.530 men, 1.440 women).
+   Heads: `head_hem.py <hem> <head.glb>...` (hero, game, lod: level bottom edge, no flared shoulders);
+   `head_colour.py <hero head> <bust model.glb>` back to Meshy's own colour (our pad/decimate passes put dark
+   lines on every seam - never run pad_textures.py or seam_normals.py --colour on a head's colour);
+   `head_clean.py specks <hero head>`; `head_colour.py <game head> <hero head>`; bake_ao.py with the SHIRT as
+   the only occluder (the body's neck is inside the head and blackens it); apply_ao.py; `head_skin.py` into
+   heads.json "skin"; `head_clean.py hem <hem> <r,g,b> <head>` on both tiers; `seam_normals.py <head>` on both;
+   `mask_close.py <regions>` then `head_clean.py mask <hero head> <regions>`.
+   Bodies, from a body that hasn't been tucked: `neck_tuck.py <body> <out> <hem> <shirt> <heads...>` (the
+   throat inside the head's neck, never touching anything at the collar), then `neck_patch.py <body>
+   <regions> <out> <shirt> <rect> <luma> <heads...>` - rects 1688,0,156,80 luma 0.64 (men),
+   688,572,104,112 luma 0.72 (women) - giving the neck a painted atlas patch instead of throat.py's texel.
+   The engine samples close-ups on the top mip levels (lower ones blend a skin island with the hair beside it,
+   which showed as cracks) and normalises each triangle's tangent vote (a sliver used to swamp its neighbours).

@@ -21,6 +21,7 @@ python $T/head_fit_bust.py $H/warden$s.glb "$bust" $H/head_$id.glb 2048 --cut-ab
 luma=$(python $T/head_mask.py $H/head_$id.glb $G/head_${id}_regions.png 1024 | tail -1)
 "$B" -b -P $T/decimate_piece.py -- "$PWD/$H/head_$id.glb" "$PWD/$G/head_$id.glb" 0.3 1024 2>&1 | grep "decimate_piece: wrote"
 "$B" -b -P $T/make_lod.py -- 0.1 "$PWD/$G/head_$id.glb" 2>&1 | grep "^lod"
+python $T/match_joints.py $G/warden$s.glb $G/head_$id.glb $G/head_${id}_lod.glb   # (Blender re-sorts them)
 "$B" -b -P $T/bake_ao.py -- $H/head_$id.glb "$W/head_$id.png" 2048 48 --occluder $H/warden$s.glb --occluder $H/under_torso$s.glb --drop-head 2>&1 | grep "^bake_ao"
 python $T/apply_ao.py $H/head_$id.glb "$W/head_$id.png" $H/head_$id.glb 0.65 1.6 --regions $G/head_${id}_regions.png 0.8
 python $T/skirt_paint.py $H/head_$id.glb $G/head_${id}_regions.png   # (no-op without a skirt)

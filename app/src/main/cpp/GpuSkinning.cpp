@@ -84,11 +84,14 @@ vec3 repaint(vec3 c, float weight, vec4 target, float luma) {
 
 void main() {
     // Half a mip finer than usual: crisper faces at a figure's size on screen.
-    vec4 c = texture(uTexture, fragUV, -0.5);
+    // Close-ups stay on the top levels: lower ones average a skin island with
+    // the dark hair island beside it in the atlas, a crack along the seam.
+    float lodBias = mix(-0.5, -2.5, uHero);
+    vec4 c = texture(uTexture, fragUV, lodBias);
     if (c.a < 0.5) discard;
     float skin = 0.0, eye = 0.0;
     if (uRecolor > 0.5) {
-        vec3 m = texture(uRegionMap, fragUV, -0.5).rgb;
+        vec3 m = texture(uRegionMap, fragUV, lodBias).rgb;
         float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         c.rgb = repaint(c.rgb, m.r, uSkinColor, luma);
         c.rgb = repaint(c.rgb, m.g, uHairColor, luma);
@@ -96,11 +99,14 @@ void main() {
         skin = m.r;
         eye = m.b;
     }
+    // At play distance dark gear would merge into one black shape: lift the
+    // darks so its folds and plates still read (close-ups keep them deep).
+    c.rgb = mix(c.rgb, sqrt(c.rgb), 0.35 * (1.0 - uHero));
     vec3 n = normalize(fragNormal);
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
         vec3 b = cross(n, t) * fragTangent.w;
-        vec3 m = texture(uNormalMap, fragUV).xyz * 2.0 - 1.0;
+        vec3 m = texture(uNormalMap, fragUV, lodBias + 0.5).xyz * 2.0 - 1.0;
         // At a figure's size on screen skin keeps a third of the map's bumps
         // (they only read as grime); in a close-up nearly all of them.
         m.xy *= uNormalStrength * (1.0 - skin * mix(0.65, 0.15, uHero));
@@ -263,6 +269,15 @@ namespace {
             float r = 1.0f / det;
             Vector3 T = {(e1[0] * dv2 - e2[0] * dv1) * r, (e1[1] * dv2 - e2[1] * dv1) * r, (e1[2] * dv2 - e2[2] * dv1) * r};
             Vector3 Bv = {(e2[0] * du1 - e1[0] * du2) * r, (e2[1] * du1 - e1[1] * du2) * r, (e2[2] * du1 - e1[2] * du2) * r};
+            // Each triangle votes by its size on the model, not by 1/det: a
+            // sliver in the atlas would swamp its neighbours and turn the
+            // normal map at the vertex, which reads as a crack along the seam.
+            float nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
+            float area = sqrtf(nx * nx + ny * ny + nz * nz);
+            float tl = sqrtf(T.x * T.x + T.y * T.y + T.z * T.z), bl = sqrtf(Bv.x * Bv.x + Bv.y * Bv.y + Bv.z * Bv.z);
+            if (tl < 1e-8f || bl < 1e-8f) continue;
+            T = {T.x / tl * area, T.y / tl * area, T.z / tl * area};
+            Bv = {Bv.x / bl * area, Bv.y / bl * area, Bv.z / bl * area};
             for (Index v : {a, b, c}) {
                 tan[v].x += T.x; tan[v].y += T.y; tan[v].z += T.z;
                 bit[v].x += Bv.x; bit[v].y += Bv.y; bit[v].z += Bv.z;

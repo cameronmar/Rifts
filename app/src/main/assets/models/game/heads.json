@@ -1,15 +1,15 @@
 {
- "_comment": "Head presets for the character creator (tools/warden/head_fit_bust.py + head_mask.py). luma = mean luminance of skin, hair and iris texels in each texture (the recolour reference). Index 0's luma is the body's own (its skin shows at the neck and hands); with a file it wears that head and headLuma is the head's reference.",
+ "_comment": "Head presets for the character creator (tools/warden/head_fit_bust.py + head_mask.py). luma = mean luminance of skin, hair and iris texels in each texture (the recolour reference). Index 0's luma is the body's own (its skin shows at the neck and hands); with a file it wears that head and headLuma is the head's reference. skin = the head's natural colour (head_skin.py), worn by the body while the skin swatch is Natural.",
  "male": [
-  {"name": "Bearded", "luma": [0.7, 0.38, 0.353], "file": "head_m0.glb", "mask": "head_m0_regions.png", "headLuma": [0.534, 0.271, 0.372]},
-  {"name": "Clean-cut", "file": "head_m1.glb", "mask": "head_m1_regions.png", "luma": [0.603, 0.045, 0.293]},
-  {"name": "Veteran", "file": "head_m2.glb", "mask": "head_m2_regions.png", "luma": [0.544, 0.42, 0.399]},
-  {"name": "Shaven", "file": "head_m3.glb", "mask": "head_m3_regions.png", "luma": [0.56, 0.174, 0.341]}
+  {"name": "Bearded", "luma": [0.7, 0.38, 0.353], "file": "head_m0.glb", "skin": [0.624, 0.475, 0.431], "mask": "head_m0_regions.png", "headLuma": [0.534, 0.271, 0.372]},
+  {"name": "Clean-cut", "file": "head_m1.glb", "skin": [0.655, 0.518, 0.467], "mask": "head_m1_regions.png", "luma": [0.603, 0.045, 0.293]},
+  {"name": "Veteran", "file": "head_m2.glb", "skin": [0.573, 0.463, 0.427], "mask": "head_m2_regions.png", "luma": [0.544, 0.42, 0.399]},
+  {"name": "Shaven", "file": "head_m3.glb", "skin": [0.643, 0.514, 0.459], "mask": "head_m3_regions.png", "luma": [0.56, 0.174, 0.341]}
  ],
  "female": [
-  {"name": "Bun", "luma": [0.79, 0.274, 0.335], "file": "head_f0.glb", "mask": "head_f0_regions.png", "headLuma": [0.629, 0.053, 0.352]},
-  {"name": "Pixie", "file": "head_f1.glb", "mask": "head_f1_regions.png", "luma": [0.637, 0.037, 0.303]},
-  {"name": "Bob", "file": "head_f2.glb", "mask": "head_f2_regions.png", "luma": [0.619, 0.231, 0.346]},
-  {"name": "Crown braids", "file": "head_f3.glb", "mask": "head_f3_regions.png", "luma": [0.589, 0.041, 0.362]}
+  {"name": "Bun", "luma": [0.79, 0.274, 0.335], "file": "head_f0.glb", "skin": [0.714, 0.565, 0.498], "mask": "head_f0_regions.png", "headLuma": [0.629, 0.053, 0.352]},
+  {"name": "Pixie", "file": "head_f1.glb", "skin": [0.643, 0.518, 0.467], "mask": "head_f1_regions.png", "luma": [0.637, 0.037, 0.303]},
+  {"name": "Bob", "file": "head_f2.glb", "skin": [0.671, 0.553, 0.51], "mask": "head_f2_regions.png", "luma": [0.619, 0.231, 0.346]},
+  {"name": "Crown braids", "file": "head_f3.glb", "skin": [0.667, 0.533, 0.478], "mask": "head_f3_regions.png", "luma": [0.589, 0.041, 0.362]}
  ]
 }
