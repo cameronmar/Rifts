@@ -91,7 +91,16 @@ namespace {
     constexpr float kParryWindow = 0.35f;        // seconds before an enemy swing lands that a press parries it
     constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
     constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
-    constexpr float kSquadRingRadius = 3.6f;
+    constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
+    // A crowd surrounds the player: an enemy too close to another, seen from
+    // the player, walks round them until the group is spread evenly.
+    constexpr float kSurroundMaxArc = 1.6f;      // radians between two; a bigger crowd shares the circle
+    constexpr float kSurroundPull = 1.2f;        // how hard it moves sideways against moving in
+    constexpr float kSurroundDeadband = 0.2f;    // spaced well enough to stand still
+    constexpr float kSurroundFaceDeg = 40.0f;    // turned from the player while it shifts round them
+    constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
+    constexpr float kRecoverMin = 0.5f;          // seconds after a swing before the next...
+    constexpr float kRecoverSpread = 2.2f;       // ...plus up to this
     // Bodies on the ground (radius, world units).
     constexpr float kPlayerBodyRadius = 0.45f;
     constexpr float kOrcBodyRadius = 0.65f;
@@ -747,8 +756,7 @@ void Renderer::render() {
                         enemyAnim_ = next->anim;
                         enemyPos_ = next->pos;
                         enemyYawDeg_ = next->yawDeg;
-                        enemyAI_ = EnemyAI::Chase;
-                        enemyStrikeDone_ = true;
+                        enemyBrain_ = next->brain;   // (mid-swing stays mid-swing)
                         squadMonsters_.erase(next);
                         promoted = true;
                     }
@@ -1399,128 +1407,190 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     if (!drawn) renderModel(skinFor(skel, st, nullptr, nullptr, pose), viewProj, pos, rot, scale, tint);
 }
 
+void Renderer::updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vector3>& crowd, float deltaTime, bool& parryOpen) {
+    EnemyBrain& brain = e.brain;
+    float dx = playerPos_.x - e.pos.x, dz = playerPos_.z - e.pos.z;
+    float dist = sqrtf(dx * dx + dz * dz);
+    float toPlayerYaw = yawDegFromDirection(dx, dz);
+    float reach = kOrcAttackStart * e.size;
+    bool reacting = e.anim.oneShot == "hit";
+    // Which way round the player to shift, -1..1. On the way in only those
+    // nearer the player count (they're the ones in the way); at the fight, all.
+    auto crowded = [&](bool nearerOnly) {
+        if (dist < 1e-3f) return 0.0f;
+        float side = 0.0f;
+        float arc = std::min(kSurroundMaxArc, 6.2831853f / std::max<int>((int) crowd.size(), 1) * 0.9f);
+        for (int k = 0; k < (int) crowd.size(); k++) {
+            if (k == self) continue;
+            float ox = crowd[k].x - playerPos_.x, oz = crowd[k].z - playerPos_.z;
+            float od = sqrtf(ox * ox + oz * oz);
+            if (od < 1e-3f || (nearerOnly && (od > dist || (od == dist && k > self)))) continue;
+            float off = atan2f(-dx * oz + dz * ox, -dx * ox - dz * oz);   // from this enemy to that one
+            if (fabsf(off) >= arc) continue;
+            side += (off > 0.0f || (off == 0.0f && k > self) ? -1.0f : 1.0f) * (1.0f - fabsf(off) / arc);
+        }
+        return std::clamp(side, -1.0f, 1.0f);
+    };
+    // A walking step along the circle round the player, closing in as needed.
+    auto shiftRound = [&](float side) {
+        float ux = dx / dist, uz = dz / dist;
+        float in = dist > reach ? 1.0f : 0.0f;
+        float mx = ux * in + uz * side * kSurroundPull, mz = uz * in - ux * side * kSurroundPull;
+        float ml = sqrtf(mx * mx + mz * mz);
+        float step = kOrcWalkSpeed * deltaTime;
+        e.pos.x += mx / ml * step;
+        e.pos.z += mz / ml * step;
+        e.moving = true;
+        e.yawDeg = turnToward(e.yawDeg, toPlayerYaw + (side > 0.0f ? -kSurroundFaceDeg : kSurroundFaceDeg),
+                              kOrcTurnRateDegPerSec * deltaTime);
+    };
+    if (reacting && brain.ai == EnemyAI::Attack) {
+        // A hit interrupts the swing: no damage from it.
+        brain.strikeDone = true;
+        brain.ai = EnemyAI::Recover;
+        brain.timer = 0.4f;
+    }
+    switch (brain.ai) {
+        case EnemyAI::Idle:
+            if (dist < kOrcNoticeRange) squadAlerted_ = true;
+            if (!squadAlerted_) break;
+            if (e.leader) {
+                brain.ai = EnemyAI::Notice;
+                triggerOneShot(e.anim, e.skel, "taunt");
+            } else {
+                brain.ai = EnemyAI::Recover;
+                brain.timer = (rand() % 100) / 100.0f * kJoinFightMaxDelay;
+            }
+            break;
+        case EnemyAI::Notice:
+            e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+            if (e.anim.oneShot.empty()) brain.ai = EnemyAI::Chase;
+            break;
+        case EnemyAI::Chase:
+            if (reacting) break;
+            e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+            if (dist > reach) {
+                float ux = dx / dist, uz = dz / dist;
+                float side = crowded(true);
+                if (fabsf(side) > kSurroundDeadband) {
+                    shiftRound(side);
+                    break;
+                }
+                e.running = dist > 7.0f;
+                float step = (e.running ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
+                step = std::min(step, dist - reach * 0.9f);
+                e.pos.x += ux * step;
+                e.pos.z += uz * step;
+                e.moving = true;
+            } else if (swingGap_ <= 0.0f) {
+                static const char* kSwings[] = {"attack", "attack2", "attack3"};
+                const char* swing = kSwings[brain.attackVariant++ % 3];
+                if (!e.skel || !e.skel->hasClip(swing)) swing = "attack";
+                triggerOneShot(e.anim, e.skel, swing);
+                brain.strikeDone = false;
+                brain.ai = EnemyAI::Attack;
+                swingGap_ = kSwingGap;
+            } else {
+                float side = crowded(false);
+                if (fabsf(side) > kSurroundDeadband) shiftRound(side);
+            }
+            break;
+        case EnemyAI::Attack: {
+            // Small tracking turn during the wind-up only.
+            float impact = (e.skel && !e.anim.oneShot.empty())
+                    ? e.skel->clipDuration(e.anim.oneShot) * kOrcImpactFraction : 0.5f;
+            if (e.anim.oneShotTime < impact * 0.7f)
+                e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
+            parryOpen = parryOpen || (!brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow &&
+                                      dist <= kOrcReach * e.size);
+            if (!brain.strikeDone && e.anim.oneShotTime >= impact && parryPending_.exchange(false)) {
+                // Parried: the blow is turned aside and the enemy staggers.
+                brain.strikeDone = true;
+                triggerOneShot(e.anim, e.skel, "hit");
+                e.hitFlash = kHitFlashDuration;
+                brain.ai = EnemyAI::Recover;
+                brain.timer = kParryStagger;
+                activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+                player_->addSkillExperience("Luck", 4.0f);
+                aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
+                player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
+                addTrialScore(OrderSystem::kScoreParry);
+                break;
+            }
+            if (!brain.strikeDone && e.anim.oneShotTime >= impact) {
+                brain.strikeDone = true;
+                float yawRad = e.yawDeg * (3.14159265f / 180.0f);
+                float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
+                // Rolling or side-stepping through the swing avoids it.
+                const SkeletalModel* pSkel = currentPlayerSkeletal();
+                float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : playerAnim_.oneShot == "dodge" ? 0.6f : 0.0f;
+                bool evaded = evadeFor > 0.0f && pSkel &&
+                              playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
+                if (evaded && dist <= kOrcReach * e.size) {
+                    activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+                    aout << "COMBAT: Dodged the orc's swing" << std::endl;
+                    player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
+                    addTrialScore(OrderSystem::kScoreDodge);
+                } else if (dist <= kOrcReach * e.size && facing >= kOrcReachCos) {
+                    auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
+                    if (result.damage > 0) {
+                        player_->takeDamage(result.damage);
+                        playerHitTimer_ = kHitFlashDuration;
+                        activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+                        if (dist > 0.001f) {
+                            playerVelocity_.x += dx / dist * 2.5f;
+                            playerVelocity_.z += dz / dist * 2.5f;
+                        }
+                        if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
+                            triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+                        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+                             << player_->getHealthPercent() << "% !!!" << std::endl;
+                    } else {
+                        aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
+                    }
+                } else {
+                    aout << "COMBAT: Orc swing missed (dist " << dist << ")" << std::endl;
+                }
+            }
+            if (e.anim.oneShot.empty()) {
+                brain.ai = EnemyAI::Recover;
+                // Widely spread, so a crowd's swings don't come in volleys.
+                brain.timer = kRecoverMin + (rand() % 100) / 100.0f * kRecoverSpread;
+            }
+            break;
+        }
+        case EnemyAI::Recover: {
+            float side = reacting ? 0.0f : crowded(false);
+            if (fabsf(side) > kSurroundDeadband) shiftRound(side);
+            else e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+            brain.timer -= deltaTime;
+            if (brain.timer <= 0.0f && !reacting) brain.ai = EnemyAI::Chase;
+            break;
+        }
+    }
+}
+
 void Renderer::updateEnemies(float deltaTime) {
     const SkeletalModel* eSkel = currentEnemySkeletal();
     bool fighting = state_ == GameState::COMBAT && currentMonster_ && player_ && !playerDying_;
+    bool engagedActive = fighting && !isMonsterDying_;
     bool enemyMoving = false, enemyRunning = false;
     bool parryOpen = false;
+    swingGap_ = std::max(0.0f, swingGap_ - deltaTime);
 
-    if (!parryOpen) parryWindowOpen_.store(false);
-    if (fighting && !isMonsterDying_) {
-        float dx = playerPos_.x - enemyPos_.x, dz = playerPos_.z - enemyPos_.z;
-        float dist = sqrtf(dx * dx + dz * dz);
-        float toPlayerYaw = yawDegFromDirection(dx, dz);
-        bool reacting = enemyAnim_.oneShot == "hit";
-        if (reacting && enemyAI_ == EnemyAI::Attack) {
-            // A hit interrupts the swing: no damage from it.
-            enemyStrikeDone_ = true;
-            enemyAI_ = EnemyAI::Recover;
-            enemyAITimer_ = 0.4f;
-        }
-        switch (enemyAI_) {
-            case EnemyAI::Idle:
-                if (dist < kOrcNoticeRange) {
-                    enemyAI_ = EnemyAI::Notice;
-                    squadAlerted_ = true;
-                    triggerOneShot(enemyAnim_, eSkel, "taunt");
-                }
-                break;
-            case EnemyAI::Notice:
-                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
-                if (enemyAnim_.oneShot.empty()) enemyAI_ = EnemyAI::Chase;
-                break;
-            case EnemyAI::Chase:
-                if (reacting) break;
-                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
-                if (dist > kOrcAttackStart * engagedSize()) {
-                    enemyRunning = dist > 7.0f;
-                    float step = (enemyRunning ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
-                    step = std::min(step, dist - kOrcAttackStart * engagedSize() * 0.9f);
-                    enemyPos_.x += dx / dist * step;
-                    enemyPos_.z += dz / dist * step;
-                    enemyMoving = true;
-                } else {
-                    static const char* kSwings[] = {"attack", "attack2", "attack3"};
-                    const char* swing = kSwings[enemyAttackVariant_++ % 3];
-                    if (!eSkel || !eSkel->hasClip(swing)) swing = "attack";
-                    triggerOneShot(enemyAnim_, eSkel, swing);
-                    enemyStrikeDone_ = false;
-                    parryPending_.store(false);
-                    enemyAI_ = EnemyAI::Attack;
-                }
-                break;
-            case EnemyAI::Attack: {
-                // Small tracking turn during the wind-up only.
-                float impact = (eSkel && !enemyAnim_.oneShot.empty())
-                        ? eSkel->clipDuration(enemyAnim_.oneShot) * kOrcImpactFraction : 0.5f;
-                if (enemyAnim_.oneShotTime < impact * 0.7f)
-                    enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
-                parryOpen = !enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact - kParryWindow &&
-                            dist <= kOrcReach * engagedSize();
-                if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact && parryPending_.exchange(false)) {
-                    // Parried: the blow is turned aside and the enemy staggers.
-                    enemyStrikeDone_ = true;
-                    triggerOneShot(enemyAnim_, eSkel, "hit");
-                    monsterHitTimer_ = kHitFlashDuration;
-                    enemyAI_ = EnemyAI::Recover;
-                    enemyAITimer_ = kParryStagger;
-                    activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
-                    player_->addSkillExperience("Luck", 4.0f);
-                    aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
-                    player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
-                    addTrialScore(OrderSystem::kScoreParry);
-                    break;
-                }
-                if (!enemyStrikeDone_ && enemyAnim_.oneShotTime >= impact) {
-                    enemyStrikeDone_ = true;
-                    float yawRad = enemyYawDeg_ * (3.14159265f / 180.0f);
-                    float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
-                    // Rolling or side-stepping through the swing avoids it.
-                    const SkeletalModel* pSkel = currentPlayerSkeletal();
-                    float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : playerAnim_.oneShot == "dodge" ? 0.6f : 0.0f;
-                    bool evaded = evadeFor > 0.0f && pSkel &&
-                                  playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
-                    if (evaded && dist <= kOrcReach * engagedSize()) {
-                        activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
-                        aout << "COMBAT: Dodged the orc's swing" << std::endl;
-                        player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
-                        addTrialScore(OrderSystem::kScoreDodge);
-                    } else if (dist <= kOrcReach * engagedSize() && facing >= kOrcReachCos) {
-                        auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
-                        if (result.damage > 0) {
-                            player_->takeDamage(result.damage);
-                            playerHitTimer_ = kHitFlashDuration;
-                            activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
-                            if (dist > 0.001f) {
-                                playerVelocity_.x += dx / dist * 2.5f;
-                                playerVelocity_.z += dz / dist * 2.5f;
-                            }
-                            if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
-                                triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
-                            aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
-                                 << player_->getHealthPercent() << "% !!!" << std::endl;
-                        } else {
-                            aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
-                        }
-                    } else {
-                        aout << "COMBAT: Orc swing missed (dist " << dist << ")" << std::endl;
-                    }
-                }
-                if (enemyAnim_.oneShot.empty()) {
-                    enemyAI_ = EnemyAI::Recover;
-                    enemyAITimer_ = 0.8f + (rand() % 60) / 100.0f;
-                }
-                break;
-            }
-            case EnemyAI::Recover:
-                enemyYawDeg_ = turnToward(enemyYawDeg_, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
-                enemyAITimer_ -= deltaTime;
-                if (enemyAITimer_ <= 0.0f && !reacting) enemyAI_ = EnemyAI::Chase;
-                break;
-        }
-        parryWindowOpen_.store(parryOpen);
+    // Everyone standing, for walking round each other: the engaged enemy first.
+    std::vector<Vector3> crowd;
+    if (engagedActive) crowd.push_back(enemyPos_);
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& m : squadMonsters_) if (!m.falling()) crowd.push_back(m.pos);
     }
-    if (fighting && !isMonsterDying_) {
+
+    if (engagedActive) {
+        EnemyFighter e{*currentMonster_, enemyPos_, enemyYawDeg_, enemyAnim_, enemyBrain_, monsterHitTimer_, eSkel, engagedSize(), true};
+        updateEnemyBrain(e, 0, crowd, deltaTime, parryOpen);
+        enemyMoving = e.moving;
+        enemyRunning = e.running;
         enemyPos_.x += enemyKnock_.x * deltaTime;
         enemyPos_.z += enemyKnock_.z * deltaTime;
     }
@@ -1528,48 +1598,31 @@ void Renderer::updateEnemies(float deltaTime) {
     enemyKnock_ = {enemyKnock_.x * knockDecay, 0.0f, enemyKnock_.z * knockDecay};
     advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime);
 
-    // Squad: once the fight starts, each orc takes a slot on a ring around
-    // the player (spread away from the engaged orc) and walks to it.
+    // The rest of the wave fight at the same time.
     {
         std::lock_guard<std::mutex> lock(squadMutex_);
-        int n = 0;   // the ones still standing share the ring
-        for (const auto& m : squadMonsters_) if (!m.falling()) n++;
-        float baseYaw = yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
-        int slot = 0;
+        int self = engagedActive ? 1 : 0;
         for (auto& m : squadMonsters_) {
-            bool moving = false;
             m.hitFlash = std::max(0.0f, m.hitFlash - deltaTime);
             m.pos.x += m.knock.x * deltaTime;
             m.pos.z += m.knock.z * deltaTime;
             m.knock = {m.knock.x * knockDecay, 0.0f, m.knock.z * knockDecay};
+            EnemyKind kind = kindFor(m.race, MonsterClass::FOOT_SOLDIER);
             if (m.falling()) {
                 m.deathTimer -= deltaTime;
                 if (m.deathTimer <= 0.0f) { m.deathTimer = 0.0f; m.monster.reset(); }
-                advanceAnimState(m.anim, kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel, false, false, deltaTime);
+                advanceAnimState(m.anim, kind.skel, false, false, deltaTime);
                 continue;
             }
-            int i = slot++;
-            if (fighting && squadAlerted_ && m.anim.oneShot.empty()) {
-                float slotYaw = (baseYaw + 360.0f * (i + 1) / (n + 1)) * (3.14159265f / 180.0f);
-                float tx = playerPos_.x + sinf(slotYaw) * kSquadRingRadius;
-                float tz = playerPos_.z + cosf(slotYaw) * kSquadRingRadius;
-                float dx = tx - m.pos.x, dz = tz - m.pos.z;
-                float d = sqrtf(dx * dx + dz * dz);
-                float faceYaw = yawDegFromDirection(playerPos_.x - m.pos.x, playerPos_.z - m.pos.z);
-                if (d > 0.35f) {
-                    float step = std::min(kOrcWalkSpeed * deltaTime, d);
-                    m.pos.x += dx / d * step;
-                    m.pos.z += dz / d * step;
-                    moving = true;
-                    if (d > 1.5f) faceYaw = yawDegFromDirection(dx, dz);
-                }
-                m.yawDeg = turnToward(m.yawDeg, faceYaw, kOrcTurnRateDegPerSec * deltaTime);
-            }
-            advanceAnimState(m.anim, kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel, moving, false, deltaTime);
+            EnemyFighter e{*m.monster, m.pos, m.yawDeg, m.anim, m.brain, m.hitFlash, kind.skel, kind.size, false};
+            if (fighting) updateEnemyBrain(e, self, crowd, deltaTime, parryOpen);
+            self++;
+            advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime);
         }
         squadMonsters_.erase(std::remove_if(squadMonsters_.begin(), squadMonsters_.end(),
                              [](const SquadMonster& m) { return !m.monster; }), squadMonsters_.end());
     }
+    parryWindowOpen_.store(parryOpen);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
 }
 
@@ -1926,15 +1979,15 @@ void Renderer::spawnMonster() {
     clampToMapBounds(enemyPos_);
     enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
     enemyYawDeg_ = 0.0f;   // facing the player (+Z)
-    enemyAI_ = EnemyAI::Idle;
-    enemyStrikeDone_ = true;
+    enemyBrain_ = EnemyBrain{};
     squadAlerted_ = false;
+    swingGap_ = 0.0f;
 
     // 4 concurrent rigged orcs per wave: currentMonster_ above is always the
-    // interactive target; the other 3 stand nearby as squadMonsters_ (fully
-    // rigged/animated, same as currentMonster_ - see the anim advance in
-    // render()) and get promoted into currentMonster_ one at a time as each
-    // kill clears (see the isMonsterDying_ handling in render()). Sub-map
+    // locked target; the other 3 are squadMonsters_ (fully rigged/animated,
+    // fighting at the same time as currentMonster_ - see updateEnemies()) and
+    // get promoted into currentMonster_ one at a time as each kill clears
+    // (see the isMonsterDying_ handling in render()). Sub-map
     // guardian fights stay a single one-off encounter.
     {
         std::lock_guard<std::mutex> lock(squadMutex_);
@@ -2434,8 +2487,7 @@ void Renderer::swapEngagedWith(int i) {
     std::swap(enemyAnim_, m.anim);
     std::swap(enemyPos_, m.pos);
     std::swap(enemyYawDeg_, m.yawDeg);
-    enemyAI_ = EnemyAI::Chase;
-    enemyStrikeDone_ = true;
+    std::swap(enemyBrain_, m.brain);
 }
 
 void Renderer::lockOnNearest() {

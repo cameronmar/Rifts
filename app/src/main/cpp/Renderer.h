@@ -527,11 +527,22 @@ private:
     std::unique_ptr<Character> player_;
     std::unique_ptr<Monster> currentMonster_;
 
-    // Extra enemies visible alongside currentMonster_ for a wave - 4
-    // concurrent rigged orcs total (see spawnMonster()) - and for Horde
-    // Mode's multi-entity stress test. Only currentMonster_ is the locked
-    // target, but a sword's arc catches these too (strikeCaught()) - see
-    // spawnMonster() for how a wave is rolled and the
+    // Every enemy in a fight thinks for itself (updateEnemyBrain()): it
+    // notices the player, closes in, swings - damage lands on the swing's
+    // impact frame - and recovers.
+    enum class EnemyAI { Idle, Notice, Chase, Attack, Recover };
+    struct EnemyBrain {
+        EnemyAI ai = EnemyAI::Idle;
+        float timer = 0.0f;
+        int attackVariant = 0;
+        bool strikeDone = true;
+    };
+
+    // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
+    // rigged orcs total (see spawnMonster()) - and for Horde Mode's
+    // multi-entity stress test. Only currentMonster_ is the locked target,
+    // but all of them fight at once and a sword's arc catches these too
+    // (strikeCaught()) - see spawnMonster() for how a wave is rolled and the
     // isMonsterDying_ handling in render() for how the next squad member
     // gets promoted into currentMonster_ once it dies, instead of every
     // kill triggering a fresh spawnMonster() call.
@@ -546,6 +557,7 @@ private:
         float deathTimer = -1.0f;    // >= 0: cut down, falling; removed when it ends
         float hitFlash = 0.0f;
         Vector3 knock{0, 0, 0};
+        EnemyBrain brain;
         bool falling() const { return deathTimer >= 0.0f; }
     };
     std::vector<SquadMonster> squadMonsters_;
@@ -589,18 +601,31 @@ private:
     float monsterAttackTimer_;
     float monsterAttackCooldown_;
 
-    // The engaged enemy moves and fights (Phase 2): it notices the player,
-    // taunts, closes in, and swings - damage lands on the swing's impact
-    // frame. The squad circles the player in its own slots meanwhile. All
-    // bodies are circles on the ground that can't overlap.
-    enum class EnemyAI { Idle, Notice, Chase, Attack, Recover };
+    // The engaged enemy (Phase 2). All bodies are circles on the ground that
+    // can't overlap.
     Vector3 enemyPos_{0.0f, 0.0f, -5.0f};
     float enemyYawDeg_ = 180.0f;
-    EnemyAI enemyAI_ = EnemyAI::Idle;
-    float enemyAITimer_ = 0.0f;
-    int enemyAttackVariant_ = 0;
-    bool enemyStrikeDone_ = true;
+    EnemyBrain enemyBrain_;
     bool squadAlerted_ = false;
+    // Seconds until any enemy may start a swing: the crowd all attack, but
+    // their blows come one after another so each can be read and parried.
+    float swingGap_ = 0.0f;
+    // One enemy in the fight, whichever of the engaged slot or the squad it's in.
+    struct EnemyFighter {
+        Monster& monster;
+        Vector3& pos;
+        float& yawDeg;
+        CharacterAnimState& anim;
+        EnemyBrain& brain;
+        float& hitFlash;
+        const SkeletalModel* skel;
+        float size;
+        bool leader;            // the engaged one: it taunts when the fight starts
+        bool moving = false;
+        bool running = false;
+    };
+    // crowd: where every standing enemy is, this one at index self.
+    void updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vector3>& crowd, float deltaTime, bool& parryOpen);
     void updateEnemies(float deltaTime);
     // Shove from the last hit taken (world units/s), decaying quickly.
     Vector3 enemyKnock_{0, 0, 0};
