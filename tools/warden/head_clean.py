@@ -8,7 +8,7 @@ Brows, lashes and beards are big clumps and stay; so do nostrils (facing down).
 hem: fades the skin into <r,g,b> (heads.json "skin") towards the bottom edge, so the
 head runs into the body's neck with no line.
 
-Usage: python head_clean.py specks <model.glb> [outside x]
+Usage: python head_clean.py specks <model.glb> [outside x] [clump m^2] [regions.png: keeps the eyes]
          outside: only clumps at least this far off the centre line (a shirt's
          shoulders, not its laces)
        python head_clean.py hem <hem y> <r,g,b> <head.glb>
@@ -25,6 +25,7 @@ RINGS = 4           # triangles round each one, through shared corners
 OFF = 0.09          # luminance away from the neighbourhood's median
 CLUMP = 0.9e-4      # m^2: bigger clumps are real features
 FADE = 0.03         # metres above the hem
+EYE_GUARD = 0.032   # metres round an iris left alone
 
 
 def load(path):
@@ -59,7 +60,7 @@ def adjacency(P, I):
     return [sorted({n for v in tri for n in at[v]} - {t}) for t, tri in enumerate(weld[I])]
 
 
-def specks(path, outside=0.0):
+def specks(path, outside=0.0, clump_area=CLUMP, regions=None):
     g, src, tex, P, N, UV, I = load(path)
     h, w = tex.shape[:2]
     tc = UV[I].mean(1)
@@ -85,6 +86,15 @@ def specks(path, outside=0.0):
         cum = np.cumsum(area[ids][order])
         med[t] = colour[ids][order[np.searchsorted(cum, cum[-1] * 0.5)]]
     odd = np.abs(luma - med @ LUMA) > OFF
+    # A bigger clump allowance would take an eye's lashes and iris with it.
+    keep = np.zeros(len(I), bool)
+    if regions:
+        mask = np.asarray(Image.open(regions).convert("RGB"), float) / 255
+        mh, mw = mask.shape[:2]
+        iris = P[mask[(UV[:, 1] * (mh - 1)).astype(int) % mh, (UV[:, 0] * (mw - 1)).astype(int) % mw, 2] > 0.5]
+        centres = P[I].mean(1)
+        for e in iris[:: max(1, len(iris) // 200)]:
+            keep |= np.linalg.norm(centres - e, axis=1) < EYE_GUARD
     # Clumps of odd triangles.
     done = np.zeros(len(I), bool)
     paint = np.zeros(len(I), bool)
@@ -97,7 +107,7 @@ def specks(path, outside=0.0):
                 if odd[n] and not done[n]:
                     done[n] = True; clump.append(n); stack.append(n)
         c = np.array(clump)
-        if area[c].sum() < CLUMP and nrm[c, 1].mean() > -0.5 and np.abs(P[I[c], 0]).mean() >= outside: paint[c] = True
+        if area[c].sum() < clump_area and nrm[c, 1].mean() > -0.5 and np.abs(P[I[c], 0]).mean() >= outside and not keep[c].any(): paint[c] = True
     # Repaint: each triangle's texels, a texel over its edge.
     img = Image.fromarray((tex * 255).round().astype('uint8'))
     d = ImageDraw.Draw(img)
@@ -172,6 +182,6 @@ def mask_fill(path, regions):
 if sys.argv[1] == "mask":
     mask_fill(sys.argv[2], sys.argv[3])
 elif sys.argv[1] == "specks":
-    specks(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 0.0)
+    specks(sys.argv[2], float(sys.argv[3]) if len(sys.argv) > 3 else 0.0, float(sys.argv[4]) if len(sys.argv) > 4 else CLUMP, sys.argv[5] if len(sys.argv) > 5 else None)
 else:
     hem(sys.argv[4], float(sys.argv[2]), [float(v) for v in sys.argv[3].split(',')])

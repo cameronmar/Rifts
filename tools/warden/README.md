@@ -217,3 +217,5 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    688,572,104,112 luma 0.72 (women) - giving the neck a painted atlas patch instead of throat.py's texel.
    The engine samples close-ups on the top mip levels (lower ones blend a skin island with the hair beside it,
    which showed as cracks) and normalises each triangle's tangent vote (a sliver used to swamp its neighbours).
+   Bigger specks: `head_clean.py specks <hero head> 0 2.5e-4 <regions>` - always pass the regions at this size: without
+   them it erases eyes. Shirt marks: `head_clean.py specks <hero shirt> 0.1 8e-4` (off the centre line, so the laces stay).

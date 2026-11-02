@@ -262,7 +262,7 @@ private:
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
-    std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_;
+    std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_, footShadow_;
     // The world's ground (Terrain.h) - built at model creation.
     Terrain::Mesh terrain_;
     Props props_;   // trees, bushes, boulders, reeds (Props.h)
@@ -642,6 +642,7 @@ private:
     std::mutex popupMutex_;
     std::vector<float> popupData_;
     void drawLockOnRing(const float* viewProj, float timeSeconds);
+    void drawFootShadows(const float* viewProj);
 public:
     std::vector<float> getDamagePopups() {
         std::lock_guard<std::mutex> lock(popupMutex_);

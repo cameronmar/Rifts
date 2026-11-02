@@ -15,7 +15,7 @@ INSIDE = 0.005      # metres inside the head
 FUNNEL = 0.05       # metres below the hem where the throat starts to come in
 CLEAR = 0.012       # metres above the collar before anything moves
 THROAT = 0.9        # radians either side of the front that ease in (the sides keep the shirt closed)
-SHOULDER = 0.015    # metres above the hem the sides stay put, closing the shirt's neck hole
+SHOULDER = 0.03     # metres above the hem the sides stay put, closing the shirt's neck hole
 ANGLES = 36
 LAYER = 0.01
 

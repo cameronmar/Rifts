@@ -99,6 +99,10 @@ namespace {
     // Bodies on the ground (radius, world units).
     constexpr float kPlayerBodyRadius = 0.45f;
     constexpr float kOrcBodyRadius = 0.65f;
+    // Soft pools of shade underfoot (radius, world units).
+    constexpr float kFootShadowPlayer = 0.75f;
+    constexpr float kFootShadowEnemy = 1.25f;
+    constexpr float kFootShadowStrength = 0.55f;
     // Speeds the Warden walk/run clips were authored at, in model space
     // (metres/s) - measured offline from the planted foot's backward slide
     // in warden.glb's Casual_Walk/Run_03 (both in-place, no root motion).
@@ -384,7 +388,7 @@ out vec4 outColor;
 
 void main() {
     vec4 c = texture(uTexture, fragUV);
-    if (c.a < 0.5) discard;
+    if (c.a < 0.5 && uEmissive < 0.5) discard;   // (effects fade softly)
     vec3 n = normalize(fragNormal);
     // Soft light: the sun wrapped past the terminator so shading rolls off
     // smoothly, over sky light from above and warm bounce from the ground.
@@ -834,6 +838,7 @@ void Renderer::render() {
         // the flat green plane only if it couldn't be built.
         if (terrain_.ready()) {
             terrain_.draw(viewProjection);
+            drawFootShadows(viewProjection);
             props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
@@ -1843,6 +1848,59 @@ namespace {
         return Model(std::move(v), std::move(idx), tex);
     }
     float easeOut(float t) { t = std::max(0.0f, std::min(1.0f, t)); return 1.0f - (1.0f - t) * (1.0f - t); }
+}
+
+// A soft dark pool under everyone standing, so they sit on the ground. Drawn
+// right after the terrain with no depth test: only the ground is there yet,
+// and a flat disc on a slope would otherwise sink into it.
+void Renderer::drawFootShadows(const float* viewProj) {
+    if (!footShadow_) {
+        constexpr int kSize = 64;
+        std::vector<uint8_t> px(kSize * kSize * 4, 0);
+        for (int y = 0; y < kSize; y++)
+            for (int x = 0; x < kSize; x++) {
+                float dx = (x + 0.5f) / kSize * 2.0f - 1.0f, dy = (y + 0.5f) / kSize * 2.0f - 1.0f;
+                float fall = std::max(0.0f, 1.0f - (dx * dx + dy * dy));
+                px[(y * kSize + x) * 4 + 3] = (uint8_t) (fall * fall * 255.0f);
+            }
+        std::vector<Vertex> v = {{Vector3{-1, 0, -1}, Vector2{0, 0}, Vector3{0, 1, 0}}, {Vector3{1, 0, -1}, Vector2{1, 0}, Vector3{0, 1, 0}},
+                                 {Vector3{-1, 0, 1}, Vector2{0, 1}, Vector3{0, 1, 0}}, {Vector3{1, 0, 1}, Vector2{1, 1}, Vector3{0, 1, 0}}};
+        footShadow_ = std::make_unique<Model>(std::move(v), std::vector<Index>{0, 2, 1, 1, 2, 3}, TextureAsset::createFromPixels(px, kSize, kSize));
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    auto pool = [&](const Vector3& at, float radius, float strength) {
+        float model[16], mvp[16];
+        Utility::buildModelMatrix(model, {at.x, groundHeight(at.x, at.z), at.z}, {0, 0, 0}, {radius, 1.0f, radius});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(1.0f, 1.0f, 1.0f, kFootShadowStrength * strength);
+        shader_->drawModel(*footShadow_);
+    };
+    if (player_) pool(playerPos_, kFootShadowPlayer, 1.0f);
+    if (!creatorMode_ && state_ == GameState::COMBAT) {
+        if (currentMonster_) pool(enemyPos_, kFootShadowEnemy * engagedSize(), isMonsterDying_ ? std::clamp(monsterDeathTimer_, 0.0f, 1.0f) : 1.0f);
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& m : squadMonsters_) {
+            if (!m.monster) continue;
+            pool(m.pos, kFootShadowEnemy * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.falling() ? std::min(m.deathTimer, 1.0f) : 1.0f);
+        }
+    }
+    if (!creatorMode_ && player_) {
+        for (int i = 0; i < Camp::kNpcCount; i++) {
+            const auto& n = Camp::kNpcs[i];
+            if (!Camp::present(n, player_->getOrder())) continue;
+            Vector3 at = {Camp::kX + n.x, 0.0f, Camp::kZ + n.z};
+            float dx = playerPos_.x - at.x, dz = playerPos_.z - at.z;
+            if (dx * dx + dz * dz < kCampDrawDistance * kCampDrawDistance) pool(at, kFootShadowPlayer, 1.0f);
+        }
+    }
+    shader_->setEmissive(0.0f);
+    shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
 }
 
 // The engaged enemy's lock-on marker: a softly pulsing gold ring on the
