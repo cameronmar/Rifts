@@ -58,9 +58,9 @@ class CharacterCreator(
     )
     private val orderSkillPoolName = listOf("Sentinel attack points", "", "Templar ward points")
     private val origins = listOf(
-        Choice("Soldier", "Drilled with sword and shield.\nSword skill +3, Attack +1, Constitution +1."),
+        Choice("Soldier", "Drilled with sword and shield.\nSword skill +3, Strength +1, Constitution +1."),
         Choice("Hedge Mage", "Taught yourself the elements.\nEach element's first spell +1, Intelligence +2."),
-        Choice("Smith's Apprentice", "Raised at the anvil.\nSmithing +3, Attack +1, Constitution +1, extra iron and steel."),
+        Choice("Smith's Apprentice", "Raised at the anvil.\nSmithing +3, Strength +1, Constitution +1, extra iron and steel."),
         Choice("Hunter", "Lived off the wilds with a bow.\nMarksman +3, Dexterity +2."),
         Choice("Wanderer", "Walked every road there is.\nAthletics +3, Luck +1, Dexterity +1, 150 gold."),
         Choice("Acolyte", "Served at a sanctuary.\nSupport magic +3, Defense +1, Intelligence +1."),
@@ -71,10 +71,10 @@ class CharacterCreator(
         Choice("Longbow", "Shoot from range; spells still from the off hand."),
         Choice("Unarmed", "Fists, kicks and spells. Travel light: +2 attribute points."),
     )
-    private val attributeNames = listOf("Attack", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
+    private val attributeNames = listOf("Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
     private val attributeHints = listOf(
-        "Weapon damage", "Damage taken", "Health; heavy armour needs it",
-        "Speed and evasion", "Spell power and mana", "Drops and criticals",
+        "Damage, reach, swing speed", "Damage taken", "Health; heavy armour needs it",
+        "Swing speed, damage, reach, evasion", "Spell power and mana", "Drops and criticals",
     )
     // Origin attribute leans, by Attribute (mirrors Character::applyCreation).
     private val originAttributes = listOf(

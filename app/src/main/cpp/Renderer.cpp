@@ -180,6 +180,7 @@ namespace {
         float cancelAt;
         float damageMul;
         float rate = 1.0f;   // playback speed (times above are clip seconds)
+        float start = 0.0f;  // where in the clip it begins: skips a clip's long lead-in
     };
     constexpr AttackMove kOneHandedMoves[] = {
         {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
@@ -187,11 +188,12 @@ namespace {
         {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
         {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
     };
-    // Two-handed (greatswords, axes): slower, heavier blows. The charged chop
-    // winds up for seconds in its clip, so it plays fast.
+    // Two-handed (greatswords, axes): slower, heavier blows. The charged chop's
+    // clip kneels for its first 3 seconds, so the move starts as he's risen,
+    // blade going up; the hammer swing skips its slow lift so the chain keeps time.
     constexpr AttackMove kTwoHandedMoves[] = {
-        {"2h1", 4.41f, 4.60f, 4.80f, 1.4f, 1.8f},   // Charged Axe Chop
-        {"2h2", 1.51f, 1.60f, 1.70f, 1.5f, 1.1f},   // Heavy Hammer Swing
+        {"2h1", 4.41f, 4.60f, 4.80f, 1.4f, 1.1f, 3.35f},   // Charged Axe Chop
+        {"2h2", 1.51f, 1.60f, 1.70f, 1.5f, 1.1f, 0.4f},   // Heavy Hammer Swing
         {"2h3", 0.90f, -1.0f, 1.60f, 2.0f},         // Axe Spin Attack (finisher)
         {"2hHeavy", 1.14f, -1.0f, 1.60f, 3.0f},     // Charged Slash
     };
@@ -921,7 +923,13 @@ void Renderer::render() {
                                    mm[1] * p.x + mm[5] * p.y + mm[9] * p.z + mm[13],
                                    mm[2] * p.x + mm[6] * p.y + mm[10] * p.z + mm[14]};
                 };
-                swipeTrail_.push_back({world(playerBlade_[0]), world(playerBlade_[1]), 0.0f});
+                // The arc reaches further than the blade with Strength and
+                // Dexterity (both what it hits and the trail it leaves).
+                Vector3 bladeBase = world(playerBlade_[0]), bladeTip = world(playerBlade_[1]);
+                float arc = 1.0f + player_->arcBonus();
+                bladeTip = {bladeBase.x + (bladeTip.x - bladeBase.x) * arc, bladeBase.y + (bladeTip.y - bladeBase.y) * arc,
+                            bladeBase.z + (bladeTip.z - bladeBase.z) * arc};
+                swipeTrail_.push_back({bladeBase, bladeTip, 0.0f});
                 if (swipeTrail_.size() >= 2 && frameDeltaTime_ > 0.0f) {
                     const Vector3& now = swipeTrail_.back().tip;
                     const Vector3& was = swipeTrail_[swipeTrail_.size() - 2].tip;
@@ -2484,12 +2492,14 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     // (the window the render thread keeps open, lock-on ring flashing)
     // turns that swing aside - resolved at its impact moment. It has to be
     // a deliberate press: one that follows another within kParryMashMs is
-    // just another swing, so mashing attack never parries.
+    // just another swing, so mashing attack never parries. Mid-swing a press
+    // always carries the combo on: in a crowd some enemy is nearly always
+    // about to land, and a parry would keep cutting the combo short.
     long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
     bool deliberate = now - lastAttackPressMs_ > kParryMashMs;
     lastAttackPressMs_ = now;
-    if (deliberate && parryWindowOpen_.load()) {
+    if (deliberate && currentMove_ < 0 && parryWindowOpen_.load()) {
         if (!parryPending_.exchange(true)) parryAnimRequested_.store(true);
         return;
     }
@@ -2523,8 +2533,9 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
         auto w = player_->getEquippedItem(Slot::HAND_R);
         swingMastery_ = player_->weaponMastery(w ? w->getWeaponType() : WeaponType::NONE);
     }
-    playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_);
-    rootMotionPrev_ = {0, 0, 0};
+    playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_) * (1.0f + player_->swingSpeedBonus());
+    playerAnim_.oneShotTime = m.start;
+    rootMotionPrev_ = m.start > 0.0f && skel->hasRootMotion(m.clip) ? skel->rootMotion(m.clip, m.start) : Vector3{0, 0, 0};
     lockOnNearest();
     if (currentMoveset_ == BOW_SET && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
         float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
@@ -2550,7 +2561,8 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
         }
     }
     player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
-    aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << std::endl;
+    aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << ", speed x" << playerAnim_.oneShotRate
+         << ", arc x" << (1.0f + player_->arcBonus()) << std::endl;
 }
 
 // The engaged slot and a squad member trade places (the old target rejoins the squad).
@@ -2625,9 +2637,10 @@ void Renderer::performMeleeStrike() {
     float zoneZ = playerPos_.z + cosf(yawRad) * kStrikeOffset;
     // Whatever the blade didn't touch on its way here but stands in the
     // strike zone (a blow shouldn't pass someone by a hair).
+    float reach = kStrikeRadius * (1.0f + player_->arcBonus());
     strikeCaught([&](const Vector3& pos, float) {
         float dx = pos.x - zoneX, dz = pos.z - zoneZ;
-        return dx * dx + dz * dz <= kStrikeRadius * kStrikeRadius;
+        return dx * dx + dz * dz <= reach * reach;
     });
     if (strikeHits_.empty()) aout << "COMBAT: Sword strike missed" << std::endl;
 }

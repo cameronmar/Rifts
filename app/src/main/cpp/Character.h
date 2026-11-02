@@ -413,7 +413,7 @@ public:
     }
     static std::string getAttributeName(Attribute a) {
         switch (a) {
-            case Attribute::ATTACK: return "Attack";
+            case Attribute::ATTACK: return "Strength";
             case Attribute::DEFENSE: return "Defense";
             case Attribute::CONSTITUTION: return "Constitution";
             case Attribute::DEXTERITY: return "Dexterity";
@@ -610,6 +610,23 @@ public:
     }
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
     int getLuckLevel() const { return getAttributeValue(Attribute::LUCK); }
+    // A stronger, quicker body swings faster and reaches further: extra
+    // swing speed and blade reach as fractions, on top of weapon mastery.
+    static constexpr float kAttackPerStrength = 4.0f;
+    static constexpr float kAttackPerDexterity = 2.0f;
+    static constexpr float kSwingPerStrength = 0.004f;
+    static constexpr float kSwingPerDexterity = 0.008f;
+    static constexpr float kArcPerStrength = 0.008f;
+    static constexpr float kArcPerDexterity = 0.004f;
+    static constexpr float kPhysiqueBonusCap = 0.6f;
+    float swingSpeedBonus() const {
+        return std::min(kPhysiqueBonusCap, getAttributeValue(Attribute::ATTACK) * kSwingPerStrength
+                                         + getAttributeValue(Attribute::DEXTERITY) * kSwingPerDexterity);
+    }
+    float arcBonus() const {
+        return std::min(kPhysiqueBonusCap, getAttributeValue(Attribute::ATTACK) * kArcPerStrength
+                                         + getAttributeValue(Attribute::DEXTERITY) * kArcPerDexterity);
+    }
     int getAppraisalLevel() const { return getTreeEffectiveLevel(SkillTreeData::kAppraisalTree); }
     // How well the character knows a weapon type, 0..1: the levels in its
     // tree (SkillTreeData) out of every level the tree holds. Unarmed is

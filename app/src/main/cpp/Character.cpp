@@ -316,10 +316,11 @@ bool Character::isSpellEquipped(const std::string& skillName) const {
 }
 
 void Character::recalculateStats() {
-    // Base 10 plus 2 points per invested Attribute point (Attack/Intelligence/
-    // Constitution) - see investAttributePoint(). Defense and Dexterity feed
-    // in separately below since they don't have their own "total" member.
-    totalAttack_ = 10.0f + getAttributeValue(Attribute::ATTACK) * 2.0f;
+    // Base 10 plus points per invested Attribute point - see
+    // investAttributePoint(). Strength hits hardest, Dexterity's speed adds
+    // to it. Defense feeds in separately below since it has no "total" member.
+    totalAttack_ = 10.0f + getAttributeValue(Attribute::ATTACK) * kAttackPerStrength
+                 + getAttributeValue(Attribute::DEXTERITY) * kAttackPerDexterity;
     totalInt_ = 10.0f + getAttributeValue(Attribute::INTELLIGENCE) * 2.0f;
     float totalCon = 10.0f + getAttributeValue(Attribute::CONSTITUTION) * 1.0f;
     float hpBonus = 0, manaBonus = 0;
