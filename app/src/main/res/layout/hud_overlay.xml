@@ -79,13 +79,18 @@
     <!-- TOP CENTER: Enemy health bar, only visible while a monster is engaged -->
     <LinearLayout
         android:id="@+id/enemy_hud_container"
-        android:layout_width="220dp"
+        android:layout_width="250dp"
         android:layout_height="wrap_content"
         android:layout_alignParentTop="true"
         android:layout_centerHorizontal="true"
         android:layout_marginTop="10dp"
         android:background="@drawable/header_banner"
+        android:clickable="true"
         android:orientation="vertical"
+        android:paddingLeft="14dp"
+        android:paddingRight="14dp"
+        android:paddingTop="11dp"
+        android:paddingBottom="11dp"
         android:visibility="gone">
 
         <TextView
@@ -115,8 +120,8 @@
             android:layout_marginTop="2dp"
             android:gravity="center"
             android:text="Wave 1/4"
-            android:textColor="@color/rifts_text_dim"
-            android:textSize="8sp" />
+            android:textColor="@color/rifts_text"
+            android:textSize="9sp" />
     </LinearLayout>
 
     <!-- TOP RIGHT: Minimap (Docked) -->

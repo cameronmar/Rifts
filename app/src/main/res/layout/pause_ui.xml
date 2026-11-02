@@ -31,14 +31,32 @@
             android:textColor="@color/rifts_gold"
             android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btn_pause_inventory"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="12dp"
-            android:background="@drawable/pause_row_button"
-            android:text="INVENTORY"
-            android:textColor="@color/rifts_text" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_pause_inventory"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/pause_row_button"
+                android:text="INVENTORY"
+                android:textColor="@color/rifts_text" />
+
+            <Button
+                android:id="@+id/btn_pause_cards"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/pause_row_button"
+                android:text="ENEMY CARDS"
+                android:textColor="@color/rifts_text" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_pause_settings"

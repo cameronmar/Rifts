@@ -155,6 +155,8 @@ public:
 
     jbooleanArray getFogOfWar(JNIEnv* env);
     jobjectArray getMapEntities(JNIEnv* env);
+    std::string targetCard();
+    jobjectArray enemyCardRows(JNIEnv* env, int level, int enemyClass);
 
     std::vector<std::string> getKnownSpellNames();
 
@@ -624,9 +626,15 @@ private:
         bool moving = false;
         bool running = false;
     };
-    // crowd: where every standing enemy is, this one at index self.
-    void updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vector3>& crowd, float deltaTime, bool& parryOpen);
+    void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
     void updateEnemies(float deltaTime);
+    // Enemy cards on screen (EnemyCards.h).
+    float playerBlowOn(float defense, int move) const;
+    float blowOnPlayer(float damage) const;
+    void refreshTargetCard(float deltaTime);
+    std::mutex targetCardMutex_;
+    std::string targetCard_;
+    float targetCardTimer_ = 0.0f;
     // Shove from the last hit taken (world units/s), decaying quickly.
     Vector3 enemyKnock_{0, 0, 0};
     // Damage popups projected to the screen each frame for the Android

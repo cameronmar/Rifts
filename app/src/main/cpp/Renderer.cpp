@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "OrderSystem.h"
 #include "ThirdParty/json.hpp"
+#include "EnemyCards.h"
 
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <GLES3/gl3.h>
@@ -92,12 +93,6 @@ namespace {
     constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
     constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
-    // A crowd surrounds the player: an enemy too close to another, seen from
-    // the player, walks round them until the group is spread evenly.
-    constexpr float kSurroundMaxArc = 1.6f;      // radians between two; a bigger crowd shares the circle
-    constexpr float kSurroundPull = 1.2f;        // how hard it moves sideways against moving in
-    constexpr float kSurroundDeadband = 0.2f;    // spaced well enough to stand still
-    constexpr float kSurroundFaceDeg = 40.0f;    // turned from the player while it shifts round them
     constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
     constexpr float kRecoverMin = 0.5f;          // seconds after a swing before the next...
     constexpr float kRecoverSpread = 2.2f;       // ...plus up to this
@@ -818,7 +813,9 @@ void Renderer::render() {
             if (p.isMagic) spellFx_.impact(p.element, p.tier, p.pos);
             if (p.isMagic && player_ && currentMonster_ && !isMonsterDying_)
                 player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
-            processHit(p.damage, p.specialEffect, p.skillName, p.isHeavy);
+            float landed = p.damage;
+            if (!p.isMagic && currentMonster_) landed = currentMonster_->afterDefense(landed);
+            processHit(landed, p.specialEffect, p.skillName, p.isHeavy);
         } else {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
@@ -1407,43 +1404,13 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     if (!drawn) renderModel(skinFor(skel, st, nullptr, nullptr, pose), viewProj, pos, rot, scale, tint);
 }
 
-void Renderer::updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vector3>& crowd, float deltaTime, bool& parryOpen) {
+void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen) {
     EnemyBrain& brain = e.brain;
     float dx = playerPos_.x - e.pos.x, dz = playerPos_.z - e.pos.z;
     float dist = sqrtf(dx * dx + dz * dz);
     float toPlayerYaw = yawDegFromDirection(dx, dz);
     float reach = kOrcAttackStart * e.size;
     bool reacting = e.anim.oneShot == "hit";
-    // Which way round the player to shift, -1..1. On the way in only those
-    // nearer the player count (they're the ones in the way); at the fight, all.
-    auto crowded = [&](bool nearerOnly) {
-        if (dist < 1e-3f) return 0.0f;
-        float side = 0.0f;
-        float arc = std::min(kSurroundMaxArc, 6.2831853f / std::max<int>((int) crowd.size(), 1) * 0.9f);
-        for (int k = 0; k < (int) crowd.size(); k++) {
-            if (k == self) continue;
-            float ox = crowd[k].x - playerPos_.x, oz = crowd[k].z - playerPos_.z;
-            float od = sqrtf(ox * ox + oz * oz);
-            if (od < 1e-3f || (nearerOnly && (od > dist || (od == dist && k > self)))) continue;
-            float off = atan2f(-dx * oz + dz * ox, -dx * ox - dz * oz);   // from this enemy to that one
-            if (fabsf(off) >= arc) continue;
-            side += (off > 0.0f || (off == 0.0f && k > self) ? -1.0f : 1.0f) * (1.0f - fabsf(off) / arc);
-        }
-        return std::clamp(side, -1.0f, 1.0f);
-    };
-    // A walking step along the circle round the player, closing in as needed.
-    auto shiftRound = [&](float side) {
-        float ux = dx / dist, uz = dz / dist;
-        float in = dist > reach ? 1.0f : 0.0f;
-        float mx = ux * in + uz * side * kSurroundPull, mz = uz * in - ux * side * kSurroundPull;
-        float ml = sqrtf(mx * mx + mz * mz);
-        float step = kOrcWalkSpeed * deltaTime;
-        e.pos.x += mx / ml * step;
-        e.pos.z += mz / ml * step;
-        e.moving = true;
-        e.yawDeg = turnToward(e.yawDeg, toPlayerYaw + (side > 0.0f ? -kSurroundFaceDeg : kSurroundFaceDeg),
-                              kOrcTurnRateDegPerSec * deltaTime);
-    };
     if (reacting && brain.ai == EnemyAI::Attack) {
         // A hit interrupts the swing: no damage from it.
         brain.strikeDone = true;
@@ -1471,11 +1438,6 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vec
             e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             if (dist > reach) {
                 float ux = dx / dist, uz = dz / dist;
-                float side = crowded(true);
-                if (fabsf(side) > kSurroundDeadband) {
-                    shiftRound(side);
-                    break;
-                }
                 e.running = dist > 7.0f;
                 float step = (e.running ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
                 step = std::min(step, dist - reach * 0.9f);
@@ -1490,9 +1452,6 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vec
                 brain.strikeDone = false;
                 brain.ai = EnemyAI::Attack;
                 swingGap_ = kSwingGap;
-            } else {
-                float side = crowded(false);
-                if (fabsf(side) > kSurroundDeadband) shiftRound(side);
             }
             break;
         case EnemyAI::Attack: {
@@ -1559,14 +1518,11 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, int self, const std::vector<Vec
             }
             break;
         }
-        case EnemyAI::Recover: {
-            float side = reacting ? 0.0f : crowded(false);
-            if (fabsf(side) > kSurroundDeadband) shiftRound(side);
-            else e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
+        case EnemyAI::Recover:
+            e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             brain.timer -= deltaTime;
             if (brain.timer <= 0.0f && !reacting) brain.ai = EnemyAI::Chase;
             break;
-        }
     }
 }
 
@@ -1578,17 +1534,9 @@ void Renderer::updateEnemies(float deltaTime) {
     bool parryOpen = false;
     swingGap_ = std::max(0.0f, swingGap_ - deltaTime);
 
-    // Everyone standing, for walking round each other: the engaged enemy first.
-    std::vector<Vector3> crowd;
-    if (engagedActive) crowd.push_back(enemyPos_);
-    {
-        std::lock_guard<std::mutex> lock(squadMutex_);
-        for (const auto& m : squadMonsters_) if (!m.falling()) crowd.push_back(m.pos);
-    }
-
     if (engagedActive) {
         EnemyFighter e{*currentMonster_, enemyPos_, enemyYawDeg_, enemyAnim_, enemyBrain_, monsterHitTimer_, eSkel, engagedSize(), true};
-        updateEnemyBrain(e, 0, crowd, deltaTime, parryOpen);
+        updateEnemyBrain(e, deltaTime, parryOpen);
         enemyMoving = e.moving;
         enemyRunning = e.running;
         enemyPos_.x += enemyKnock_.x * deltaTime;
@@ -1601,7 +1549,6 @@ void Renderer::updateEnemies(float deltaTime) {
     // The rest of the wave fight at the same time.
     {
         std::lock_guard<std::mutex> lock(squadMutex_);
-        int self = engagedActive ? 1 : 0;
         for (auto& m : squadMonsters_) {
             m.hitFlash = std::max(0.0f, m.hitFlash - deltaTime);
             m.pos.x += m.knock.x * deltaTime;
@@ -1615,8 +1562,7 @@ void Renderer::updateEnemies(float deltaTime) {
                 continue;
             }
             EnemyFighter e{*m.monster, m.pos, m.yawDeg, m.anim, m.brain, m.hitFlash, kind.skel, kind.size, false};
-            if (fighting) updateEnemyBrain(e, self, crowd, deltaTime, parryOpen);
-            self++;
+            if (fighting) updateEnemyBrain(e, deltaTime, parryOpen);
             advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime);
         }
         squadMonsters_.erase(std::remove_if(squadMonsters_.begin(), squadMonsters_.end(),
@@ -1624,6 +1570,76 @@ void Renderer::updateEnemies(float deltaTime) {
     }
     parryWindowOpen_.store(parryOpen);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
+    refreshTargetCard(deltaTime);
+}
+
+// A move's blow against this much defense.
+float Renderer::playerBlowOn(float defense, int move) const {
+    return EnemyCards::afterDefense(player_->getTotalAttack() * movesOf(currentMoveset_)[move].damageMul, defense);
+}
+
+// A hit from an enemy with this card, after the player's armour.
+float Renderer::blowOnPlayer(float damage) const {
+    return damage * (1.0f - player_->getArmorNegation()) * (1.0f - player_->getDamageReduction());
+}
+
+// The HUD's card for the locked target, built here on the render thread
+// (the UI thread can't safely follow currentMonster_).
+void Renderer::refreshTargetCard(float deltaTime) {
+    targetCardTimer_ -= deltaTime;
+    if (targetCardTimer_ > 0.0f) return;
+    targetCardTimer_ = 0.15f;
+    std::string card;
+    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_) {
+        const Monster& m = *currentMonster_;
+        char line[200];
+        snprintf(line, sizeof line, "%s %s|%d|%d|%d|%d|%d|%d",
+                 EnemyCards::race(m.getRace()).name.c_str(), EnemyCards::className(m.getMonsterClass()), m.getLevel(),
+                 (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
+                 (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
+                 (int) roundf(blowOnPlayer(m.getDamage())));
+        card = line;
+    }
+    std::lock_guard<std::mutex> lock(targetCardMutex_);
+    targetCard_ = card;
+}
+
+std::string Renderer::targetCard() {
+    std::lock_guard<std::mutex> lock(targetCardMutex_);
+    return targetCard_;
+}
+
+// The Enemy Cards screen: one row per listed race at this class and level.
+// name|blurb|health|damage|defense|xp|attacks with|hit|heavy|hits to kill|it hits|hits to fall|resists
+jobjectArray Renderer::enemyCardRows(JNIEnv* env, int level, int enemyClass) {
+    std::vector<std::string> rows;
+    MonsterClass mc = (MonsterClass) std::clamp(enemyClass, 0, EnemyCards::kClassCount - 1);
+    for (int r = 0; r < EnemyCards::kRaceCount && player_; r++) {
+        const auto& race = EnemyCards::race((MonsterRace) r);
+        if (!race.show) continue;
+        auto card = EnemyCards::stats((MonsterRace) r, mc, level);
+        float hit = playerBlowOn(card.defense, 0), heavy = playerBlowOn(card.defense, kHeavyMove), taken = blowOnPlayer(card.damage);
+        std::string resists;
+        for (int e = 0; e < (int) Element::NONE; e++) {
+            float v = race.resist[e] + card.resistAll;
+            if (fabsf(v) < 0.001f) continue;
+            char one[40];
+            snprintf(one, sizeof one, "%s%s %+d%%", resists.empty() ? "" : ", ", EnemyCards::elementName((Element) e), (int) roundf(-v * 100.0f));
+            resists += one;
+        }
+        char nums[160];
+        snprintf(nums, sizeof nums, "%d|%d|%d|%d|%s|%d|%d|%d|%d|%d", (int) card.health, (int) roundf(card.damage), (int) roundf(card.defense), (int) card.xp,
+                 EnemyCards::elementName(race.attack), (int) roundf(hit), (int) roundf(heavy), (int) ceilf(card.health / std::max(hit, 1.0f)),
+                 (int) roundf(taken), (int) ceilf(player_->getMaxHealth() / std::max(taken, 1.0f)));
+        rows.push_back((race.boss ? race.name : race.name + " " + EnemyCards::className(mc)) + "|" + race.blurb + "|" + nums + "|" + resists);
+    }
+    jobjectArray out = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t k = 0; k < rows.size(); k++) {
+        jstring row = env->NewStringUTF(rows[k].c_str());
+        env->SetObjectArrayElement(out, (jsize) k, row);
+        env->DeleteLocalRef(row);
+    }
+    return out;
 }
 
 void Renderer::resolveBodyCollisions() {
@@ -1972,7 +1988,7 @@ void Renderer::spawnMonster() {
     // Commander and General waves are led by one of the Fallen; its warband stays as it was.
     if (fallenSkeletalModel_ && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 
-    currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_, *player_);
+    currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_);
     currentMonsterRace_ = race;
     // The wave gathers a few strides ahead of wherever the player stands.
     enemyPos_ = {playerPos_.x, 0.0f, playerPos_.z - 7.0f};
@@ -1998,7 +2014,7 @@ void Renderer::spawnMonster() {
                 Vector3 pos = {enemyPos_.x + off.x, 0.0f, enemyPos_.z + off.z};
                 clampToMapBounds(pos);
                 pos.y = groundHeight(pos.x, pos.z);
-                SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_, *player_), squadRace, pos};
+                SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_), squadRace, pos};
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
             }
@@ -2601,7 +2617,7 @@ void Renderer::strikeCaught(const std::function<bool(const Vector3&, float)>& ca
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
         enemyKnock_ = shoveFrom(enemyPos_);
-        processHit(strikeDamage_, "", strikeSkill_, strikeHeavy_);
+        processHit(currentMonster_->afterDefense(strikeDamage_), "", strikeSkill_, strikeHeavy_);
     }
     std::lock_guard<std::mutex> lock(squadMutex_);
     for (auto& m : squadMonsters_) {
@@ -2614,12 +2630,13 @@ void Renderer::strikeCaught(const std::function<bool(const Vector3&, float)>& ca
 
 void Renderer::strikeSquadMember(SquadMonster& m) {
     squadAlerted_ = true;
-    m.monster->takeDamage(strikeDamage_);
+    float dealt = m.monster->afterDefense(strikeDamage_);
+    m.monster->takeDamage(dealt);
     m.hitFlash = kHitFlashDuration;
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
     triggerOneShot(m.anim, skel, "hit");
-    activeDamageTexts_.push_back({strikeDamage_, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
-    aout << "COMBAT: Sword arc catches a squad enemy! Damage: " << strikeDamage_ << " HP: " << m.monster->getHealth() << std::endl;
+    activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
+    aout << "COMBAT: Sword arc catches a squad enemy! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
     if (player_) player_->addCombatSkillExperience(strikeSkill_, 5.0f, strikeHeavy_);
     if (!m.monster->isDead()) return;
     aout << "--- SQUAD ENEMY DEFEATED! ---" << std::endl;
@@ -4073,6 +4090,10 @@ void Renderer::createModels() {
     playerSkeletalMale_ = loadPlayerBody(assetManager, "warden", false);
     playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
     loadHeads(assetManager);
+    if (AAsset* cards = AAssetManager_open(assetManager, "enemies.json", AASSET_MODE_BUFFER)) {
+        EnemyCards::load(std::string((const char*) AAsset_getBuffer(cards), AAsset_getLength(cards)));
+        AAsset_close(cards);
+    }
     if (playerSkeletalMale_) {
         playerGear_.clear();
         // "under": the linen underclothes worn in any slot without armour.

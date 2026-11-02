@@ -240,6 +240,24 @@ Java_com_example_rifts_MainActivity_getMapEntities(JNIEnv *env, jobject thiz) {
     return nullptr;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getTargetCard(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return env->NewStringUTF(pRenderer->targetCard().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getEnemyCards(JNIEnv *env, jobject thiz, jint level, jint enemyClass) {
+    if (g_pApp && g_pApp->userData) {
+        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
+        return pRenderer->enemyCardRows(env, level, enemyClass);
+    }
+    return nullptr;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onBuyMapClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {

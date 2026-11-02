@@ -203,6 +203,10 @@ public:
     // land, the character gets +3 Attribute Points per level gained, on top
     // of the flat per-character-level Attribute Point grant.
     static constexpr int kAttributePointsPerSkillLevel = 3;
+    // Test phase: faster progress so skills and builds can be tried. Set both
+    // to 1 for release.
+    static constexpr float kTestXpMult = 10.0f;
+    static constexpr int kTestPointMult = 3;
     void addSkillExperience(const std::string& name, float amount) {
         // Every combat/usage XP call site still passes the old flat skill
         // name it always has ("Fire", "One-Handed", "Athleticism", ...) -
@@ -217,7 +221,7 @@ public:
         if (!skills_.count(name)) return;
         auto& skill = skills_[name];
         int levelBefore = skill->getLevel();
-        skill->addExperience(amount);
+        skill->addExperience(amount * kTestXpMult);
         int levelsGained = skill->getLevel() - levelBefore;
         if (levelsGained > 0) attributePoints_ += kAttributePointsPerSkillLevel * levelsGained;
     }
@@ -394,7 +398,7 @@ public:
 
     // --- Primary Attributes (Attack/Defense/Constitution/Dexterity/Intelligence/Luck) ---
     // Separate point pool from skills - see kAttributePointsPerLevel.
-    static constexpr int kAttributePointsPerLevel = 5;
+    static constexpr int kAttributePointsPerLevel = 5 * kTestPointMult;
     int getAttributePoints() const { return attributePoints_; }
     int getAttributeValue(Attribute a) const {
         auto it = attributes_.find(a);
@@ -535,7 +539,7 @@ public:
 
     // Diablo/Mass-Effect style curve: each level costs more XP than the last,
     // and levelling grants a small, steady trickle of skill points to spend.
-    static constexpr int kSkillPointsPerLevel = 3;
+    static constexpr int kSkillPointsPerLevel = 3 * kTestPointMult;
     static float getXPRequiredForLevel(int level) {
         // Accelerated Kill-based curve for Stage 1 Test
         if (level == 1) return 20.0f;  // 1 kill (Foot soldier = 20 XP)
@@ -546,7 +550,7 @@ public:
         return 100.0f * std::pow((float)level, 1.5f);
     }
     void addOverallExperience(float amount) {
-        experience_ += amount;
+        experience_ += amount * kTestXpMult;
         while (experience_ >= getXPRequiredForLevel(level_)) {
             experience_ -= getXPRequiredForLevel(level_);
             level_++;

@@ -42,7 +42,7 @@ public:
     }
 
     static DamageResult calculateMonsterAttack(Monster& attacker, Character& defender) {
-        float baseDmg = 20.0f; // Example monster dmg
+        float baseDmg = attacker.getDamage();
 
         // Ward Check - resolved before the block roll, since a favorable
         // ward matchup can outright negate the hit.

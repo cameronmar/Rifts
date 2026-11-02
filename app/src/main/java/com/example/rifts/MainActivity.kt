@@ -48,6 +48,7 @@ class MainActivity : GameActivity() {
     private lateinit var hudView: View
     private lateinit var pauseView: FrameLayout
     private lateinit var deathView: FrameLayout
+    private lateinit var enemyCards: EnemyCardsScreen
 
     // Continue builds a placeholder character for the save to load into
     // (the save carries the order and looks).
@@ -56,7 +57,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -131,6 +132,9 @@ class MainActivity : GameActivity() {
         deathView = layoutInflater.inflate(R.layout.death_ui, root, false) as FrameLayout
         root.addView(deathView)
 
+        enemyCards = EnemyCardsScreen(this, { level, cls -> getEnemyCards(level, cls) }, { switchUI(enemyCardsReturn) })
+        root.addView(enemyCards.view)
+
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
         setupUI(hud)
@@ -141,6 +145,7 @@ class MainActivity : GameActivity() {
         setupForge()
         setupInventoryTabs()
         setupPause()
+        setupTargetCard()
         setupStartFlow()
         setupDeathScreen()
         setupSkillCategories()
@@ -175,6 +180,7 @@ class MainActivity : GameActivity() {
             skillCategoriesView.visibility = if (state == UIState.SKILL_CATEGORIES) View.VISIBLE else View.GONE
             treeView.visibility = if (state == UIState.TREE_VIEW) View.VISIBLE else View.GONE
             subtreePickerView.visibility = if (state == UIState.SUBTREE_PICKER) View.VISIBLE else View.GONE
+            enemyCards.view.visibility = if (state == UIState.ENEMY_CARDS) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -193,6 +199,7 @@ class MainActivity : GameActivity() {
         UIState.SKILL_CATEGORIES -> skillCategoriesView
         UIState.TREE_VIEW -> treeView
         UIState.SUBTREE_PICKER -> subtreePickerView
+        UIState.ENEMY_CARDS -> enemyCards.view
         else -> null
     }
 
@@ -718,6 +725,7 @@ class MainActivity : GameActivity() {
 
     private fun setupPause() {
         pauseView.findViewById<Button>(R.id.btn_pause_resume).setOnClickListener { switchUI(UIState.HUD) }
+        pauseView.findViewById<Button>(R.id.btn_pause_cards).setOnClickListener { openEnemyCards(1, 0, UIState.PAUSED) }
         pauseView.findViewById<Button>(R.id.btn_pause_inventory).setOnClickListener {
             updateInventoryUI()
             switchUI(UIState.INVENTORY)
@@ -1109,6 +1117,41 @@ class MainActivity : GameActivity() {
     private external fun onBuyMapClicked()
     private external fun getFogOfWar(): BooleanArray?
     private external fun getMapEntities(): Array<String>?
+    private external fun getTargetCard(): String
+    private external fun getEnemyCards(level: Int, enemyClass: Int): Array<String>?
+
+    // --- Enemy cards ---
+
+    private var enemyCardsReturn = UIState.HUD
+    private var targetLevel = 1
+
+    private fun openEnemyCards(level: Int, enemyClass: Int, back: UIState) {
+        enemyCardsReturn = back
+        enemyCards.show(level, enemyClass)
+        switchUI(UIState.ENEMY_CARDS)
+    }
+
+    // The locked target's card at the top of the screen; tap it for the full cards.
+    private fun setupTargetCard() {
+        val box = hudView.findViewById<View>(R.id.enemy_hud_container)
+        val name = hudView.findViewById<TextView>(R.id.text_enemy_name)
+        val bar = hudView.findViewById<ProgressBar>(R.id.bar_enemy_health)
+        val line = hudView.findViewById<TextView>(R.id.text_wave)
+        box.setOnClickListener { openEnemyCards(targetLevel, 0, UIState.HUD) }
+        mapUpdateHandler.post(object : Runnable {
+            override fun run() {
+                val f = getTargetCard().split("|")
+                box.visibility = if (f.size >= 7 && currentUIState == UIState.HUD) View.VISIBLE else View.GONE
+                if (f.size >= 7) {
+                    targetLevel = f[1].toIntOrNull() ?: 1
+                    name.text = "${f[0]}  Lv ${f[1]}  (${f[3]} HP)"
+                    bar.progress = f[2].toIntOrNull() ?: 0
+                    line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
+                }
+                mapUpdateHandler.postDelayed(this, 200)
+            }
+        })
+    }
     private external fun getKnownSpells(): Array<String>?
     private external fun getShopItems(kind: Int): Array<String>?
     private external fun buyShopItem(kind: Int, index: Int): Int
@@ -1499,6 +1542,7 @@ class MainActivity : GameActivity() {
                 // BASE and COMBAT native states, so this catches both).
                 UIState.HUD -> { switchUI(UIState.PAUSED); return true }
                 UIState.PAUSED -> { switchUI(UIState.HUD); return true }
+                UIState.ENEMY_CARDS -> { switchUI(enemyCardsReturn); return true }
                 else -> {} // START_SCREEN: fall through to default (exits the app)
             }
         }

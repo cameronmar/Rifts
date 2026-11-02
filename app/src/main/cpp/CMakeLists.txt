@@ -16,6 +16,7 @@ add_library(rifts SHARED
         Utility.cpp
         Character.cpp
         Monster.cpp
+        EnemyCards.cpp
         SmithingSystem.cpp
         ModelLoader.cpp
         GLBLoader.cpp
