@@ -5,7 +5,7 @@
 #include <iostream>
 #include <cassert>
 #include <functional>
-#include "../../app/src/main/cpp/StoryData.h"
+#include "../../app/src/main/cpp/StoryDirector.h"
 
 std::ostream aout(std::cout.rdbuf());
 
@@ -131,6 +131,37 @@ int main() {
     CHECK(r.st("mary_thread") == QuestStatus::FAILED);
     r.talk("Sister Mary");
     CHECK(r.st("mary_thread") == QuestStatus::FAILED);
+
+    // --- The director, as the game drives it: a choice counts for lines already queued ---
+    {
+        QuestManager qm;
+        StoryDirector d;
+        d.bind(qm, 1, 1, "p_harvest=3;p_six_rounds=3;p_silo_seven=3;p_left=3;", "");
+        auto readScene = [&](int pickIndex, std::vector<std::string>* seen) {
+            auto page = d.dialogue(StoryDirector::kScene, -1);
+            for (int guard = 0; guard < 200 && page[0] != "@close"; ++guard) {
+                if (seen) seen->push_back(page[1]);
+                bool choice = page.size() > 3 || (page[2] != "Continue" && page[2] != "Close");
+                page = d.dialogue(StoryDirector::kScene, choice ? pickIndex : 0);
+            }
+        };
+        readScene(0, nullptr);                   // the cages
+        CHECK(d.maybeStartEncounter(0, 0));      // the raid starts where you stand
+        CHECK(d.unarmed());
+        readScene(0, nullptr);
+        EncounterWave w; int idx;
+        while (d.nextWave(w, idx)) {}
+        std::vector<std::string> seen;
+        readScene(0, &seen);                     // "Go back", then the deliberation
+        bool haska = false, ardanRan = false;
+        for (auto& l : seen) {
+            if (l.find("went back for the old man") != std::string::npos) haska = true;
+            if (l.find("This one ran") != std::string::npos) ardanRan = true;
+        }
+        CHECK(qm.hasFlag("went_back"));
+        CHECK(haska && !ardanRan);
+        CHECK(!d.paused());
+    }
 
     std::cout << (failures ? "STORY TEST FAILED: " : "STORY TEST PASSED") << (failures ? std::to_string(failures) : "") << std::endl;
     return failures ? 1 : 0;

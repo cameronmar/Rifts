@@ -1,5 +1,7 @@
 # Rifts: Road Map
 
+**From 2026-11-04 the work follows [docs/BUILD_ORDER.md](docs/BUILD_ORDER.md) and [docs/DEV_BRIEF.md](docs/DEV_BRIEF.md)** (the Free Ground story, quest-driven). This file is the record of the rebuild so far.
+
 The game is being rebuilt in layers, each one solid before the next goes on top:
 **flat world → character & movement → battle → terrain → content.**
 

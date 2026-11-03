@@ -710,4 +710,15 @@ Java_com_example_rifts_MainActivity_campDialogue(JNIEnv *env, jobject thiz, jint
     }
     return out;
 }
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_storySceneWaiting(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return JNI_FALSE;
+    return reinterpret_cast<Renderer *>(g_pApp->userData)->storySceneWaiting() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_storyPanelClosed(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->storyPanelClosed();
+}
 }

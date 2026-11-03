@@ -730,8 +730,19 @@ public:
         ss << "|origin" << (int)origin_ << "|look" << (int)a.gender << "," << a.skin << "," << a.hair << ","
            << a.eyes << "," << a.face << "," << a.hairStyle << "," << a.height << "," << a.build;
         if (!name_.empty()) ss << "|name" << name_;
+        // The story (StoryDirector): zone and visited zones, quest progress, story flags.
+        ss << "|story" << storyZone_ << "," << storyVisited_
+           << "|quests" << questManager_.serialize() << "|flags" << questManager_.serializeFlags();
         return ss.str();
     }
+
+    // Where the story stands, written by the Renderer before a save and read
+    // by StoryDirector::bind after a load.
+    void setStoryPlace(int zone, int visited) { storyZone_ = zone; storyVisited_ = visited; }
+    int getStoryZone() const { return storyZone_; }
+    int getStoryVisited() const { return storyVisited_; }
+    const std::string& getSavedQuests() const { return savedQuests_; }
+    const std::string& getSavedFlags() const { return savedFlags_; }
 
     void loadData(const std::string& data) {
         std::stringstream ss(data);
@@ -827,6 +838,14 @@ public:
                 if (std::getline(ls, v, ',')) a.build = std::clamp(std::stof(v), 0.85f, 1.15f);
                 setAppearance(a);
             }
+            else if (item.rfind("story", 0) == 0) {
+                std::stringstream st(item.substr(5));
+                std::string v;
+                if (std::getline(st, v, ',')) storyZone_ = std::max(0, std::stoi(v));
+                if (std::getline(st, v, ',')) storyVisited_ = std::stoi(v);
+            }
+            else if (item.rfind("quests", 0) == 0) savedQuests_ = item.substr(6);
+            else if (item.rfind("flags", 0) == 0) savedFlags_ = item.substr(5);
             else if (item.rfind("recog", 0) == 0) {
                 std::stringstream rs(item.substr(5));
                 std::string v;
@@ -898,6 +917,8 @@ private:
     ReputationManager reputation_;
     PersonalityStats personality_;
     QuestManager questManager_;
+    int storyZone_ = 0, storyVisited_ = 0;
+    std::string savedQuests_, savedFlags_;   // from the last load, until the story binds
     StatusEffectManager effects_;
     bool isWardActive_;
     Element currentWard_;

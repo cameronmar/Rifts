@@ -362,6 +362,7 @@ public:
             pens.complete = {
                 tell("Before he goes back to the Deep, the collar-smith stops beside you."),
                 say("The Collar-Smith", "Every collar in Eden hangs on two chains. Nobody's ever seen where they go.") };
+            pens.completeFlags = { "smith_gone" };
             v.push_back(pens);
 
             // --- Mary's test, step 1 (hidden: no marker until the garden) --------------

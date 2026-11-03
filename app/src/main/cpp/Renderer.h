@@ -27,6 +27,7 @@
 #include "ClothSim.h"
 #include "Character.h"
 #include "Camp.h"
+#include "StoryDirector.h"
 #include "TextureAsset.h"
 
 struct android_app;
@@ -393,6 +394,7 @@ private:
     // whole fight on a phone.
     struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed; };
     void poseCampNpc(int i);
+    void poseFigure(CampNpcState& st, bool female, int head, const std::string& gearSet, int seed);
     CampNpcState campNpcs_[Camp::kNpcCount];
     bool campSpoke_[Camp::kNpcCount] = {};   // a kind/hard word already said this visit
     std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
@@ -407,7 +409,28 @@ public:
     // reply's buttons. Returns {title, line, button labels...}, or a single
     // command: "@shop", "@forge", "@close".
     std::vector<std::string> campDialogue(int npc, int option);
+    // A story scene is waiting to be read (the panel opens it by itself).
+    bool storySceneWaiting() const { return story_.sceneWaiting(); }
+    void storyPanelClosed() { story_.panelClosed(); }
 private:
+    // --- The story (StoryDirector.h, StoryData.h) ---
+    // The zone's story people stand round the camp fire; story fights spawn
+    // through the same waves as the horde. Quell the Horde and rank trials
+    // (hordeMode_) keep the endless waves.
+    StoryDirector story_;
+    const Character* storyBoundTo_ = nullptr;
+    std::atomic<bool> storyRebind_{false};
+    bool hordeMode_ = false;
+    float fieldPackTimer_ = 0.0f;
+    int storyLevel() const;
+    std::vector<CampNpcState> storyNpcs_;      // posed per zone
+    int storyNpcsZone_ = -1;
+    Vector3 storyNpcPos(int k) const;
+    void updateStory(float deltaTime);
+    // A story group: the first is the locked target, the rest its squad;
+    // adds (a raid's phases) join the squad without touching the target.
+    void spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds);
+    void drawStory(const float* viewProj);
     // In the base or the camp: where forging and peaceful business happen.
     bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load(); }
     // Draw scale of the player's body: each rig is normalized to the same

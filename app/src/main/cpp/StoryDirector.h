@@ -1,0 +1,310 @@
+#ifndef RIFTS_STORYDIRECTOR_H
+#define RIFTS_STORYDIRECTOR_H
+
+// Runs the story on top of QuestManager: the current zone, the conversation
+// the dialogue panel shows, scenes that play by themselves, and encounters
+// (scripted fights, dungeons, raids with phases). No drawing and no JNI: the
+// Renderer draws the people, spawns the waves it asks for, and drains its
+// events (rewards, travel, tone) on the render thread. Dialogue calls come
+// from the UI thread, so every public call takes the lock.
+
+#include <deque>
+#include <mutex>
+#include <string>
+#include <vector>
+#include "StoryData.h"
+
+class StoryDirector {
+public:
+    // Dialogue ids (Renderer::campNearbyNpc / campDialogue): camp people are
+    // 0..Camp::kNpcCount-1, the zone's story people kNpcBase + their index,
+    // and a scene that opened by itself kScene.
+    static constexpr int kScene = 99;
+    static constexpr int kNpcBase = 100;
+
+    // Where dungeon and raid entrances stand (Terrain's fight clearings).
+    struct Place { float x, z; };
+    static constexpr Place kDungeonPlace = {-22.0f, -25.0f};
+    static constexpr Place kRaidPlace = {22.0f, 25.0f};
+    static constexpr float kEntranceRadius = 4.5f;
+
+    struct Event {
+        enum Kind { REWARD, TRAVEL, TONE } kind;
+        int a = 0, b = 0;      // REWARD: xp, gold. TRAVEL: zone. TONE: ChoiceTone
+        std::string text;
+    };
+
+    // Ties the story to a character's quests. Registers the quests the first
+    // time, applies saved progress, and enters the saved zone.
+    void bind(QuestManager& qm, int zone, int visited, const std::string& savedQuests, const std::string& savedFlags) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        qm_ = &qm;
+        qm = QuestManager();
+        for (const auto& q : StoryData::quests()) qm.addQuest(q);
+        qm.deserialize(savedQuests);
+        qm.deserializeFlags(savedFlags);
+        queue_.clear();
+        open_ = false;
+        encounter_.clear();
+        pendingTravel_ = -1;
+        visited_ = visited;
+        enterZoneLocked(std::clamp(zone, 0, (int)StoryData::zones().size() - 1));
+    }
+    bool bound() const { return qm_ != nullptr; }
+    void unbind() { std::lock_guard<std::mutex> lock(mutex_); qm_ = nullptr; queue_.clear(); open_ = false; encounter_.clear(); }
+
+    int zone() const { return zone_; }
+    int visited() const { return visited_; }
+    const StoryZone* zoneData() const { return StoryData::zone(zone_); }
+
+    std::vector<Event> takeEvents() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<Event> out;
+        out.swap(events_);
+        return out;
+    }
+
+    // --- The conversation --------------------------------------------------
+    // The world holds still while there's something to read.
+    bool paused() const { std::lock_guard<std::mutex> lock(mutex_); return open_ || !queue_.empty(); }
+    bool sceneWaiting() const { std::lock_guard<std::mutex> lock(mutex_); return !open_ && !queue_.empty(); }
+    void panelClosed() { std::lock_guard<std::mutex> lock(mutex_); open_ = false; }
+
+    // The panel's contents: {title, line, button labels...} or {"@close"}.
+    // option < 0 opens the conversation with `who`; otherwise it's the
+    // button pressed on the line showing.
+    std::vector<std::string> dialogue(int who, int option) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return {"@close"};
+        if (option < 0) {
+            open_ = true;
+            const StoryZone* z = zoneData();
+            int k = who - kNpcBase;
+            if (who != kScene && queue_.empty() && z && k >= 0 && k < (int)z->npcs.size()) {
+                const std::string& npc = z->npcs[k];
+                TalkResult r = qm_->talk(npc);
+                for (auto& b : r.beats) queue_.push_back(b);
+                if (r.completed) completedLocked(*r.completed);
+                settleLocked();
+                if (queue_.empty()) queue_.push_back(story::say(npc, idleLine(npc)));
+            }
+        } else if (!queue_.empty()) {
+            StoryBeat front = queue_.front();
+            queue_.pop_front();
+            if (!front.choices.empty()) {
+                const StoryChoice& c = front.choices[std::clamp(option, 0, (int)front.choices.size() - 1)];
+                if (c.tone != ChoiceTone::NONE) events_.push_back({Event::TONE, (int)c.tone});
+                auto reply = qm_->choose(c);
+                for (auto it = reply.rbegin(); it != reply.rend(); ++it) queue_.push_front(*it);
+            }
+            if (queue_.empty()) settleLocked();
+        }
+        // A line's flag condition is checked as it comes up, so a choice made
+        // a moment ago already counts.
+        while (!queue_.empty() && !visibleLocked(queue_.front())) queue_.pop_front();
+        if (queue_.empty()) {
+            open_ = false;
+            if (pendingTravel_ >= 0) { int z = pendingTravel_; pendingTravel_ = -1; enterZoneLocked(z); }
+            return {"@close"};
+        }
+        const StoryBeat& b = queue_.front();
+        std::vector<std::string> out = {b.speaker.empty() ? zoneTitle() : b.speaker, b.line};
+        bool more = std::any_of(queue_.begin() + 1, queue_.end(), [&](const StoryBeat& n) { return visibleLocked(n); });
+        if (b.choices.empty()) out.push_back(more ? "Continue" : "Close");
+        else for (const auto& c : b.choices) out.push_back(c.label);
+        return out;
+    }
+
+    // --- People ------------------------------------------------------------
+    bool npcPresent(int k) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const StoryZone* z = zoneData();
+        if (!qm_ || !z || k < 0 || k >= (int)z->npcs.size()) return false;
+        // The collar-smith walks into the den once he's been taken off the wagons.
+        if (z->npcs[k] == "The Collar-Smith") return qm_->hasFlag("cleared_arms_wagons") && !qm_->hasFlag("smith_gone");
+        return true;
+    }
+    int marker(int k) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const StoryZone* z = zoneData();
+        return qm_ && z && k >= 0 && k < (int)z->npcs.size() ? qm_->markerFor(z->npcs[k]) : 0;
+    }
+
+    // The HUD's line when no quest is tracked: who has something for you.
+    std::string hint() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const StoryZone* z = zoneData();
+        if (!qm_ || !z) return "";
+        std::string pick;
+        for (const auto& npc : z->npcs) {
+            int m = qm_->markerFor(npc);
+            if (m == 2) return "Return to " + npc;
+            if (m == 1 && pick.empty()) pick = "Talk to " + npc;
+        }
+        return pick;
+    }
+
+    // --- Encounters -------------------------------------------------------
+    bool inEncounter() const { std::lock_guard<std::mutex> lock(mutex_); return !encounter_.empty(); }
+    bool unarmed() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Encounter* e = encounterLocked();
+        return e && e->unarmed;
+    }
+    std::string encounterName() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Encounter* e = encounterLocked();
+        return e ? e->name : "";
+    }
+
+    // A fight the story wants now: scripted fights start where the player
+    // stands; dungeons and raids when they step onto the entrance.
+    bool maybeStartEncounter(float px, float pz) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_ || !encounter_.empty() || open_ || !queue_.empty()) return false;
+        const StoryZone* z = zoneData();
+        if (!z) return false;
+        for (const auto& e : z->encounters) {
+            if (!qm_->encounterWanted(e.id)) continue;
+            if (e.kind != EncounterKind::FIGHT) {
+                Place p = e.kind == EncounterKind::RAID ? kRaidPlace : kDungeonPlace;
+                float dx = px - p.x, dz = pz - p.z;
+                if (dx * dx + dz * dz > kEntranceRadius * kEntranceRadius) continue;
+            }
+            encounter_ = e.id;
+            wave_ = 0;
+            phase_ = 1;
+            for (const auto& b : e.enter) queue_.push_back(b);
+            aout << "STORY: encounter " << e.name << std::endl;
+            return true;
+        }
+        return false;
+    }
+
+    // Entrances to draw (a beacon at each place a quest is waiting on).
+    std::vector<Place> entrances() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<Place> out;
+        const StoryZone* z = zoneData();
+        if (!qm_ || !z || !encounter_.empty()) return out;
+        for (const auto& e : z->encounters)
+            if (e.kind != EncounterKind::FIGHT && qm_->encounterWanted(e.id))
+                out.push_back(e.kind == EncounterKind::RAID ? kRaidPlace : kDungeonPlace);
+        return out;
+    }
+
+    // The field is clear: the encounter's next wave, or false once it's won
+    // (the cleared beats queue and the quests hear about it).
+    bool nextWave(EncounterWave& out, int& waveIndex) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Encounter* e = encounterLocked();
+        if (!e) return false;
+        if (wave_ < (int)e->waves.size()) { waveIndex = wave_; out = e->waves[wave_++]; return true; }
+        for (const auto& b : e->cleared) queue_.push_back(b);
+        std::string id = encounter_;
+        encounter_.clear();
+        qm_->setFlag("cleared_" + id);
+        qm_->onClearEncounter(id);
+        settleLocked();
+        return false;
+    }
+    // Is this wave the encounter's last (a raid's boss)?
+    bool lastWave() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Encounter* e = encounterLocked();
+        return e && wave_ >= (int)e->waves.size();
+    }
+
+    // A raid boss's health: the phases at two-thirds and one-third queue
+    // their lines and return the adds to send in.
+    std::vector<EncounterWave> bossHealth(float fraction) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const Encounter* e = encounterLocked();
+        if (!e || e->kind != EncounterKind::RAID) return {};
+        if ((phase_ == 1 && fraction <= 0.66f) || (phase_ == 2 && fraction <= 0.33f)) {
+            ++phase_;
+            for (const auto& b : phase_ == 2 ? e->phase2 : e->phase3) queue_.push_back(b);
+            return e->phaseAdds;
+        }
+        return {};
+    }
+    int phase() const { std::lock_guard<std::mutex> lock(mutex_); return phase_; }
+
+    // The player fell: the encounter can be tried again from the start.
+    void abandonEncounter() { std::lock_guard<std::mutex> lock(mutex_); encounter_.clear(); }
+
+    void onKill(int race, const std::string& name) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return;
+        qm_->onKill(race, name);
+        settleLocked();
+    }
+
+private:
+    void enterZoneLocked(int z) {
+        zone_ = z;
+        const StoryZone* data = zoneData();
+        if (data && !(visited_ & (1 << z))) {
+            visited_ |= 1 << z;
+            for (const auto& b : data->arrival) queue_.push_back(b);
+        }
+        qm_->onVisitZone(z);
+        events_.push_back({Event::TRAVEL, z});
+        settleLocked();
+        if (data) aout << "STORY: " << data->act << " - " << data->name << std::endl;
+    }
+
+    // Finish quests that end by themselves and start the next scenes, until nothing moves.
+    void settleLocked() {
+        for (bool moved = true; moved;) {
+            moved = false;
+            for (const Quest* q : qm_->takeAutoCompleted()) {
+                for (const auto& b : q->complete) queue_.push_back(b);
+                completedLocked(*q);
+                moved = true;
+            }
+            for (const Quest* q : qm_->takeAutoStarted(zone_)) {
+                for (const auto& b : q->offer) queue_.push_back(b);
+                moved = true;
+            }
+        }
+    }
+
+    void completedLocked(const Quest& q) {
+        if (q.rewardXP > 0 || q.rewardGold > 0) events_.push_back({Event::REWARD, q.rewardXP, q.rewardGold, q.title});
+        if (q.travelToZone >= 0) pendingTravel_ = q.travelToZone;
+    }
+
+    bool visibleLocked(const StoryBeat& b) const {
+        return (b.ifFlag.empty() || qm_->hasFlag(b.ifFlag)) && (b.unlessFlag.empty() || !qm_->hasFlag(b.unlessFlag));
+    }
+
+    const Encounter* encounterLocked() const {
+        return encounter_.empty() ? nullptr : StoryData::encounter(zone_, encounter_);
+    }
+
+    std::string zoneTitle() const {
+        const StoryZone* z = zoneData();
+        return z ? z->act : "";
+    }
+
+    static std::string idleLine(const std::string& npc) {
+        if (npc == "Sister Mary") return "Goodnight.";
+        if (npc == "Pvt. Hale") return "Don't look at me, Farmer. I just work here.";
+        return "Nothing more for now.";
+    }
+
+    mutable std::mutex mutex_;
+    QuestManager* qm_ = nullptr;
+    int zone_ = 0;
+    int visited_ = 0;
+    std::deque<StoryBeat> queue_;
+    bool open_ = false;
+    int pendingTravel_ = -1;
+    std::string encounter_;
+    int wave_ = 0;
+    int phase_ = 1;
+    std::vector<Event> events_;
+};
+
+#endif //RIFTS_STORYDIRECTOR_H

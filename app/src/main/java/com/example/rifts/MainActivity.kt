@@ -124,7 +124,9 @@ class MainActivity : GameActivity() {
             talk = { npc, option -> campDialogue(npc, option) },
             hudShowing = { currentUIState == UIState.HUD },
             openShop = { showShop(1) },
-            openForge = { switchUI(UIState.FORGE) })
+            openForge = { switchUI(UIState.FORGE) },
+            sceneWaiting = { storySceneWaiting() },
+            panelClosed = { storyPanelClosed() })
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -1079,6 +1081,8 @@ class MainActivity : GameActivity() {
     private external fun debugTeleport(x: Float, z: Float)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
+    private external fun storySceneWaiting(): Boolean
+    private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onSpellClicked(index: Int)

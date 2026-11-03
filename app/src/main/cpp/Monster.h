@@ -1,6 +1,7 @@
 #ifndef RIFTS_MONSTER_H
 #define RIFTS_MONSTER_H
 
+#include <string>
 #include "GameEnums.h"
 
 // HREN_DAR are Dwarves (fire-affinity, see enemies.json), a distinct race
@@ -33,8 +34,12 @@ public:
     MonsterClass getMonsterClass() const { return class_; }
     int getLevel() const { return level_; }
     float getXPReward() const { return xpReward_; }
+    // A story name ("Skarn Grey-Hide"); empty for plain wave enemies.
+    const std::string& getName() const { return name_; }
+    void setName(const std::string& name) { name_ = name; }
 
 private:
+    std::string name_;
     MonsterRace race_;
     MonsterClass class_;
     int level_;

@@ -10,7 +10,8 @@ import android.widget.TextView
 // The camp's talk button and dialogue (layout/camp_dialogue.xml). The engine
 // says who is in talking range (Renderer::campNearbyNpc) and writes every
 // reply (Renderer::campDialogue): {title, line, button labels...}, or a
-// command - "@shop", "@forge", "@close".
+// command - "@shop", "@forge", "@close". Story scenes (StoryDirector) open
+// the panel by themselves; the world holds still until they're read.
 class CampDialogue(
     private val root: View,
     private val nearbyNpc: () -> Int,
@@ -18,7 +19,13 @@ class CampDialogue(
     private val hudShowing: () -> Boolean,
     private val openShop: () -> Unit,
     private val openForge: () -> Unit,
+    private val sceneWaiting: () -> Boolean,
+    private val panelClosed: () -> Unit,
 ) {
+    companion object {
+        const val SCENE = 99   // StoryDirector::kScene
+    }
+
     private val talkButton: Button = root.findViewById(R.id.camp_talk)
     private val panel: View = root.findViewById(R.id.camp_panel)
     private val title: TextView = root.findViewById(R.id.camp_title)
@@ -39,8 +46,10 @@ class CampDialogue(
 
     private fun poll() {
         val near = if (hudShowing()) nearbyNpc() else -1
-        // Walking away ends the conversation.
-        if (talkingTo >= 0 && near != talkingTo) close()
+        // Walking away ends the conversation (a scene ends only when it's read,
+        // or when a menu takes the screen - it reopens after).
+        if (talkingTo >= 0 && near != talkingTo && (talkingTo != SCENE || !hudShowing())) close()
+        if (talkingTo < 0 && hudShowing() && sceneWaiting()) open(SCENE)
         talkButton.visibility = if (near >= 0 && talkingTo < 0) View.VISIBLE else View.GONE
     }
 
@@ -91,5 +100,6 @@ class CampDialogue(
     fun close() {
         talkingTo = -1
         panel.visibility = View.GONE
+        panelClosed()
     }
 }

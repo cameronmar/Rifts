@@ -455,6 +455,7 @@ void Renderer::render() {
     // Clamp so a long stall (app resumed, GC pause) can't teleport anything.
     deltaTime = std::min(deltaTime, 0.1f);
     if (worldPaused_.load()) deltaTime = 0.0f;
+    if (story_.paused() && !creatorMode_) deltaTime = 0.0f;   // the world holds while the story is read
     if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
     lastFrameStart = frameStart;
     hasLastFrame = true;
@@ -476,6 +477,44 @@ void Renderer::render() {
         eglSwapBuffers(display_, surface_);
         return;
     }
+
+    // The story follows the character: bound once it's made (not the
+    // creator's previews) and again after a save loads.
+    if (creatorMode_) {
+        if (storyBoundTo_) { story_.unbind(); storyBoundTo_ = nullptr; }
+    } else if (storyBoundTo_ != player_.get() || storyRebind_.exchange(false)) {
+        story_.bind(player_->getQuestManager(), player_->getStoryZone(), player_->getStoryVisited(),
+                    player_->getSavedQuests(), player_->getSavedFlags());
+        storyBoundTo_ = player_.get();
+        storyNpcsZone_ = -1;
+    }
+    for (const auto& e : story_.takeEvents()) {
+        switch (e.kind) {
+            case StoryDirector::Event::REWARD: {
+                player_->addOverallExperience((float) e.a);
+                if (e.b > 0) { DropResult gold{}; gold.gold = e.b; player_->addLoot(gold); }
+                aout << "REWARD: " << e.text << " +" << e.a << " XP, +" << e.b << " gold" << std::endl;
+                break;
+            }
+            case StoryDirector::Event::TRAVEL: {
+                // Each zone starts at its hub, the camp, with the field quiet.
+                isMonsterDying_ = false;
+                currentMonster_ = nullptr;
+                { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+                state_ = GameState::COMBAT;
+                hordeMode_ = false;
+                playerPos_ = {Camp::kX + 1.5f, 0.0f, Camp::kZ - 5.5f};
+                playerVelocity_ = {0, 0, 0};
+                playerGroundedYInitialized_ = false;
+                fieldPackTimer_ = 6.0f;
+                break;
+            }
+            case StoryDirector::Event::TONE:
+                player_->getPersonality().addChoice((ResponseType) e.a);
+                break;
+        }
+    }
+    if (storyBoundTo_) player_->setStoryPlace(story_.zone(), story_.visited());
 
     player_->update(deltaTime);
     if (player_->isDead()) {
@@ -507,6 +546,7 @@ void Renderer::render() {
 
     updatePlayerMovement(deltaTime);
     if (player_ && !creatorMode_) updateCamp(deltaTime);
+    if (player_ && !creatorMode_) updateStory(deltaTime);
 
     Vector3 playerGroundedPos = playerPos_;
     if (isPlayerWithinMapBounds(playerPos_.x, playerPos_.z)) {
@@ -761,15 +801,13 @@ void Renderer::render() {
                     }
                 }
                 if (!promoted) {
-                    // Waves climb indefinitely (see the class-rotation
-                    // comment in spawnMonster()) rather than returning to
-                    // base after a fixed count - the Stage 1 stress test
-                    // needs an uninterrupted run through wave/kill 18
-                    // (level 6) with no dialogue or base trip breaking it.
+                    // In the horde, waves climb indefinitely (see the
+                    // class-rotation comment in spawnMonster()); in the
+                    // story, updateStory() decides what comes next.
                     if (player_) player_->onOrderEvent(OrderSystem::ContractKind::CLEAR_WAVES);
                     addTrialScore(OrderSystem::kScorePerWave * currentWave_);
                     currentWave_++;
-                    spawnMonster();
+                    if (hordeMode_ || rankTrialActive_ || !story_.bound()) spawnMonster();
                 }
             }
         }
@@ -903,7 +941,7 @@ void Renderer::render() {
             }
             Model weapon({}, std::vector<Index>{}, nullptr);
             bool bladeOut = false;
-            if (buildWeaponModel(*pSkel, weapon)) {
+            if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
                 auto held = player_->getEquippedItem(Slot::HAND_R);
                 bladeOut = held && held->getWeaponType() != WeaponType::RANGED;
@@ -970,7 +1008,7 @@ void Renderer::render() {
             }
         }
 
-        if (!creatorMode_) drawCamp(viewProjection);
+        if (!creatorMode_) { drawCamp(viewProjection); drawStory(viewProjection); }
         if (creatorMode_) {
             // Only the character in the creator.
         } else if (state_ == GameState::BASE) {
@@ -1604,8 +1642,10 @@ void Renderer::refreshTargetCard(float deltaTime) {
     if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_) {
         const Monster& m = *currentMonster_;
         char line[200];
-        snprintf(line, sizeof line, "%s %s|%d|%d|%d|%d|%d|%d",
-                 EnemyCards::race(m.getRace()).name.c_str(), EnemyCards::className(m.getMonsterClass()), m.getLevel(),
+        // Story enemies go by their own names; the rest by race and class.
+        std::string who = m.getName().empty()
+            ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
+        snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
                  (int) roundf(blowOnPlayer(m.getDamage())));
@@ -2148,6 +2188,7 @@ void Renderer::grantKillRewards(const Monster& monster, const Vector3& pos, cons
     auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel());
     player_->addLoot(drops);
     player_->incrementKills();
+    story_.onKill((int) monster.getRace(), monster.getName());
     aout << "[KILLS: " << player_->getMonsterKills() << "]" << std::endl;
     int killClass = (int) monster.getMonsterClass();
     if (monster.getMonsterClass() >= MonsterClass::CAPTAIN) player_->onOrderEvent(OrderSystem::ContractKind::SLAY_LEADERS);
@@ -2509,6 +2550,7 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 // Starts one move from the one-handed moveset: plays its clip (moving the
 // player by its root motion) and locks in this swing's damage and skill.
 int Renderer::movesetInHand() const {
+    if (story_.unarmed()) return UNARMED_SET;   // collared, with nothing but your hands
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     return type == WeaponType::TWO_HANDED ? TWO_HANDED_SET
@@ -2864,6 +2906,7 @@ std::string Renderer::getShopHeader(int kind) {
 }
 
 std::string Renderer::monsterDisplayName() const {
+    if (currentMonster_ && !currentMonster_->getName().empty()) return currentMonster_->getName();
     switch (currentMonsterRace_) {
         case MonsterRace::ORC:        return "Orc Raider";
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
@@ -2995,8 +3038,10 @@ std::string Renderer::objectiveText() const {
     if (rankTrialActive_)
         return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
+    if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
     std::string quest = player_->getQuestManager().getActiveObjectiveText();
     if (!quest.empty()) return quest;
+    if (std::string hint = story_.hint(); !hint.empty()) return hint;
     if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
     return player_->getContractText();
 }
@@ -3396,6 +3441,7 @@ void Renderer::loadSerializedCharacterData(const std::string& data) {
     player_->loadData(data);
     // Sync so a restored high level doesn't look like a level-up that just happened.
     lastKnownPlayerLevel_ = player_->getLevel();
+    storyRebind_.store(true);   // the story picks up where the save left it
 }
 
 void Renderer::initializeCharacter(int order, int gender) {
@@ -3637,7 +3683,9 @@ void Renderer::enterStage(int stageIndex) {
     // for when the world gets real content again.
     subMapActive_ = false;
 
-    spawnMonster();
+    // The story places the player and brings the fights (updateStory()).
+    hordeMode_ = false;
+    fieldPackTimer_ = 6.0f;
     aout << "--- ENTERING " << currentZone_.name << " ---" << std::endl;
 }
 
@@ -3646,6 +3694,8 @@ void Renderer::startHordeMode() {
     // reachable before initializeCharacter() has run.
     if (!player_) return;
     state_ = GameState::COMBAT;
+    hordeMode_ = true;
+    story_.abandonEncounter();
     currentWave_ = 1;
     playerPos_ = {0, 0, 0};
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
@@ -3659,6 +3709,7 @@ void Renderer::returnToBase() {
     // happen to be fighting when they later die.
     lastSafeZoneEnv_ = currentZone_.env;
     state_ = GameState::BASE;
+    hordeMode_ = false;
     currentMonster_ = nullptr;
     { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
     aout << "--- RETURNING TO BASE ---" << std::endl;
@@ -3701,6 +3752,14 @@ void Renderer::handlePlayerDeath() {
     groundColorDirty_ = true;
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
+    // In the story you wake at the camp, and the fight that felled you can be tried again.
+    if (story_.bound()) {
+        story_.abandonEncounter();
+        hordeMode_ = false;
+        state_ = GameState::COMBAT;
+        playerPos_ = {Camp::kX + 1.5f, 0.0f, Camp::kZ - 5.5f};
+        fieldPackTimer_ = 8.0f;
+    }
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
 
     player_->restoreAll();
@@ -4413,10 +4472,21 @@ void Renderer::updateCamp(float deltaTime) {
         st.yawDeg = turnToward(st.yawDeg, face, 120.0f * deltaTime);
         if (d < nearestD) { nearestD = d; nearest = i; }
     }
+    // The story's people round the fire.
+    for (int k = 0; k < (int) storyNpcs_.size(); k++) {
+        if (!story_.npcPresent(k)) continue;
+        Vector3 at = storyNpcPos(k);
+        float px = playerPos_.x - at.x, pz = playerPos_.z - at.z;
+        float d = sqrtf(px * px + pz * pz);
+        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::kX - at.x, Camp::kZ - at.z);
+        storyNpcs_[k].yawDeg = turnToward(storyNpcs_[k].yawDeg, face, 120.0f * deltaTime);
+        if (d < nearestD) { nearestD = d; nearest = StoryDirector::kNpcBase + k; }
+    }
     campNearbyNpc_.store(nearest);
 
-    // Sanctuary: nothing hostile crosses the camp's edge.
-    if (state_ != GameState::COMBAT) return;
+    // Sanctuary: nothing hostile crosses the camp's edge - except a story
+    // fight, which happens where it happens.
+    if (state_ != GameState::COMBAT || story_.inEncounter()) return;
     const float edge = Camp::kRadius + 0.8f;
     auto holdOut = [&](Vector3& p) {
         float ex = p.x - Camp::kX, ez = p.z - Camp::kZ;
@@ -4433,16 +4503,19 @@ void Renderer::updateCamp(float deltaTime) {
 
 void Renderer::poseCampNpc(int i) {
     const auto& n = Camp::kNpcs[i];
-    auto& st = campNpcs_[i];
+    poseFigure(campNpcs_[i], n.female, n.head, n.gearSet, i);
+}
+
+void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const std::string& gearSet, int i) {
     st.posed.clear();
-    const SkeletalModel* skel = n.female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
+    const SkeletalModel* skel = female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
     if (!skel) return;
-    const auto& heads = playerHeads_[n.female ? 1 : 0];
-    const HeadPreset* head = n.head >= 0 && n.head < (int) heads.size() && heads[n.head].model ? &heads[n.head] : nullptr;
+    const auto& heads = playerHeads_[female ? 1 : 0];
+    const HeadPreset* head = headIndex >= 0 && headIndex < (int) heads.size() && heads[headIndex].model ? &heads[headIndex] : nullptr;
     std::vector<const SkeletalModel*> gear;
     uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
     for (const auto& g : playerGear_)
-        if (g.set == n.gearSet && g.female == n.female && g.model) {
+        if (g.set == gearSet && g.female == female && g.model) {
             gear.push_back(g.lod ? g.lod.get() : g.model.get());
             hide |= 1u << g.coverBit;
         }
@@ -4502,8 +4575,141 @@ void Renderer::drawCamp(const float* viewProj) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The story (StoryDirector.h): its people at the camp, its fights, its markers
+// ---------------------------------------------------------------------------
+
+namespace {
+    // How the story's people look until they have models of their own (the
+    // Regal Beasts stand in as people for now).
+    struct StoryLook { const char* name; bool female; int head; const char* gearSet; };
+    constexpr StoryLook kStoryLooks[] = {
+        {"Sgt. Rewi", false, 2, "vanguard"}, {"Pvt. Hale", false, 1, "under"}, {"Sister Mary", true, 3, "under"},
+        {"Haska", false, 3, "warden"}, {"Mother Vell", true, 2, "templar"}, {"Ennis Marlow", false, 2, "under"},
+        {"Ardan", false, 1, "vanguard"}, {"The Collar-Smith", false, 3, "under"},
+    };
+    StoryLook storyLook(const std::string& name) {
+        for (const auto& l : kStoryLooks) if (name == l.name) return l;
+        return {"", false, 0, "under"};
+    }
+    constexpr float kStoryRingRadius = 6.2f;   // round the camp fire, outside the camp's own people
+}
+
+int Renderer::storyLevel() const {
+    const StoryZone* z = story_.zoneData();
+    int level = player_ ? player_->getLevel() : 1;
+    return z ? std::clamp(level, z->minLevel, z->maxLevel) : level;
+}
+
+Vector3 Renderer::storyNpcPos(int k) const {
+    int n = std::max(1, (int) storyNpcs_.size());
+    float a = 0.35f + 6.2831853f * (float) k / (float) n;
+    float x = Camp::kX + kStoryRingRadius * sinf(a), z = Camp::kZ + kStoryRingRadius * cosf(a);
+    return {x, groundHeight(x, z), z};
+}
+
+void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds) {
+    if (!player_ || group.empty()) return;
+    state_ = GameState::COMBAT;
+    int level = storyLevel();
+    auto make = [&](const EncounterWave& w) {
+        auto m = std::make_unique<Monster>(w.race, w.cls, level);
+        m->setName(w.name);
+        return m;
+    };
+    // The first of a fresh group is the locked target; the rest fight beside it.
+    std::vector<const EncounterWave*> members;
+    for (const auto& w : group) for (int i = 0; i < std::max(1, w.count); i++) members.push_back(&w);
+    size_t first = 0;
+    if (!adds) {
+        currentMonster_ = make(*members[0]);
+        currentMonsterRace_ = members[0]->race;
+        enemyPos_ = {playerPos_.x, 0.0f, playerPos_.z - 7.0f};
+        clampToMapBounds(enemyPos_);
+        enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
+        enemyYawDeg_ = 0.0f;
+        enemyBrain_ = EnemyBrain{};
+        squadAlerted_ = false;
+        swingGap_ = 0.0f;
+        targetPinned_ = false;
+        first = 1;
+    }
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    if (!adds) squadMonsters_.clear();
+    for (size_t i = first; i < members.size(); i++) {
+        int slot = (int) (i - first) + (adds ? 3 : 0);
+        Vector3 pos = {enemyPos_.x + 2.5f * (float) ((slot % 3) - 1), 0.0f, enemyPos_.z - 1.5f * (float) (slot / 3) - (adds ? 3.0f : 0.5f)};
+        clampToMapBounds(pos);
+        pos.y = groundHeight(pos.x, pos.z);
+        SquadMonster member{make(*members[i]), members[i]->race, pos};
+        member.anim.time = (float) (rand() % 100) / 100.0f * 1.5f;
+        squadMonsters_.push_back(std::move(member));
+    }
+    aout << "STORY: " << members.size() << (adds ? " join the fight" : " come on") << ", led by " << members[0]->name << std::endl;
+}
+
+void Renderer::updateStory(float deltaTime) {
+    if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
+    fieldPackTimer_ -= deltaTime;
+    if (currentMonster_ || isMonsterDying_) {
+        // A raid boss calls its pack at two-thirds and one-third health.
+        if (currentMonster_ && !isMonsterDying_ && story_.lastWave() &&
+            currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN) {
+            auto adds = story_.bossHealth(currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth()));
+            if (!adds.empty()) spawnStoryGroup(adds, true);
+        }
+        return;
+    }
+    if (story_.inEncounter()) {
+        EncounterWave wave;
+        int index = 0;
+        if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
+        else fieldPackTimer_ = 10.0f;   // won: a breather before the field stirs
+        return;
+    }
+    if (story_.maybeStartEncounter(playerPos_.x, playerPos_.z)) return;
+    // Roaming packs, out past the camp.
+    const StoryZone* z = story_.zoneData();
+    float dx = playerPos_.x - Camp::kX, dz = playerPos_.z - Camp::kZ;
+    if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
+    spawnStoryGroup(z->field, false);
+    fieldPackTimer_ = 25.0f;   // a pack, then a long quiet: the field is crossed, not held
+}
+
+void Renderer::drawStory(const float* viewProj) {
+    if (!player_ || !story_.bound()) return;
+    // Entrances the quests are waiting on: a beacon of light at the clearing.
+    for (const auto& p : story_.entrances()) {
+        float y = groundHeight(p.x, p.z);
+        spellFx_.castGlow(Element::LIGHT, 3, {p.x, y + 1.4f, p.z}, {p.x, y, p.z}, frameDeltaTime_);
+    }
+    const StoryZone* z = story_.zoneData();
+    if (!z) return;
+    if (storyNpcsZone_ != story_.zone()) {
+        storyNpcs_.assign(z->npcs.size(), CampNpcState{});
+        storyNpcsZone_ = story_.zone();
+    }
+    const Vector4 tint = {1, 1, 1, 1};
+    for (int k = 0; k < (int) storyNpcs_.size(); k++) {
+        if (!story_.npcPresent(k)) continue;
+        Vector3 at = storyNpcPos(k);
+        float dx = playerPos_.x - at.x, dz = playerPos_.z - at.z;
+        if (dx * dx + dz * dz > kCampDrawDistance * kCampDrawDistance) continue;
+        StoryLook look = storyLook(z->npcs[k]);
+        auto& st = storyNpcs_[k];
+        if (!st.placed) { st.yawDeg = yawDegFromDirection(Camp::kX - at.x, Camp::kZ - at.z); st.placed = true; }
+        if (st.posed.empty()) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
+        float s = kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
+        for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
+        // Over their heads: gold for new work (!), blue for work to hand in (?).
+        if (int mark = story_.marker(k))
+            spellFx_.castGlow(mark == 2 ? Element::WATER : Element::FIRE, 1, {at.x, at.y + 2.25f, at.z}, at, frameDeltaTime_);
+    }
+}
+
 std::vector<std::string> Renderer::campDialogue(int npc, int option) {
     enum Act { TRADE, FORGE, HEAL, ERRAND_ASK, ERRAND_TURN_IN, ERRAND_STATUS, KIND, HARD, LEAVE };
+    if (npc >= StoryDirector::kScene) return story_.dialogue(npc, option);
     if (!player_ || npc < 0 || npc >= Camp::kNpcCount) return {"@close"};
     const auto& n = Camp::kNpcs[npc];
     const std::string orders = Character::getOrderName(n.order) + "s";
