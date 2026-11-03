@@ -629,6 +629,7 @@ private:
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
     void updateEnemies(float deltaTime);
     // Enemy cards on screen (EnemyCards.h).
+    int movesetInHand() const;
     float playerBlowOn(float defense, int move) const;
     float blowOnPlayer(float damage) const;
     void refreshTargetCard(float deltaTime);

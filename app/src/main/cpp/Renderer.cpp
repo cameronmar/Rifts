@@ -180,7 +180,6 @@ namespace {
         float cancelAt;
         float damageMul;
         float rate = 1.0f;   // playback speed (times above are clip seconds)
-        float start = 0.0f;  // where in the clip it begins: skips a clip's long lead-in
     };
     constexpr AttackMove kOneHandedMoves[] = {
         {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
@@ -188,14 +187,13 @@ namespace {
         {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
         {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
     };
-    // Two-handed (greatswords, axes): slower, heavier blows. The charged chop's
-    // clip kneels for its first 3 seconds, so the move starts as he's risen,
-    // blade going up; the hammer swing skips its slow lift so the chain keeps time.
+    // Two-handed (greatswords, axes): slower, heavier blows, both hands on the
+    // grip - each move starts where the last ended (tools/warden/gs_clips.py).
     constexpr AttackMove kTwoHandedMoves[] = {
-        {"2h1", 4.41f, 4.60f, 4.80f, 1.4f, 1.1f, 3.35f},   // Charged Axe Chop
-        {"2h2", 1.51f, 1.60f, 1.70f, 1.5f, 1.1f, 0.4f},   // Heavy Hammer Swing
-        {"2h3", 0.90f, -1.0f, 1.60f, 2.0f},         // Axe Spin Attack (finisher)
-        {"2hHeavy", 1.14f, -1.0f, 1.60f, 3.0f},     // Charged Slash
+        {"2h1", 1.06f, 1.25f, 1.35f, 1.75f},   // Overhead cleave
+        {"2h2", 1.11f, 1.22f, 1.30f, 1.9f},    // Flat sweep
+        {"2h3", 0.90f, -1.0f, 1.60f, 2.5f},    // Spinning cut (finisher)
+        {"2hHeavy", 1.14f, -1.0f, 1.60f, 3.75f},   // Charged cut
     };
     // Unarmed: quick, light hits.
     constexpr AttackMove kUnarmedMoves[] = {
@@ -1305,7 +1303,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
                 // On the grip while the guard is held: the stance, or in the
                 // creator's draw the last of its three swings (the guard).
                 float on = creatorMode_ ? std::clamp(smoothStep((creatorDraw_ - kDrawGrab) / (1.0f - kDrawGrab)) * 3.0f - 2.0f, 0.0f, 1.0f)
-                                        : playerAnim_.stanceWeight;
+                         : clip.rfind("2h", 0) == 0 ? 1.0f : playerAnim_.stanceWeight;
                 mix(kHandGrip, on);
                 drift -= 0.8f * on;
             }
@@ -1588,7 +1586,7 @@ void Renderer::updateEnemies(float deltaTime) {
 
 // A move's blow against this much defense.
 float Renderer::playerBlowOn(float defense, int move) const {
-    return EnemyCards::afterDefense(player_->getTotalAttack() * movesOf(currentMoveset_)[move].damageMul, defense);
+    return EnemyCards::afterDefense(player_->getStrikePower() * movesOf(movesetInHand())[move].damageMul, defense);
 }
 
 // A hit from an enemy with this card, after the player's armour.
@@ -2515,14 +2513,18 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
 
 // Starts one move from the one-handed moveset: plays its clip (moving the
 // player by its root motion) and locks in this swing's damage and skill.
+int Renderer::movesetInHand() const {
+    auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+    return type == WeaponType::TWO_HANDED ? TWO_HANDED_SET
+         : type == WeaponType::RANGED ? BOW_SET
+         : type == WeaponType::ONE_HANDED ? ONE_HANDED_SET : UNARMED_SET;
+}
+
 void Renderer::startMove(int move, const SkeletalModel* skel) {
     // The moveset follows what's in hand; a combo keeps the set it began with.
     if (move == 0 || move == kHeavyMove || currentMove_ < 0) {
-        auto weapon = player_->getEquippedItem(Slot::HAND_R);
-        WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
-        currentMoveset_ = type == WeaponType::TWO_HANDED ? TWO_HANDED_SET
-                        : type == WeaponType::RANGED ? BOW_SET
-                        : type == WeaponType::ONE_HANDED ? ONE_HANDED_SET : UNARMED_SET;
+        currentMoveset_ = movesetInHand();
     }
     const AttackMove& m = movesOf(currentMoveset_)[move];
     if (!skel || !skel->hasClip(m.clip)) return;
@@ -2534,8 +2536,7 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
         swingMastery_ = player_->weaponMastery(w ? w->getWeaponType() : WeaponType::NONE);
     }
     playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_) * (1.0f + player_->swingSpeedBonus());
-    playerAnim_.oneShotTime = m.start;
-    rootMotionPrev_ = m.start > 0.0f && skel->hasRootMotion(m.clip) ? skel->rootMotion(m.clip, m.start) : Vector3{0, 0, 0};
+    rootMotionPrev_ = {0, 0, 0};
     lockOnNearest();
     if (currentMoveset_ == BOW_SET && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
         float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
@@ -2548,7 +2549,7 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     strikeHits_.clear();
     comboQueued_ = false;
     strikeHeavy_ = move == kHeavyMove;
-    strikeDamage_ = player_->getTotalAttack() * m.damageMul;
+    strikeDamage_ = player_->getStrikePower() * m.damageMul;
     // Which skill the swing feeds comes from the equipped weapon's type
     // (see Item::getWeaponType); unarmed/untyped falls back to Athleticism.
     strikeSkill_ = "Athleticism";
@@ -3970,10 +3971,10 @@ namespace {
              {"combo2", "Attack", true},
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
-             {"2h1", "Charged_Axe_Chop", true},
-             {"2h2", "Heavy_Hammer_Swing", true},
-             {"2h3", "Axe_Spin_Attack", true},
-             {"2hHeavy", "Charged_Slash", true},
+             {"2h1", "GS_Cleave", true},
+             {"2h2", "GS_Sweep", true},
+             {"2h3", "GS_Spin", true},
+             {"2hHeavy", "GS_Heavy", true},
              {"fist1", "Right_Jab_from_Guard", true},
              {"fist2", "Left_Hook_from_Guard", true},
              {"fist3", "Right_Uppercut_from_Guard", true},

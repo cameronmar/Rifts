@@ -219,3 +219,4 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    which showed as cracks) and normalises each triangle's tangent vote (a sliver used to swamp its neighbours).
    Bigger specks: `head_clean.py specks <hero head> 0 2.5e-4 <regions>` - always pass the regions at this size: without
    them it erases eyes. Shirt marks: `head_clean.py specks <hero shirt> 0.1 8e-4` (off the centre line, so the laces stay).
+30. Greatsword moves (2026-11-03): `gs_clips.py <game body.glb> <sockets.json> <out.glb> [preview.png]` (both game bodies; the hero tier never attacks) writes GS_Cleave, GS_Sweep, GS_Spin and GS_Heavy from the keyed blade paths at its top, on the source clips' legs and trunk, both hands solved to the grip every frame. Safe to rerun. Change a key, look at the stick-figure preview, then keep the engine's impact times in kTwoHandedMoves in step.

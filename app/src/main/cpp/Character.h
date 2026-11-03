@@ -490,6 +490,14 @@ public:
     }
 
     float getTotalAttack() const { return totalAttack_; }
+    // What a weapon blow starts from: attack plus the weapon in hand, a
+    // two-handed one being that much more steel behind the swing.
+    static constexpr float kTwoHandedWeaponMult = 1.6f;
+    float getStrikePower() const {
+        auto weapon = getEquippedItem(Slot::HAND_R);
+        if (!weapon) return totalAttack_;
+        return totalAttack_ + weapon->getStats().rawDamage * (weapon->getWeaponType() == WeaponType::TWO_HANDED ? kTwoHandedWeaponMult : 1.0f);
+    }
     float getTotalInt() const { return totalInt_; }
     float getDefense() const { return defense_; }
     float getResist() const { return resistBonus_; }
