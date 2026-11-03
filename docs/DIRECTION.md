@@ -97,7 +97,7 @@ First guesses, to tune by playtest.
 
 **Phone, PC and console (user, 2026-11-03).** Target all three if the game scales. PC on Steam first after Android, since Steam Deck comes with it; console once sales justify developer kits and certification.
 
-**The engine decision gates the port work.** The brief may move the game to Unreal. If it does, porting this engine to PC and console is wasted, so the next three items wait on that decision:
+**Unreal is about six months away** (user, 2026-11-04: hardware). Until then this engine is the template: zones, settlements and systems are built here even though Unreal will redo them. A PC and console port of *this* engine would be wasted, so these three stay parked:
 1. **An in-engine UI.** Every menu and the HUD are Android Kotlin views today.
 2. **A rendering layer** between the game and its GLES3 calls.
 3. **A desktop platform layer** (for example SDL3) for windows, input, files and audio.
