@@ -1,6 +1,7 @@
 #include "Character.h"
 #include "SmithingSystem.h"
 #include "ShopSystem.h"
+#include <algorithm>
 #include <cctype>
 
 Character::Character(Order order, Gender gender) : order_(order), gender_(gender), level_(1), experience_(0.0f), skillPoints_(0),
