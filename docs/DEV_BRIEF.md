@@ -47,6 +47,8 @@ Do these in order. Each task lists its acceptance criteria. Don't start a later 
 - [ ] Clean build on device. Stage 1 test still plays.
 
 ### Task 1: Story v2 content (prologue and Act 1)
+
+**Status (4 Nov 2026):** the engine and the content are in this repo with no drawing code in them: `QuestTracker.h` (the old engine plus story flags, choices, hidden quests, auto-start scenes and flag-gated lines) and `StoryData.h` (the prologue and Act 1, the bible's opening scenes split into beats; lines marked DRAFT are new). `tools/story/run_story_test.sh` plays the whole chain headless on the phone, both choice paths and a save round trip: it passes. **Still to do:** the hook-up in the game: hub NPCs at the camp, the dialogue panel with choice buttons (`onStoryChoice(int)`), encounters in the world, zone travel and saving the quests.
 Replace the v1 content in `StoryData.h` and `WorldSystem.h` with v2. The engine needs few changes; this is mostly data.
 
 - [ ] **Zone 0, Prologue: Canterbury Silo Line (Earth).** Same zone as now. Cast: Sgt. Mika Rewi (quest giver), Pvt. Corin Hale, Sister Mary (Vigil provisions clerk, an NPC with no quest marker). Dungeon: Silo Seven (boss: Red-Crest Lieutenant). The final quest auto-completes and travels to zone 1 (the rift collapse).

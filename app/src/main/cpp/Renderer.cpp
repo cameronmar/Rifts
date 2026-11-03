@@ -2163,10 +2163,6 @@ void Renderer::grantKillRewards(const Monster& monster, const Vector3& pos, cons
              << " skill points available !!!" << std::endl;
     }
 
-    // Check for coincidental completion
-    if (currentWave_ % 5 == 0) player_->getQuestManager().onPlayerKilledBoss("Mini Boss");
-    if (drops.gold > 50) player_->getQuestManager().onPlayerObtainedItem("locket_01");
-
     aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
 
     // Spawn Loot Particles
@@ -2181,9 +2177,8 @@ void Renderer::handleNPCTalk(int npcIndex) {
     if (npcIndex >= 0 && npcIndex < currentZone_.settlementNPCs.size()) {
         const auto& npc = currentZone_.settlementNPCs[npcIndex];
         if (npc.role == NPC::Role::QUEST_GIVER) {
-            std::string text = player_->getQuestManager().getNPCDialogue(npc.questId);
-            aout << "NPC DIALOGUE (" << npc.name << "): " << text << std::endl;
-            player_->getQuestManager().advanceQuest(npc.questId);
+            for (const auto& beat : player_->getQuestManager().talk(npc.name).beats)
+                aout << "NPC DIALOGUE (" << npc.name << "): " << beat.line << std::endl;
         } else if (npc.role == NPC::Role::SHOP) {
             aout << "NPC (" << npc.name << "): OPENING SHOP" << std::endl;
             // handleNPCTalk() runs on the input thread (via handleTap()/
@@ -3001,7 +2996,7 @@ std::string Renderer::objectiveText() const {
         return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
     std::string quest = player_->getQuestManager().getActiveObjectiveText();
-    if (quest != "Explore the Rifts.") return quest;
+    if (!quest.empty()) return quest;
     if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
     return player_->getContractText();
 }
@@ -3772,12 +3767,8 @@ void Renderer::updateUI() {
         // Find quest status for exclamation mark logic
         int questStatus = 0; // 0: None, 1: New (!), 2: Complete (?)
         for (const auto& npc : currentZone_.settlementNPCs) {
-            if (npc.role == NPC::Role::QUEST_GIVER) {
-                QuestStatus s = player_->getQuestManager().getQuestStatus(npc.questId);
-                if (s == QuestStatus::NOT_STARTED) questStatus = 1;
-                else if (s == QuestStatus::READY_TO_TURN_IN) questStatus = 2;
-                break;
-            }
+            if (npc.role == NPC::Role::QUEST_GIVER)
+                questStatus = std::max(questStatus, player_->getQuestManager().markerFor(npc.name));
         }
 
         env->CallVoidMethod(app_->activity->javaGameActivity, methodID,

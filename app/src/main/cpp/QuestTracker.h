@@ -1,92 +1,351 @@
 #ifndef RIFTS_QUESTTRACKER_H
 #define RIFTS_QUESTTRACKER_H
 
+// Quest rules: givers with ! and ?, objective chains, encounters (field fights,
+// dungeons, raids), radiant jobs, story flags and dialogue choices. No drawing
+// and no JNI here (build order task 2), so it can run headless or on a server.
+// Content lives in StoryData.h; docs/DEV_BRIEF.md has the specs.
+
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
+#include <sstream>
+#include <algorithm>
+#include <cstdlib>
 #include "AndroidOut.h"
 
-enum class QuestStatus { NOT_STARTED, IN_PROGRESS, READY_TO_TURN_IN, COMPLETED };
+enum class QuestStatus { NOT_STARTED, IN_PROGRESS, READY_TO_TURN_IN, COMPLETED, FAILED };
+enum class QuestType { MAIN, SIDE, DUNGEON, RAID, RADIANT };
+enum class ObjectiveType { KILL_RACE, KILL_NAMED, TALK_TO, VISIT_ZONE, CLEAR_ENCOUNTER, COLLECT_STONES };
+
+// The tone of a dialogue choice: the HUD's Friendly / Aggressive / Apathetic
+// buttons (PersonalityStats ResponseType order). NONE = a named choice that
+// moves no reputation (for example the affinity at the collar).
+enum class ChoiceTone { FRIENDLY = 0, AGGRESSIVE = 1, APATHETIC = 2, NONE = 3 };
+
+struct StoryBeat;
+
+struct StoryChoice {
+    std::string label;                // button text
+    ChoiceTone tone = ChoiceTone::NONE;
+    std::vector<std::string> setFlags;
+    std::vector<StoryBeat> reply;     // played after the choice
+};
+
+struct StoryBeat {
+    std::string speaker;              // empty = narration, "You" = the player
+    std::string line;
+    std::string ifFlag, unlessFlag;   // play only when the flag is / isn't set
+    std::vector<StoryChoice> choices; // 2 to 4; the panel waits for one
+};
+
+struct QuestObjective {
+    ObjectiveType type;
+    std::string target;    // monster name, NPC name, encounter id
+    int value = -1;        // race id (KILL_RACE) or zone index (VISIT_ZONE)
+    int required = 1;
+    std::string label;     // shown on the HUD
+    std::vector<StoryBeat> talkBeats; // TALK_TO: what the target says
+    int progress = 0;
+    bool done() const { return progress >= required; }
+};
 
 struct Quest {
     std::string id;
     std::string title;
-    std::string description;
-    std::string requiredItemId = "";
-    bool bossKillRequired = false;
+    QuestType type = QuestType::MAIN;
+    int zone = -1;                // story zone it belongs to; -1 = any
+    std::string giver;            // NPC name; empty = starts by itself (autoStart)
+    std::string turnIn;           // NPC name; empty = giver
+    std::string prereq;           // quest id that must be COMPLETED first
+    std::string requiresFlag;     // story flag needed before it's offered
+    std::string blockedByFlag;    // the quest fails (or is never offered) once this is set
+    std::vector<QuestObjective> objectives;
+    std::vector<StoryBeat> offer;     // played on accept
+    std::vector<StoryBeat> complete;  // played on turn-in
+    std::string waitingLine;          // giver's line while in progress
+    std::vector<std::string> completeFlags; // set when it completes
+    int rewardXP = 0;
+    int rewardGold = 0;
+    int travelToZone = -1;        // story zone to move to after completion
+    bool autoStart = false;       // offered by itself, no giver needed
+    bool autoComplete = false;    // completes the moment objectives are done (no turn-in)
+    bool hidden = false;          // never shows a ! (Mary's test, until the garden)
+    bool repeatable = false;      // radiant: resets to NOT_STARTED after turn-in
     QuestStatus status = QuestStatus::NOT_STARTED;
+
+    const std::string& turnInNpc() const { return turnIn.empty() ? giver : turnIn; }
+};
+
+struct TalkResult {
+    std::vector<StoryBeat> beats;
+    const Quest* completed = nullptr; // set when a quest was turned in (rewards to grant)
 };
 
 class QuestManager {
 public:
-    QuestManager() {
-        addQuest({"q_plains_01", "The Missing Locket", "Find the heirloom in the old cellar.", "locket_01"});
-        addQuest({"q_desert_01", "Scorpion Menace", "Slay the Desert King.", "", true});
-    }
+    QuestManager() = default;
 
-    void addQuest(Quest q) { quests_[q.id] = q; }
+    void addQuest(const Quest& q) { if (!quests_.count(q.id)) { quests_[q.id] = q; order_.push_back(q.id); } }
+    bool hasQuests() const { return !quests_.empty(); }
+    const Quest* find(const std::string& id) const { auto it = quests_.find(id); return it == quests_.end() ? nullptr : &it->second; }
 
     QuestStatus getQuestStatus(const std::string& id) const {
-        if (quests_.count(id)) return quests_.at(id).status;
-        return QuestStatus::NOT_STARTED;
+        auto it = quests_.find(id);
+        return it == quests_.end() ? QuestStatus::NOT_STARTED : it->second.status;
     }
 
-    void onPlayerObtainedItem(const std::string& itemId) {
-        for (auto& [id, q] : quests_) {
-            if (q.requiredItemId == itemId && q.status != QuestStatus::COMPLETED) {
-                q.status = QuestStatus::READY_TO_TURN_IN;
-                aout << "QUEST LOG: " << q.title << " is ready to turn in (Item Found)!" << std::endl;
+    bool isAvailable(const Quest& q) const {
+        return q.status == QuestStatus::NOT_STARTED &&
+               (q.prereq.empty() || getQuestStatus(q.prereq) == QuestStatus::COMPLETED) &&
+               (q.requiresFlag.empty() || hasFlag(q.requiresFlag)) &&
+               (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag));
+    }
+
+    // --- Story flags: choices that pay off later (saved with the quests) ---
+    bool hasFlag(const std::string& f) const { return flags_.count(f) > 0; }
+    void setFlag(const std::string& f) {
+        if (f.empty() || !flags_.insert(f).second) return;
+        aout << "STORY FLAG: " << f << std::endl;
+        for (auto& id : order_) {   // a flag can end a quest (mary_closed ends Mary's)
+            Quest& q = quests_[id];
+            if (!q.blockedByFlag.empty() && q.blockedByFlag == f &&
+                (q.status == QuestStatus::IN_PROGRESS || q.status == QuestStatus::READY_TO_TURN_IN)) {
+                q.status = QuestStatus::FAILED;
+                aout << "QUEST LOST: " << q.title << std::endl;
             }
         }
     }
+    const std::set<std::string>& flags() const { return flags_; }
 
-    void onPlayerKilledBoss(const std::string& bossName) {
-        for (auto& [id, q] : quests_) {
-            if (q.bossKillRequired && q.status != QuestStatus::COMPLETED) {
-                q.status = QuestStatus::READY_TO_TURN_IN;
-                aout << "QUEST LOG: " << q.title << " is ready to turn in (Boss Slain)!" << std::endl;
+    // A beat list with the flag conditions applied.
+    std::vector<StoryBeat> resolve(const std::vector<StoryBeat>& beats) const {
+        std::vector<StoryBeat> out;
+        for (const auto& b : beats)
+            if ((b.ifFlag.empty() || hasFlag(b.ifFlag)) && (b.unlessFlag.empty() || !hasFlag(b.unlessFlag)))
+                out.push_back(b);
+        return out;
+    }
+
+    // The player picked a choice: set its flags and return its reply.
+    std::vector<StoryBeat> choose(const StoryChoice& c) {
+        for (const auto& f : c.setFlags) setFlag(f);
+        return resolve(c.reply);
+    }
+
+    // --- World events. Each returns HUD/log notices and may make quests ready. ---
+    std::vector<std::string> onKill(int raceId, const std::string& name) {
+        return advance([&](const QuestObjective& o) {
+            return (o.type == ObjectiveType::KILL_RACE && o.value == raceId) ||
+                   (o.type == ObjectiveType::KILL_NAMED && o.target == name);
+        }, 1);
+    }
+    std::vector<std::string> onStones(int count) {
+        if (count <= 0) return {};
+        return advance([](const QuestObjective& o) { return o.type == ObjectiveType::COLLECT_STONES; }, count);
+    }
+    std::vector<std::string> onVisitZone(int zone) {
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::VISIT_ZONE && o.value == zone; }, 1);
+    }
+    std::vector<std::string> onClearEncounter(const std::string& id) {
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::CLEAR_ENCOUNTER && o.target == id; }, 1);
+    }
+
+    // Quests that start by themselves in this zone: accepted now, offers returned in order.
+    std::vector<const Quest*> takeAutoStarted(int zone) {
+        std::vector<const Quest*> out;
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.autoStart && (q.zone < 0 || q.zone == zone) && isAvailable(q)) {
+                accept(q);
+                out.push_back(&q);
+                if (checkReady(q) && q.autoComplete) break; // a scene: let it finish before the next starts
             }
         }
+        return out;
     }
 
-    std::string getNPCDialogue(const std::string& questId) {
-        if (!quests_.count(questId)) return "Hello traveller.";
-        Quest& q = quests_[questId];
-        switch (q.status) {
-            case QuestStatus::NOT_STARTED:
-                return "I have a task for you: " + q.description + " Will you help?";
-            case QuestStatus::IN_PROGRESS:
-                return "Any luck with the " + q.title + "? I am still waiting.";
-            case QuestStatus::READY_TO_TURN_IN:
-                return "Ah, you've already done it! Splendid! Here is your reward.";
-            case QuestStatus::COMPLETED:
-                return "The people of this zone thank you for your service.";
+    // Quests whose objectives finished and that complete without a turn-in.
+    std::vector<const Quest*> takeAutoCompleted() {
+        std::vector<const Quest*> out;
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.autoComplete && q.status == QuestStatus::READY_TO_TURN_IN) { finish(q); out.push_back(&q); }
         }
-        return "...";
+        return out;
     }
 
-    void advanceQuest(const std::string& questId) {
-        if (!quests_.count(questId)) return;
-        Quest& q = quests_[questId];
-        if (q.status == QuestStatus::NOT_STARTED) q.status = QuestStatus::IN_PROGRESS;
-        else if (q.status == QuestStatus::READY_TO_TURN_IN) q.status = QuestStatus::COMPLETED;
+    // --- NPC interaction: turn in > talk objective > offer > waiting line ---
+    TalkResult talk(const std::string& npc) {
+        TalkResult r;
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.status == QuestStatus::READY_TO_TURN_IN && !q.autoComplete && q.turnInNpc() == npc) {
+                finish(q);
+                r.beats = resolve(q.complete);
+                r.completed = &q;
+                return r;
+            }
+        }
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.status != QuestStatus::IN_PROGRESS) continue;
+            for (auto& o : q.objectives) {
+                if (o.type == ObjectiveType::TALK_TO && o.target == npc && !o.done()) {
+                    o.progress = o.required;
+                    checkReady(q);
+                    r.beats = resolve(o.talkBeats);
+                    return r;
+                }
+            }
+        }
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (!q.autoStart && q.giver == npc && isAvailable(q)) {
+                accept(q);
+                r.beats = resolve(q.offer);
+                return r;
+            }
+        }
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.giver == npc && q.status == QuestStatus::IN_PROGRESS) {
+                r.beats = { {npc, q.waitingLine.empty() ? objectiveText(q) : q.waitingLine} };
+                return r;
+            }
+        }
+        return r;
     }
 
-    std::string getActiveObjectiveText() const {
+    // 2 = turn-in ready (?), 1 = quest available (!), 0 = nothing
+    int markerFor(const std::string& npc) const {
+        int m = 0;
         for (auto const& [id, q] : quests_) {
-            if (q.status == QuestStatus::IN_PROGRESS) return q.title + ": " + q.description;
-            if (q.status == QuestStatus::READY_TO_TURN_IN) return q.title + ": Ready to turn in!";
+            if (q.hidden) continue;
+            if (q.status == QuestStatus::READY_TO_TURN_IN && !q.autoComplete && q.turnInNpc() == npc) return 2;
+            if (!q.autoStart && q.giver == npc && isAvailable(q)) m = 1;
         }
-        return "Explore the Rifts.";
+        return m;
     }
 
-    // Compat for old code if any
-    bool isObjectiveComplete(const std::string& id) const {
-        return getQuestStatus(id) == QuestStatus::COMPLETED;
+    // An encounter some quest in progress is waiting on (dungeon or raid entrance shows).
+    bool encounterWanted(const std::string& encounterId) const {
+        for (auto const& [id, q] : quests_) {
+            if (q.status != QuestStatus::IN_PROGRESS) continue;
+            for (auto const& o : q.objectives)
+                if (o.type == ObjectiveType::CLEAR_ENCOUNTER && o.target == encounterId && !o.done()) return true;
+        }
+        return false;
+    }
+
+    // Tracked quest for the HUD: first main quest in progress, else any visible quest in progress.
+    std::string getActiveObjectiveText() const {
+        const Quest* pick = nullptr;
+        for (auto& id : order_) {
+            const Quest& q = quests_.at(id);
+            if (q.status != QuestStatus::IN_PROGRESS && q.status != QuestStatus::READY_TO_TURN_IN) continue;
+            if (q.hidden) continue;
+            if (!pick || (q.type == QuestType::MAIN && pick->type != QuestType::MAIN)) pick = &q;
+        }
+        if (!pick) return "";
+        if (pick->status == QuestStatus::READY_TO_TURN_IN)
+            return pick->title + ": " + (pick->autoComplete ? "Done" : "Return to " + pick->turnInNpc());
+        return pick->title + ": " + objectiveText(*pick);
+    }
+
+    // --- Save: "id=status,p1,p2;id=...;" and flags "a,b,c" ---
+    std::string serialize() const {
+        std::stringstream ss;
+        for (auto& id : order_) {
+            const Quest& q = quests_.at(id);
+            if (q.status == QuestStatus::NOT_STARTED) continue;
+            ss << id << "=" << (int)q.status;
+            for (auto& o : q.objectives) ss << "," << o.progress;
+            ss << ";";
+        }
+        return ss.str();
+    }
+
+    void deserialize(const std::string& data) {
+        std::stringstream all(data);
+        std::string entry;
+        while (std::getline(all, entry, ';')) {
+            auto eq = entry.find('=');
+            if (eq == std::string::npos) continue;
+            auto it = quests_.find(entry.substr(0, eq));
+            if (it == quests_.end()) continue;
+            std::stringstream fields(entry.substr(eq + 1));
+            std::string f;
+            int i = -1;
+            while (std::getline(fields, f, ',')) {
+                int v = std::atoi(f.c_str());
+                if (i < 0) it->second.status = (QuestStatus)std::clamp(v, 0, (int)QuestStatus::FAILED);
+                else if (i < (int)it->second.objectives.size()) it->second.objectives[i].progress = v;
+                ++i;
+            }
+        }
+    }
+
+    std::string serializeFlags() const {
+        std::string s;
+        for (const auto& f : flags_) s += (s.empty() ? "" : ",") + f;
+        return s;
+    }
+    void deserializeFlags(const std::string& data) {
+        std::stringstream ss(data);
+        std::string f;
+        while (std::getline(ss, f, ',')) if (!f.empty()) flags_.insert(f);
     }
 
 private:
+    template <typename Match>
+    std::vector<std::string> advance(Match match, int amount) {
+        std::vector<std::string> notices;
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.status != QuestStatus::IN_PROGRESS) continue;
+            for (auto& o : q.objectives) {
+                if (o.done() || !match(o)) continue;
+                o.progress = std::min(o.required, o.progress + amount);
+                if (!q.hidden && o.required > 1)
+                    notices.push_back(q.title + ": " + o.label + " " + std::to_string(o.progress) + "/" + std::to_string(o.required));
+            }
+            if (checkReady(q) && !q.hidden && !q.autoComplete) notices.push_back(q.title + ": return to " + q.turnInNpc());
+        }
+        for (auto& n : notices) aout << "QUEST: " << n << std::endl;
+        return notices;
+    }
+
+    void accept(Quest& q) {
+        q.status = QuestStatus::IN_PROGRESS;
+        for (auto& o : q.objectives) o.progress = 0;
+        aout << "QUEST ACCEPTED: " << q.title << std::endl;
+    }
+
+    bool checkReady(Quest& q) {
+        if (q.status != QuestStatus::IN_PROGRESS) return false;
+        for (auto& o : q.objectives) if (!o.done()) return false;
+        q.status = QuestStatus::READY_TO_TURN_IN;
+        return true;
+    }
+
+    void finish(Quest& q) {
+        aout << "QUEST COMPLETE: " << q.title << std::endl;
+        q.status = q.repeatable ? QuestStatus::NOT_STARTED : QuestStatus::COMPLETED;
+        if (q.repeatable) for (auto& o : q.objectives) o.progress = 0;
+        for (const auto& f : q.completeFlags) setFlag(f);
+    }
+
+    static std::string objectiveText(const Quest& q) {
+        for (auto& o : q.objectives)
+            if (!o.done()) return o.label + (o.required > 1 ? " " + std::to_string(o.progress) + "/" + std::to_string(o.required) : "");
+        return "Done";
+    }
+
     std::map<std::string, Quest> quests_;
+    std::vector<std::string> order_;   // declaration order, so chains read top-down
+    std::set<std::string> flags_;
 };
 
 #endif //RIFTS_QUESTTRACKER_H
