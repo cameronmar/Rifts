@@ -431,6 +431,11 @@ private:
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
     int storyNpcsZone_ = -1;
     Vector3 storyNpcPos(int k) const;
+    const Settlement::Stand* storyStand(int k) const;
+    float storyNpcRestYaw(int k, Vector3 at) const;
+    std::vector<CampNpcState> placeFigures_;   // the places' posed people (Settlement::Figure)
+    Vector3 jumpAnchor_ = {0, 0, 0};           // last frame's position, to spot teleports
+    std::vector<char> placeFiguresGone_;       // ...whose goneAfter quest is done (syncWorld)
     void updateStory(float deltaTime);
     // A story group: the first is the locked target, the rest its squad;
     // adds (a raid's phases) join the squad without touching the target.

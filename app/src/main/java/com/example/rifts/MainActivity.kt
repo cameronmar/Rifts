@@ -790,10 +790,11 @@ class MainActivity : GameActivity() {
                 // Device tests: `am start ... --es debug_spawn x,z` starts the new
                 // character there (debuggable builds only).
                 if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    // `--ei debug_zone 1` puts the story in that zone (its ground, its start);
+                    // a debug_spawn as well lands there once the zone is in.
+                    intent.getIntExtra("debug_zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
                     intent.getStringExtra("debug_spawn")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                         ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
-                    // `--ei debug_zone 1` puts the story in that zone (its ground, its start).
-                    intent.getIntExtra("debug_zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
                 }
                 Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
                 switchUI(UIState.HUD)

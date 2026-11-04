@@ -34,6 +34,11 @@ namespace Terrain {
     // 1 inside a fight clearing, 0 well outside it (props keep away).
     float clearing(float x, float z);
 
+    // Ravines (Settlement::Ravine): 1 on a ravine's floor, 0 above its
+    // walls; and how far a point is from the nearest stream's line (metres).
+    float ravine(float x, float z);
+    float streamDistance(float x, float z);
+
     // Name of the biome a point is mostly in ("Forest", "Tundra", "Swamp", "Steppe").
     const char* biomeName(float x, float z);
 
@@ -42,14 +47,24 @@ namespace Terrain {
     class Mesh {
     public:
         bool init();                      // with a current GL context; builds the current world
-        void contextLost() { program_ = vbo_ = ibo_ = colorTex_ = detailTex_ = 0; }
+        void contextLost() {
+            program_ = vbo_ = ibo_ = colorTex_ = detailTex_ = 0;
+            waterProgram_ = waterVbo_ = waterIbo_ = 0;
+            waterCount_ = 0;
+        }
         void release();                   // frees the GL objects (before a rebuild)
         bool ready() const { return program_ != 0; }
         void draw(const float* viewProj) const;
+        // The streams, blended over the ground (after it, before the rest).
+        void drawWater(const float* viewProj, float seconds) const;
     private:
+        void buildWater();
         GLuint program_ = 0, vbo_ = 0, ibo_ = 0, colorTex_ = 0, detailTex_ = 0;
         GLsizei indexCount_ = 0;
         GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1;
+        GLuint waterProgram_ = 0, waterVbo_ = 0, waterIbo_ = 0;
+        GLsizei waterCount_ = 0;
+        GLint wPos_ = -1, wUV_ = -1, wViewProj_ = -1, wTime_ = -1;
     };
 }
 

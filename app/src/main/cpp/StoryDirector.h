@@ -50,18 +50,28 @@ public:
         enterZoneLocked(std::clamp(zone, 0, (int)StoryData::zones().size() - 1));
     }
     bool bound() const { return qm_ != nullptr; }
-    // Device tests: straight into a zone (its quests stay as they are).
+    // Device tests: straight into a zone, the zones before it played out
+    // (their quests complete, so its opening scene starts as in a real game).
     void debugEnter(int z) {
         std::lock_guard<std::mutex> lock(mutex_);
-        if (qm_) enterZoneLocked(std::clamp(z, 0, (int)StoryData::zones().size() - 1));
+        if (!qm_) return;
+        z = std::clamp(z, 0, (int)StoryData::zones().size() - 1);
+        std::string done;
+        for (const auto& q : StoryData::quests())
+            if (q.zone >= 0 && q.zone < z) done += q.id + "=" + std::to_string((int)QuestStatus::COMPLETED) + ";";
+        qm_->deserialize(done);
+        queue_.clear();   // the earlier zone's lines that were waiting
+        enterZoneLocked(z);
     }
     void unbind() { std::lock_guard<std::mutex> lock(mutex_); qm_ = nullptr; queue_.clear(); open_ = false; encounter_.clear(); }
 
     int zone() const { return zone_; }
     const Settlement::ZoneWorld& world() const { return Settlement::forZone(zone_); }
+    // Complete, and its lines read: the world changes when the scene says
+    // so (Hale's cage goes once he's been rolled away, not as you wake).
     bool questDone(const std::string& id) const {
         std::lock_guard<std::mutex> lock(mutex_);
-        return qm_ && qm_->getQuestStatus(id) == QuestStatus::COMPLETED;
+        return playedLocked(id);
     }
     // The zone's opening (Act 1: the cages and the raid) is still playing.
     bool inOpening() const {
@@ -73,7 +83,7 @@ public:
     Place arrival() const {
         std::lock_guard<std::mutex> lock(mutex_);
         const auto& w = world();
-        return openingLocked() ? w.start : Place{w.hub.x + 1.5f, w.hub.z - 5.5f};
+        return openingLocked() ? w.start : w.wake;
     }
     int visited() const { return visited_; }
     const StoryZone* zoneData() const { return StoryData::zone(zone_); }
@@ -121,8 +131,14 @@ public:
             if (queue_.empty()) settleLocked();
         }
         // A line's flag condition is checked as it comes up, so a choice made
-        // a moment ago already counts.
-        while (!queue_.empty() && !visibleLocked(queue_.front())) queue_.pop_front();
+        // a moment ago already counts. Markers say a quest's lines are read.
+        while (!queue_.empty() && (isMarker(queue_.front()) || !visibleLocked(queue_.front()))) {
+            if (isMarker(queue_.front())) {
+                std::string id = queue_.front().line;
+                queue_.pop_front();
+                playedOutLocked(id);
+            } else queue_.pop_front();
+        }
         if (queue_.empty()) {
             open_ = false;
             if (pendingTravel_ >= 0) { int z = pendingTravel_; pendingTravel_ = -1; enterZoneLocked(z); }
@@ -130,7 +146,7 @@ public:
         }
         const StoryBeat& b = queue_.front();
         std::vector<std::string> out = {b.speaker.empty() ? zoneTitle() : b.speaker, b.line};
-        bool more = std::any_of(queue_.begin() + 1, queue_.end(), [&](const StoryBeat& n) { return visibleLocked(n); });
+        bool more = std::any_of(queue_.begin() + 1, queue_.end(), [&](const StoryBeat& n) { return !isMarker(n) && visibleLocked(n); });
         if (b.choices.empty()) out.push_back(more ? "Continue" : "Close");
         else for (const auto& c : b.choices) out.push_back(c.label);
         return out;
@@ -294,13 +310,26 @@ private:
     void completedLocked(const Quest& q) {
         if (q.rewardXP > 0 || q.rewardGold > 0) events_.push_back({Event::REWARD, q.rewardXP, q.rewardGold, q.title});
         if (q.travelToZone >= 0) pendingTravel_ = q.travelToZone;
+        // Its lines come first; then it counts as played.
+        if (std::all_of(queue_.begin(), queue_.end(), isMarker)) playedOutLocked(q.id);
+        else queue_.push_back({kMarker, q.id});
+    }
+
+    // A quest's last line has been read.
+    void playedOutLocked(const std::string& id) {
         // The zone's opening is over: the beasts carry you to the hub.
-        if (q.id == world().startUntil) events_.push_back({Event::TO_HUB});
+        if (id == world().startUntil) events_.push_back({Event::TO_HUB});
+    }
+    static constexpr const char* kMarker = "@played";
+    static bool isMarker(const StoryBeat& b) { return b.speaker == kMarker; }
+    bool playedLocked(const std::string& id) const {
+        if (!qm_ || qm_->getQuestStatus(id) != QuestStatus::COMPLETED) return false;
+        return std::none_of(queue_.begin(), queue_.end(), [&](const StoryBeat& b) { return isMarker(b) && b.line == id; });
     }
 
     bool openingLocked() const {
         const auto& w = world();
-        return !w.startUntil.empty() && qm_ && qm_->getQuestStatus(w.startUntil) != QuestStatus::COMPLETED;
+        return !w.startUntil.empty() && qm_ && !playedLocked(w.startUntil);
     }
 
     bool visibleLocked(const StoryBeat& b) const {

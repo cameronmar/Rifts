@@ -158,7 +158,7 @@ void Props::setWorld(int zone) {
         for (const auto& pc : place.pieces) {
             int k = BIOME_KINDS + pc.piece;
             if (!kinds_[k].model) continue;
-            Instance in{k, pc.x, Terrain::height(pc.x, pc.z) - 0.05f, pc.z, pc.yaw, pc.scale};
+            Instance in{k, pc.x, Terrain::height(pc.x, pc.z) - 0.05f + pc.lift, pc.z, pc.yaw, pc.scale};
             if (!pc.goneAfter.empty()) {
                 auto it = std::find(gates_.begin(), gates_.end(), pc.goneAfter);
                 in.gate = (int) (it - gates_.begin());
@@ -182,6 +182,7 @@ void Props::scatter() {
         for (int i = 0; i < cells; i++) {
             float x = -reach + (i + rnd01(i, j, 1)) * kCell, z = -reach + (j + rnd01(i, j, 2)) * kCell;
             if (Terrain::clearing(x, z) > 0.05f) continue;
+            if (Terrain::ravine(x, z) > 0.2f) continue;   // a den's floor is kept for its people
             float h = Terrain::height(x, z);
             if (h > (steppe ? 14.0f : 9.0f)) continue;   // bare mountainsides above
             float slope = fabsf(Terrain::height(x + 0.5f, z) - Terrain::height(x - 0.5f, z)) +
@@ -212,6 +213,24 @@ void Props::scatter() {
                     instances_.push_back({k, x, h - 0.05f * s, z, rnd01(i, j, 5) * 6.2832f, s});
                     break;
                 }
+            }
+        }
+    }
+    // Reeds in clumps along both banks of each ravine's stream.
+    if (!kinds_[REEDS].model) return;
+    int n = 0;
+    for (const auto& r : Terrain::world().ravines) {
+        float length = 0;
+        for (size_t i = 0; i + 1 < r.path.size(); i++)
+            length += sqrtf(powf(r.path[i + 1].x - r.path[i].x, 2) + powf(r.path[i + 1].z - r.path[i].z, 2));
+        for (float s = 5.0f; s < length + 30.0f; s += 2.4f) {
+            for (int side = -1; side <= 1; side += 2, n++) {
+                if (rnd01(n, 0, 11) > 0.55f) continue;
+                float lat = r.streamOffset + side * (r.streamHalf + 0.5f + 0.9f * rnd01(n, 0, 12));
+                auto p = Settlement::detail::along(r.path, s + 1.5f * rnd01(n, 0, 13), lat);
+                if (fabsf(p.x) > reach || fabsf(p.z) > reach) continue;
+                float sc = 0.7f + 0.5f * rnd01(n, 0, 14);
+                instances_.push_back({REEDS, p.x, Terrain::height(p.x, p.z) - 0.05f, p.z, rnd01(n, 0, 15) * 6.2832f, sc});
             }
         }
     }

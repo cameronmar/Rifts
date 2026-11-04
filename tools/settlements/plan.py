@@ -36,7 +36,7 @@ def main():
     ext = float(next(l[1] for l in lines if l[0] == "extent"))
     cx, cz, half = 0.0, 0.0, ext
     for x, z, r, name in places:
-        if zoom and name == zoom: cx, cz, half = x, z, r + 6
+        if zoom and name == zoom: cx, cz, half = x, z, (r + 6 if r > 0 else 50)
     S = 1400
     px = lambda x: (x - cx + half) / (2 * half) * S
     pz = lambda z: (z - cz + half) / (2 * half) * S
@@ -45,6 +45,21 @@ def main():
     for x, z, r, name in places:
         d.ellipse([px(x - r), pz(z - r), px(x + r), pz(z + r)], fill=(160, 140, 100))
         d.text((px(x - r) + 4, pz(z - r) - 14), name, fill=(40, 30, 20))
+    # Ravines: the walls' outer edge, the floor, the stream.
+    for l in lines:
+        if l[0] != "ravine": continue
+        fh, wt = float(l[1]), float(l[2])
+        pts = [(float(l[i]), float(l[i + 1])) for i in range(4, len(l) - 1, 2)]
+        for w, col in ((wt, (120, 110, 100)), (fh, (150, 160, 95))):
+            for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+                d.line([px(ax), pz(az), px(bx), pz(bz)], fill=col, width=max(1, int(2 * w / (2 * half) * S)))
+            for (qx, qz) in pts:
+                r = w / (2 * half) * S
+                d.ellipse([px(qx) - r, pz(qz) - r, px(qx) + r, pz(qz) + r], fill=col)
+    for l in lines:
+        if l[0] == "stream":
+            x, z, h = float(l[1]), float(l[2]), float(l[3]); r = h / (2 * half) * S
+            d.ellipse([px(x) - r, pz(z) - r, px(x) + r, pz(z) + r], fill=(60, 110, 140))
     for l in lines:
         if l[0] == "lane":
             d.line([px(float(l[1])), pz(float(l[2])), px(float(l[3])), pz(float(l[4]))], fill=(130, 105, 70), width=max(1, int(4 / (2 * half) * S)))
@@ -70,6 +85,15 @@ def main():
         if l[0] == "fire":
             x, z = float(l[1]), float(l[2]); r = 4
             d.ellipse([px(x) - r, pz(z) - r, px(x) + r, pz(z) + r], fill=(255, 120, 20))
+        if l[0] == "person":
+            x, z, yaw = float(l[1]), float(l[2]), float(l[3]); r = 3
+            d.ellipse([px(x) - r, pz(z) - r, px(x) + r, pz(z) + r], fill=(240, 230, 210), outline=(0, 0, 0))
+            d.line([px(x), pz(z), px(x + 0.8 * math.sin(yaw)), pz(z + 0.8 * math.cos(yaw))], fill=(0, 0, 0))
+        if l[0] == "stand":
+            x, z, fx, fz = map(float, l[1:5]); r = 4
+            d.ellipse([px(x) - r, pz(z) - r, px(x) + r, pz(z) + r], fill=(200, 40, 160))
+            d.line([px(x), pz(z), px(fx), pz(fz)], fill=(200, 40, 160))
+            d.text((px(x) + 6, pz(z) + 2), " ".join(l[5:]), fill=(120, 0, 90))
         if l[0] == "spot":
             x, z = float(l[2]), float(l[3]); r = 7
             d.ellipse([px(x) - r, pz(z) - r, px(x) + r, pz(z) + r], outline=(20, 20, 200), width=3)

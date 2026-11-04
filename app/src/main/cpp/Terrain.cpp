@@ -75,7 +75,8 @@ namespace {
             gClearingsFor = &world();
             gClearings.clear();
             if (steppe()) {
-                for (const auto& p : world().places) gClearings.push_back({p.x, p.z, p.flatRadius});
+                for (const auto& p : world().places)
+                    if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius});
                 gClearings.push_back({world().dungeon.x, world().dungeon.z, 8.0f});
             } else {
                 gClearings = {{0, 0, 15}, {-22, -25, 10}, {22, 25, 10}, {25, -8, 9}, {-25, 10, 9}};
@@ -83,6 +84,84 @@ namespace {
             for (auto& k : gClearings) k.level = std::max(baseHeight(k.x, k.z), kWaterLevel + 0.15f);
         }
         return gClearings;
+    }
+
+    // Ravines (Settlement::Ravine): the path with each vertex's distance
+    // along it and the floor's level there, stepping down from the head and
+    // never rising, so the stream always runs downhill.
+    struct RavineCut {
+        const Settlement::Ravine* r;
+        std::vector<float> s, floor;
+    };
+    std::vector<RavineCut> gRavines;
+    const Settlement::ZoneWorld* gRavinesFor = nullptr;
+    const std::vector<RavineCut>& ravines() {
+        if (gRavinesFor != &world()) {
+            gRavinesFor = &world();
+            gRavines.clear();
+            for (const auto& r : world().ravines) {
+                RavineCut c{&r, {}, {}};
+                float s = 0, level = 1e9f;
+                for (size_t i = 0; i < r.path.size(); i++) {
+                    if (i) {
+                        float dx = r.path[i].x - r.path[i - 1].x, dz = r.path[i].z - r.path[i - 1].z;
+                        float len = sqrtf(dx * dx + dz * dz);
+                        s += len;
+                        level -= 0.02f * len;   // a gentle fall
+                    }
+                    // The land's level here, smoothed over a few metres.
+                    float land = 0;
+                    for (int k = 0; k < 5; k++) land += baseHeight(r.path[i].x + (k - 2) * 3.0f, r.path[i].z) / 5;
+                    level = std::min(level, land - r.depth);
+                    c.s.push_back(s);
+                    c.floor.push_back(level);
+                }
+                gRavines.push_back(std::move(c));
+            }
+        }
+        return gRavines;
+    }
+    // Where a point sits against a ravine: distance along it, signed offset
+    // to its left, and the floor's level there.
+    struct RavineAt { float s, lateral, floor; };
+    RavineAt ravineAt(const RavineCut& c, float x, float z) {
+        const auto& P = c.r->path;
+        RavineAt best{0, 1e9f, 0};
+        float bestD = 1e18f;
+        for (size_t i = 0; i + 1 < P.size(); i++) {
+            float vx = P[i + 1].x - P[i].x, vz = P[i + 1].z - P[i].z, len2 = vx * vx + vz * vz, len = sqrtf(len2);
+            float wx = x - P[i].x, wz = z - P[i].z;
+            float t = (wx * vx + wz * vz) / len2;
+            // The open mouth runs on past the last vertex; the head is closed.
+            float tc = std::clamp(t, 0.0f, i + 2 == P.size() ? 1e9f : 1.0f);
+            float dx = wx - vx * tc, dz = wz - vz * tc, d2 = dx * dx + dz * dz;
+            if (d2 >= bestD) continue;
+            bestD = d2;
+            float side = (vx * wz - vz * wx) >= 0 ? 1.0f : -1.0f;   // left = (-vz, vx)
+            float lat = sqrtf(d2) * side;
+            float tf = std::min(tc, 1.0f);
+            best = {c.s[i] + tc * len, lat, mix(c.floor[i], c.floor[i + 1], tf) - std::max(0.0f, tc - 1.0f) * len * 0.02f};
+        }
+        return best;
+    }
+    // The ravine's ground at a point, or a huge value outside every one.
+    float ravineHeight(float x, float z) {
+        float h = 1e9f;
+        for (const auto& c : ravines()) {
+            const auto& r = *c.r;
+            RavineAt a = ravineAt(c, x, z);
+            float wobble = fbm(x * 0.09f, z * 0.09f, 51, 2) * 2.2f;   // ragged walls
+            float off = fabsf(a.lateral) + wobble;
+            if (off > r.wallTo + 4.0f) continue;
+            // Floor, then walls climbing steeply to the rim and on past it.
+            float wall = off < r.floorHalf ? 0.0f
+                       : r.depth * sstep(r.floorHalf, r.wallTo, off) + std::max(0.0f, off - r.wallTo) * 0.8f;
+            float fromStream = fabsf(a.lateral - r.streamOffset);
+            float channel = 0.45f * (1.0f - sstep(r.streamHalf * 0.5f, r.streamHalf * 1.5f, fromStream));
+            float bumps = fbm(x * 0.25f, z * 0.25f, 53, 2) * 0.35f * sstep(r.streamHalf * 1.5f, r.streamHalf * 3.5f, fromStream);
+            h = std::min(h, a.floor + wall - channel + bumps);
+        }
+        return h;
     }
 
     // How worn the steppe's ground is here, 0..1: inside a settlement, along
@@ -97,13 +176,14 @@ namespace {
         float t = 0, ring = 0;
         for (const auto& p : world().places) {
             float dx = x - p.x, dz = z - p.z;
-            float reach = p.flatRadius + 40.0f;   // lanes run out past the wall
+            float spread = p.flatRadius > 0 ? p.flatRadius : 90.0f;   // a den spreads along its ravine
+            float reach = spread + 40.0f;   // lanes run out past the wall
             if (dx * dx + dz * dz > reach * reach) continue;
             float d = sqrtf(dx * dx + dz * dz);
-            t = std::max(t, p.trampled * (1.0f - sstep(p.flatRadius * 0.8f, p.flatRadius, d)));
+            if (p.flatRadius > 0) t = std::max(t, p.trampled * (1.0f - sstep(p.flatRadius * 0.8f, p.flatRadius, d)));
             for (size_t i = 0; i + 1 < p.lanes.size(); i += 2)
                 t = std::max(t, 1.0f - sstep(1.6f, 3.2f, distToSegment(x, z, p.lanes[i], p.lanes[i + 1])));
-            if (d > p.flatRadius) continue;
+            if (d > spread) continue;
             for (const auto& pc : p.pieces) {
                 if (pc.piece != Settlement::YURT && pc.piece != Settlement::HIDE_TENT && pc.piece != Settlement::FIREPIT) continue;
                 float r = (pc.piece == Settlement::YURT ? 2.7f : pc.piece == Settlement::HIDE_TENT ? 2.1f : 1.4f) * pc.scale;
@@ -156,6 +236,38 @@ void main() {
 }
 )fragment";
 
+    // Running water: ripples carried downstream (u is metres along, v -1..1
+    // across), the sky caught in it, the edges fading into the banks.
+    const char* kWaterVertex = R"vertex(#version 300 es
+in vec3 inPosition;
+in vec2 inUV;
+uniform mat4 uViewProj;
+out vec2 vUV;
+void main() {
+    vUV = inUV;
+    gl_Position = uViewProj * vec4(inPosition, 1.0);
+}
+)vertex";
+    // The wave speeds are whole turns per 600 s, the renderer clock's wrap.
+    // highp: the phases run to hundreds of radians down a long stream, and
+    // mediump steps them in half radians (the ripples crawled and jumped).
+    const char* kWaterFragment = R"fragment(#version 300 es
+precision highp float;
+in vec2 vUV;
+uniform float uTime;
+out vec4 outColor;
+void main() {
+    float u = vUV.x, v = vUV.y, t = uTime;
+    float a = sin(u * 1.6 - t * 1.497492 + sin(v * 2.4 + u * 0.5) * 1.1) * 0.5 + 0.5;
+    float b = sin(u * 3.7 - t * 2.199115 + v * 1.8 + sin(u * 0.9) * 1.6) * 0.5 + 0.5;
+    vec3 deep = vec3(0.09, 0.17, 0.18), sky = vec3(0.46, 0.55, 0.62);
+    vec3 c = mix(deep, sky, 0.30 + 0.22 * a + 0.12 * b);
+    c += vec3(0.85, 0.82, 0.74) * smoothstep(0.55, 0.95, a * b) * 0.22;   // soft glints, no sparkle
+    float edge = (1.0 - smoothstep(0.6, 1.0, abs(v))) * smoothstep(2.5, 6.0, u);   // rises at the spring
+    outColor = vec4(c, 0.82 * edge);
+}
+)fragment";
+
     GLuint compileStage(GLenum type, const char* src) {
         GLuint s = glCreateShader(type);
         glShaderSource(s, 1, &src, nullptr);
@@ -202,6 +314,21 @@ namespace Terrain {
         return {1.0f - tundra - swamp, tundra, swamp};
     }
 
+    float streamDistance(float x, float z) {
+        float best = 1e9f;
+        for (const auto& c : ravines()) best = std::min(best, fabsf(ravineAt(c, x, z).lateral - c.r->streamOffset));
+        return best;
+    }
+
+    float ravine(float x, float z) {
+        float in = 0;
+        for (const auto& c : ravines()) {
+            float off = fabsf(ravineAt(c, x, z).lateral);
+            in = std::max(in, 1.0f - sstep(c.r->floorHalf, c.r->wallTo, off));
+        }
+        return in;
+    }
+
     float clearing(float x, float z) {
         float c = 0;
         for (const auto& k : clearings()) {
@@ -232,7 +359,7 @@ namespace Terrain {
             float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.03f, z * 0.03f, 45, 2) * 6.0f;
             float m = sstep(edge - 2.0f, edge + 20.0f, e);
             if (m > 0) h += m * (9.0f + 7.0f * fbm(x * 0.04f, z * 0.04f, 47, 3));
-            return h;
+            return std::min(h, ravineHeight(x, z));   // cut through the downs too
         }
         // Mountains: a rounded square ring rising steeply past the play area.
         float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.08f, z * 0.08f, 5, 2) * 2.5f;
@@ -312,6 +439,8 @@ namespace Terrain {
         const Rgb rock{0.45f, 0.43f, 0.41f}, rockDark{0.31f, 0.30f, 0.29f};
         const Rgb steppeGreen{0.38f, 0.44f, 0.21f}, steppeGold{0.55f, 0.50f, 0.27f}, straw{0.63f, 0.57f, 0.36f};
         const Rgb dirtDark{0.33f, 0.27f, 0.19f};
+        const Rgb lush{0.25f, 0.42f, 0.15f}, lushDark{0.17f, 0.32f, 0.11f};
+        const Rgb bed{0.16f, 0.15f, 0.12f}, bedLight{0.30f, 0.28f, 0.23f};
         for (int py = 0; py < T; py++) {
             for (int pxi = 0; pxi < T; pxi++) {
                 float gx = (pxi + 0.5f) / T * kGridCells, gz = (py + 0.5f) / T * kGridCells;
@@ -325,11 +454,25 @@ namespace Terrain {
                     float d0 = fbm(x * 0.04f, z * 0.04f, 15, 3);
                     Rgb g = lerp(steppeGreen, steppeGold, sstep(-0.35f, 0.35f, d0 + d1 * 0.35f));
                     g = lerp(g, straw, sstep(0.45f, 0.8f, d1 + d2 * 0.4f) * 0.7f);
+                    // In a ravine: lush green by the water, wet dark stone under it.
+                    for (const auto& rc : ravines()) {
+                        RavineAt ra = ravineAt(rc, x, z);
+                        if (fabsf(ra.lateral) > rc.r->wallTo + 4.0f) continue;
+                        float fs = fabsf(ra.lateral - rc.r->streamOffset), sh = rc.r->streamHalf;
+                        float floorness = 1.0f - sstep(rc.r->floorHalf - 1.0f, rc.r->floorHalf + 3.0f, fabsf(ra.lateral));
+                        g = lerp(g, lerp(lush, lushDark, sstep(-0.3f, 0.4f, d1)), (1.0f - sstep(1.5f * sh, 6.0f, fs)) * 0.85f * floorness);
+                        g = lerp(g, lerp(bed, bedLight, sstep(-0.2f, 0.5f, d2)), 1.0f - sstep(0.6f * sh, 1.6f * sh, fs));
+                    }
                     float wear = trample(x, z);
                     Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
                     g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
-                    g = lerp(g, lerp(rock, rockDark, sstep(-0.3f, 0.4f, d2)), sstep(0.7f, 1.1f, slope));
-                    g = scale(g, 0.94f + 0.06f * d2);
+                    // Rock where it's steep, banded in layers (a ravine's walls),
+                    // and darker the steeper it gets so the cut reads from above.
+                    float bands = 0.5f + 0.5f * sinf(h * 2.6f + d1 * 1.8f);
+                    Rgb face = lerp(lerp(rock, rockDark, sstep(-0.3f, 0.4f, d2)), lerp(rockDark, dirtDark, 0.5f), bands * 0.55f);
+                    float steep = sstep(0.6f, 1.0f, slope);
+                    g = lerp(g, face, steep);
+                    g = scale(g, (0.94f + 0.06f * d2) * (1.0f - 0.28f * sstep(0.8f, 1.6f, slope)));
                     uint8_t* p = &px[(py * T + pxi) * 4];
                     p[0] = (uint8_t) std::clamp(g.r * 255.0f, 0.0f, 255.0f);
                     p[1] = (uint8_t) std::clamp(g.g * 255.0f, 0.0f, 255.0f);
@@ -377,13 +520,93 @@ namespace Terrain {
             }
         }
         detailTex_ = uploadTexture(dp, D, true);
+        buildWater();
         return true;
+    }
+
+    // The streams: a strip along each ravine's stream line, just above its
+    // floor, so the water lies wherever the channel dips below it.
+    void Mesh::buildWater() {
+        waterCount_ = 0;
+        if (ravines().empty()) return;
+        GLuint vs = compileStage(GL_VERTEX_SHADER, kWaterVertex), fs = compileStage(GL_FRAGMENT_SHADER, kWaterFragment);
+        if (!vs || !fs) return;
+        waterProgram_ = glCreateProgram();
+        glAttachShader(waterProgram_, vs);
+        glAttachShader(waterProgram_, fs);
+        glLinkProgram(waterProgram_);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+        wPos_ = glGetAttribLocation(waterProgram_, "inPosition");
+        wUV_ = glGetAttribLocation(waterProgram_, "inUV");
+        wViewProj_ = glGetUniformLocation(waterProgram_, "uViewProj");
+        wTime_ = glGetUniformLocation(waterProgram_, "uTime");
+        const float H = meshHalfExtent();
+        std::vector<float> verts;   // pos3 uv2, three across
+        std::vector<GLushort> idx;
+        for (const auto& c : ravines()) {
+            const auto& r = *c.r;
+            const float halfW = r.streamHalf * 2.0f, step = 1.5f;
+            int first = (int) (verts.size() / 5), rows = 0;
+            for (float s = 2.5f; s < c.s.back() + 40.0f; s += step) {
+                // (along() runs straight on past the mouth.)
+                Settlement::Spot a = Settlement::detail::along(r.path, s - 1.0f, 0.0f);
+                Settlement::Spot b = Settlement::detail::along(r.path, s + 1.0f, 0.0f);
+                float dx = b.x - a.x, dz = b.z - a.z, l = sqrtf(dx * dx + dz * dz);
+                dx /= l; dz /= l;
+                float nx = -dz, nz = dx;   // left
+                float cx = (a.x + b.x) / 2 + nx * r.streamOffset, cz = (a.z + b.z) / 2 + nz * r.streamOffset;
+                if (fabsf(cx) > H || fabsf(cz) > H) break;
+                float y = ravineAt(c, cx, cz).floor - 0.08f;
+                for (int k = -1; k <= 1; k++)
+                    verts.insert(verts.end(), {cx + nx * halfW * k, y, cz + nz * halfW * k, s, (float) k});
+                rows++;
+            }
+            for (int j = 0; j + 1 < rows; j++)
+                for (int k = 0; k < 2; k++) {
+                    GLushort a = first + j * 3 + k, b = a + 1, cc = a + 3, d = cc + 1;
+                    idx.insert(idx.end(), {a, cc, b, b, cc, d});
+                }
+        }
+        waterCount_ = (GLsizei) idx.size();
+        glGenBuffers(1, &waterVbo_);
+        glBindBuffer(GL_ARRAY_BUFFER, waterVbo_);
+        glBufferData(GL_ARRAY_BUFFER, verts.size() * sizeof(float), verts.data(), GL_STATIC_DRAW);
+        glGenBuffers(1, &waterIbo_);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, waterIbo_);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, idx.size() * sizeof(GLushort), idx.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    }
+
+    void Mesh::drawWater(const float* viewProj, float seconds) const {
+        if (!waterProgram_ || !waterCount_) return;
+        GLboolean blend = glIsEnabled(GL_BLEND);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+        glUseProgram(waterProgram_);
+        glUniformMatrix4fv(wViewProj_, 1, GL_FALSE, viewProj);
+        glUniform1f(wTime_, fmodf(seconds, 1000.0f));
+        glBindBuffer(GL_ARRAY_BUFFER, waterVbo_);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, waterIbo_);
+        const GLsizei stride = 5 * sizeof(float);
+        glVertexAttribPointer(wPos_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) 0);
+        glVertexAttribPointer(wUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) (3 * sizeof(float)));
+        glEnableVertexAttribArray(wPos_); glEnableVertexAttribArray(wUV_);
+        glDrawElements(GL_TRIANGLES, waterCount_, GL_UNSIGNED_SHORT, (const void*) 0);
+        glDisableVertexAttribArray(wPos_); glDisableVertexAttribArray(wUV_);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        glDepthMask(GL_TRUE);
+        if (!blend) glDisable(GL_BLEND);
     }
 
     void Mesh::release() {
         if (program_) glDeleteProgram(program_);
-        GLuint bufs[2] = {vbo_, ibo_};
-        glDeleteBuffers(2, bufs);
+        if (waterProgram_) glDeleteProgram(waterProgram_);
+        GLuint bufs[4] = {vbo_, ibo_, waterVbo_, waterIbo_};
+        glDeleteBuffers(4, bufs);
         GLuint texs[2] = {colorTex_, detailTex_};
         glDeleteTextures(2, texs);
         contextLost();

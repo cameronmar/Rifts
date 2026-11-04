@@ -48,9 +48,36 @@ struct Placed {
     int piece;
     float x, z, yaw, scale = 1.0f;
     std::string goneAfter;   // quest id: the piece is gone once it's complete (the broken east wall)
+    float lift = 0.0f;       // metres above the ground (sacks on a wagon bed)
 };
 
 struct Spot { float x, z; };
+
+// Someone posed in a place: the den's freed captives round their fires,
+// the prisoners in the cage line. Yaw turns them to face (sin yaw, cos yaw).
+struct Figure {
+    float x, z, yaw;
+    bool female;
+    int head;                     // models/heads.json index
+    float lift = 0.0f;            // metres above the ground (standing in a cage)
+    std::string goneAfter;        // quest id: gone once it's complete
+    const char* gear = "under";   // worn set (Renderer::gearSetOf names)
+};
+
+// Where a story person stands in the hub (by name), and what they face.
+struct Stand { std::string name; float x, z, faceX, faceZ; };
+
+// A ravine cut into the ground along a path (head first), its floor
+// stepping down from the head with a stream along one side of it. Lateral
+// offsets are measured to the path's left, (-dz, dx) of its direction.
+struct Ravine {
+    std::vector<Spot> path;
+    float floorHalf = 8.0f;      // flat floor out to here either side
+    float wallTo = 15.0f;        // the walls climb from floorHalf to here
+    float depth = 6.0f;          // floor below the land at the head
+    float streamOffset = 4.5f;   // the stream's line, off the path's centre
+    float streamHalf = 1.2f;     // its half width
+};
 
 struct Place {
     std::string name, kind;   // "Horizon Camp", "Camp"
@@ -60,6 +87,7 @@ struct Place {
     std::vector<Placed> pieces;
     std::vector<Spot> fires;  // lit fire pits (the renderer adds the flames)
     std::vector<Spot> lanes;  // trodden paths: pairs of end points
+    std::vector<Figure> people;   // who sits about the place (posed, not spoken to)
 };
 
 // One zone's ground and the places on it.
@@ -71,6 +99,9 @@ struct ZoneWorld {
     std::string startUntil;   // ...until this quest completes; then the hub
     Spot dungeon, raid;       // entrance beacons
     std::vector<Place> places;
+    Spot wake;                // where you come to in the hub (after the opening, a death)
+    std::vector<Ravine> ravines;
+    std::vector<Stand> stands;    // story people placed by name; the rest ring the hub fire
 };
 
 namespace detail {
@@ -177,8 +208,28 @@ namespace detail {
         for (int k = 0; k < 4; k++) polar(WATCHTOWER, kWall - 3.5f, kPi / 4 + k * kPi / 2, kPi);
 
         // The cage line, east: wagon cages side by side, lengths east-west.
-        // The third from the north is yours; Hale's is beside it.
-        for (int k = 0; k < 6; k++) put(CAGE_WAGON, 36.0f, -11.0f + k * 4.4f, 0.0f);
+        // The third from the north is yours; then Hale's, propped on grain
+        // sacks (the broker has it rolled away), the Sister's, and the last
+        // is Ennis's (Story Bible v2, The Collar). Strangers in the first
+        // two. All of them are out after the raid.
+        for (int k = 0; k < 6; k++) put(CAGE_WAGON, 36.0f, -11.0f + k * 4.4f, 0.0f, 1.0f, k == 3 ? "a1_wake" : "");
+        {
+            // Each cage sits on the back of its wagon: its middle is 0.8 m
+            // east of the wagon's, its straw floor 1.15 m up with 1.7 m of
+            // headroom, so people stand a little sunk into the bed.
+            const float cageX = 36.8f, floorLift = 0.95f, faceWest = -kPi / 2;
+            auto inCage = [&](int k, float dx, float dz, float yaw, bool female, int head, const char* gone) {
+                p.people.push_back({cx + cageX + dx, cz - 11.0f + k * 4.4f + dz, yaw, female, head, floorLift, gone});
+            };
+            inCage(0, 0.3f, 0.2f, faceWest + 0.5f, false, 3, "a1_raid");
+            inCage(1, -0.2f, -0.3f, faceWest - 0.3f, true, 2, "a1_raid");
+            inCage(3, -0.3f, 0.3f, faceWest - 0.4f, false, 1, "a1_wake");      // Pvt. Hale
+            p.pieces.push_back({SACKS, cx + cageX + 0.7f, cz - 11.0f + 3 * 4.4f - 0.2f, 1.2f, 0.7f, "a1_wake", 1.15f});
+            inCage(4, -0.6f, 0.0f, faceWest, true, 3, "a1_raid");              // Sister Mary, very straight, at the bars
+            inCage(5, 0.4f, -0.2f, faceWest + 0.25f, false, 2, "a1_raid");     // Ennis Marlow
+            // The broker at his tally table, facing the cages.
+            p.people.push_back({cx + 29.6f, cz - 15.5f, kPi / 2, false, 2, 0.0f, "a1_raid", "sentinel"});
+        }
         put(SACKS, 36.5f, 15.5f, 0.4f);                // grain stamped with the Canterbury co-op's sheaf
         put(SACKS, 33.5f, 14.0f, 2.1f, 0.9f);
         // The broker's corner, north of the cages: his tent, his table, the collar crates.
@@ -222,6 +273,78 @@ namespace detail {
         return p;
     }
 
+    // A point on a path: s metres along it, offset `lateral` to its left.
+    inline Spot along(const std::vector<Spot>& path, float s, float lateral) {
+        for (size_t i = 0; i + 1 < path.size(); i++) {
+            float dx = path[i + 1].x - path[i].x, dz = path[i + 1].z - path[i].z, len = sqrtf(dx * dx + dz * dz);
+            if (s > len && i + 2 < path.size()) { s -= len; continue; }
+            dx /= len; dz /= len;
+            return {path[i].x + dx * s - dz * lateral, path[i].z + dz * s + dx * lateral};
+        }
+        return path.empty() ? Spot{0, 0} : path.back();
+    }
+
+    // The den (Story Bible v2, The Deliberation): a long ravine with a
+    // stream at the bottom, out on the steppe west of the host. The freed
+    // captives sit in groups along the bank round small fires, with what
+    // the beasts could carry; Mother Vell lies at the head, some 40 m out
+    // from the host's wall. Its mouth runs out south through the downs. The
+    // stream keeps to the west wall; the dry floor (negative lateral) is
+    // where people sit.
+    struct Den { Ravine ravine; Place place; Spot hub, wake; std::vector<Stand> stands; };
+    inline Den den() {
+        Den d;
+        d.ravine.path = {{-50, 20}, {-58, 32}, {-64, 45}, {-72, 58}, {-78, 72}, {-84, 86}, {-96, 130}};
+        const auto& P = d.ravine.path;
+        auto at = [&](float s, float lat) { return along(P, s, lat); };
+        d.hub = at(30.0f, -2.5f);
+        d.wake = at(35.5f, -4.0f);
+        d.place = {"The Den", "Den", d.hub.x, d.hub.z, 0.0f, 0.35f, {}, {}, {}};
+        Place& p = d.place;
+        auto put = [&](int piece, float s, float lat, float yaw, float sc = 1.0f) {
+            Spot q = at(s, lat);
+            p.pieces.push_back({piece, q.x, q.z, yaw, sc, ""});
+        };
+        put(FIREPIT, 30.0f, -2.5f, 0.0f);   // the hub's own fire (the renderer lights it)
+        // The captives' fires, and people round them facing in.
+        struct Group { float s, lat; int n; bool mary; };
+        const Group groups[] = {{13.0f, -3.5f, 2, false}, {45.0f, -3.0f, 4, true},
+                                {61.0f, -3.5f, 3, false}, {76.0f, -2.5f, 3, false}};
+        int who = 0;
+        for (const auto& g : groups) {
+            Spot f = at(g.s, g.lat);
+            put(FIREPIT, g.s, g.lat, g.s);
+            p.fires.push_back(f);
+            for (int k = g.mary ? 1 : 0; k < g.n; k++) {   // Sister Mary takes the first place here
+                float a = rnd(who, 7) * 0.5f + k * 2 * kPi / g.n;
+                float x = f.x + 1.9f * sinf(a), z = f.z + 1.9f * cosf(a);
+                p.people.push_back({x, z, a + kPi, who % 2 == 1, 1 + who % 3});
+                who++;
+            }
+        }
+        // What the beasts could carry: sacks and crates against the east
+        // wall, a hide rack, bundles by the fires.
+        put(SACKS, 33.0f, -7.0f, 0.4f);
+        put(SACKS, 34.4f, -7.2f, 2.1f, 0.85f);
+        put(CRATES, 37.0f, -7.0f, 1.1f, 0.9f);
+        put(HIDE_RACK, 50.0f, -7.0f, 0.5f);
+        put(SACKS, 47.5f, -5.6f, 2.8f, 0.8f);
+        put(SACKS, 63.5f, -6.4f, 1.3f);
+        put(CRATES, 79.0f, -6.6f, 0.2f, 0.8f);
+        put(SACKS, 15.5f, -6.0f, 0.9f, 0.8f);
+        // The story's people.
+        auto stand = [&](const char* name, Spot q, Spot face) { d.stands.push_back({name, q.x, q.z, face.x, face.z}); };
+        Spot maryFire = at(45.0f, -3.0f);
+        float ma = rnd(1000, 7) * 0.5f;
+        stand("Mother Vell", at(4.0f, -1.0f), at(22.0f, -2.0f));   // at the head; the others go quiet
+        stand("Haska", at(24.5f, -5.5f), d.hub);
+        stand("Ardan", at(23.0f, 1.0f), d.hub);
+        stand("The Collar-Smith", at(38.5f, -6.5f), d.hub);
+        stand("Sister Mary", {maryFire.x + 1.9f * sinf(ma), maryFire.z + 1.9f * cosf(ma)}, maryFire);   // mending, by the fire
+        stand("Ennis Marlow", at(53.0f, 1.2f), at(53.0f, 4.5f));  // down the bank, turned to the water
+        return d;
+    }
+
     // The Arms Wagons: the host's arms-tribute wagons, drawn up in a ring
     // for the night on the road west (the Act 1 dungeon).
     inline Place armsWagons(float cx, float cz) {
@@ -243,19 +366,29 @@ namespace detail {
 // The world for a story zone (StoryData's zone index).
 inline const ZoneWorld& forZone(int zone) {
     // Prologue: the old forest world and its clearings (the silo line comes later).
-    static const ZoneWorld kWilds = {World::WILDS, 40.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
-                                     {-22.0f, -25.0f}, {22.0f, 25.0f}, {}};
-    // Act 1: the Horizon Steppe. The host's camp east of centre, the den
-    // (for now a fire in the grass) to the west, the arms road north-west.
+    static const ZoneWorld kWilds = [] {
+        ZoneWorld w{World::WILDS, 40.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
+                    {-22.0f, -25.0f}, {22.0f, 25.0f}, {}};
+        w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};
+        return w;
+    }();
+    // Act 1: the Horizon Steppe. The host's camp east of centre, the den's
+    // ravine to the west, the arms road north-west.
     static const ZoneWorld kSteppe = [] {
         const float cx = 30.0f, cz = -10.0f;
-        ZoneWorld w{World::STEPPE, 100.0f, {-55.0f, 30.0f}, {cx + 31.5f, cz - 2.2f}, "a1_raid",
+        detail::Den den = detail::den();
+        // You come to beside Hale's cage: the camera takes in his, the Sister's
+        // and Ennis's while they talk (yours, the third, is just north).
+        ZoneWorld w{World::STEPPE, 100.0f, den.hub, {cx + 31.5f, cz + 6.5f}, "a1_raid",
                     {-48.0f, -58.0f}, {}, {}};
         w.places.push_back(detail::horizonCamp(cx, cz));
         w.places.push_back(detail::armsWagons(-48.0f, -58.0f));
         // The Pens' gate (horizonCamp's pens, north side).
         w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
-        w.places.push_back({"The Den", "Den", w.hub.x, w.hub.z, 12.0f, 0.4f, {}, {}, {}});
+        w.places.push_back(den.place);
+        w.wake = den.wake;
+        w.ravines.push_back(den.ravine);
+        w.stands = den.stands;
         return w;
     }();
     return zone == 1 ? kSteppe : kWilds;

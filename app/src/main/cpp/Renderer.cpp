@@ -226,6 +226,7 @@ namespace {
     constexpr float kSwingSteadyAtMastery = 0.8f;
     constexpr float kSwipeTrailSeconds = 0.24f;
     constexpr float kCampDrawDistance = 18.0f;
+    constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
     constexpr float kComboGrace = 0.5f;
     constexpr int kHeavyMove = 3;
     constexpr float kBowRange = 26.0f;
@@ -281,6 +282,12 @@ namespace {
         }
     }
 
+    // Seconds for animated surfaces: from a double, wrapped every 10 minutes,
+    // so a float still has sub-millisecond steps (the raw clock as a float
+    // only changes every few hundredths of a second - the water stuttered).
+    float animClock(std::chrono::steady_clock::time_point t) {
+        return (float) fmod(std::chrono::duration<double>(t.time_since_epoch()).count(), 600.0);
+    }
     float yawDegFromDirection(float dirX, float dirZ) {
         return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
     }
@@ -465,7 +472,8 @@ void Renderer::render() {
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
     applyCreatorRequests();
-    if (player_ && !creatorMode_ && debugTeleportPending_.exchange(false)) {
+    // (A debug zone goes first: its arrival would overwrite the spot.)
+    if (player_ && !creatorMode_ && debugZonePending_.load() < 0 && debugTeleportPending_.exchange(false)) {
         playerPos_.x = debugTeleportX_.load();
         playerPos_.z = debugTeleportZ_.load();
         playerVelocity_ = {0, 0, 0};
@@ -523,7 +531,7 @@ void Renderer::render() {
                 break;
             case StoryDirector::Event::TO_HUB:
                 // Carried off after the opening (the raid): wake at the hub.
-                playerPos_ = {Camp::x() + 1.5f, 0.0f, Camp::z() - 5.5f};
+                playerPos_ = {story_.world().wake.x, 0.0f, story_.world().wake.z};
                 playerVelocity_ = {0, 0, 0};
                 playerGroundedYInitialized_ = false;
                 fieldPackTimer_ = 8.0f;
@@ -883,6 +891,16 @@ void Renderer::render() {
         }
     }
 
+    // A jump of more than a few metres in one frame (travel, the beasts
+    // carrying you to the den, a respawn) mid-swing would join the blade's
+    // trail from where you were to where you are - and a scene's lines pause
+    // the game, so it wouldn't age out. Drop it. (The cloak sees jumps itself.)
+    {
+        float jx = playerPos_.x - jumpAnchor_.x, jz = playerPos_.z - jumpAnchor_.z;
+        if (jx * jx + jz * jz > 5.0f * 5.0f) swipeTrail_.clear();
+        jumpAnchor_ = playerPos_;
+    }
+
     PerfClock::time_point drawStart = PerfClock::now();
     if (!models_.empty()) {
         float viewProjection[16];
@@ -892,6 +910,7 @@ void Renderer::render() {
         // the flat green plane only if it couldn't be built.
         if (terrain_.ready()) {
             terrain_.draw(viewProjection);
+            terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
             props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
@@ -1149,7 +1168,7 @@ void Renderer::render() {
             popupData_.swap(popups);
         }
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
-            drawLockOnRing(viewProjection, std::chrono::duration<float>(frameStart.time_since_epoch()).count());
+            drawLockOnRing(viewProjection, animClock(frameStart));
         }
 
         // 6. Draw Dust (Exploding Monster)
@@ -4496,7 +4515,7 @@ void Renderer::updateCamp(float deltaTime) {
         Vector3 at = storyNpcPos(k);
         float px = playerPos_.x - at.x, pz = playerPos_.z - at.z;
         float d = sqrtf(px * px + pz * pz);
-        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::x() - at.x, Camp::z() - at.z);
+        float face = d < 6.0f ? yawDegFromDirection(px, pz) : storyNpcRestYaw(k, at);
         storyNpcs_[k].yawDeg = turnToward(storyNpcs_[k].yawDeg, face, 120.0f * deltaTime);
         if (d < nearestD) { nearestD = d; nearest = StoryDirector::kNpcBase + k; }
     }
@@ -4582,6 +4601,26 @@ void Renderer::drawCamp(const float* viewProj) {
             spellFx_.castGlow(Element::FIRE, 1, {f.x, y + 0.3f, f.z}, {f.x, y, f.z}, frameDeltaTime_);
         }
     }
+    // The places' people (the den's freed captives), posed once per world.
+    {
+        const Vector4 plain = {1, 1, 1, 1};
+        size_t i = 0;
+        for (const auto& place : Terrain::world().places) {
+            for (const auto& f : place.people) {
+                if (i >= placeFigures_.size()) placeFigures_.emplace_back();
+                bool gone = i < placeFiguresGone_.size() && placeFiguresGone_[i];
+                auto& st = placeFigures_[i++];
+                if (gone) continue;
+                float dx = playerPos_.x - f.x, dz = playerPos_.z - f.z;
+                if (dx * dx + dz * dz > kFigureDrawDistance * kFigureDrawDistance) continue;
+                if (st.posed.empty()) poseFigure(st, f.female, f.head, f.gear, 20 + (int) i);
+                float s = kPlayerDrawScale * (f.female ? 1.70f / 1.80f : 1.0f);
+                Vector3 pos = {f.x, groundHeight(f.x, f.z) + f.lift, f.z};
+                float yaw = f.yaw * 57.2957795f;
+                for (const Model& m : st.posed) renderModel(m, viewProj, pos, {0, yaw, 0}, {s, s, s}, plain);
+            }
+        }
+    }
     // Only near the player: the camera sees about this far.
     float fx = Camp::x(), fz = Camp::z(), fy = groundHeight(fx, fz);
     float pdx = playerPos_.x - fx, pdz = playerPos_.z - fz;
@@ -4628,7 +4667,22 @@ int Renderer::storyLevel() const {
     return z ? std::clamp(level, z->minLevel, z->maxLevel) : level;
 }
 
+// A zone's stand for this story person (Settlement::Stand), if it has one.
+const Settlement::Stand* Renderer::storyStand(int k) const {
+    const StoryZone* z = story_.zoneData();
+    if (!z || k < 0 || k >= (int) z->npcs.size()) return nullptr;
+    for (const auto& st : Terrain::world().stands) if (st.name == z->npcs[k]) return &st;
+    return nullptr;
+}
+
+// Where they face when you're not near: their stand's mark, or the fire.
+float Renderer::storyNpcRestYaw(int k, Vector3 at) const {
+    if (const Settlement::Stand* st = storyStand(k)) return yawDegFromDirection(st->faceX - at.x, st->faceZ - at.z);
+    return yawDegFromDirection(Camp::x() - at.x, Camp::z() - at.z);
+}
+
 Vector3 Renderer::storyNpcPos(int k) const {
+    if (const Settlement::Stand* st = storyStand(k)) return {st->x, groundHeight(st->x, st->z), st->z};
     int n = std::max(1, (int) storyNpcs_.size());
     float a = 0.35f + 6.2831853f * (float) k / (float) n;
     float x = Camp::x() + kStoryRingRadius * sinf(a), z = Camp::z() + kStoryRingRadius * cosf(a);
@@ -4726,7 +4780,7 @@ void Renderer::drawStory(const float* viewProj) {
         if (dx * dx + dz * dz > kCampDrawDistance * kCampDrawDistance) continue;
         StoryLook look = storyLook(z->npcs[k]);
         auto& st = storyNpcs_[k];
-        if (!st.placed) { st.yawDeg = yawDegFromDirection(Camp::x() - at.x, Camp::z() - at.z); st.placed = true; }
+        if (!st.placed) { st.yawDeg = storyNpcRestYaw(k, at); st.placed = true; }
         if (st.posed.empty()) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
         float s = kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
         for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
@@ -4830,6 +4884,8 @@ void Renderer::syncWorld() {
             if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
         }
         props_.setWorld(zone);
+        placeFigures_.clear();
+        placeFiguresGone_.clear();
         gateTimer_ = 0.0f;
         aout << "World for zone " << zone << " built in "
              << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
@@ -4838,6 +4894,11 @@ void Renderer::syncWorld() {
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
         props_.refreshGates([this](const std::string& id) { return story_.questDone(id); });
+        // The places' people go the same way (Hale's cage rolled off, the cages emptied).
+        placeFiguresGone_.clear();
+        for (const auto& place : Terrain::world().places)
+            for (const auto& f : place.people)
+                placeFiguresGone_.push_back(!f.goneAfter.empty() && story_.questDone(f.goneAfter));
     }
 }
 
