@@ -6,6 +6,7 @@
 #include "AndroidOut.h"
 #include "GLBLoader.h"
 #include "Terrain.h"
+#include "Settlement.h"
 
 namespace {
     const char* kVertex = R"vertex(#version 300 es
@@ -64,10 +65,10 @@ void main() {
     }
     float rnd01(int x, int z, int seed) { return (hash(x, z, seed) & 0xffffff) / 16777215.0f; }
 
-    enum KindId { OAK, BUSH, PINE, DEADTREE, BOULDER, REEDS, KIND_COUNT };
+    enum KindId { OAK, BUSH, PINE, DEADTREE, BOULDER, REEDS, BIOME_KINDS };
     struct KindSpec { const char* file; float height; float solidRadius; };
     // solidRadius is at the base height; it scales with each instance.
-    const KindSpec kSpecs[KIND_COUNT] = {
+    const KindSpec kSpecs[BIOME_KINDS] = {
         {"models/game/props/oak.glb", 7.0f, 0.55f},
         {"models/game/props/bush.glb", 1.1f, 0.0f},
         {"models/game/props/pine.glb", 9.0f, 0.4f},
@@ -75,6 +76,8 @@ void main() {
         {"models/game/props/boulder.glb", 1.6f, 0.75f},
         {"models/game/props/reeds.glb", 1.5f, 0.0f},
     };
+    // Settlement pieces follow: kind BIOME_KINDS + Settlement::Piece.
+    constexpr int kKindCount = BIOME_KINDS + Settlement::PIECE_COUNT;
 }
 
 bool Props::init(AAssetManager* assets) {
@@ -94,18 +97,38 @@ bool Props::init(AAssetManager* assets) {
     uTex_ = glGetUniformLocation(program_, "uTex");
 
     // Each kind: normalised to 2 m tall, base at y=0 (GLBLoader), into GPU buffers.
-    kinds_.assign(KIND_COUNT, Kind{});
-    for (int k = 0; k < KIND_COUNT; k++) {
+    kinds_.assign(kKindCount, Kind{});
+    for (int k = 0; k < kKindCount; k++) {
         Kind& kind = kinds_[k];
-        kind.height = kSpecs[k].height;
-        kind.solidRadius = kSpecs[k].solidRadius;
-        kind.model = GLBLoader::load(assets, kSpecs[k].file, 120, 120, 120, true);
+        std::string file;
+        if (k < BIOME_KINDS) {
+            file = kSpecs[k].file;
+            kind.height = kSpecs[k].height;
+            kind.solidRadius = kSpecs[k].solidRadius;
+        } else {
+            const auto& sp = Settlement::spec(k - BIOME_KINDS);
+            file = std::string("models/game/settlements/") + sp.file + ".glb";
+            kind.height = sp.height;
+            kind.building = true;
+        }
+        kind.model = GLBLoader::load(assets, file, 120, 120, 120, true);
         if (!kind.model || kind.model->getVertexCount() > 65535) {
-            aout << "Props: couldn't load " << kSpecs[k].file << std::endl;
+            aout << "Props: couldn't load " << file << std::endl;
             kind.model.reset();
             continue;
         }
         const Model& m = *kind.model;
+        if (kind.building) {
+            // The footprint, in the normalised model's units (2 = its height).
+            float hx = 0, hz = 0;
+            const Vertex* v = m.getVertexData();
+            for (size_t i = 0; i < m.getVertexCount(); i++) {
+                hx = std::max(hx, fabsf(v[i].position.x));
+                hz = std::max(hz, fabsf(v[i].position.z));
+            }
+            kind.halfX = hx * 0.85f;   // a little inside the outermost stake or wheel
+            kind.halfZ = hz * 0.85f;
+        }
         glGenBuffers(1, &kind.vbo);
         glBindBuffer(GL_ARRAY_BUFFER, kind.vbo);
         glBufferData(GL_ARRAY_BUFFER, m.getVertexCount() * sizeof(Vertex), m.getVertexData(), GL_STATIC_DRAW);
@@ -117,44 +140,88 @@ bool Props::init(AAssetManager* assets) {
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    // Lay out the world again (the first time, or after a lost context).
+    int zone = zone_ < 0 ? 0 : zone_;
+    zone_ = -1;
+    setWorld(zone);
+    return true;
+}
 
-    // Scatter: one candidate per 4 m cell, jittered, kept by biome odds.
-    if (instances_.empty()) {
-        constexpr float kCell = 4.0f, kReach = 58.0f;
-        int cells = (int) (2 * kReach / kCell);
-        for (int j = 0; j < cells; j++) {
-            for (int i = 0; i < cells; i++) {
-                float x = -kReach + (i + rnd01(i, j, 1)) * kCell, z = -kReach + (j + rnd01(i, j, 2)) * kCell;
-                if (Terrain::clearing(x, z) > 0.05f) continue;
-                float h = Terrain::height(x, z);
-                if (h > 9.0f) continue;   // bare mountainsides above
-                float slope = fabsf(Terrain::height(x + 0.5f, z) - Terrain::height(x - 0.5f, z)) +
-                              fabsf(Terrain::height(x, z + 0.5f) - Terrain::height(x, z - 0.5f));
-                if (slope > 0.9f) continue;
+void Props::setWorld(int zone) {
+    if (zone == zone_) return;
+    zone_ = zone;
+    instances_.clear();
+    gates_.clear();
+    if (kinds_.empty()) return;   // laid out once the models are in
+    // The settlements, as placed.
+    for (const auto& place : Terrain::world().places) {
+        for (const auto& pc : place.pieces) {
+            int k = BIOME_KINDS + pc.piece;
+            if (!kinds_[k].model) continue;
+            Instance in{k, pc.x, Terrain::height(pc.x, pc.z) - 0.05f, pc.z, pc.yaw, pc.scale};
+            if (!pc.goneAfter.empty()) {
+                auto it = std::find(gates_.begin(), gates_.end(), pc.goneAfter);
+                in.gate = (int) (it - gates_.begin());
+                if (it == gates_.end()) gates_.push_back(pc.goneAfter);
+            }
+            instances_.push_back(in);
+        }
+    }
+    size_t placed = instances_.size();
+    scatter();
+    aout << "Props: " << placed << " placed, " << instances_.size() - placed << " scattered" << std::endl;
+}
+
+// One candidate per 4 m cell, jittered, kept by biome odds.
+void Props::scatter() {
+    const bool steppe = Terrain::world().world == Settlement::World::STEPPE;
+    constexpr float kCell = 4.0f;
+    const float reach = Terrain::meshHalfExtent() - 6.0f;
+    int cells = (int) (2 * reach / kCell);
+    for (int j = 0; j < cells; j++) {
+        for (int i = 0; i < cells; i++) {
+            float x = -reach + (i + rnd01(i, j, 1)) * kCell, z = -reach + (j + rnd01(i, j, 2)) * kCell;
+            if (Terrain::clearing(x, z) > 0.05f) continue;
+            float h = Terrain::height(x, z);
+            if (h > (steppe ? 14.0f : 9.0f)) continue;   // bare mountainsides above
+            float slope = fabsf(Terrain::height(x + 0.5f, z) - Terrain::height(x - 0.5f, z)) +
+                          fabsf(Terrain::height(x, z + 0.5f) - Terrain::height(x, z - 0.5f));
+            if (slope > 0.9f) continue;
+            // Odds per kind, weighted by how much of each biome is here.
+            float odds[BIOME_KINDS] = {};
+            if (steppe) {
+                // Open grass: a little scrub, stones, the odd dead tree.
+                odds[BUSH] = 0.045f;
+                odds[BOULDER] = 0.02f;
+                odds[DEADTREE] = 0.006f;
+            } else {
                 Terrain::Biome b = Terrain::biome(x, z);
-                // Odds per kind, weighted by how much of each biome is here.
-                float odds[KIND_COUNT] = {};
                 odds[OAK] = 0.11f * b.forest;
                 odds[BUSH] = 0.14f * b.forest + 0.05f * b.swamp;
                 odds[PINE] = 0.24f * b.tundra + 0.03f * b.forest;
                 odds[DEADTREE] = 0.12f * b.swamp;
                 odds[BOULDER] = 0.05f * b.forest + 0.09f * b.tundra + 0.03f * b.swamp;
                 odds[REEDS] = h < 0.0f ? 0.35f * b.swamp : 0.0f;   // at the pools
-                float r = rnd01(i, j, 3), acc = 0;
-                for (int k = 0; k < KIND_COUNT; k++) {
-                    acc += odds[k];
-                    if (r < acc) {
-                        if (!kinds_[k].model) break;
-                        float s = 0.8f + 0.45f * rnd01(i, j, 4);
-                        instances_.push_back({k, x, h - 0.05f * s, z, rnd01(i, j, 5) * 6.2832f, s});
-                        break;
-                    }
+            }
+            float r = rnd01(i, j, 3), acc = 0;
+            for (int k = 0; k < BIOME_KINDS; k++) {
+                acc += odds[k];
+                if (r < acc) {
+                    if (!kinds_[k].model) break;
+                    float s = 0.8f + 0.45f * rnd01(i, j, 4);
+                    instances_.push_back({k, x, h - 0.05f * s, z, rnd01(i, j, 5) * 6.2832f, s});
+                    break;
                 }
             }
         }
-        aout << "Props: " << instances_.size() << " scattered" << std::endl;
     }
-    return true;
+}
+
+void Props::refreshGates(const std::function<bool(const std::string&)>& questDone) {
+    if (gates_.empty()) return;
+    std::vector<char> gone(gates_.size());
+    for (size_t g = 0; g < gates_.size(); g++) gone[g] = questDone(gates_[g]);
+    for (auto& in : instances_) if (in.gate >= 0) in.hidden = gone[in.gate];
 }
 
 void Props::contextLost() {
@@ -170,7 +237,9 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(uTex_, 0);
     glEnableVertexAttribArray(aPos_); glEnableVertexAttribArray(aUV_); glEnableVertexAttribArray(aNormal_);
-    constexpr float kDrawRange = 42.0f;   // further than the camera shows
+    constexpr float kDrawRange = 42.0f;       // further than the camera shows
+    constexpr float kBuildingRange = 75.0f;   // buildings stand out on the skyline
+    const float sx = eye.x - focus.x, sz = eye.z - focus.z, sl2 = sx * sx + sz * sz;
     for (int k = 0; k < (int) kinds_.size(); k++) {
         const Kind& kind = kinds_[k];
         if (!kind.model || !kind.vbo) continue;
@@ -181,18 +250,20 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         glVertexAttribPointer(aPos_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) 0);
         glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) sizeof(Vector3));
         glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (sizeof(Vector3) + sizeof(Vector2)));
+        const float range = kind.building ? kBuildingRange : kDrawRange;
         for (const auto& in : instances_) {
-            if (in.kind != k) continue;
+            if (in.kind != k || in.hidden) continue;
             float dx = in.x - focus.x, dz = in.z - focus.z;
-            if (dx * dx + dz * dz > kDrawRange * kDrawRange) continue;
+            if (dx * dx + dz * dz > range * range) continue;
             // Cutaway: tall props near the ground line from the focus back
             // towards the camera would cover the player.
             if (kind.height > 2.0f) {
-                float sx = eye.x - focus.x, sz = eye.z - focus.z, sl2 = sx * sx + sz * sz;
                 float t = sl2 > 1e-4f ? (dx * sx + dz * sz) / sl2 : 0.0f;
                 if (t > -0.15f && t < 1.2f) {
                     float px = dx - sx * t, pz = dz - sz * t;
-                    float clear = 2.2f + 0.25f * kind.height * in.scale;   // roughly the canopy
+                    float clear = kind.building
+                        ? 1.0f + std::min(kind.halfX, kind.halfZ) * kind.height / 2.0f * in.scale   // its near side
+                        : 2.2f + 0.25f * kind.height * in.scale;                                   // roughly the canopy
                     if (px * px + pz * pz < clear * clear) continue;
                 }
             }
@@ -211,8 +282,25 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
 
 void Props::collide(Vector3& pos, float radius) const {
     for (const auto& in : instances_) {
-        if (in.kind >= (int) kinds_.size()) continue;
-        float r = kinds_[in.kind].solidRadius * in.scale;
+        if (in.kind >= (int) kinds_.size() || in.hidden) continue;
+        const Kind& kind = kinds_[in.kind];
+        if (kind.building) {
+            // A box turned by the piece's yaw: into its frame, out of the box, back.
+            float s = kind.height / 2.0f * in.scale;
+            float hx = kind.halfX * s + radius, hz = kind.halfZ * s + radius;
+            float dx = pos.x - in.x, dz = pos.z - in.z;
+            if (dx * dx + dz * dz > (hx + hz) * (hx + hz)) continue;
+            float c = cosf(in.yaw), n = sinf(in.yaw);
+            // Model +x lies along (c, -n) in the world, +z along (n, c) (draw's matrix).
+            float lx = dx * c - dz * n, lz = dx * n + dz * c;
+            if (fabsf(lx) >= hx || fabsf(lz) >= hz) continue;
+            if (hx - fabsf(lx) < hz - fabsf(lz)) lx = lx < 0 ? -hx : hx;
+            else lz = lz < 0 ? -hz : hz;
+            pos.x = in.x + lx * c + lz * n;
+            pos.z = in.z - lx * n + lz * c;
+            continue;
+        }
+        float r = kind.solidRadius * in.scale;
         if (r <= 0) continue;
         float dx = pos.x - in.x, dz = pos.z - in.z, min = r + radius;
         float d2 = dx * dx + dz * dz;

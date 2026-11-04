@@ -2,23 +2,31 @@
 #define RIFTS_PROPS_H
 
 #include <GLES3/gl3.h>
+#include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 #include <android/asset_manager.h>
 #include "Utility.h"
 #include "Model.h"
 
-// The biomes' props: oaks and bushes in the forest, snowy pines on the
-// tundra, dead trees and reeds in the swamp, boulders everywhere - scattered
-// once from a fixed seed by Terrain's biome map, kept out of the clearings
-// where fights happen and off the steep mountainsides.
+// What stands on the ground: the biomes' props (oaks and bushes in the
+// forest, snowy pines on the tundra, dead trees and reeds in the swamp,
+// boulders everywhere, sparse scrub on the steppe), scattered from a fixed
+// seed by Terrain's biome map and kept out of clearings and settlements;
+// and the settlements' buildings (Settlement.h), placed as listed.
 //
 // Each kind is one static GPU mesh drawn per instance (only those near the
-// camera), lit like the terrain. Trunks and boulders are solid to the player.
+// camera), lit like the terrain. Trunks and boulders are solid circles;
+// buildings are solid boxes the size of their footprint.
 class Props {
 public:
     bool init(AAssetManager* assets);   // with a current GL context
     void contextLost();
+    // Lays out the props for a story zone's world (Terrain::setWorld first).
+    void setWorld(int zone);
+    // Hides the pieces whose goneAfter quest is complete.
+    void refreshGates(const std::function<bool(const std::string&)>& questDone);
     // Props standing between the camera and its focus are left out, so a
     // tree never hides the player.
     void draw(const float* viewProj, Vector3 cameraFocus, Vector3 cameraEye) const;
@@ -33,10 +41,19 @@ private:
         std::shared_ptr<Model> model;   // CPU copy - keeps its texture alive
         float height = 2.0f;        // metres, before per-instance variation
         float solidRadius = 0.0f;   // trunk/boulder radius at height, 0 = walk-through
+        bool building = false;      // solid as a box: halfX, halfZ at height
+        float halfX = 0.5f, halfZ = 0.5f;
     };
-    struct Instance { int kind; float x, y, z, yaw, scale; };
+    struct Instance {
+        int kind; float x, y, z, yaw, scale;
+        int gate = -1;          // index into gates_, -1 = always there
+        bool hidden = false;
+    };
+    void scatter();
     std::vector<Kind> kinds_;
     std::vector<Instance> instances_;
+    std::vector<std::string> gates_;
+    int zone_ = -1;
     GLuint program_ = 0;
     GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uModel_ = -1, uTex_ = -1;
 };

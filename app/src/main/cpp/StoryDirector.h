@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include "StoryData.h"
+#include "Settlement.h"
 
 class StoryDirector {
 public:
@@ -22,15 +23,13 @@ public:
     static constexpr int kScene = 99;
     static constexpr int kNpcBase = 100;
 
-    // Where dungeon and raid entrances stand (Terrain's fight clearings).
-    struct Place { float x, z; };
-    static constexpr Place kDungeonPlace = {-22.0f, -25.0f};
-    static constexpr Place kRaidPlace = {22.0f, 25.0f};
+    // Where dungeon and raid entrances stand: each zone's world (Settlement.h).
+    using Place = Settlement::Spot;
     static constexpr float kEntranceRadius = 4.5f;
 
     struct Event {
-        enum Kind { REWARD, TRAVEL, TONE } kind;
-        int a = 0, b = 0;      // REWARD: xp, gold. TRAVEL: zone. TONE: ChoiceTone
+        enum Kind { REWARD, TRAVEL, TONE, TO_HUB } kind;
+        int a = 0, b = 0;      // REWARD: xp, gold. TRAVEL: zone. TONE: ChoiceTone. TO_HUB: none
         std::string text;
     };
 
@@ -51,9 +50,31 @@ public:
         enterZoneLocked(std::clamp(zone, 0, (int)StoryData::zones().size() - 1));
     }
     bool bound() const { return qm_ != nullptr; }
+    // Device tests: straight into a zone (its quests stay as they are).
+    void debugEnter(int z) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) enterZoneLocked(std::clamp(z, 0, (int)StoryData::zones().size() - 1));
+    }
     void unbind() { std::lock_guard<std::mutex> lock(mutex_); qm_ = nullptr; queue_.clear(); open_ = false; encounter_.clear(); }
 
     int zone() const { return zone_; }
+    const Settlement::ZoneWorld& world() const { return Settlement::forZone(zone_); }
+    bool questDone(const std::string& id) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && qm_->getQuestStatus(id) == QuestStatus::COMPLETED;
+    }
+    // The zone's opening (Act 1: the cages and the raid) is still playing.
+    bool inOpening() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return openingLocked();
+    }
+    // Where you stand on arriving: the zone's start (the cage line) until its
+    // opening is over, then the hub.
+    Place arrival() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto& w = world();
+        return openingLocked() ? w.start : Place{w.hub.x + 1.5f, w.hub.z - 5.5f};
+    }
     int visited() const { return visited_; }
     const StoryZone* zoneData() const { return StoryData::zone(zone_); }
 
@@ -167,7 +188,7 @@ public:
         for (const auto& e : z->encounters) {
             if (!qm_->encounterWanted(e.id)) continue;
             if (e.kind != EncounterKind::FIGHT) {
-                Place p = e.kind == EncounterKind::RAID ? kRaidPlace : kDungeonPlace;
+                Place p = e.kind == EncounterKind::RAID ? world().raid : world().dungeon;
                 float dx = px - p.x, dz = pz - p.z;
                 if (dx * dx + dz * dz > kEntranceRadius * kEntranceRadius) continue;
             }
@@ -189,7 +210,7 @@ public:
         if (!qm_ || !z || !encounter_.empty()) return out;
         for (const auto& e : z->encounters)
             if (e.kind != EncounterKind::FIGHT && qm_->encounterWanted(e.id))
-                out.push_back(e.kind == EncounterKind::RAID ? kRaidPlace : kDungeonPlace);
+                out.push_back(e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
         return out;
     }
 
@@ -273,6 +294,13 @@ private:
     void completedLocked(const Quest& q) {
         if (q.rewardXP > 0 || q.rewardGold > 0) events_.push_back({Event::REWARD, q.rewardXP, q.rewardGold, q.title});
         if (q.travelToZone >= 0) pendingTravel_ = q.travelToZone;
+        // The zone's opening is over: the beasts carry you to the hub.
+        if (q.id == world().startUntil) events_.push_back({Event::TO_HUB});
+    }
+
+    bool openingLocked() const {
+        const auto& w = world();
+        return !w.startUntil.empty() && qm_ && qm_->getQuestStatus(w.startUntil) != QuestStatus::COMPLETED;
     }
 
     bool visibleLocked(const StoryBeat& b) const {

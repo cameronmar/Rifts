@@ -1,0 +1,266 @@
+#ifndef RIFTS_SETTLEMENT_H
+#define RIFTS_SETTLEMENT_H
+
+// Settlements: the camps, towns and dens of each story zone, as data. Which
+// ground a zone stands on (Terrain's world), where its hub, start, dungeon
+// and raid are, and every building and prop placed in its settlements.
+// No drawing and no GL: Props loads each piece's model and draws what's
+// listed here; Terrain flattens and tramples the ground under each place.
+//
+// Places come from Story Bible v2 and docs/Atlas (the Open Steppe, the
+// Horizon Heart carried on a great wagon ringed by werewolves). Coordinates
+// are metres; north is -z; a piece's yaw turns its front (+z) to face
+// (sin yaw, cos yaw).
+
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace Settlement {
+
+enum class World { WILDS, STEPPE };
+
+enum Piece {
+    HEART_WAGON, YURT, HIDE_TENT, WAR_TENT, CAGE_WAGON, SUPPLY_CART, PALISADE, PALISADE_GATE,
+    PEN_FENCE, FIREPIT, HIDE_RACK, WAR_TOTEM, CRATES, WATCHTOWER, TALLY_TABLE, SACKS, PIECE_COUNT
+};
+
+struct PieceSpec {
+    const char* file;   // models/game/settlements/<file>.glb (tools/settlements/build.sh)
+    float height;       // metres at scale 1
+};
+inline const PieceSpec& spec(int p) {
+    // Height sets the size; width follows the model (Props keeps its
+    // proportions). Each model's length runs along x and its front faces +z.
+    // At these heights a palisade section is ~8.4 m long, a pen fence 3.5 m,
+    // a cage wagon 4.8 m, the Heart's wagon ~17 m by 10.
+    static const PieceSpec k[PIECE_COUNT] = {
+        {"heart_wagon", 12.0f}, {"yurt", 4.0f}, {"hide_tent", 3.0f}, {"war_tent", 6.0f},
+        {"cage_wagon", 3.0f}, {"supply_cart", 2.2f}, {"palisade", 3.5f}, {"palisade_gate", 6.5f},
+        {"pen_fence", 1.8f}, {"firepit", 1.6f}, {"hide_rack", 2.4f}, {"war_totem", 5.5f},
+        {"crates", 1.6f}, {"watchtower", 8.0f}, {"tally_table", 1.4f}, {"sacks", 1.0f},
+    };
+    return k[p];
+}
+
+struct Placed {
+    int piece;
+    float x, z, yaw, scale = 1.0f;
+    std::string goneAfter;   // quest id: the piece is gone once it's complete (the broken east wall)
+};
+
+struct Spot { float x, z; };
+
+struct Place {
+    std::string name, kind;   // "Horizon Camp", "Camp"
+    float x, z;               // centre
+    float flatRadius;         // ground levelled out to here
+    float trampled;           // 0..1, how worn the ground is inside
+    std::vector<Placed> pieces;
+    std::vector<Spot> fires;  // lit fire pits (the renderer adds the flames)
+    std::vector<Spot> lanes;  // trodden paths: pairs of end points
+};
+
+// One zone's ground and the places on it.
+struct ZoneWorld {
+    World world;
+    float playHalfExtent;     // the player stays inside +-this
+    Spot hub;                 // the camp fire where the zone's people stand
+    Spot start;               // where you are when the zone opens...
+    std::string startUntil;   // ...until this quest completes; then the hub
+    Spot dungeon, raid;       // entrance beacons
+    std::vector<Place> places;
+};
+
+namespace detail {
+    inline uint32_t hash(int a, int b) {
+        uint32_t h = (uint32_t) a * 374761393u + (uint32_t) b * 668265263u + 0x9e3779b9u;
+        h = (h ^ (h >> 13)) * 1274126177u;
+        return h ^ (h >> 16);
+    }
+    inline float rnd(int a, int b) { return (hash(a, b) & 0xffffff) / 16777215.0f; }
+    constexpr float kPi = 3.14159265f;
+    // Angle a's distance from b, wrapped to 0..pi.
+    inline float angleGap(float a, float b) {
+        float d = fmodf(fabsf(a - b), 2 * kPi);
+        return d > kPi ? 2 * kPi - d : d;
+    }
+
+    // The Horizon Camp: Sahariel's host in rings round the Horizon Heart,
+    // which rides on its log-and-iron wagon. Werewolf tents ring the wagon;
+    // yurts and hide tents ring them, cut by four lanes; a stake palisade
+    // round the lot with the gate to the north (the way the host marches).
+    // East, inside the wall: the cage line and the broker's table. South-east:
+    // the Pens, a stockade full of cages (the Act 1 raid).
+    inline Place horizonCamp(float cx, float cz) {
+        Place p{"Horizon Camp", "Camp", cx, cz, 52.0f, 0.75f, {}, {}, {}};
+        auto put = [&](int piece, float lx, float lz, float yaw, float s = 1.0f, const char* gone = "") {
+            p.pieces.push_back({piece, cx + lx, cz + lz, yaw, s, gone});
+        };
+        // Polar placement: angle 0 is south (+z), pi/2 east, pi north.
+        auto polar = [&](int piece, float r, float a, float yawExtra = kPi, float s = 1.0f, const char* gone = "") {
+            put(piece, r * sinf(a), r * cosf(a), a + yawExtra, s, gone);
+        };
+        const float kEast = kPi / 2, kPensAngle = 0.72f;
+        auto inLane = [&](float r, float a, float halfWidth) {
+            for (int k = 0; k < 4; k++)
+                if (angleGap(a, k * kPi / 2) * r < halfWidth) return true;
+            return false;
+        };
+
+        // The Heart's wagon, its length along the march (north-south).
+        put(HEART_WAGON, 0, 0, kPi / 2);
+        // Werewolves ring the Heart: their tents, and totems between.
+        // Two tents in each quarter, the four lanes left clear.
+        for (int k = 0; k < 8; k++) polar(HIDE_TENT, 13.5f, (k / 2) * kPi / 2 + kPi / 4 + (k % 2 ? 1 : -1) * kPi / 10, kPi, 1.05f);
+        for (int k = 0; k < 4; k++) polar(WAR_TOTEM, 10.0f, kPi / 4 + k * kPi / 2, kPi);
+        // Fires between the rings.
+        for (int k = 0; k < 8; k++) {
+            float a = kPi / 8 + k * kPi / 4;
+            if (angleGap(a, kEast) < 0.5f) continue;
+            p.fires.push_back({cx + 17.5f * sinf(a), cz + 17.5f * cosf(a)});
+            polar(FIREPIT, 17.5f, a, 0.0f);
+        }
+        // Inner ring of yurts, facing the Heart.
+        for (int k = 0; k < 14; k++) {
+            float a = (k + 0.5f) * 2 * kPi / 14;
+            if (inLane(22.0f, a, 6.5f) || angleGap(a, kEast) < 0.75f || angleGap(a, kPensAngle) < 0.4f) continue;
+            polar(YURT, 22.0f + (rnd(k, 1) - 0.5f) * 2.0f, a, kPi + (rnd(k, 2) - 0.5f) * 0.5f, 0.9f + 0.25f * rnd(k, 3));
+        }
+        // East of the Heart, from the broker's corner down past the cage line,
+        // is kept clear of tents (angles from south, as polar's).
+        auto eastYard = [&](float a, float lo, float hi) {
+            float w = fmodf(a + 2 * kPi, 2 * kPi);
+            return w > lo && w < hi;
+        };
+        const float kTowers[4] = {kPi / 4, 3 * kPi / 4, 5 * kPi / 4, 7 * kPi / 4};
+        auto nearTower = [&](float a) {
+            for (float t : kTowers) if (angleGap(a, t) < 0.13f) return true;
+            return false;
+        };
+        // Middle ring: yurts and hide tents.
+        for (int k = 0; k < 22; k++) {
+            float a = (k + 0.5f) * 2 * kPi / 22;
+            if (inLane(30.5f, a, 5.5f) || eastYard(a, 0.9f, 2.55f) || angleGap(a, kPensAngle) < 0.42f) continue;
+            float r = 30.5f + (rnd(k, 4) - 0.5f) * 2.5f;
+            polar(rnd(k, 5) < 0.45f ? HIDE_TENT : YURT, r, a, kPi + (rnd(k, 6) - 0.5f) * 0.8f, 0.85f + 0.3f * rnd(k, 7));
+        }
+        // Outer ring under the wall: hide tents, with racks, carts and sacks between.
+        for (int k = 0; k < 40; k++) {
+            float a = (k + 0.5f) * 2 * kPi / 40 + 0.04f;
+            if (inLane(39.5f, a, 4.5f) || eastYard(a, 0.95f, 2.45f) || angleGap(a, kPensAngle) < 0.55f || nearTower(a)) continue;
+            float r = 39.5f + (rnd(k, 11) - 0.5f) * 1.5f, what = rnd(k, 12);
+            if (what < 0.68f) polar(HIDE_TENT, r, a, kPi + (rnd(k, 13) - 0.5f) * 0.9f, 0.8f + 0.3f * rnd(k, 14));
+            else if (what < 0.82f) polar(HIDE_RACK, r, a, kPi / 2);
+            else if (what < 0.93f) polar(SUPPLY_CART, r, a, kPi / 2 + (rnd(k, 15) - 0.5f));
+            else polar(SACKS, r, a, rnd(k, 16) * 6.28f);
+        }
+        // More fires out in the rings.
+        for (int k = 0; k < 6; k++) {
+            float a = kPi / 6 + k * kPi / 3 + 0.2f;
+            if (eastYard(a, 0.85f, 2.6f) || angleGap(a, kPensAngle) < 0.5f) continue;
+            p.fires.push_back({cx + 35.0f * sinf(a), cz + 35.0f * cosf(a)});
+            polar(FIREPIT, 35.0f, a, 0.0f);
+        }
+        // The palisade: 4 m stake sections round the camp. The gate faces
+        // north; the east wall comes down when the Regal Beasts raid.
+        const float kWall = 46.0f;
+        const int kSections = 36;                   // ~8 m apart, overlapping a little
+        for (int k = 0; k < kSections; k++) {
+            float a = k * 2 * kPi / kSections;
+            if (angleGap(a, kPi) < 0.1f) continue;   // the gate's gap
+            bool east = angleGap(a, kEast) < 0.30f;
+            polar(PALISADE, kWall, a, 0.0f, 1.0f, east ? "a1_wake" : "");   // along the wall, facing out
+        }
+        polar(PALISADE_GATE, kWall, kPi, 0.0f);
+        for (int k = 0; k < 4; k++) polar(WATCHTOWER, kWall - 3.5f, kPi / 4 + k * kPi / 2, kPi);
+
+        // The cage line, east: wagon cages side by side, lengths east-west.
+        // The third from the north is yours; Hale's is beside it.
+        for (int k = 0; k < 6; k++) put(CAGE_WAGON, 36.0f, -11.0f + k * 4.4f, 0.0f);
+        put(SACKS, 36.5f, 15.5f, 0.4f);                // grain stamped with the Canterbury co-op's sheaf
+        put(SACKS, 33.5f, 14.0f, 2.1f, 0.9f);
+        // The broker's corner, north of the cages: his tent, his table, the collar crates.
+        put(WAR_TENT, 27.0f, -23.0f, 0.5f);
+        put(TALLY_TABLE, 31.0f, -15.5f, kPi / 2);     // facing the cages
+        put(CRATES, 26.0f, -15.0f, 0.3f);
+        put(CRATES, 24.5f, -17.5f, 1.4f, 0.9f);
+        put(SUPPLY_CART, 23.0f, -10.0f, 1.2f);
+        p.fires.push_back({cx + 29.0f, cz - 4.0f});
+        put(FIREPIT, 29.0f, -4.0f, 0.0f);
+
+        // The Pens: a stockade of 3 m fence sections, its gate on the north side.
+        const float px = 30.0f * sinf(kPensAngle), pz = 30.0f * cosf(kPensAngle);   // ~(19.8, 22.5)
+        const int kAlongX = 5, kAlongZ = 4;
+        const float hx = kAlongX * 3.0f / 2, hz = kAlongZ * 3.0f / 2;
+        for (int i = 0; i < kAlongX; i++) {
+            float x = px - hx + 1.5f + i * 3.0f;
+            if (i != kAlongX / 2) put(PEN_FENCE, x, pz - hz, kPi);   // north side, the gate in the middle
+            put(PEN_FENCE, x, pz + hz, 0.0f);
+        }
+        for (int i = 0; i < kAlongZ; i++) {
+            float z = pz - hz + 1.5f + i * 3.0f;
+            put(PEN_FENCE, px - hx, z, -kPi / 2);
+            put(PEN_FENCE, px + hx, z, kPi / 2);
+        }
+        put(CAGE_WAGON, px - 3.2f, pz + 1.5f, 0.0f);
+        put(CAGE_WAGON, px + 3.4f, pz + 2.0f, 0.15f);
+        put(HIDE_RACK, px + 4.5f, pz - 4.0f, kPi);
+        put(WAR_TOTEM, px - 5.5f, pz - 4.5f, kPi, 0.8f);   // Skarn's mark at the gate
+
+        // Lanes: the four spokes and the road round the inner ring, worn to dirt.
+        for (int k = 0; k < 4; k++) {
+            float a = k * kPi / 2;
+            p.lanes.push_back({cx + 8.0f * sinf(a), cz + 8.0f * cosf(a)});
+            p.lanes.push_back({cx + kWall * sinf(a), cz + kWall * cosf(a)});
+        }
+        p.lanes.push_back({cx + 29.0f, cz - 14.0f});   // the cage line
+        p.lanes.push_back({cx + 29.0f, cz + 14.0f});
+        p.lanes.push_back({cx + px, cz + pz - hz - 6.0f});   // to the pens' gate
+        p.lanes.push_back({cx + px, cz + pz});
+        return p;
+    }
+
+    // The Arms Wagons: the host's arms-tribute wagons, drawn up in a ring
+    // for the night on the road west (the Act 1 dungeon).
+    inline Place armsWagons(float cx, float cz) {
+        Place p{"The Arms Wagons", "Camp", cx, cz, 14.0f, 0.55f, {}, {}, {}};
+        for (int k = 0; k < 6; k++) {
+            float a = k * kPi / 3 + 0.3f;
+            p.pieces.push_back({SUPPLY_CART, cx + 8.0f * sinf(a), cz + 8.0f * cosf(a), a + kPi / 2, 1.0f, ""});
+        }
+        p.pieces.push_back({CRATES, cx + 2.5f, cz - 1.5f, 0.4f, 1.0f, ""});
+        p.pieces.push_back({CRATES, cx - 2.0f, cz + 2.5f, 2.0f, 0.9f, ""});
+        p.pieces.push_back({FIREPIT, cx - 3.0f, cz - 2.5f, 0.0f, 1.0f, ""});
+        p.fires.push_back({cx - 3.0f, cz - 2.5f});
+        p.lanes.push_back({cx - 40.0f, cz + 10.0f});   // the road through it
+        p.lanes.push_back({cx + 40.0f, cz - 10.0f});
+        return p;
+    }
+}
+
+// The world for a story zone (StoryData's zone index).
+inline const ZoneWorld& forZone(int zone) {
+    // Prologue: the old forest world and its clearings (the silo line comes later).
+    static const ZoneWorld kWilds = {World::WILDS, 40.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
+                                     {-22.0f, -25.0f}, {22.0f, 25.0f}, {}};
+    // Act 1: the Horizon Steppe. The host's camp east of centre, the den
+    // (for now a fire in the grass) to the west, the arms road north-west.
+    static const ZoneWorld kSteppe = [] {
+        const float cx = 30.0f, cz = -10.0f;
+        ZoneWorld w{World::STEPPE, 100.0f, {-55.0f, 30.0f}, {cx + 31.5f, cz - 2.2f}, "a1_raid",
+                    {-48.0f, -58.0f}, {}, {}};
+        w.places.push_back(detail::horizonCamp(cx, cz));
+        w.places.push_back(detail::armsWagons(-48.0f, -58.0f));
+        // The Pens' gate (horizonCamp's pens, north side).
+        w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
+        w.places.push_back({"The Den", "Den", w.hub.x, w.hub.z, 12.0f, 0.4f, {}, {}, {}});
+        return w;
+    }();
+    return zone == 1 ? kSteppe : kWilds;
+}
+
+}  // namespace Settlement
+
+#endif //RIFTS_SETTLEMENT_H

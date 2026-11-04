@@ -792,6 +792,8 @@ class MainActivity : GameActivity() {
                 if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     intent.getStringExtra("debug_spawn")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                         ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
+                    // `--ei debug_zone 1` puts the story in that zone (its ground, its start).
+                    intent.getIntExtra("debug_zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
                 }
                 Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
                 switchUI(UIState.HUD)
@@ -1079,6 +1081,7 @@ class MainActivity : GameActivity() {
     }
 
     private external fun debugTeleport(x: Float, z: Float)
+    private external fun debugZone(zone: Int)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun storySceneWaiting(): Boolean

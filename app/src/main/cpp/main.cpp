@@ -692,6 +692,11 @@ Java_com_example_rifts_MainActivity_debugTeleport(JNIEnv *env, jobject thiz, jfl
     Renderer::debugTeleport(x, z);
 }
 
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugZone(JNIEnv *env, jobject thiz, jint zone) {
+    Renderer::debugZone(zone);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_campNearbyNpc(JNIEnv *env, jobject thiz) {
     if (!g_pApp || !g_pApp->userData) return -1;

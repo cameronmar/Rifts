@@ -1,0 +1,21 @@
+{
+ "_style": "Single game asset, isolated on a plain light grey background, three-quarter view from slightly above, whole object in frame, stylised realistic with hand-painted textures, muted earthy colours, worn and weathered, belongs to a nomadic steppe war-horde of beast men (Mongol and Viking feel), no people, no animals, no ground plane, no text.",
+ "pieces": {
+  "heart_wagon": {"size": [16, 14, 10], "polys": 12000, "prompt": "A huge glowing pale blue-white crystal the size of a chapel, rough and faceted, standing upright and lashed with thick ropes and chains onto a massive low platform of tree-trunk logs bound with black iron bands, riding on six heavy iron-rimmed wooden wheels, tow ropes coiled at the front"},
+  "yurt": {"size": [6, 4, 6], "polys": 5000, "prompt": "A round nomad yurt tent of grey-brown felt and stitched animal hides over a wooden lattice, low domed roof with a smoke hole and a short chimney pipe, a small wooden door, leather straps around the walls, a pair of horns over the door"},
+  "hide_tent": {"size": [3.5, 3, 3.5], "polys": 3000, "prompt": "A small conical hide tent made of patched animal skins over crossed wooden poles that stick out at the top, a flap door tied open, stones holding the hem down"},
+  "war_tent": {"size": [12, 6, 8], "polys": 7000, "prompt": "A large long hall tent of dark hides and red-brown felt on tall poles, a ridge roof, hanging tattered war banners with a wolf mark at the entrance, carved wooden posts at the door, ropes pegged out to the sides"},
+  "cage_wagon": {"size": [4.5, 3, 2.4], "polys": 5000, "prompt": "A slave cage wagon: a box cage of thick black iron bars lashed onto a rough wooden four-wheeled wagon bed, a padlocked barred door on the side, straw on the floor, a wooden hitching pole at the front, empty"},
+  "supply_cart": {"size": [4, 2.2, 2.2], "polys": 4000, "prompt": "An open two-wheeled wooden supply cart piled with burlap grain sacks and a few iron-banded crates, rope lashings, a long pull shaft"},
+  "palisade": {"size": [4, 4, 1.2], "polys": 2500, "prompt": "A straight section of palisade wall: a row of sharpened tree-trunk stakes of uneven height, lashed together with rope and two horizontal rails, about four metres wide, viewed from the front at an angle"},
+  "palisade_gate": {"size": [7, 6.5, 3], "polys": 5000, "prompt": "A palisade gate: two tall log towers with small lookout platforms and hide roofs either side of a heavy double gate of sharpened logs, wolf skulls nailed above the gate"},
+  "pen_fence": {"size": [3, 1.8, 0.6], "polys": 1500, "prompt": "A section of rough livestock pen fence for holding captives: crooked wooden stakes driven into the ground with rope and thorn branches woven between them, about three metres wide"},
+  "firepit": {"size": [2.2, 1.6, 2.2], "polys": 2500, "prompt": "A camp fire pit ringed with blackened stones, charred logs in the middle (unlit), an iron tripod over it with a hanging black iron cauldron"},
+  "hide_rack": {"size": [3, 2.4, 1], "polys": 2000, "prompt": "A wooden drying rack made of lashed poles with two large animal hides stretched and laced on it"},
+  "war_totem": {"size": [1.5, 5.5, 1.5], "polys": 2500, "prompt": "A tall carved wooden war totem pole topped with a wolf skull and curved horns, tattered grey and red cloth banners and bone charms hanging from crossbars"},
+  "crates": {"size": [2.4, 1.6, 1.6], "polys": 2000, "prompt": "A stack of three heavy wooden crates bound with black iron bands, stamped with a hammer-and-anvil brand, one lid cracked open showing dark metal rings inside"},
+  "watchtower": {"size": [3.5, 8, 3.5], "polys": 4000, "prompt": "A rough wooden lookout tower on four tall lashed log legs with cross braces, a small railed platform at the top under a hide canopy, a ladder up one side"},
+  "tally_table": {"size": [2.2, 1.4, 1.2], "polys": 2500, "prompt": "A merchant's trestle table with stacked wooden tally boards, a heavy ledger, an ink pot, a brass lantern and a coin box, a three-legged stool beside it"},
+  "sacks": {"size": [2, 1, 1.4], "polys": 1500, "prompt": "A small heap of stacked burlap grain sacks, some stamped with a wheat-sheaf logo, one spilling golden wheat"}
+ }
+}

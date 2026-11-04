@@ -13,7 +13,12 @@
 // the other orders' emissaries hand out errands that earn recognition.
 // Names are placeholders until the story export (docs/story/).
 namespace Camp {
-    constexpr float kX = -25.0f, kZ = 10.0f;   // Terrain.cpp's west clearing
+    // Where the camp fire is: the story zone's hub (Settlement::ZoneWorld::hub),
+    // set by the Renderer when the world changes. The wilds' west clearing by default.
+    inline float gX = -25.0f, gZ = 10.0f;
+    inline float x() { return gX; }
+    inline float z() { return gZ; }
+    inline void moveTo(float px, float pz) { gX = px; gZ = pz; }
     constexpr float kRadius = 8.0f;            // the sanctuary; enemies are held outside
     constexpr float kTalkRange = 2.4f;
 

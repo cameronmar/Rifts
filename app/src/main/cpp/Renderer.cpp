@@ -38,9 +38,10 @@ namespace {
     // the procedural terrain (Phase 3) goes back in. Tag pre-reset has the
     // old world if anything from it is needed again.
     //
-    // kWorldHalfExtent: the plane spans [-k, k] on X and Z, and
-    // clampToMapBounds() keeps the player inside it.
-    constexpr float kWorldHalfExtent = 40.0f;
+    // The play area spans [-k, k] on X and Z (each story zone's world sets k:
+    // Settlement::ZoneWorld::playHalfExtent), and clampToMapBounds() keeps
+    // the player inside it.
+    float worldHalfExtent() { return Terrain::world().playHalfExtent; }
     constexpr float kGroundThickness = 0.1f;
 
     // Model files come in two tiers: models/game/ for normal play and
@@ -488,6 +489,11 @@ void Renderer::render() {
         storyBoundTo_ = player_.get();
         storyNpcsZone_ = -1;
     }
+    if (storyBoundTo_) {
+        int dz = debugZonePending_.exchange(-1);
+        if (dz >= 0) story_.debugEnter(dz);
+    }
+    syncWorld();
     for (const auto& e : story_.takeEvents()) {
         switch (e.kind) {
             case StoryDirector::Event::REWARD: {
@@ -497,13 +503,16 @@ void Renderer::render() {
                 break;
             }
             case StoryDirector::Event::TRAVEL: {
-                // Each zone starts at its hub, the camp, with the field quiet.
+                // Each zone starts at its hub, the camp, with the field quiet -
+                // or where its opening plays (Act 1: the Horizon Camp's cages).
+                syncWorld();
                 isMonsterDying_ = false;
                 currentMonster_ = nullptr;
                 { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
                 state_ = GameState::COMBAT;
                 hordeMode_ = false;
-                playerPos_ = {Camp::kX + 1.5f, 0.0f, Camp::kZ - 5.5f};
+                StoryDirector::Place at = story_.arrival();
+                playerPos_ = {at.x, 0.0f, at.z};
                 playerVelocity_ = {0, 0, 0};
                 playerGroundedYInitialized_ = false;
                 fieldPackTimer_ = 6.0f;
@@ -511,6 +520,13 @@ void Renderer::render() {
             }
             case StoryDirector::Event::TONE:
                 player_->getPersonality().addChoice((ResponseType) e.a);
+                break;
+            case StoryDirector::Event::TO_HUB:
+                // Carried off after the opening (the raid): wake at the hub.
+                playerPos_ = {Camp::x() + 1.5f, 0.0f, Camp::z() - 5.5f};
+                playerVelocity_ = {0, 0, 0};
+                playerGroundedYInitialized_ = false;
+                fieldPackTimer_ = 8.0f;
                 break;
         }
     }
@@ -881,7 +897,7 @@ void Renderer::render() {
             shader_->activate();
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
-                        {kWorldHalfExtent * 2.0f, kGroundThickness, kWorldHalfExtent * 2.0f});
+                        {worldHalfExtent() * 2.0f, kGroundThickness, worldHalfExtent() * 2.0f});
 
         // 2. Draw Player (Always visible in both states)
         Vector3 playerRot = {0, playerYawDeg_, 0};
@@ -1938,7 +1954,7 @@ void Renderer::drawFootShadows(const float* viewProj) {
         for (int i = 0; i < Camp::kNpcCount; i++) {
             const auto& n = Camp::kNpcs[i];
             if (!Camp::present(n, player_->getOrder())) continue;
-            Vector3 at = {Camp::kX + n.x, 0.0f, Camp::kZ + n.z};
+            Vector3 at = {Camp::x() + n.x, 0.0f, Camp::z() + n.z};
             float dx = playerPos_.x - at.x, dz = playerPos_.z - at.z;
             if (dx * dx + dz * dz < kCampDrawDistance * kCampDrawDistance) pool(at, kFootShadowPlayer, 1.0f);
         }
@@ -3364,7 +3380,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
         }
     }
 
-    entities.push_back("CAMP|" + std::to_string(Camp::kX) + "|" + std::to_string(Camp::kZ));
+    entities.push_back("CAMP|" + std::to_string(Camp::x()) + "|" + std::to_string(Camp::z()));
     // If cartographer, add secrets
     if (player_->hasCartographerSkill()) {
         entities.push_back("SECRET|10|-10");
@@ -3752,12 +3768,14 @@ void Renderer::handlePlayerDeath() {
     groundColorDirty_ = true;
     state_ = GameState::BASE;
     playerPos_ = {0, 0, 0};
-    // In the story you wake at the camp, and the fight that felled you can be tried again.
+    // In the story you wake at the camp (in the zone's opening, back at its
+    // start: the cage line), and the fight that felled you can be tried again.
     if (story_.bound()) {
         story_.abandonEncounter();
         hordeMode_ = false;
         state_ = GameState::COMBAT;
-        playerPos_ = {Camp::kX + 1.5f, 0.0f, Camp::kZ - 5.5f};
+        StoryDirector::Place at = story_.arrival();
+        playerPos_ = {at.x, 0.0f, at.z};
         fieldPackTimer_ = 8.0f;
     }
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
@@ -4449,7 +4467,7 @@ void Renderer::beginCrossfade(CharacterAnimState& st) {
 }
 
 void Renderer::updateCamp(float deltaTime) {
-    float dx = playerPos_.x - Camp::kX, dz = playerPos_.z - Camp::kZ;
+    float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
     if (!inCamp && playerInCamp_.load()) std::fill(std::begin(campSpoke_), std::end(campSpoke_), false);
     playerInCamp_.store(inCamp);
@@ -4460,15 +4478,15 @@ void Renderer::updateCamp(float deltaTime) {
     for (int i = 0; i < Camp::kNpcCount; i++) {
         const auto& n = Camp::kNpcs[i];
         auto& st = campNpcs_[i];
-        float x = Camp::kX + n.x, z = Camp::kZ + n.z;
+        float x = Camp::x() + n.x, z = Camp::z() + n.z;
         if (!st.placed) {
-            st.yawDeg = yawDegFromDirection(Camp::kX - x, Camp::kZ - z);   // facing the fire
+            st.yawDeg = yawDegFromDirection(Camp::x() - x, Camp::z() - z);   // facing the fire
             st.placed = true;
         }
         if (!Camp::present(n, player_->getOrder())) continue;
         float px = playerPos_.x - x, pz = playerPos_.z - z;
         float d = sqrtf(px * px + pz * pz);
-        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::kX - x, Camp::kZ - z);
+        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::x() - x, Camp::z() - z);
         st.yawDeg = turnToward(st.yawDeg, face, 120.0f * deltaTime);
         if (d < nearestD) { nearestD = d; nearest = i; }
     }
@@ -4478,7 +4496,7 @@ void Renderer::updateCamp(float deltaTime) {
         Vector3 at = storyNpcPos(k);
         float px = playerPos_.x - at.x, pz = playerPos_.z - at.z;
         float d = sqrtf(px * px + pz * pz);
-        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::kX - at.x, Camp::kZ - at.z);
+        float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::x() - at.x, Camp::z() - at.z);
         storyNpcs_[k].yawDeg = turnToward(storyNpcs_[k].yawDeg, face, 120.0f * deltaTime);
         if (d < nearestD) { nearestD = d; nearest = StoryDirector::kNpcBase + k; }
     }
@@ -4489,12 +4507,12 @@ void Renderer::updateCamp(float deltaTime) {
     if (state_ != GameState::COMBAT || story_.inEncounter()) return;
     const float edge = Camp::kRadius + 0.8f;
     auto holdOut = [&](Vector3& p) {
-        float ex = p.x - Camp::kX, ez = p.z - Camp::kZ;
+        float ex = p.x - Camp::x(), ez = p.z - Camp::z();
         float d = sqrtf(ex * ex + ez * ez);
         if (d >= edge) return;
         if (d < 0.01f) { ex = 1.0f; ez = 0.0f; d = 1.0f; }
-        p.x = Camp::kX + ex / d * edge;
-        p.z = Camp::kZ + ez / d * edge;
+        p.x = Camp::x() + ex / d * edge;
+        p.z = Camp::z() + ez / d * edge;
     };
     if (currentMonster_) holdOut(enemyPos_);
     std::lock_guard<std::mutex> lock(squadMutex_);
@@ -4555,8 +4573,17 @@ void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const st
 
 void Renderer::drawCamp(const float* viewProj) {
     if (!player_) return;
+    // The settlements' fires (Settlement.h), lit near the player.
+    for (const auto& place : Terrain::world().places) {
+        for (const auto& f : place.fires) {
+            float dx = playerPos_.x - f.x, dz = playerPos_.z - f.z;
+            if (dx * dx + dz * dz > 28.0f * 28.0f) continue;
+            float y = groundHeight(f.x, f.z);
+            spellFx_.castGlow(Element::FIRE, 1, {f.x, y + 0.3f, f.z}, {f.x, y, f.z}, frameDeltaTime_);
+        }
+    }
     // Only near the player: the camera sees about this far.
-    float fx = Camp::kX, fz = Camp::kZ, fy = groundHeight(fx, fz);
+    float fx = Camp::x(), fz = Camp::z(), fy = groundHeight(fx, fz);
     float pdx = playerPos_.x - fx, pdz = playerPos_.z - fz;
     if (pdx * pdx + pdz * pdz > (kCampDrawDistance + Camp::kRadius) * (kCampDrawDistance + Camp::kRadius)) return;
     spellFx_.castGlow(Element::FIRE, 1, {fx, fy + 0.35f, fz}, {fx, fy, fz}, frameDeltaTime_);
@@ -4564,7 +4591,7 @@ void Renderer::drawCamp(const float* viewProj) {
     for (int i = 0; i < Camp::kNpcCount; i++) {
         const auto& n = Camp::kNpcs[i];
         if (!Camp::present(n, player_->getOrder())) continue;
-        float x = Camp::kX + n.x, z = Camp::kZ + n.z;
+        float x = Camp::x() + n.x, z = Camp::z() + n.z;
         float ndx = playerPos_.x - x, ndz = playerPos_.z - z;
         if (ndx * ndx + ndz * ndz > kCampDrawDistance * kCampDrawDistance) continue;
         if (campNpcs_[i].posed.empty()) poseCampNpc(i);
@@ -4604,7 +4631,7 @@ int Renderer::storyLevel() const {
 Vector3 Renderer::storyNpcPos(int k) const {
     int n = std::max(1, (int) storyNpcs_.size());
     float a = 0.35f + 6.2831853f * (float) k / (float) n;
-    float x = Camp::kX + kStoryRingRadius * sinf(a), z = Camp::kZ + kStoryRingRadius * cosf(a);
+    float x = Camp::x() + kStoryRingRadius * sinf(a), z = Camp::z() + kStoryRingRadius * cosf(a);
     return {x, groundHeight(x, z), z};
 }
 
@@ -4668,9 +4695,11 @@ void Renderer::updateStory(float deltaTime) {
         return;
     }
     if (story_.maybeStartEncounter(playerPos_.x, playerPos_.z)) return;
-    // Roaming packs, out past the camp.
+    // Roaming packs, out past the camp - not while the zone's opening plays
+    // (collared in the Horizon Camp, the only fight is the raid).
     const StoryZone* z = story_.zoneData();
-    float dx = playerPos_.x - Camp::kX, dz = playerPos_.z - Camp::kZ;
+    if (story_.inOpening()) return;
+    float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
     spawnStoryGroup(z->field, false);
     fieldPackTimer_ = 25.0f;   // a pack, then a long quiet: the field is crossed, not held
@@ -4697,7 +4726,7 @@ void Renderer::drawStory(const float* viewProj) {
         if (dx * dx + dz * dz > kCampDrawDistance * kCampDrawDistance) continue;
         StoryLook look = storyLook(z->npcs[k]);
         auto& st = storyNpcs_[k];
-        if (!st.placed) { st.yawDeg = yawDegFromDirection(Camp::kX - at.x, Camp::kZ - at.z); st.placed = true; }
+        if (!st.placed) { st.yawDeg = yawDegFromDirection(Camp::x() - at.x, Camp::z() - at.z); st.placed = true; }
         if (st.posed.empty()) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
         float s = kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
         for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
@@ -4778,12 +4807,42 @@ std::vector<std::string> Renderer::campDialogue(int npc, int option) {
 
 // Flat plane for now (ROADMAP.md Phase 0) - every caller already routes
 // through here, so Phase 3's terrain only has to change this one function.
+//
+// (syncWorld, below, swaps the ground for each story zone.)
 float Renderer::groundHeight(float worldX, float worldZ) const {
     return Terrain::height(worldX, worldZ);   // the same function the ground mesh is built from
 }
 
+// The ground follows the story's zone: the wilds for the prologue, the
+// steppe and the Horizon Camp for Act 1. Rebuilds the terrain mesh and the
+// props on a change (render thread, GL current), and keeps the settlements'
+// story-gated pieces (the Horizon Camp's east wall) in step with the quests.
+void Renderer::syncWorld() {
+    int zone = storyBoundTo_ ? story_.zone() : 0;
+    if (zone != worldZone_) {
+        worldZone_ = zone;
+        Terrain::setWorld(zone);
+        const auto& w = Terrain::world();
+        Camp::moveTo(w.hub.x, w.hub.z);
+        auto t0 = std::chrono::steady_clock::now();
+        if (terrain_.ready()) {
+            terrain_.release();
+            if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
+        }
+        props_.setWorld(zone);
+        gateTimer_ = 0.0f;
+        aout << "World for zone " << zone << " built in "
+             << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
+    }
+    gateTimer_ -= frameDeltaTime_;
+    if (gateTimer_ <= 0.0f) {
+        gateTimer_ = 0.5f;
+        props_.refreshGates([this](const std::string& id) { return story_.questDone(id); });
+    }
+}
+
 bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
-    return fabsf(worldX) <= kWorldHalfExtent && fabsf(worldZ) <= kWorldHalfExtent;
+    return fabsf(worldX) <= worldHalfExtent() && fabsf(worldZ) <= worldHalfExtent();
 }
 
 // Keeps pos inside the plane (with a little inset so floating-point edge
@@ -4791,7 +4850,7 @@ bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
 // movement can never walk the player off the edge of the world.
 void Renderer::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
-    constexpr float kLimit = kWorldHalfExtent - kClampInset;
+    const float kLimit = worldHalfExtent() - kClampInset;
     pos.x = std::max(-kLimit, std::min(pos.x, kLimit));
     pos.z = std::max(-kLimit, std::min(pos.z, kLimit));
 }

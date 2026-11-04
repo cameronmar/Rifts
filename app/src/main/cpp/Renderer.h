@@ -133,6 +133,8 @@ public:
     }
     inline static std::atomic<float> debugTeleportX_{0}, debugTeleportZ_{0};
     inline static std::atomic<bool> debugTeleportPending_{false};
+    static void debugZone(int zone) { debugZonePending_.store(zone); }
+    inline static std::atomic<int> debugZonePending_{-1};
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
@@ -419,6 +421,9 @@ private:
     // (hordeMode_) keep the endless waves.
     StoryDirector story_;
     const Character* storyBoundTo_ = nullptr;
+    int worldZone_ = -1;        // the zone whose ground is built (syncWorld)
+    float gateTimer_ = 0.0f;    // next refresh of the settlements' story-gated pieces
+    void syncWorld();
     std::atomic<bool> storyRebind_{false};
     bool hordeMode_ = false;
     float fieldPackTimer_ = 0.0f;

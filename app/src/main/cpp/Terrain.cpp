@@ -44,24 +44,74 @@ namespace {
 
     constexpr float kWaterLevel = -0.22f;   // swamp pools lie flat at this level
 
-    // The land before clearings and mountains.
-    float baseHeight(float x, float z) {
+    const Settlement::ZoneWorld* gWorld = nullptr;
+    const Settlement::ZoneWorld& world() {
+        if (!gWorld) gWorld = &Settlement::forZone(0);
+        return *gWorld;
+    }
+    bool steppe() { return world().world == Settlement::World::STEPPE; }
+
+    // The wilds before clearings and mountains.
+    float wildsBase(float x, float z) {
         Terrain::Biome b = Terrain::biome(x, z);
         float forest = fbm(x * 0.045f, z * 0.045f, 1, 4) * 2.2f;                 // rolling hills
         float tundra = fbm(x * 0.06f, z * 0.06f, 2, 4) * 3.6f + 0.8f;            // rougher, raised
         float swamp = std::max(kWaterLevel, fbm(x * 0.05f, z * 0.05f, 3, 3) * 0.9f - 0.3f);   // flat, pools
         return b.forest * forest + b.tundra * tundra + b.swamp * swamp;
     }
+    // The steppe: long low swells with a little roughness on top.
+    float steppeBase(float x, float z) {
+        return fbm(x * 0.011f, z * 0.011f, 41, 3) * 7.0f + fbm(x * 0.06f, z * 0.06f, 43, 2) * 0.5f;
+    }
+    float baseHeight(float x, float z) { return steppe() ? steppeBase(x, z) : wildsBase(x, z); }
 
-    // Clearings where fights happen: flat ground at the land's own level.
+    // Flat ground at the land's own level: the wilds' fight clearings, the
+    // steppe's settlements.
     struct Clearing { float x, z, r, level; };
+    std::vector<Clearing> gClearings;
+    const Settlement::ZoneWorld* gClearingsFor = nullptr;
     const std::vector<Clearing>& clearings() {
-        static std::vector<Clearing> c = [] {
-            std::vector<Clearing> v = {{0, 0, 15}, {-22, -25, 10}, {22, 25, 10}, {25, -8, 9}, {-25, 10, 9}};
-            for (auto& k : v) k.level = std::max(baseHeight(k.x, k.z), kWaterLevel + 0.15f);
-            return v;
-        }();
-        return c;
+        if (gClearingsFor != &world()) {
+            gClearingsFor = &world();
+            gClearings.clear();
+            if (steppe()) {
+                for (const auto& p : world().places) gClearings.push_back({p.x, p.z, p.flatRadius});
+                gClearings.push_back({world().dungeon.x, world().dungeon.z, 8.0f});
+            } else {
+                gClearings = {{0, 0, 15}, {-22, -25, 10}, {22, 25, 10}, {25, -8, 9}, {-25, 10, 9}};
+            }
+            for (auto& k : gClearings) k.level = std::max(baseHeight(k.x, k.z), kWaterLevel + 0.15f);
+        }
+        return gClearings;
+    }
+
+    // How worn the steppe's ground is here, 0..1: inside a settlement, along
+    // its lanes, and in a ring round each tent (the marks a horde leaves).
+    float distToSegment(float x, float z, Settlement::Spot a, Settlement::Spot b) {
+        float vx = b.x - a.x, vz = b.z - a.z, wx = x - a.x, wz = z - a.z;
+        float t = std::clamp((wx * vx + wz * vz) / std::max(1e-4f, vx * vx + vz * vz), 0.0f, 1.0f);
+        float dx = wx - vx * t, dz = wz - vz * t;
+        return sqrtf(dx * dx + dz * dz);
+    }
+    float trample(float x, float z) {
+        float t = 0, ring = 0;
+        for (const auto& p : world().places) {
+            float dx = x - p.x, dz = z - p.z;
+            float reach = p.flatRadius + 40.0f;   // lanes run out past the wall
+            if (dx * dx + dz * dz > reach * reach) continue;
+            float d = sqrtf(dx * dx + dz * dz);
+            t = std::max(t, p.trampled * (1.0f - sstep(p.flatRadius * 0.8f, p.flatRadius, d)));
+            for (size_t i = 0; i + 1 < p.lanes.size(); i += 2)
+                t = std::max(t, 1.0f - sstep(1.6f, 3.2f, distToSegment(x, z, p.lanes[i], p.lanes[i + 1])));
+            if (d > p.flatRadius) continue;
+            for (const auto& pc : p.pieces) {
+                if (pc.piece != Settlement::YURT && pc.piece != Settlement::HIDE_TENT && pc.piece != Settlement::FIREPIT) continue;
+                float r = (pc.piece == Settlement::YURT ? 2.7f : pc.piece == Settlement::HIDE_TENT ? 2.1f : 1.4f) * pc.scale;
+                float ex = x - pc.x, ez = z - pc.z, e = sqrtf(ex * ex + ez * ez);
+                if (e < r + 1.2f) ring = std::max(ring, 1.0f - sstep(0.3f, 1.0f, fabsf(e - r)));
+            }
+        }
+        return std::clamp(t + ring * 0.3f, 0.0f, 1.0f);
     }
 
     struct Rgb { float r, g, b; };
@@ -140,7 +190,12 @@ void main() {
 }
 
 namespace Terrain {
+    void setWorld(int zone) { gWorld = &Settlement::forZone(zone); }
+    const Settlement::ZoneWorld& world() { return ::world(); }
+    float meshHalfExtent() { return ::world().playHalfExtent + 24.0f; }
+
     Biome biome(float x, float z) {
+        if (steppe()) return {1.0f, 0.0f, 0.0f};   // grassland: the forest's share of everything
         float zz = z + fbm(x * 0.05f, z * 0.05f, 7, 3) * 9.0f;   // ragged borders
         float tundra = sstep(-11.0f, -25.0f, zz);
         float swamp = sstep(11.0f, 25.0f, zz);
@@ -157,6 +212,7 @@ namespace Terrain {
     }
 
     const char* biomeName(float x, float z) {
+        if (steppe()) return "Steppe";
         Biome b = biome(x, z);
         if (b.tundra > b.forest && b.tundra > b.swamp) return "Tundra";
         if (b.swamp > b.forest) return "Swamp";
@@ -169,8 +225,16 @@ namespace Terrain {
             float d = sqrtf((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z));
             if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * 0.55f, c.r, d));
         }
-        // Mountains: a rounded square ring rising steeply past the play area.
         float ax = fabsf(x), az = fabsf(z);
+        if (steppe()) {
+            // Low downs past the play area: the steppe's horizon, not a wall.
+            const float edge = ::world().playHalfExtent;
+            float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.03f, z * 0.03f, 45, 2) * 6.0f;
+            float m = sstep(edge - 2.0f, edge + 20.0f, e);
+            if (m > 0) h += m * (9.0f + 7.0f * fbm(x * 0.04f, z * 0.04f, 47, 3));
+            return h;
+        }
+        // Mountains: a rounded square ring rising steeply past the play area.
         float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.08f, z * 0.08f, 5, 2) * 2.5f;
         float m = sstep(37.0f, 52.0f, e);
         if (m > 0) {
@@ -198,7 +262,8 @@ namespace Terrain {
 
         // The mesh: heights on a grid, normals from neighbours.
         constexpr int N = kGridCells + 1;
-        constexpr float H = kMeshHalfExtent, step = 2 * H / kGridCells;
+        const float H = meshHalfExtent(), step = 2 * H / kGridCells;
+        const bool isSteppe = steppe();
         std::vector<float> hs(N * N);
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++) hs[j * N + i] = height(-H + i * step, -H + j * step);
@@ -245,6 +310,8 @@ namespace Terrain {
         const Rgb snow{0.90f, 0.92f, 0.96f}, snowShade{0.74f, 0.80f, 0.88f}, scree{0.55f, 0.55f, 0.56f};
         const Rgb mud{0.30f, 0.27f, 0.17f}, moss{0.26f, 0.34f, 0.14f}, water{0.12f, 0.20f, 0.20f};
         const Rgb rock{0.45f, 0.43f, 0.41f}, rockDark{0.31f, 0.30f, 0.29f};
+        const Rgb steppeGreen{0.38f, 0.44f, 0.21f}, steppeGold{0.55f, 0.50f, 0.27f}, straw{0.63f, 0.57f, 0.36f};
+        const Rgb dirtDark{0.33f, 0.27f, 0.19f};
         for (int py = 0; py < T; py++) {
             for (int pxi = 0; pxi < T; pxi++) {
                 float gx = (pxi + 0.5f) / T * kGridCells, gz = (py + 0.5f) / T * kGridCells;
@@ -253,6 +320,23 @@ namespace Terrain {
                 float slope = sqrtf(powf((sampleH(gx + 0.5f, gz) - sampleH(gx - 0.5f, gz)) / step, 2) +
                                     powf((sampleH(gx, gz + 0.5f) - sampleH(gx, gz - 0.5f)) / step, 2));
                 float d1 = fbm(x * 0.35f, z * 0.35f, 11, 3), d2 = fbm(x * 1.6f, z * 1.6f, 13, 2);
+                if (isSteppe) {
+                    // Dry grass in drifts of gold and green, bare earth where it's worn.
+                    float d0 = fbm(x * 0.04f, z * 0.04f, 15, 3);
+                    Rgb g = lerp(steppeGreen, steppeGold, sstep(-0.35f, 0.35f, d0 + d1 * 0.35f));
+                    g = lerp(g, straw, sstep(0.45f, 0.8f, d1 + d2 * 0.4f) * 0.7f);
+                    float wear = trample(x, z);
+                    Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
+                    g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
+                    g = lerp(g, lerp(rock, rockDark, sstep(-0.3f, 0.4f, d2)), sstep(0.7f, 1.1f, slope));
+                    g = scale(g, 0.94f + 0.06f * d2);
+                    uint8_t* p = &px[(py * T + pxi) * 4];
+                    p[0] = (uint8_t) std::clamp(g.r * 255.0f, 0.0f, 255.0f);
+                    p[1] = (uint8_t) std::clamp(g.g * 255.0f, 0.0f, 255.0f);
+                    p[2] = (uint8_t) std::clamp(g.b * 255.0f, 0.0f, 255.0f);
+                    p[3] = 255;
+                    continue;
+                }
                 Biome b = biome(x, z);
                 Rgb f = lerp(grass, grassDark, sstep(-0.2f, 0.4f, d1));
                 f = lerp(f, dirt, sstep(0.35f, 0.6f, d1 + d2 * 0.3f));
@@ -294,6 +378,15 @@ namespace Terrain {
         }
         detailTex_ = uploadTexture(dp, D, true);
         return true;
+    }
+
+    void Mesh::release() {
+        if (program_) glDeleteProgram(program_);
+        GLuint bufs[2] = {vbo_, ibo_};
+        glDeleteBuffers(2, bufs);
+        GLuint texs[2] = {colorTex_, detailTex_};
+        glDeleteTextures(2, texs);
+        contextLost();
     }
 
     void Mesh::draw(const float* viewProj) const {

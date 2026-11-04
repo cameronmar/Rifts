@@ -3,19 +3,27 @@
 
 #include <GLES3/gl3.h>
 #include "Utility.h"
+#include "Settlement.h"
 
-// The world's ground: one continuous procedural heightmap. Forest in the
-// centre, tundra to the north (-z), swamp to the south (+z), blending into
-// each other along noisy borders; mountain ridges rise past the play area
-// as the world's edge; clearings are flattened where fights happen.
+// The world's ground: one continuous procedural heightmap per story zone
+// (Settlement.h says which). The wilds: forest in the centre, tundra to the
+// north (-z), swamp to the south (+z), blending along noisy borders, with
+// mountain ridges past the play area and clearings flattened for fights.
+// The steppe: dry grass in long swells to low downs at the edge, the ground
+// levelled and trampled under each settlement, its lanes worn to dirt.
 //
 // height() is the single source of truth - the mesh is built from it and
 // Renderer::groundHeight() samples it, so feet land exactly on the ground.
 namespace Terrain {
-    // The play area stays +-40 (Renderer's kWorldHalfExtent); the mesh runs
-    // further so the mountains are seen rising beyond it.
-    constexpr float kMeshHalfExtent = 64.0f;
+    // The mesh runs past the play area (ZoneWorld::playHalfExtent) so the
+    // world's edge is seen rising beyond it.
     constexpr int kGridCells = 128;          // per side: 129^2 vertices, 32k triangles
+
+    // The ground for a story zone. The mesh has to be rebuilt after a change
+    // (Mesh::init again, with the GL context current).
+    void setWorld(int zone);
+    const Settlement::ZoneWorld& world();
+    float meshHalfExtent();
 
     float height(float x, float z);
 
@@ -26,15 +34,16 @@ namespace Terrain {
     // 1 inside a fight clearing, 0 well outside it (props keep away).
     float clearing(float x, float z);
 
-    // Name of the biome a point is mostly in ("Forest", "Tundra", "Swamp").
+    // Name of the biome a point is mostly in ("Forest", "Tundra", "Swamp", "Steppe").
     const char* biomeName(float x, float z);
 
     // The ground on the GPU: static buffers, a baked colour map and a tiled
     // detail texture blended in by its own small shader (lit like the rest).
     class Mesh {
     public:
-        bool init();                      // with a current GL context
+        bool init();                      // with a current GL context; builds the current world
         void contextLost() { program_ = vbo_ = ibo_ = colorTex_ = detailTex_ = 0; }
+        void release();                   // frees the GL objects (before a rebuild)
         bool ready() const { return program_ != 0; }
         void draw(const float* viewProj) const;
     private:
