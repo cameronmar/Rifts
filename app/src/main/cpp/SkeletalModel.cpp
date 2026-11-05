@@ -550,6 +550,29 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
             aout << "SkeletalModel: " << meshAssetPath << " has no animation named " << embedded.animationName << std::endl;
             continue;
         }
+        // A stretch of the clip only: keys inside [start, end] shifted to
+        // begin at 0, with the pose at each cut keyed so nothing pops.
+        if (embedded.start > 0.0f || embedded.end > 0.0f) {
+            float s = embedded.start, e = embedded.end > s ? std::min(embedded.end, clip.duration) : clip.duration;
+            auto trimV = [&](std::vector<Vec3Key>& keys) {
+                if (keys.empty()) return;
+                Vector3 a = sampleVec3Track(keys, keys.front().value, s), b = sampleVec3Track(keys, keys.front().value, e);
+                std::vector<Vec3Key> out{{0.0f, a}};
+                for (const auto& k : keys) if (k.time > s && k.time < e) out.push_back({k.time - s, k.value});
+                out.push_back({e - s, b});
+                keys.swap(out);
+            };
+            auto trimQ = [&](std::vector<QuatKey>& keys) {
+                if (keys.empty()) return;
+                Quaternion a = sampleQuatTrack(keys, keys.front().value, s), b = sampleQuatTrack(keys, keys.front().value, e);
+                std::vector<QuatKey> out{{0.0f, a}};
+                for (const auto& k : keys) if (k.time > s && k.time < e) out.push_back({k.time - s, k.value});
+                out.push_back({e - s, b});
+                keys.swap(out);
+            };
+            for (auto& t : clip.jointTracks) { trimV(t.translations); trimQ(t.rotations); trimV(t.scales); }
+            clip.duration = e - s;
+        }
         // Root motion: the skeleton root (joints_[0]) carries the clip's
         // travel in its horizontal translation. Record that travel from the
         // first frame (through the armature transform, so it's in skinned

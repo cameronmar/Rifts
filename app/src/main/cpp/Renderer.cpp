@@ -4326,8 +4326,10 @@ void Renderer::createModels() {
             {"idle", "Axe_Breathe_and_Look_Around"},
             {"walk", "Monster_Walk"},
             {"run", "Run_03"},
-            {"attack", "Charged_Axe_Chop"},
-            {"attack2", "Heavy_Hammer_Swing"},
+            // The chop kneels for 3.35 s and recovers for 2.5 s after the blow;
+            // the hammer swing has a slow lift. Played from risen to blow.
+            {"attack", "Charged_Axe_Chop", false, 3.35f, 5.2f},
+            {"attack2", "Heavy_Hammer_Swing", false, 0.4f},
             {"attack3", "Axe_Spin_Attack"},
             {"hit", "Hit_Reaction_1"},
             {"death", "dying_backwards"},
