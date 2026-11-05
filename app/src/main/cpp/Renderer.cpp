@@ -2160,7 +2160,7 @@ void Renderer::spawnMonster() {
         }
     }
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Hren-Dar", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman"};
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
@@ -2947,6 +2947,7 @@ std::string Renderer::monsterDisplayName() const {
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
         case MonsterRace::FROST_TROLL: return "Frost Troll";
         case MonsterRace::BOG_LIZARD: return "Bog Lizardman";
+        case MonsterRace::BOUDA:      return "Bouda Slaver";
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
         case MonsterRace::ANGELIC:    return "Celestial Guardian";
@@ -4339,6 +4340,9 @@ void Renderer::createModels() {
     if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_cleaver.glb"), 120, 110, 100, false);
+    // The Bouda (People & Races): hyena slavers who keep the Horde's camps,
+    // club and chains built in, on the orc's clips (tools/races/build_regal.sh).
+    boudaSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "bouda.glb"), "", {}, 150, 120, 80, orcClips);
 }
 
 /*!
@@ -4400,6 +4404,8 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
         return {lizardSkeletalModel_.get(), lizardWeaponModel_.get(), 0.97f, 0.8f};
     if (race == MonsterRace::FROST_TROLL && trollSkeletalModel_)
         return {trollSkeletalModel_.get(), trollWeaponModel_.get(), 1.55f, 1.35f};
+    if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
+        return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
         return {bogLizardSkeletalModel_.get(), lizardWeaponModel_.get(), 1.0f, 0.82f};
     if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
@@ -4429,6 +4435,7 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::LIZARD_MEN: return lizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.55f, 1.0f, 0.5f, 1.0f};
         case MonsterRace::FROST_TROLL: return trollSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.7f, 0.85f, 1.0f, 1.0f};
         case MonsterRace::BOG_LIZARD: return bogLizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.5f, 0.7f, 0.4f, 1.0f};
+        case MonsterRace::BOUDA:      return boudaSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.85f, 0.7f, 0.45f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
@@ -4646,19 +4653,33 @@ void Renderer::drawCamp(const float* viewProj) {
 // ---------------------------------------------------------------------------
 
 namespace {
-    // How the story's people look until they have models of their own (the
-    // Regal Beasts stand in as people for now).
-    struct StoryLook { const char* name; bool female; int head; const char* gearSet; };
+    // How the story's people look. People wear the player's bodies, heads and
+    // gear sets; the Regal Beasts keep their four-legged beast forms (People &
+    // Races) and have models of their own (tools/races/build_static.sh),
+    // drawn at their height in metres to the top of the head.
+    struct StoryLook { const char* name; bool female; int head; const char* gearSet;
+                       const char* beast = nullptr; float heightM = 0.0f; };
     constexpr StoryLook kStoryLooks[] = {
         {"Sgt. Rewi", false, 2, "vanguard"}, {"Pvt. Hale", false, 1, "under"}, {"Sister Mary", true, 3, "under"},
-        {"Haska", false, 3, "warden"}, {"Mother Vell", true, 2, "templar"}, {"Ennis Marlow", false, 2, "under"},
-        {"Ardan", false, 1, "vanguard"}, {"The Collar-Smith", false, 3, "under"},
+        {"Haska", false, 3, "warden", "haska.glb", 1.75f}, {"Mother Vell", true, 2, "templar", "vell.glb", 5.2f},
+        {"Ennis Marlow", false, 2, "under"}, {"Ardan", false, 1, "vanguard", "ardan.glb", 2.4f},
+        {"The Collar-Smith", false, 3, "under"},
     };
     StoryLook storyLook(const std::string& name) {
         for (const auto& l : kStoryLooks) if (name == l.name) return l;
         return {"", false, 0, "under"};
     }
     constexpr float kStoryRingRadius = 6.2f;   // round the camp fire, outside the camp's own people
+}
+
+const Model* Renderer::storyBeast(const char* file) {
+    auto it = storyBeasts_.find(file);
+    if (it == storyBeasts_.end()) {
+        auto m = GLBLoader::load(app_->activity->assetManager, modelFile(app_->activity->assetManager, file), 150, 140, 120);
+        if (!m) aout << "STORY: no beast model " << file << std::endl;
+        it = storyBeasts_.emplace(file, std::move(m)).first;
+    }
+    return it->second.get();
 }
 
 int Renderer::storyLevel() const {
@@ -4781,12 +4802,16 @@ void Renderer::drawStory(const float* viewProj) {
         StoryLook look = storyLook(z->npcs[k]);
         auto& st = storyNpcs_[k];
         if (!st.placed) { st.yawDeg = storyNpcRestYaw(k, at); st.placed = true; }
-        if (st.posed.empty()) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
-        float s = kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
+        const Model* beast = look.beast ? storyBeast(look.beast) : nullptr;
+        if (st.posed.empty() && !beast) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
+        // Models are 2 units tall; the player's 1.8 m draws at kPlayerDrawScale.
+        float s = beast ? kPlayerDrawScale * look.heightM / 1.8f
+                        : kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
+        if (beast) renderModel(*beast, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
         for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
         // Over their heads: gold for new work (!), blue for work to hand in (?).
         if (int mark = story_.marker(k))
-            spellFx_.castGlow(mark == 2 ? Element::WATER : Element::FIRE, 1, {at.x, at.y + 2.25f, at.z}, at, frameDeltaTime_);
+            spellFx_.castGlow(mark == 2 ? Element::WATER : Element::FIRE, 1, {at.x, at.y + 2.0f * s + 0.35f, at.z}, at, frameDeltaTime_);
     }
 }
 

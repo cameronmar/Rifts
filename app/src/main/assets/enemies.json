@@ -10,8 +10,8 @@
  },
  "races": {
   "BEAST_MEN": {"name": "Beast-Man", "health": 90, "damage": 18, "defense": 0, "xp": 20, "attack": "WIND", "resist": {"WIND": 0.1}, "blurb": "Quick and savage, wind at their backs."},
-  "CAEL_HARAN": {"name": "Cael-Haran", "health": 100, "damage": 18, "defense": 0, "xp": 20, "attack": "WATER", "resist": {"WATER": 0.1}, "blurb": "Sea-raiders who fight with the tide."},
-  "HREN_DAR": {"name": "Hren-Dar", "health": 110, "damage": 20, "defense": 10, "xp": 20, "attack": "FIRE", "resist": {"FIRE": 0.1}, "blurb": "Forge-hardened dwarves."},
+  "CAEL_HARAN": {"name": "Cael'haran", "health": 100, "damage": 18, "defense": 0, "xp": 20, "attack": "EARTH", "resist": {"EARTH": 0.1}, "blurb": "Zadkiel's elven archers. Strike, break the line, withdraw."},
+  "HREN_DAR": {"name": "Ironblood", "health": 110, "damage": 20, "defense": 10, "xp": 20, "attack": "FIRE", "resist": {"FIRE": 0.1}, "blurb": "Barzuel's banded forge people. Their wall moves as one."},
   "DEMON": {"name": "Demon", "health": 120, "damage": 22, "defense": 0, "xp": 25, "resist": {"FIRE": 0.05, "WATER": 0.05, "WIND": 0.05, "EARTH": 0.05, "LIGHTNING": 0.05, "ICE": 0.05, "METAL": 0.05, "PLANT": 0.05, "LIGHT": 0.05}, "blurb": "Nothing bites deep on them."},
   "FALLEN": {"name": "Fallen", "boss": true, "show": true, "health": 5000, "damage": 60, "defense": 100, "xp": 40, "resist": {"FIRE": 0.1, "WATER": 0.1, "WIND": 0.1, "EARTH": 0.1, "LIGHTNING": 0.1, "ICE": 0.1, "METAL": 0.1, "PLANT": 0.1, "LIGHT": -0.75}, "blurb": "Warband leaders. Light burns them."},
   "ANGELIC": {"name": "Angelic", "health": 120, "damage": 22, "defense": 10, "xp": 25, "resist": {}, "blurb": "Few have seen one and lived."},
@@ -19,6 +19,7 @@
   "LIZARD_MEN": {"name": "Lizardman", "show": true, "health": 100, "damage": 18, "defense": 10, "xp": 20, "attack": "EARTH", "resist": {}, "blurb": "Scaled hide turns a light blade."},
   "ORC": {"name": "Orc", "show": true, "health": 100, "damage": 20, "defense": 0, "xp": 20, "resist": {}, "blurb": "They swarm. Cut them down in arcs."},
   "FROST_TROLL": {"name": "Frost Troll", "show": true, "health": 220, "damage": 26, "defense": 15, "xp": 32, "attack": "ICE", "resist": {"FIRE": -0.3, "WATER": 0.25}, "blurb": "A hulking brute of the tundra. Ice melts."},
-  "BOG_LIZARD": {"name": "Bog Lizardman", "show": true, "health": 90, "damage": 18, "defense": 5, "xp": 20, "attack": "WATER", "resist": {"WATER": 0.25, "WIND": -0.15}, "blurb": "The bog soaks up water; wind dries it out."}
+  "BOG_LIZARD": {"name": "Bog Lizardman", "show": true, "health": 90, "damage": 18, "defense": 5, "xp": 20, "attack": "WATER", "resist": {"WATER": 0.25, "WIND": -0.15}, "blurb": "The bog soaks up water; wind dries it out."},
+  "BOUDA": {"name": "Bouda", "show": true, "health": 95, "damage": 19, "defense": 5, "xp": 20, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Hyena slavers who keep the Horde's captives. Earth stops the wind at their backs."}
  }
 }

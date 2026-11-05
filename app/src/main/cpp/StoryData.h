@@ -136,10 +136,10 @@ public:
               { {R::BEAST_MEN, C::FOOT_SOLDIER, "Werewolf Raider", 1}, {R::BEAST_MEN, C::FOOT_SOLDIER, "Kobold Packrunner", 2} },
               {
                 { "camp_raid", "The Raid", EncounterKind::FIGHT,
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Werewolf Guard", 2} },
+                  { {R::BOUDA, C::FOOT_SOLDIER, "Bouda Guard", 2} },
                   true,
                   { tell("The bear reaches your cage and pulls the door off like a lid. You're out."),
-                    tell("A werewolf comes at you out of the smoke, and you have nothing but your hands and a collar that drinks whatever your hands try to do.") },
+                    tell("A bouda comes at you out of the smoke, chains swinging, and you have nothing but your hands and a collar that drinks whatever your hands try to do.") },
                   { tell("When it's down, Mary's at the gap in the wall, helping an old woman over the rubble. She waves you on.") } },
                 { "arms_wagons", "The Arms Wagons", EncounterKind::DUNGEON,
                   { {R::BEAST_MEN, C::FOOT_SOLDIER, "Wagon Guard", 3}, {R::BEAST_MEN, C::ELITE, "Wagon Guard", 2},
@@ -148,9 +148,9 @@ public:
                   { tell("The tribute wagons stand in a ring for the night, tarps lashed down tight."), // DRAFT
                     say("Haska", "Whatever they're guarding that hard, I want to see it.") },          // DRAFT
                   { tell("The Collar-Master goes down among the crates."),                             // DRAFT
-                    tell("Chained to the last wagon is a Hren'dar smith. He wears a collar too.") } }, // DRAFT
+                    tell("Chained to the last wagon is an Ironblood smith, iron bands clamped round both his arms.") } }, // DRAFT
                 { "the_pens", "The Pens", EncounterKind::RAID,
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Pen Guard", 3}, {R::BEAST_MEN, C::COMMANDER, "Skarn Grey-Hide", 1} },
+                  { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 3}, {R::BEAST_MEN, C::COMMANDER, "Skarn Grey-Hide", 1} },
                   false,
                   { tell("The resistance hits the camp at moonrise. Every cage in the pens is full."),     // DRAFT
                     say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back.") }, // DRAFT
@@ -248,7 +248,7 @@ public:
                 tell("Your hands are warm. The rune at your throat hums, and the warmth drains out of your palms like water down a plughole."),
                 say("Ennis Marlow", "That. That's it biting."),
                 tell("Mary is watching your hands. She doesn't look surprised."),
-                tell("A man in a fine coat walks the line of cages with a tally board. A werewolf in a mantle of grey hide walks beside him."),
+                tell("A bouda walks the line of cages with a tally board, spare collars clinking at her hip. A man in a fine coat walks beside her, buying."),
                 say("The Broker", "This one. Earthborn, and earth-touched. The Deep pays double for those."),
                 say("Pvt. Hale", "Hey. We're a set. You can't split a set."),
                 tell("They roll him away. He twists round to keep you in sight."),
@@ -320,11 +320,11 @@ public:
             Quest smith = quest(A, "a1_smith", "The Collar-Smith", QuestType::DUNGEON, "Haska", "a1_tribute",
                 { clear("arms_wagons", "Raid the arms wagons"),
                   talkTo("The Collar-Smith", {
-                      say("The Collar-Smith", "You want to know who made these? He made us. Then he made these, so we'd never choose to leave."),
-                      say("The Collar-Smith", "Barzuel collars his own. And every human mage in his service. The rest he sells to the host."),
-                      tell("He touches his own collar, the way Ennis does.") }) }, 300, 40);
+                      say("The Collar-Smith", "You want to know who made these? He made us. He banded us first, so we'd never choose to leave. Then he made these."),
+                      say("The Collar-Smith", "Barzuel collars every human mage in his service. The rest he sells to the host, and to every Judge."),
+                      tell("He touches the old iron band on his arm, the way Ennis touches his collar.") }) }, 300, 40);
             smith.offer = {
-                say("Haska", "There's a smith travelling with the next train of wagons. Hren'dar. If anyone knows how a collar works, he does."), // DRAFT
+                say("Haska", "There's a smith travelling with the next train of wagons. Ironblood. If anyone knows how a collar works, he does."), // DRAFT
                 say("Haska", "Bring him back alive.") };                                                                                         // DRAFT
             smith.turnIn = "Ennis Marlow";
             smith.waitingLine = "The wagons. Bring the smith back alive.";

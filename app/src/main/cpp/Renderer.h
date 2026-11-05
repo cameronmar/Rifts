@@ -429,6 +429,10 @@ private:
     float fieldPackTimer_ = 0.0f;
     int storyLevel() const;
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
+    // The story's beasts (the Regal Beasts' models/game/<file>.glb: four-legged,
+    // unrigged, standing as built), loaded on first sight.
+    std::map<std::string, std::shared_ptr<Model>> storyBeasts_;
+    const Model* storyBeast(const char* file);
     int storyNpcsZone_ = -1;
     Vector3 storyNpcPos(int k) const;
     const Settlement::Stand* storyStand(int k) const;
@@ -505,6 +509,7 @@ private:
     std::shared_ptr<SkeletalModel> trollSkeletalModel_;
     std::shared_ptr<Model> trollWeaponModel_;
     std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
+    std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
     std::shared_ptr<SkeletalModel> fallenSkeletalModel_;
     std::shared_ptr<Model> fallenWeaponModel_;
