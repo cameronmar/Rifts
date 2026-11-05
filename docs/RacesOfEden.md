@@ -57,19 +57,19 @@ Lions, tigers, bears, elephants, gorillas and dire wolves: Sahariel's "failures"
 
 Haska, Ardan, Mother Vell and the bear in four-legged form:
 
-![Haska, side and front](../3D%20Assets/Races/Regal/haska4.png)
+![Haska, side and front](concepts/Regal_haska4.jpg)
 
-![Ardan, side and front](../3D%20Assets/Races/Regal/ardan4.png)
+![Ardan, side and front](concepts/Regal_ardan4.jpg)
 
-![Mother Vell, side and front](../3D%20Assets/Races/Regal/vell4.png)
+![Mother Vell, side and front](concepts/Regal_vell4.jpg)
 
-![The bear, side and front](../3D%20Assets/Races/Regal/bear4.png)
+![The bear, side and front](concepts/Regal_bear4.jpg)
 
 Gorillas, male and female:
 
-![Silverback gorilla smith, front and side](../3D%20Assets/Races/Regal/gorilla_m.png)
+![Silverback gorilla smith, front and side](concepts/Regal_gorilla_m.jpg)
 
-![Female gorilla smith, front and side](../3D%20Assets/Races/Regal/gorilla_f.png)
+![Female gorilla smith, front and side](concepts/Regal_gorilla_f.jpg)
 
 ## Beast Men
 
@@ -103,29 +103,29 @@ The **Frost Troll** already in the game has no place in the canon yet. It could 
 
 Front and side, male then female for each kind.
 
-![Male werewolf, front and side](../3D%20Assets/Races/BeastMen/werewolf_m.png)
+![Male werewolf, front and side](concepts/BeastMen_werewolf_m.jpg)
 
-![Female werewolf, front and side](../3D%20Assets/Races/BeastMen/werewolf_f.png)
+![Female werewolf, front and side](concepts/BeastMen_werewolf_f.jpg)
 
-![Male orc, front and side](../3D%20Assets/Races/BeastMen/orc_m.png)
+![Male orc, front and side](concepts/BeastMen_orc_m.jpg)
 
-![Female orc, front and side](../3D%20Assets/Races/BeastMen/orc_f.png)
+![Female orc, front and side](concepts/BeastMen_orc_f.jpg)
 
-![Male kobold, front and side](../3D%20Assets/Races/BeastMen/kobold_m.png)
+![Male kobold, front and side](concepts/BeastMen_kobold_m.jpg)
 
-![Female kobold, front and side](../3D%20Assets/Races/BeastMen/kobold_f.png)
+![Female kobold, front and side](concepts/BeastMen_kobold_f.jpg)
 
-![Male lizardman, front and side](../3D%20Assets/Races/BeastMen/lizardman_m.png)
+![Male lizardman, front and side](concepts/BeastMen_lizardman_m.jpg)
 
-![Female lizardman, front and side](../3D%20Assets/Races/BeastMen/lizardman_f.png)
+![Female lizardman, front and side](concepts/BeastMen_lizardman_f.jpg)
 
-![Male satyr, front and side](../3D%20Assets/Races/BeastMen/satyr_m.png)
+![Male satyr, front and side](concepts/BeastMen_satyr_m.jpg)
 
-![Female satyr, front and side](../3D%20Assets/Races/BeastMen/satyr_f.png)
+![Female satyr, front and side](concepts/BeastMen_satyr_f.jpg)
 
-![Male bouda, front and side](../3D%20Assets/Races/BeastMen/bouda_m.png)
+![Male bouda, front and side](concepts/BeastMen_bouda_m.jpg)
 
-![Female bouda, front and side](../3D%20Assets/Races/BeastMen/bouda_f.png)
+![Female bouda, front and side](concepts/BeastMen_bouda_f.jpg)
 
 ## Ironblood
 
@@ -152,11 +152,11 @@ Ranks mark responsibility, not leadership: Soldier, Shieldwarden, Captain, Comma
 
 Ironblood, male and female, and the collar-smith:
 
-![Male Ironblood of the Line, front and side](../3D%20Assets/Races/Ironblood/ironblood_m.png)
+![Male Ironblood of the Line, front and side](concepts/Ironblood_ironblood_m.jpg)
 
-![Female Ironblood of the Line, front and side](../3D%20Assets/Races/Ironblood/ironblood_f.png)
+![Female Ironblood of the Line, front and side](concepts/Ironblood_ironblood_f.jpg)
 
-![The collar-smith, front and side](../3D%20Assets/Races/Ironblood/collar_smith.png)
+![The collar-smith, front and side](concepts/Ironblood_collar_smith.jpg)
 
 ## Cael'haran
 
@@ -189,9 +189,9 @@ Zadkiel's elven-like people, keepers of the Stillwood and the Citadel of Hours. 
 
 Cael'haran: a House Thane archer and a House Caelis Veilcutter:
 
-![Male Cael'haran archer, front and side](../3D%20Assets/Races/Caelharan/caelharan_m.png)
+![Male Cael'haran archer, front and side](concepts/Caelharan_caelharan_m.jpg)
 
-![Female Cael'haran Veilcutter, front and side](../3D%20Assets/Races/Caelharan/caelharan_f.png)
+![Female Cael'haran Veilcutter, front and side](concepts/Caelharan_caelharan_f.jpg)
 
 ## The risen and the Fallen
 
@@ -213,17 +213,17 @@ The minotaur and harpy share the humanoid rig.
 
 The Fallen, male and female, then the risen dead, a minotaur and a harpy:
 
-![Male Fallen, front and side](../3D%20Assets/Races/Fallen/fallen_m.png)
+![Male Fallen, front and side](concepts/Fallen_fallen_m.jpg)
 
-![Female Fallen, front and side](../3D%20Assets/Races/Fallen/fallen_f.png)
+![Female Fallen, front and side](concepts/Fallen_fallen_f.jpg)
 
-![Male risen dead, front and side](../3D%20Assets/Races/Risen/risen_m.png)
+![Male risen dead, front and side](concepts/Risen_risen_m.jpg)
 
-![Female risen dead, front and side](../3D%20Assets/Races/Risen/risen_f.png)
+![Female risen dead, front and side](concepts/Risen_risen_f.jpg)
 
-![Risen minotaur, front and side](../3D%20Assets/Races/Risen/minotaur.png)
+![Risen minotaur, front and side](concepts/Risen_minotaur.jpg)
 
-![Risen harpy, front and side](../3D%20Assets/Races/Risen/harpy.png)
+![Risen harpy, front and side](concepts/Risen_harpy.jpg)
 
 ## Humans of Eden
 

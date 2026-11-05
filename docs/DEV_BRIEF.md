@@ -10,7 +10,7 @@ The full design lives in three docs. Ask Cameron for access if the links don't o
 | [Story Bible v2: The Collar](https://claude.ai/artifact/EjQickpGdxuQnoKWXKRFLy) | Story, acts, cast, Mary's test, endings, the book crossover |
 | [Systems Design](https://claude.ai/artifact/YFQ6qxvaxuPkyM1D3t8ncN) | Combat, magic, economy, politics, order variants, the build map |
 | [Multiplayer Design](https://claude.ai/artifact/G8cqf65tVJUTehJfpi5iXE) | Co-op, Bands (guilds), PvP, events, the marketplace, the backend plan |
-| [Races of Eden](RacesOfEden.md) | How every people looks in the game and book art: heights, gear, named characters, concept sheets (links into `3D Assets/Races/`). Exported from the live Claude Doc; canon is People & Races of the Nate Wright Series |
+| [Races of Eden](RacesOfEden.md) | How every people looks in the game and book art: heights, gear, named characters, concept sheets (in `docs/concepts/`). Exported from the live Claude Doc; canon is People & Races of the Nate Wright Series |
 | [Map of Eden](Map_of_Eden.html) | The one continent: the Judges' domains and Hearts, 7 cities, 3 towns, 22 villages, rivers, the primordial beasts, with notes on each (open it in a browser and tap a place) |
 
 ---
