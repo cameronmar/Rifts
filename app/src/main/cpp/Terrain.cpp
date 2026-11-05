@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include "AndroidOut.h"
+#include <mutex>
 
 namespace {
     uint32_t hash(int x, int z, int seed) {
@@ -308,7 +309,21 @@ void main() {
     }
 }
 
+namespace {
+    std::mutex gMapMutex;
+    std::vector<int32_t> gMap;
+    float gMapHalf = 0.0f;
+    int gMapVersion = 0;
+}
+
 namespace Terrain {
+    int mapVersion() { std::lock_guard<std::mutex> l(gMapMutex); return gMapVersion; }
+    bool copyMap(std::vector<int32_t>& out, float& halfExtent, int& version) {
+        std::lock_guard<std::mutex> l(gMapMutex);
+        if (gMap.empty()) return false;
+        out = gMap; halfExtent = gMapHalf; version = gMapVersion;
+        return true;
+    }
     void setWorld(int zone) { gWorld = &Settlement::forZone(zone); }
     const Settlement::ZoneWorld& world() { return ::world(); }
     float meshHalfExtent() { return ::world().playHalfExtent + 24.0f; }
@@ -524,6 +539,25 @@ namespace Terrain {
             }
         }
         colorTex_ = uploadTexture(px, T, false);
+        {   // The minimap's copy: box-filtered down to kMapRes.
+            constexpr int M = kMapRes, F = T / M;
+            std::vector<int32_t> m(M * M);
+            for (int my = 0; my < M; my++)
+                for (int mx = 0; mx < M; mx++) {
+                    int r = 0, g = 0, b = 0;
+                    for (int dy = 0; dy < F; dy++)
+                        for (int dx = 0; dx < F; dx++) {
+                            const uint8_t* q = &px[((my * F + dy) * T + mx * F + dx) * 4];
+                            r += q[0]; g += q[1]; b += q[2];
+                        }
+                    int n = F * F;
+                    m[my * M + mx] = (int32_t) (0xFF000000u | ((uint32_t) (r / n) << 16) | ((uint32_t) (g / n) << 8) | (uint32_t) (b / n));
+                }
+            std::lock_guard<std::mutex> l(gMapMutex);
+            gMap.swap(m);
+            gMapHalf = H;
+            gMapVersion++;
+        }
 
         // Detail: tileable grain (blades, pebbles) around a mid-grey of 0.5.
         constexpr int D = 256;

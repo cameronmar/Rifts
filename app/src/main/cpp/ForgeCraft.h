@@ -1,0 +1,236 @@
+#ifndef RIFTS_FORGECRAFT_H
+#define RIFTS_FORGECRAFT_H
+
+// The forge: a smith chooses a technique (a metalworking breakthrough their
+// Smithing has earned), what to make, which properties to work into it, the
+// metal and the mana stones. Every stat then has a range: Smithing sets how
+// high the range goes; the anvil (the strike minigame, Kotlin's
+// ForgeAnvilView) sets where in it each stat lands; Luck gives a chance to
+// push past the top. Skipping the anvil lands mid-range and gives Luck no
+// chance at all.
+//
+// Pure rules, no JNI and no drawing: Renderer::forge* turns these into rows.
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
+#include <string>
+#include <vector>
+#include "Item.h"
+#include "Materials.h"
+#include "GameEnums.h"
+
+namespace ForgeCraft {
+
+struct Technique {
+    const char* name;
+    const char* adjective;   // in the item's name ("Folded Steel Sword")
+    const char* about;
+    const char* needNode;    // Smithing tree node (SkillTreeData::kSmithingTree) that must reach needLevel
+    int needLevel;
+    float power;             // on the item's base damage / block
+    int strikes;             // blows on the anvil
+    int extraProperties;     // more properties than Smithing alone allows
+    float stonePower;        // how much the mana stones count for
+    float durability;        // on the item's durability
+    float spot;              // the hot spot's size on the anvil (1 = plain forging); smaller is harder
+    float cool;              // seconds the hot spot stays hot
+};
+
+inline const std::vector<Technique>& techniques() {
+    static const std::vector<Technique> k = {
+        {"Plain Forging", "", "Heat it, hammer it, quench it. Honest work.",
+         "", 0, 1.00f, 3, 0, 1.0f, 1.0f, 1.00f, 1.7f},
+        {"Quench and Temper", "Tempered", "Hardened in the quench, then tempered so it bends before it breaks. Lasts far longer.",
+         "Novice Blacksmith", 8, 1.08f, 3, 0, 1.0f, 1.6f, 0.95f, 1.6f},
+        {"Folded Steel", "Folded", "Drawn out and folded over and over until the grain runs true. A keener, stronger edge.",
+         "Novice Blacksmith", 20, 1.25f, 4, 0, 1.0f, 1.2f, 0.85f, 1.5f},
+        {"Pattern Welding", "Pattern-Welded", "Rods of hard and soft metal twisted and forge-welded. Room for one more property.",
+         "Apprentice Blacksmith", 20, 1.35f, 4, 1, 1.15f, 1.3f, 0.80f, 1.4f},
+        {"Rune Forging", "Rune-Forged", "The mana stones are hammered into the steel itself, not set in it. Stones count for half again as much.",
+         "Journeyman Blacksmith", 30, 1.50f, 5, 1, 1.5f, 1.4f, 0.72f, 1.3f},
+        {"Heart Forging", "Heart-Forged", "Worked at a Heart's own heat. Few smiths live to learn it.",
+         "Master Blacksmith", 40, 1.80f, 5, 2, 2.0f, 1.6f, 0.65f, 1.2f},
+    };
+    return k;
+}
+
+struct Blueprint {
+    const char* name;
+    Slot slot;
+    WeaponType type;
+    int metal;          // metal bars it takes
+    float damage;       // base damage per point of the metal's damage
+    float block;        // base block chance (shields)
+};
+
+inline const std::vector<Blueprint>& blueprints() {
+    static const std::vector<Blueprint> k = {
+        {"Sword", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 1.00f, 0.0f},
+        {"Greatsword", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.50f, 0.0f},
+        {"Crossbow", Slot::HAND_R, WeaponType::RANGED, 4, 1.15f, 0.0f},
+        {"Shield", Slot::HAND_L, WeaponType::NONE, 4, 0.0f, 0.06f},
+    };
+    return k;
+}
+
+// The properties a smith can work in (only ones the character sheet uses).
+enum Property { ATTACK, INTELLIGENCE, CONSTITUTION, BLOCK, DURABILITY, kPropertyCount };
+inline const char* propertyName(int p) {
+    static const char* k[] = {"Attack", "Intelligence", "Constitution", "Block", "Durability"};
+    return p >= 0 && p < kPropertyCount ? k[p] : "";
+}
+
+// Smithing as a single number: levels across the five Smithing nodes, less
+// the four free ones everyone starts with (so a new character is 1).
+struct Smith {
+    int level = 1;
+    int luck = 0;
+    std::vector<int> nodeLevels;   // per kSmithingTree node
+};
+
+inline bool unlocked(const Technique& t, const Smith& s, const std::vector<std::string>& nodeNames) {
+    if (!t.needNode[0]) return true;
+    for (size_t i = 0; i < nodeNames.size() && i < s.nodeLevels.size(); i++)
+        if (nodeNames[i] == t.needNode) return s.nodeLevels[i] >= t.needLevel;
+    return false;
+}
+
+// How many properties: 1, a second at Smithing 20, a third at 60, plus the technique's.
+inline int maxProperties(const Smith& s, const Technique& t) {
+    return std::min(4, 1 + (s.level >= 20) + (s.level >= 60) + t.extraProperties);
+}
+inline int maxStones(const Smith& s) { return std::min(5, 1 + s.level / 25); }
+
+// The range a stat can land in, for these choices.
+struct Range { std::string name; float lo, hi; int prop; };   // prop -1: the base stat
+
+struct Plan {
+    int technique = 0, blueprint = 0, metal = 0, stone = 0, stones = 1;
+    std::vector<int> properties;
+};
+
+inline float smithLow(const Smith& s) { return 0.55f + std::min(s.level, 200) * 0.002f; }    // 0.55 .. 0.95
+inline float smithHigh(const Smith& s) { return 1.00f + std::min(s.level, 200) * 0.005f; }   // 1.0 .. 2.0
+
+inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
+    const auto& t = techniques()[p.technique];
+    const auto& b = blueprints()[p.blueprint];
+    MetalProperties m = Materials::getProperties((MetalType) p.metal);
+    float stones = 1.0f + p.stones * (0.10f + 0.10f * p.stone) * t.stonePower;
+    float metalMult = m.baseDamage / 10.0f;   // iron 1 .. adamantium 40
+    float lo = smithLow(s), hi = smithHigh(s);
+    std::vector<Range> out;
+    if (b.damage > 0) {
+        float base = m.baseDamage * b.damage * t.power * stones;
+        out.push_back({"Damage", base * lo, base * hi, -1});
+    } else {
+        float base = std::min(0.30f, b.block * t.power * (1.0f + 0.25f * p.metal)) * stones;
+        out.push_back({"Block", base * lo, base * hi, -2});
+    }
+    for (int prop : p.properties) {
+        float v = 0;
+        switch (prop) {
+            case ATTACK:       v = 4.0f * metalMult; break;
+            case INTELLIGENCE: v = 4.0f * metalMult; break;
+            case CONSTITUTION: v = 4.0f * metalMult; break;
+            case BLOCK:        v = 0.03f * (1.0f + 0.5f * p.metal); break;
+            case DURABILITY:   v = 40.0f * (1.0f + 0.5f * p.metal); break;
+        }
+        v *= stones * t.power;
+        out.push_back({propertyName(prop), v * lo, v * hi, prop});
+    }
+    return out;
+}
+
+// Chance (0..1) that Luck carries one stat past its range, given how well
+// the anvil went (accuracy 0..1). Skipping the anvil: none.
+inline float overChance(const Smith& s, float accuracy) {
+    return std::min(0.5f, s.luck * 0.025f + 0.02f) * accuracy * accuracy;
+}
+
+inline int goldCost(const Plan& p) { return 40 * (p.metal + 1) * (1 + p.technique); }
+
+inline float rnd() { return (float) rand() / (float) RAND_MAX; }
+
+struct Rolled { std::string name; float lo, hi, value; bool over; };
+struct Result {
+    std::shared_ptr<Item> item;
+    std::vector<Rolled> stats;
+    float accuracy = 0;   // -1 skipped
+    float xp = 0;
+};
+
+// Makes the item. strikes: each blow's accuracy 0..1 from the anvil; empty = skipped.
+inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& strikes) {
+    Result r;
+    const auto& t = techniques()[p.technique];
+    const auto& b = blueprints()[p.blueprint];
+    bool played = !strikes.empty();
+    float acc = 0;
+    for (float a : strikes) acc += std::clamp(a, 0.0f, 1.0f);
+    if (played) acc /= strikes.size();
+    bool flawless = played && std::all_of(strikes.begin(), strikes.end(), [](float a) { return a >= 0.92f; });
+    r.accuracy = played ? acc : -1.0f;
+
+    auto land = [&](float lo, float hi, Rolled& out) {
+        float q;
+        if (!played) q = 0.35f + 0.30f * rnd() + std::min(s.level, 100) * 0.0005f;    // steady work: the middle
+        else {
+            q = acc + (rnd() - 0.5f) * 0.35f * (1.0f - acc);
+            if (flawless && rnd() < 0.5f) q = 1.0f;
+        }
+        q = std::clamp(q, 0.0f, 1.0f);
+        out.value = lo + (hi - lo) * q;
+        out.over = false;
+        if (played && rnd() < overChance(s, acc)) {   // Luck: past the smith's limit
+            out.value = hi * (1.05f + std::min(0.45f, 0.012f * s.luck * (0.5f + rnd())));
+            out.over = true;
+        }
+    };
+
+    MetalProperties m = Materials::getProperties((MetalType) p.metal);
+    int rank = p.metal >= (int) MetalType::ADAMANTIUM ? 3 : p.metal >= (int) MetalType::TITANIUM ? 2 : p.metal >= (int) MetalType::ORICHALCUM ? 1 : 0;
+    rank = std::max(rank, p.technique / 2);
+    if (played && acc >= 0.85f) rank++;
+    rank = std::min(rank, (int) EquipmentRank::LEGENDARY_1);
+
+    std::string name;
+    if (played && acc >= 0.9f) name += "Masterwork ";
+    if (t.adjective[0]) name += std::string(t.adjective) + " ";
+    name += m.name + " " + b.name;
+    auto item = std::make_shared<Item>(name, b.slot, (EquipmentRank) rank);
+    item->setWeaponType(b.type);
+    auto& st = item->getStats();
+    st.uniqueness = std::min(1.0f, m.uniquenessBonus + 0.05f * p.technique + (played ? 0.1f * acc : 0.0f));
+    st.maxDurability = 100.0f * t.durability;
+
+    for (const auto& rg : ranges(s, p)) {
+        Rolled out{rg.name, rg.lo, rg.hi, 0, false};
+        land(rg.lo, rg.hi, out);
+        switch (rg.prop) {
+            case -1: st.rawDamage = out.value; break;
+            case -2: st.blockChanceBonus = std::min(0.5f, out.value); break;
+            case ATTACK: st.attack += out.value; break;
+            case INTELLIGENCE: st.intelligence += out.value; break;
+            case CONSTITUTION: st.constitution += out.value; break;
+            case BLOCK: st.blockChanceBonus = std::min(0.5f, st.blockChanceBonus + out.value); break;
+            case DURABILITY: st.maxDurability += out.value; break;
+        }
+        r.stats.push_back(out);
+    }
+    st.durability = st.maxDurability;
+    // The stones go into the sockets (what's left over is in the steel).
+    std::string stoneName = p.stone == (int) ManaStoneRank::LEGENDARY ? "Legendary Stone" : "Common Stone";
+    for (int i = 0; i < p.stones && i < (int) item->getSockets().size(); i++) item->getSockets()[i] = stoneName;
+    for (int prop : p.properties) item->addMagicAttribute(std::string("Forged ") + propertyName(prop));
+
+    r.item = item;
+    r.xp = played ? 4.0f + 10.0f * acc + 2.0f * p.technique : 2.0f + p.technique;
+    return r;
+}
+
+} // namespace ForgeCraft
+
+#endif //RIFTS_FORGECRAFT_H

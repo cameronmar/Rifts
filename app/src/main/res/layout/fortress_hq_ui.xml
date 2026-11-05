@@ -65,13 +65,26 @@
             android:text="CLOSE"
             android:textColor="@color/rifts_text" />
 
+        <Button
+            android:id="@+id/btn_hq_journal"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_centerVertical="true"
+            android:layout_marginRight="8dp"
+            android:layout_toLeftOf="@id/btn_close_hq"
+            android:background="@drawable/ui_button_gold_small"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:text="QUEST JOURNAL"
+            android:textColor="@color/rifts_text" />
+
         <TextView
             android:id="@+id/hq_gold"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerVertical="true"
             android:layout_marginRight="14dp"
-            android:layout_toLeftOf="@id/btn_close_hq"
+            android:layout_toLeftOf="@id/btn_hq_journal"
             android:textColor="@color/rifts_gold_light"
             android:textSize="13sp" />
     </RelativeLayout>

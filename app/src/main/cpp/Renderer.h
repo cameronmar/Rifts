@@ -167,6 +167,23 @@ public:
 
     jbooleanArray getFogOfWar(JNIEnv* env);
     jobjectArray getMapEntities(JNIEnv* env);
+
+    // --- The map, the compass and the quest journal (UI thread) ----------
+    // The ground's colour map (Terrain::copyMap) with the settlements'
+    // pieces stamped on; false until the terrain exists.
+    bool mapImage(std::vector<int32_t>& out, float& halfExtent, int& version);
+    std::vector<uint8_t> mapFog();
+    // Markers, refreshed by the render thread a few times a second:
+    //   "P|x|z|yawDeg" you, "E|x|z" a monster, "N|x|z|name|marker(0 1 ! 2 ?)"
+    //   a person, "B|x|z" a quest beacon, "Q|x|z|label" the tracked objective,
+    //   "L|x|z|name" a place's name, "C|x|z" the camp fire.
+    std::vector<std::string> mapMarkers() { std::lock_guard<std::mutex> l(navMutex_); return navMarkers_; }
+    // {has a target 0/1, bearing in degrees clockwise from the top of the
+    //  screen, distance in metres, target kind (StoryDirector::Target::Kind),
+    //  where north is on screen in degrees}
+    std::vector<float> compass();
+    std::vector<std::string> questJournal() { return story_.bound() ? story_.journal() : std::vector<std::string>{}; }
+    void trackQuest(const std::string& id) { story_.setTracked(id); navTimer_ = 0.0f; }
     std::string targetCard();
     jobjectArray enemyCardRows(JNIEnv* env, int level, int enemyClass);
 
@@ -206,6 +223,15 @@ public:
     std::vector<std::string> getForgeStonesInfo();
     std::string getForgeWeaponInfo();
     bool craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeIndex);
+    // The forge (ForgeCraft.h), UI thread. Rows split by '|':
+    //   options: "S|smith level|tier|luck|gold|max stones", "T|i|name|about|unlocked|needs|strikes|spot|cool|extra",
+    //            "I|i|name|metal bars", "P|i|name", "M|i|name|bars|forgeable", "G|i|name|count"
+    //   preview: "R|name|lo|hi" per stat, then "C|gold|bars|max properties|max stones|luck chance %|ok|why"
+    //   make:    "N|name|rank", "R|name|lo|hi|value|past the limit 0/1", "X|xp|accuracy (-1 skipped)", or "E|why"
+    std::vector<std::string> forgeOptions();
+    std::vector<std::string> forgePreview(int technique, int blueprint, int metal, int stone, int stones, int propertyMask);
+    std::vector<std::string> forgeMake(int technique, int blueprint, int metal, int stone, int stones, int propertyMask,
+                                       const std::vector<float>& strikes);
     bool upgradeEquippedWeapon(int stoneRankIndex);
 
     // --- Inventory: equip gear that was crafted/looted rather than worn immediately ---
@@ -769,6 +795,15 @@ private:
     // Camera yaw around the player (radians, 0 = the default view from +z);
     // it turns to look past the player at the target. The stick turns with it.
     float camYawRad_ = 0.0f;
+    // The map and compass (refreshNav(), render thread; read under navMutex_).
+    void refreshNav(float deltaTime);
+    std::mutex navMutex_;
+    std::vector<std::string> navMarkers_;
+    bool navHasTarget_ = false;
+    float navTargetX_ = 0, navTargetZ_ = 0;
+    int navTargetKind_ = 0;
+    float navPlayerX_ = 0, navPlayerZ_ = 0, navCamYaw_ = 0;
+    float navTimer_ = 0.0f;
     std::atomic<bool> rollRequested_{false};
     // Attack/parry animations requested by handleAttack() (UI thread) -
     // started on the render thread, which owns playerAnim_.

@@ -178,6 +178,17 @@
                     android:singleLine="true"
                     android:textSize="10sp" />
 
+                <Button
+                    android:id="@+id/btn_char_tab_journal"
+                    android:layout_width="104dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/tab_inactive"
+                    android:text="QUESTS"
+                    android:textColor="@color/rifts_text"
+                    android:singleLine="true"
+                    android:textSize="10sp" />
+
                 <View
                     android:layout_width="0dp"
                     android:layout_height="0dp"

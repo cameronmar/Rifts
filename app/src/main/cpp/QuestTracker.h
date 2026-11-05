@@ -299,15 +299,25 @@ public:
         return false;
     }
 
-    // Tracked quest for the HUD: first main quest in progress, else any visible quest in progress.
-    std::string getActiveObjectiveText() const {
+    // The quest the HUD line, the compass and the map follow: the one picked
+    // in the journal while it's still open, else the first main quest in
+    // progress, else any visible quest in progress.
+    void setTracked(const std::string& id) { tracked_ = id; }
+    const Quest* tracked() const {
+        auto open = [](const Quest& q) { return q.status == QuestStatus::IN_PROGRESS || q.status == QuestStatus::READY_TO_TURN_IN; };
+        if (auto it = quests_.find(tracked_); it != quests_.end() && open(it->second)) return &it->second;
         const Quest* pick = nullptr;
         for (auto& id : order_) {
             const Quest& q = quests_.at(id);
-            if (q.status != QuestStatus::IN_PROGRESS && q.status != QuestStatus::READY_TO_TURN_IN) continue;
-            if (q.hidden) continue;
+            if (!open(q) || q.hidden) continue;
             if (!pick || (q.type == QuestType::MAIN && pick->type != QuestType::MAIN)) pick = &q;
         }
+        return pick;
+    }
+    const std::vector<std::string>& order() const { return order_; }
+
+    std::string getActiveObjectiveText() const {
+        const Quest* pick = tracked();
         if (!pick) return "";
         if (pick->status == QuestStatus::READY_TO_TURN_IN)
             return pick->title + ": " + (pick->autoComplete ? "Done" : "Return to " + pick->turnInNpc());
@@ -406,6 +416,7 @@ private:
     std::map<std::string, Quest> quests_;
     std::vector<std::string> order_;   // declaration order, so chains read top-down
     std::set<std::string> flags_;
+    std::string tracked_;   // the journal's pick (not saved)
 };
 
 #endif //RIFTS_QUESTTRACKER_H

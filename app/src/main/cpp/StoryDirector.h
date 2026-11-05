@@ -198,10 +198,13 @@ public:
     // --- People ------------------------------------------------------------
     bool npcPresent(int k) const {
         std::lock_guard<std::mutex> lock(mutex_);
+        return presentLocked(k);
+    }
+    bool presentLocked(int k) const {
         const StoryZone* z = zoneData();
         if (!qm_ || !z || k < 0 || k >= (int)z->npcs.size()) return false;
-        // The collar-smith walks into the den once he's been taken off the wagons.
         if (qm_->hasFlag("gone:" + z->npcs[k])) return false;   // escorted away (a side quest's completeFlags)
+        // The collar-smith walks into the den once he's been taken off the wagons.
         if (z->npcs[k] == "The Collar-Smith") return qm_->hasFlag("cleared_arms_wagons") && !qm_->hasFlag("smith_gone");
         return true;
     }
@@ -248,6 +251,156 @@ public:
             if (m == 1 && pick.empty()) pick = "Talk to " + npc;
         }
         return pick;
+    }
+
+    // --- Quest tracking: the compass, the map and the journal -------------
+    // Where the tracked quest wants you next. kind: NONE (nothing to point at:
+    // a fight that finds you, another zone), POINT (a spot, an entrance),
+    // NPC (a person here, by name: the Renderer knows where they stand),
+    // ENEMY (kill objectives: the nearest monster).
+    struct Target {
+        enum Kind { NONE, POINT, NPC, ENEMY } kind = NONE;
+        float x = 0, z = 0;
+        std::string npc, label, quest, questId;
+    };
+    Target target() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        Target t;
+        if (!qm_) return t;
+        const Quest* q = qm_->tracked();
+        const StoryZone* z = zoneData();
+        auto here = [&](const std::string& npc) {
+            if (!z) return false;
+            for (int k = 0; k < (int) z->npcs.size(); k++)
+                if (z->npcs[k] == npc) return presentLocked(k);
+            return false;
+        };
+        if (!q) {
+            // Nothing open: whoever the HUD's hint names - a ? first, else the
+            // one offering the next story quest, else any !.
+            if (!z) return t;
+            std::string pick; int best = 0;
+            for (int k = 0; k < (int) z->npcs.size(); k++) {
+                if (!presentLocked(k)) continue;
+                const std::string& npc = z->npcs[k];
+                int m = qm_->markerFor(npc), score = 0;
+                if (m == 2) score = 3;
+                else if (m == 1) {
+                    score = 1;
+                    for (const auto& id : qm_->order()) {
+                        const Quest* o = qm_->find(id);
+                        if (o && o->giver == npc && o->type == QuestType::MAIN && qm_->isAvailable(*o)) score = 2;
+                    }
+                }
+                if (score > best) { best = score; pick = npc; }
+            }
+            if (!pick.empty()) { t.kind = Target::NPC; t.npc = pick; t.label = (best == 3 ? "Return to " : "Talk to ") + pick; }
+            return t;
+        }
+        t.quest = q->title; t.questId = q->id;
+        auto person = [&](const std::string& npc, const std::string& label) {
+            t.label = label;
+            if (here(npc)) { t.kind = Target::NPC; t.npc = npc; }
+        };
+        if (q->zone >= 0 && q->zone != zone_) {
+            const StoryZone* qz = StoryData::zone(q->zone);
+            t.label = "In " + (qz ? qz->name : std::string("another land"));
+            return t;
+        }
+        if (q->status == QuestStatus::READY_TO_TURN_IN) {
+            if (!q->autoComplete) person(q->turnInNpc(), "Return to " + q->turnInNpc());
+            return t;
+        }
+        for (const auto& o : q->objectives) {
+            if (o.done()) continue;
+            t.label = o.label;
+            switch (o.type) {
+                case ObjectiveType::TALK_TO: person(o.target, o.label); break;
+                case ObjectiveType::VISIT_SPOT:
+                    if (o.progress < (int) o.spots.size()) { t.kind = Target::POINT; t.x = o.spots[o.progress].first; t.z = o.spots[o.progress].second; }
+                    break;
+                case ObjectiveType::ESCORT:
+                    if (!o.spots.empty()) { t.kind = Target::POINT; t.x = o.spots[0].first; t.z = o.spots[0].second; }
+                    break;
+                case ObjectiveType::CLEAR_ENCOUNTER:
+                    if (z) for (const auto& e : z->encounters) {
+                        if (e.id != o.target) continue;
+                        if (e.placed) { t.kind = Target::POINT; t.x = e.atX; t.z = e.atZ; }
+                        else if (e.kind == EncounterKind::RAID) { t.kind = Target::POINT; t.x = world().raid.x; t.z = world().raid.z; }
+                        else if (e.kind == EncounterKind::DUNGEON) { t.kind = Target::POINT; t.x = world().dungeon.x; t.z = world().dungeon.z; }
+                        else if (encounter_ == e.id) t.kind = Target::ENEMY;
+                    }
+                    break;
+                case ObjectiveType::KILL_RACE:
+                case ObjectiveType::KILL_NAMED: t.kind = Target::ENEMY; break;
+                default: break;
+            }
+            return t;
+        }
+        return t;
+    }
+
+    void setTracked(const std::string& id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->setTracked(id);
+    }
+
+    // The journal: one row per quest you've begun (hidden ones once they're
+    // done), fields split by \x1f:
+    //   id, title, type (Main/Side/...), status (QuestStatus), giver, zone name,
+    //   tracked (1/0), rewards, objectives ("label\x1dprogress\x1drequired" split
+    //   by \x1e), what was said when you took it, what was said when it ended.
+    std::vector<std::string> journal() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<std::string> out;
+        if (!qm_) return out;
+        const Quest* tr = qm_->tracked();
+        static const char* kType[] = {"Main", "Side", "Dungeon", "Raid", "Radiant"};
+        auto lines = [&](const std::vector<StoryBeat>& beats) {
+            std::string s;
+            for (const auto& b : qm_->resolve(beats)) {
+                if (isMarker(b) || b.line.empty()) continue;
+                if (!s.empty()) s += "\n";
+                s += b.speaker.empty() ? b.line : b.speaker + ": " + b.line;
+            }
+            return s;
+        };
+        const std::string F = "\x1f";
+        for (const auto& id : qm_->order()) {
+            const Quest* q = qm_->find(id);
+            if (!q || q->status == QuestStatus::NOT_STARTED) continue;
+            if (q->hidden && q->status != QuestStatus::COMPLETED) continue;
+            const StoryZone* qz = q->zone >= 0 ? StoryData::zone(q->zone) : nullptr;
+            std::string objs;
+            for (const auto& o : q->objectives) {
+                if (!objs.empty()) objs += "\x1e";
+                objs += o.label + "\x1d" + std::to_string(std::min(o.progress, o.required)) + "\x1d" + std::to_string(o.required);
+            }
+            std::string row = q->id + F + q->title + F + kType[(int) q->type] + F + std::to_string((int) q->status) + F +
+                              q->giver + F + (qz ? qz->name : std::string()) + F + (tr == q ? "1" : "0") + F +
+                              rewardText(*q) + F + objs + F + lines(q->offer) + F +
+                              (q->status == QuestStatus::COMPLETED ? lines(q->complete) : std::string());
+            out.push_back(row);
+        }
+        return out;
+    }
+
+    // "220 XP, 60 gold, 2 iron" (empty when it pays nothing).
+    static std::string rewardText(const Quest& q) {
+        static const char* kMetal[] = {"iron", "steel", "orichalcum", "titanium", "adamantium"};
+        static const char* kStone[] = {"common", "uncommon", "rare", "legendary"};
+        std::string s;
+        auto add = [&](const std::string& part) { s += (s.empty() ? "" : ", ") + part; };
+        if (q.rewardXP > 0) add(std::to_string(q.rewardXP) + " XP");
+        if (q.rewardGold > 0) add(std::to_string(q.rewardGold) + " gold");
+        for (const auto& it : q.rewardItems) {
+            std::string part = std::to_string(it.second) + " ";
+            if (it.first >= 0 && it.first < 5) part += kMetal[it.first];
+            else if (it.first >= 10 && it.first < 14) part += std::string(kStone[it.first - 10]) + (it.second > 1 ? " mana stones" : " mana stone");
+            else part += "components";
+            add(part);
+        }
+        return s;
     }
 
     // --- Encounters -------------------------------------------------------
@@ -429,15 +582,7 @@ private:
         for (const auto& it : q.rewardItems) events_.push_back({Event::ITEM, it.first, it.second, q.title});
         // A side quest says what it paid.
         if (q.type == QuestType::SIDE && !q.hidden) {
-            static const char* kMetal[] = {"iron", "steel", "orichalcum", "titanium", "adamantium"};
-            static const char* kStone[] = {"common", "uncommon", "rare", "legendary"};
-            std::string s = "Reward: " + std::to_string(q.rewardXP) + " XP, " + std::to_string(q.rewardGold) + " gold";
-            for (const auto& it : q.rewardItems) {
-                s += ", " + std::to_string(it.second) + " ";
-                if (it.first >= 0 && it.first < 5) s += kMetal[it.first];
-                else if (it.first >= 10 && it.first < 14) s += std::string(kStone[it.first - 10]) + (it.second > 1 ? " mana stones" : " mana stone");
-                else s += "components";
-            }
+            std::string s = "Reward: " + rewardText(q);
             queue_.push_back({"", s + "."});
         }
         if (q.travelToZone >= 0) pendingTravel_ = q.travelToZone;

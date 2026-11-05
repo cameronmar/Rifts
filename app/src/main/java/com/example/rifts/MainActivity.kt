@@ -37,7 +37,11 @@ class MainActivity : GameActivity() {
     private lateinit var dialogueView: LinearLayout
     private lateinit var btnPortal: Button
     
-    private lateinit var minimapView: ImageView
+    private lateinit var minimapView: MiniMapView
+    private lateinit var questCompass: QuestCompassView
+    private lateinit var questJournal: QuestJournalScreen
+    private lateinit var forgeScreen: ForgeScreen
+    private var journalReturn = UIState.HUD
     private var isMapFullscreen = false
     private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
     
@@ -57,7 +61,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -141,9 +145,9 @@ class MainActivity : GameActivity() {
         campDialogue = CampDialogue(campView,
             nearbyNpc = { campNearbyNpc() },
             talk = { npc, option -> campDialogue(npc, option) },
-            hudShowing = { currentUIState == UIState.HUD },
+            hudShowing = { currentUIState == UIState.HUD && !isMapFullscreen },
             openShop = { showShop(1) },
-            openForge = { switchUI(UIState.FORGE) },
+            openForge = { openForgeCraft() },
             sceneWaiting = { storySceneWaiting() },
             panelClosed = { storyPanelClosed() })
 
@@ -155,6 +159,17 @@ class MainActivity : GameActivity() {
 
         enemyCards = EnemyCardsScreen(this, { level, cls -> getEnemyCards(level, cls) }, { switchUI(enemyCardsReturn) })
         root.addView(enemyCards.view)
+
+        questJournal = QuestJournalScreen(this, { getQuestJournal() }, { id -> trackQuest(id) }, { switchUI(journalReturn) })
+        root.addView(questJournal.view)
+
+        forgeScreen = ForgeScreen(this,
+            options = { forgeOptions() },
+            preview = { t, b, m, g, n, mask -> forgePreview(t, b, m, g, n, mask) },
+            make = { t, b, m, g, n, mask, blows -> forgeMake(t, b, m, g, n, mask, blows) },
+            openUpgrade = { forgeTabIsCraft = false; refreshForge(); switchUI(UIState.FORGE) },
+            close = { switchUI(UIState.HUD) })
+        root.addView(forgeScreen.view)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -202,6 +217,8 @@ class MainActivity : GameActivity() {
             treeView.visibility = if (state == UIState.TREE_VIEW) View.VISIBLE else View.GONE
             subtreePickerView.visibility = if (state == UIState.SUBTREE_PICKER) View.VISIBLE else View.GONE
             enemyCards.view.visibility = if (state == UIState.ENEMY_CARDS) View.VISIBLE else View.GONE
+            questJournal.view.visibility = if (state == UIState.JOURNAL) View.VISIBLE else View.GONE
+            forgeScreen.view.visibility = if (state == UIState.FORGE_CRAFT) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -221,6 +238,8 @@ class MainActivity : GameActivity() {
         UIState.TREE_VIEW -> treeView
         UIState.SUBTREE_PICKER -> subtreePickerView
         UIState.ENEMY_CARDS -> enemyCards.view
+        UIState.JOURNAL -> questJournal.view
+        UIState.FORGE_CRAFT -> forgeScreen.view
         else -> null
     }
 
@@ -263,6 +282,7 @@ class MainActivity : GameActivity() {
 
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
+        fortressHqView.findViewById<Button>(R.id.btn_hq_journal).setOnClickListener { openJournal(UIState.FORTRESS_HQ) }
         val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
         for (st in hqStations) {
             val spot = View(this)
@@ -855,6 +875,12 @@ class MainActivity : GameActivity() {
         barStamina = hud.findViewById(R.id.bar_stamina)
         btnPortal = hud.findViewById(R.id.btn_portal)
         minimapView = hud.findViewById(R.id.minimap_view)
+        minimapView.source = object : MiniMapView.Source {
+            override fun image(known: Int) = getMapImage(known)
+            override fun fog() = getMapFog()
+            override fun markers() = getMapMarkers()
+        }
+        questCompass = hud.findViewById(R.id.quest_compass)
 
         minimapView.setOnClickListener {
             toggleFullscreenMap()
@@ -899,8 +925,8 @@ class MainActivity : GameActivity() {
         }
 
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
-            if (forgeView.visibility == View.VISIBLE) switchUI(UIState.HUD)
-            else switchUI(UIState.FORGE)
+            if (currentUIState == UIState.FORGE || currentUIState == UIState.FORGE_CRAFT) switchUI(UIState.HUD)
+            else openForgeCraft()
         }
 
         hud.findViewById<Button>(R.id.btn_open_skills).setOnClickListener {
@@ -1019,6 +1045,11 @@ class MainActivity : GameActivity() {
     private fun toggleFullscreenMap() {
         if (!::minimapView.isInitialized) return
         isMapFullscreen = !isMapFullscreen
+        minimapView.full = isMapFullscreen
+        minimapView.alpha = if (isMapFullscreen) 1f else 0.92f
+        questCompass.visibility = if (isMapFullscreen) View.GONE else View.VISIBLE
+        // Full screen, the map covers the HUD's controls (they're later siblings, drawn over it otherwise).
+        findViewById<View>(R.id.minimap_container).translationZ = if (isMapFullscreen) 60f * resources.displayMetrics.density else 0f
         val container = findViewById<View>(R.id.minimap_container)
         val params = container.layoutParams as RelativeLayout.LayoutParams
         if (isMapFullscreen) {
@@ -1037,52 +1068,26 @@ class MainActivity : GameActivity() {
     private fun startMapUpdates() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
-                updateMinimap()
-                mapUpdateHandler.postDelayed(this, 500)
+                if (currentUIState == UIState.HUD || currentUIState == UIState.DIALOGUE) minimapView.refresh()
+                mapUpdateHandler.postDelayed(this, 250)
+            }
+        })
+        // The compass, more often so its needle turns smoothly.
+        mapUpdateHandler.post(object : Runnable {
+            override fun run() {
+                if (currentUIState == UIState.HUD || currentUIState == UIState.DIALOGUE) {
+                    val c = getCompass()
+                    questCompass.update(c, c?.getOrNull(4) ?: 0f)
+                }
+                mapUpdateHandler.postDelayed(this, 100)
             }
         })
     }
 
-    private fun updateMinimap() {
-        val fog: BooleanArray = getFogOfWar() ?: return
-        val entities: Array<String> = getMapEntities() ?: emptyArray()
-        
-        val size = 50
-        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
-        
-        for (x in 0 until size) {
-            for (z in 0 until size) {
-                val color = if (fog[x * size + z]) android.graphics.Color.DKGRAY else android.graphics.Color.BLACK
-                bitmap.setPixel(x, z, color)
-            }
-        }
-        
-        val canvas = android.graphics.Canvas(bitmap)
-        val paint = android.graphics.Paint()
-        
-        for (e in entities) {
-            val parts = e.split("|")
-            if (parts.size < 3) continue
-            val type = parts[0]
-            val ex = (parts[1].toFloat() + 25).toInt().coerceIn(0, 49)
-            val ez = (parts[2].toFloat() + 25).toInt().coerceIn(0, 49)
-            
-            if (type == "CAMP" || fog[ex * size + ez]) {
-                paint.color = when(type) {
-                    "PLAYER" -> android.graphics.Color.WHITE
-                    "ENEMY" -> android.graphics.Color.RED
-                    "SECRET" -> android.graphics.Color.YELLOW
-                    "CAMP" -> android.graphics.Color.rgb(230, 190, 90)
-                    else -> android.graphics.Color.BLUE
-                }
-                if (type == "CAMP") canvas.drawRect(ex - 1f, ez - 1f, ex + 2f, ez + 2f, paint)
-                else canvas.drawPoint(ex.toFloat(), ez.toFloat(), paint)
-            }
-        }
-        
-        if (::minimapView.isInitialized) {
-            minimapView.setImageBitmap(android.graphics.Bitmap.createScaledBitmap(bitmap, 400, 400, false))
-        }
+    private fun openJournal(back: UIState) {
+        journalReturn = back
+        questJournal.show()
+        switchUI(UIState.JOURNAL)
     }
 
     private fun saveGame() {
@@ -1097,7 +1102,12 @@ class MainActivity : GameActivity() {
     }
 
     fun openForgeUI() {
-        runOnUiThread { switchUI(UIState.FORGE) }
+        runOnUiThread { openForgeCraft() }
+    }
+
+    private fun openForgeCraft() {
+        forgeScreen.show()
+        switchUI(UIState.FORGE_CRAFT)
     }
 
     private external fun debugTeleport(x: Float, z: Float)
@@ -1147,6 +1157,15 @@ class MainActivity : GameActivity() {
     private external fun onBuyMapClicked()
     private external fun getFogOfWar(): BooleanArray?
     private external fun getMapEntities(): Array<String>?
+    private external fun getMapImage(known: Int): IntArray?
+    private external fun getMapFog(): ByteArray?
+    private external fun getMapMarkers(): Array<String>?
+    private external fun getCompass(): FloatArray?
+    private external fun getQuestJournal(): Array<String>?
+    private external fun forgeOptions(): Array<String>?
+    private external fun forgePreview(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int): Array<String>?
+    private external fun forgeMake(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int, strikes: FloatArray): Array<String>?
+    private external fun trackQuest(id: String)
     private external fun getTargetCard(): String
     private external fun getEnemyCards(level: Int, enemyClass: Int): Array<String>?
 
@@ -1364,6 +1383,7 @@ class MainActivity : GameActivity() {
             updateInventoryUI()
             switchUI(UIState.INVENTORY)
         }
+        characterView.findViewById<Button>(R.id.btn_char_tab_journal).setOnClickListener { openJournal(UIState.CHARACTER) }
     }
 
     private fun refreshCharacterSheet() {
@@ -1446,7 +1466,7 @@ class MainActivity : GameActivity() {
         val tabUpgrade = forgeView.findViewById<Button>(R.id.btn_forge_tab_upgrade)
         val tabCraft = forgeView.findViewById<Button>(R.id.btn_forge_tab_craft)
         tabUpgrade.setOnClickListener { forgeTabIsCraft = false; refreshForge() }
-        tabCraft.setOnClickListener { forgeTabIsCraft = true; refreshForge() }
+        tabCraft.setOnClickListener { openForgeCraft() }   // crafting lives in the forge screen (ForgeScreen)
 
         forgeView.findViewById<Button>(R.id.btn_craft).setOnClickListener {
             if (selectedMetalIndex < 0 || selectedStoneIndex < 0 || selectedWeaponTypeIndex < 0) {
@@ -1587,6 +1607,8 @@ class MainActivity : GameActivity() {
                 UIState.HUD -> { switchUI(UIState.PAUSED); return true }
                 UIState.PAUSED -> { switchUI(UIState.HUD); return true }
                 UIState.ENEMY_CARDS -> { switchUI(enemyCardsReturn); return true }
+                UIState.JOURNAL -> { switchUI(journalReturn); return true }
+                UIState.FORGE_CRAFT -> { switchUI(UIState.HUD); return true }
                 else -> {} // START_SCREEN: fall through to default (exits the app)
             }
         }

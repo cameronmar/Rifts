@@ -42,6 +42,14 @@ namespace Terrain {
     // Name of the biome a point is mostly in ("Forest", "Tundra", "Swamp", "Steppe").
     const char* biomeName(float x, float z);
 
+    // The map: the baked colour map at kMapRes^2, ARGB, row = +z, covering
+    // +-meshHalfExtent() (the minimap's ground). Written when the mesh is
+    // built (render thread), read by the UI thread: copied out under a lock.
+    // `version` changes with each new world, so the UI fetches it once.
+    constexpr int kMapRes = 512;
+    int mapVersion();
+    bool copyMap(std::vector<int32_t>& out, float& halfExtent, int& version);
+
     // The ground on the GPU: static buffers, a baked colour map and a tiled
     // detail texture blended in by its own small shader (lit like the rest).
     class Mesh {

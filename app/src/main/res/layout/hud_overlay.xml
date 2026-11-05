@@ -134,13 +134,22 @@
         android:layout_marginTop="10dp"
         android:layout_marginRight="12dp"
         android:background="@drawable/ui_minimap_frame">
-        <ImageView
+        <com.example.rifts.MiniMapView
             android:id="@+id/minimap_view"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:alpha="0.7"
-            android:scaleType="centerCrop" />
+            android:alpha="0.92" />
     </FrameLayout>
+
+    <!-- Left of the map: the compass to the tracked quest's objective -->
+    <com.example.rifts.QuestCompassView
+        android:id="@+id/quest_compass"
+        android:layout_width="56dp"
+        android:layout_height="70dp"
+        android:layout_alignParentTop="true"
+        android:layout_marginTop="14dp"
+        android:layout_marginRight="6dp"
+        android:layout_toLeftOf="@id/minimap_container" />
 
     <!-- TOP RIGHT BUTTONS: Below Minimap -->
     <LinearLayout

@@ -2,6 +2,7 @@
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include "Renderer.h"
 #include "AndroidOut.h"
+#include <cmath>
 
 extern "C" {
 
@@ -229,6 +230,104 @@ Java_com_example_rifts_MainActivity_getFogOfWar(JNIEnv *env, jobject thiz) {
         return pRenderer->getFogOfWar(env);
     }
     return nullptr;
+}
+
+// The map: [version, half extent] then the ARGB pixels (Terrain::kMapRes^2);
+// null until the ground exists or when `known` is already the version.
+JNIEXPORT jintArray JNICALL
+Java_com_example_rifts_MainActivity_getMapImage(JNIEnv *env, jobject thiz, jint known) {
+    if (!g_pApp || !g_pApp->userData) return nullptr;
+    auto *r = reinterpret_cast<Renderer *>(g_pApp->userData);
+    if (known != 0 && known == Terrain::mapVersion()) return nullptr;
+    std::vector<int32_t> px;
+    float half = 0; int version = 0;
+    if (!r->mapImage(px, half, version)) return nullptr;
+    jintArray out = env->NewIntArray((jsize) px.size() + 2);
+    jint head[2] = {version, (jint) lroundf(half * 100.0f)};
+    env->SetIntArrayRegion(out, 0, 2, head);
+    env->SetIntArrayRegion(out, 2, (jsize) px.size(), reinterpret_cast<const jint *>(px.data()));
+    return out;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_com_example_rifts_MainActivity_getMapFog(JNIEnv *env, jobject thiz) {
+    std::vector<uint8_t> fog;
+    if (g_pApp && g_pApp->userData) fog = reinterpret_cast<Renderer *>(g_pApp->userData)->mapFog();
+    jbyteArray out = env->NewByteArray((jsize) fog.size());
+    if (!fog.empty()) env->SetByteArrayRegion(out, 0, (jsize) fog.size(), reinterpret_cast<const jbyte *>(fog.data()));
+    return out;
+}
+
+static jobjectArray toStringArray(JNIEnv *env, const std::vector<std::string> &rows) {
+    jobjectArray out = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < rows.size(); i++) {
+        jstring js = env->NewStringUTF(rows[i].c_str());
+        env->SetObjectArrayElement(out, (jsize) i, js);
+        env->DeleteLocalRef(js);
+    }
+    return out;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_forgeOptions(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgeOptions();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_forgePreview(JNIEnv *env, jobject thiz, jint technique, jint blueprint, jint metal,
+                                                 jint stone, jint stones, jint mask) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData)
+        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgePreview(technique, blueprint, metal, stone, stones, mask);
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_forgeMake(JNIEnv *env, jobject thiz, jint technique, jint blueprint, jint metal,
+                                              jint stone, jint stones, jint mask, jfloatArray strikes) {
+    std::vector<std::string> rows;
+    std::vector<float> s;
+    if (strikes) {
+        jsize n = env->GetArrayLength(strikes);
+        s.resize(n);
+        if (n > 0) env->GetFloatArrayRegion(strikes, 0, n, s.data());
+    }
+    if (g_pApp && g_pApp->userData)
+        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgeMake(technique, blueprint, metal, stone, stones, mask, s);
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getMapMarkers(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->mapMarkers();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_example_rifts_MainActivity_getCompass(JNIEnv *env, jobject thiz) {
+    std::vector<float> v = {0, 0, 0, 0, 0};
+    if (g_pApp && g_pApp->userData) v = reinterpret_cast<Renderer *>(g_pApp->userData)->compass();
+    jfloatArray out = env->NewFloatArray((jsize) v.size());
+    env->SetFloatArrayRegion(out, 0, (jsize) v.size(), v.data());
+    return out;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getQuestJournal(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->questJournal();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_trackQuest(JNIEnv *env, jobject thiz, jstring id) {
+    if (!g_pApp || !g_pApp->userData) return;
+    const char *c = env->GetStringUTFChars(id, nullptr);
+    reinterpret_cast<Renderer *>(g_pApp->userData)->trackQuest(c);
+    env->ReleaseStringUTFChars(id, c);
 }
 
 JNIEXPORT jobjectArray JNICALL

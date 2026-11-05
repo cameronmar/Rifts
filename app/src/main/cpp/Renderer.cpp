@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "ForgeCraft.h"
 #include "Lighting.h"
 #include "OrderSystem.h"
 #include "ThirdParty/json.hpp"
@@ -519,6 +520,12 @@ void Renderer::render() {
                      << " marker " << story_.marker(k) << std::endl;
             }
         for (const auto& e : story_.entrances()) aout << "DEBUG: entrance at " << e.x << "," << e.z << std::endl;
+        {
+            auto c = compass();
+            auto t = story_.target();
+            aout << "DEBUG: compass has " << c[0] << " bearing " << c[1] << " dist " << c[2] << " kind " << c[3]
+                 << " | target " << t.quest << " : " << t.label << " (" << (int) t.kind << ") markers " << mapMarkers().size() << std::endl;
+        }
         aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << " enemy at " << enemyPos_.x << "," << enemyPos_.z << " submap " << inSubMap_ << std::endl;
     }
     syncWorld();
@@ -586,7 +593,9 @@ void Renderer::render() {
             handlePlayerDeath();
         }
     }
+    player_->getMap().setZone(worldZone_, Terrain::meshHalfExtent());
     player_->getMap().updateFog(playerPos_);
+    refreshNav(deltaTime);
     updateRenderArea();
 
     if (player_->getLevel() > lastKnownPlayerLevel_) {
@@ -3392,6 +3401,126 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     return true;
 }
 
+// --- The forge (ForgeCraft.h) -------------------------------------------
+namespace {
+    ForgeCraft::Smith smithOf(const Character& c, std::vector<std::string>& names) {
+        ForgeCraft::Smith s;
+        int sum = 0;
+        names.clear();
+        for (const auto& node : SkillTreeData::kSmithingTree) {
+            int lv = c.getSkillLevel(node.name);
+            s.nodeLevels.push_back(lv);
+            names.push_back(node.name);
+            sum += lv;
+        }
+        s.level = std::max(1, sum - 4);
+        s.luck = c.getAttributeValue(Attribute::LUCK);
+        return s;
+    }
+    const char* smithTierName(const ForgeCraft::Smith& s) {
+        static const char* k[] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master"};
+        int tier = 0;   // the furthest node past its first level
+        for (int i = 0; i < (int) s.nodeLevels.size(); i++) if (s.nodeLevels[i] > 1) tier = i;
+        return k[std::clamp(tier, 0, 4)];
+    }
+    std::string fmt(float v) {
+        char b[24];
+        if (fabsf(v) < 1.0f) snprintf(b, sizeof b, "%.3f", v); else snprintf(b, sizeof b, "%.1f", v);
+        return b;
+    }
+    ForgeCraft::Plan planOf(int technique, int blueprint, int metal, int stone, int stones, int mask, int maxProps) {
+        ForgeCraft::Plan p;
+        p.technique = std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1);
+        p.blueprint = std::clamp(blueprint, 0, (int) ForgeCraft::blueprints().size() - 1);
+        p.metal = std::clamp(metal, 0, (int) MetalType::ADAMANTIUM);
+        p.stone = std::clamp(stone, 0, (int) ManaStoneRank::LEGENDARY);
+        p.stones = std::max(0, stones);
+        for (int i = 0; i < ForgeCraft::kPropertyCount && (int) p.properties.size() < maxProps; i++)
+            if (mask & (1 << i)) p.properties.push_back(i);
+        return p;
+    }
+}
+
+std::vector<std::string> Renderer::forgeOptions() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    std::vector<std::string> names;
+    auto s = smithOf(*player_, names);
+    out.push_back("S|" + std::to_string(s.level) + "|" + smithTierName(s) + "|" + std::to_string(s.luck) + "|" +
+                  std::to_string(player_->getGold()) + "|" + std::to_string(ForgeCraft::maxStones(s)));
+    const auto& ts = ForgeCraft::techniques();
+    for (int i = 0; i < (int) ts.size(); i++) {
+        const auto& t = ts[i];
+        std::string needs = t.needNode[0] ? std::string(t.needNode) + " level " + std::to_string(t.needLevel) : "";
+        out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s, names) ? "1" : "0") +
+                      "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
+    }
+    const auto& bs = ForgeCraft::blueprints();
+    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal));
+    for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
+    for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
+        MetalType m = (MetalType) i;
+        out.push_back("M|" + std::to_string(i) + "|" + Materials::getProperties(m).name + "|" + std::to_string(player_->getMetalCount(m)) +
+                      "|" + (player_->getRank() >= ShopSystem::rankToForge(m) ? "1" : "0"));
+    }
+    static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
+    for (int i = 0; i <= (int) ManaStoneRank::LEGENDARY; i++)
+        out.push_back("G|" + std::to_string(i) + "|" + kStone[i] + "|" + std::to_string(player_->getManaStoneCount((ManaStoneRank) i)));
+    return out;
+}
+
+std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, int metal, int stone, int stones, int mask) {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    std::vector<std::string> names;
+    auto s = smithOf(*player_, names);
+    const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
+    int maxProps = ForgeCraft::maxProperties(s, t);
+    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, maxProps);
+    for (const auto& r : ForgeCraft::ranges(s, p)) out.push_back("R|" + r.name + "|" + fmt(r.lo) + "|" + fmt(r.hi));
+    const auto& b = ForgeCraft::blueprints()[p.blueprint];
+    int gold = ForgeCraft::goldCost(p);
+    std::string why;
+    MetalType m = (MetalType) p.metal;
+    if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
+    else if (player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
+    else if (player_->getMetalCount(m) < b.metal) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(b.metal) + " bars)";
+    else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
+    else if (player_->getGold() < gold) why = "Not enough gold";
+    else if (!inSafePlace()) why = "Not while you're fighting";
+    out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(b.metal) + "|" + std::to_string(maxProps) + "|" +
+                  std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
+                  "|" + (why.empty() ? "1" : "0") + "|" + why);
+    return out;
+}
+
+std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int metal, int stone, int stones, int mask,
+                                             const std::vector<float>& strikes) {
+    std::vector<std::string> out;
+    if (!player_) return {"E|No smith"};
+    auto check = forgePreview(technique, blueprint, metal, stone, stones, mask);
+    std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why
+    { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
+    if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
+    std::vector<std::string> names;
+    auto s = smithOf(*player_, names);
+    const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
+    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t));
+    const auto& b = ForgeCraft::blueprints()[p.blueprint];
+    if (!player_->spendGold(ForgeCraft::goldCost(p))) return {"E|Not enough gold"};
+    player_->addMetal((MetalType) p.metal, -b.metal);
+    if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
+    auto r = ForgeCraft::forge(s, p, strikes);
+    player_->addItemToInventory(r.item);
+    player_->addSkillExperience("Smithing", r.xp);
+    out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()));
+    for (const auto& st : r.stats)
+        out.push_back("R|" + st.name + "|" + fmt(st.lo) + "|" + fmt(st.hi) + "|" + fmt(st.value) + "|" + (st.over ? "1" : "0"));
+    out.push_back("X|" + fmt(r.xp) + "|" + fmt(r.accuracy));
+    aout << "FORGE: " << r.item->getName() << " accuracy " << r.accuracy << " xp " << r.xp << std::endl;
+    return out;
+}
+
 bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
     if (!player_ || !inSafePlace()) return false;
     if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return false;
@@ -3419,20 +3548,111 @@ bool Renderer::equipInventoryItem(int index) {
 }
 
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
-    // The minimap poller starts ticking in onCreate(), well before character
-    // creation - player_ is null until initializeCharacter() runs, so this must
-    // not touch it (was an unguarded null deref, crashing ~500ms after launch).
-    if (!player_) return env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
+    // Polled before character creation too: player_ may be null.
+    constexpr int N = MapSystem::GRID_SIZE * MapSystem::GRID_SIZE;
+    jbooleanArray result = env->NewBooleanArray(N);
+    if (!player_) return result;
+    std::vector<uint8_t> fog = player_->getMap().currentFog();
+    std::vector<jboolean> temp(N);
+    for (int i = 0; i < N && i < (int) fog.size(); ++i) temp[i] = fog[i] ? JNI_TRUE : JNI_FALSE;
+    env->SetBooleanArrayRegion(result, 0, N, temp.data());
+    return result;
+}
 
-    jbooleanArray result = env->NewBooleanArray(MapSystem::GRID_SIZE * MapSystem::GRID_SIZE);
-    jboolean temp[MapSystem::GRID_SIZE * MapSystem::GRID_SIZE];
-    for (int i = 0; i < MapSystem::GRID_SIZE; ++i) {
-        for (int j = 0; j < MapSystem::GRID_SIZE; ++j) {
-            temp[i * MapSystem::GRID_SIZE + j] = player_->getMap().fogOfWar[i][j];
+std::vector<uint8_t> Renderer::mapFog() {
+    if (!player_) return {};
+    return player_->getMap().currentFog();
+}
+
+bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, int& version) {
+    if (!Terrain::copyMap(out, halfExtent, version)) return false;
+    // The settlements: each piece a dark footprint (gone ones left off).
+    constexpr int M = Terrain::kMapRes;
+    float px = M / (2.0f * halfExtent);
+    for (const auto& place : Terrain::world().places) {
+        for (const auto& pc : place.pieces) {
+            if (!pc.goneAfter.empty() && story_.bound() && story_.questDone(pc.goneAfter)) continue;
+            if (!pc.shownAfter.empty() && (!story_.bound() || !story_.questDone(pc.shownAfter))) continue;
+            int cx = (int) ((pc.x + halfExtent) * px), cz = (int) ((pc.z + halfExtent) * px);
+            int r = std::max(1, (int) (1.6f * pc.scale * px));
+            for (int z = cz - r; z <= cz + r; z++)
+                for (int x = cx - r; x <= cx + r; x++) {
+                    if (x < 0 || x >= M || z < 0 || z >= M || (x - cx) * (x - cx) + (z - cz) * (z - cz) > r * r) continue;
+                    uint32_t c = (uint32_t) out[z * M + x];
+                    uint32_t rr = ((c >> 16) & 255) * 45 / 100, gg = ((c >> 8) & 255) * 40 / 100, bb = (c & 255) * 35 / 100;
+                    out[z * M + x] = (int32_t) (0xFF000000u | (rr + 40) << 16 | (gg + 28) << 8 | (bb + 18));
+                }
         }
     }
-    env->SetBooleanArrayRegion(result, 0, MapSystem::GRID_SIZE * MapSystem::GRID_SIZE, temp);
-    return result;
+    return true;
+}
+
+// The map's markers and the compass's target, a few times a second.
+void Renderer::refreshNav(float deltaTime) {
+    if ((navTimer_ -= deltaTime) > 0.0f) return;
+    navTimer_ = 0.2f;
+    auto f = [](float v) { char b[16]; snprintf(b, sizeof b, "%.1f", v); return std::string(b); };
+    std::vector<std::string> m;
+    m.push_back("P|" + f(playerPos_.x) + "|" + f(playerPos_.z) + "|" + f(playerYawDeg_));
+    // Monsters, the nearest kept for a kill objective.
+    float bestD = 1e9f, bestX = 0, bestZ = 0;
+    auto enemy = [&](float x, float z) {
+        m.push_back("E|" + f(x) + "|" + f(z));
+        float dx = x - playerPos_.x, dz = z - playerPos_.z;
+        if (dx * dx + dz * dz < bestD) { bestD = dx * dx + dz * dz; bestX = x; bestZ = z; }
+    };
+    if (currentMonster_ && !isMonsterDying_) enemy(enemyPos_.x, enemyPos_.z);
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& sq : squadMonsters_) if (!sq.falling()) enemy(sq.pos.x, sq.pos.z);
+    }
+    const auto& w = Terrain::world();
+    m.push_back("C|" + f(Camp::x()) + "|" + f(Camp::z()));
+    for (const auto& place : w.places) m.push_back("L|" + f(place.x) + "|" + f(place.z) + "|" + place.name);
+    // People: the camp's and the story's, with their ! and ?.
+    for (int i = 0; i < Camp::kNpcCount; i++) {
+        const auto& n = Camp::kNpcs[i];
+        if (!campNpcShown(n)) continue;
+        m.push_back("N|" + f(Camp::x() + n.x) + "|" + f(Camp::z() + n.z) + "|" + n.name + "|" +
+                    std::to_string(player_->getQuestManager().markerFor(n.name)));
+    }
+    StoryDirector::Target t;
+    bool has = false;
+    float tx = 0, tz = 0;
+    if (story_.bound()) {
+        const StoryZone* z = story_.zoneData();
+        int nz = z ? (int) z->npcs.size() : 0;
+        t = story_.target();
+        for (int k = 0; k < nz; k++) {
+            if (!story_.npcPresent(k)) continue;
+            Vector3 at = storyNpcPos(k);
+            m.push_back("N|" + f(at.x) + "|" + f(at.z) + "|" + z->npcs[k] + "|" + std::to_string(story_.marker(k)));
+            if (t.kind == StoryDirector::Target::NPC && z->npcs[k] == t.npc) { has = true; tx = at.x; tz = at.z; }
+        }
+        for (const auto& e : story_.entrances()) m.push_back("B|" + f(e.x) + "|" + f(e.z));
+        if (t.kind == StoryDirector::Target::POINT) { has = true; tx = t.x; tz = t.z; }
+        if (t.kind == StoryDirector::Target::ENEMY && bestD < 1e8f) { has = true; tx = bestX; tz = bestZ; }
+        if (has) m.push_back("Q|" + f(tx) + "|" + f(tz) + "|" + t.label);
+    }
+    std::lock_guard<std::mutex> l(navMutex_);
+    navMarkers_.swap(m);
+    navHasTarget_ = has;
+    navTargetX_ = tx; navTargetZ_ = tz;
+    navTargetKind_ = (int) t.kind;
+    navPlayerX_ = playerPos_.x; navPlayerZ_ = playerPos_.z;
+    navCamYaw_ = camYawRad_;
+}
+
+std::vector<float> Renderer::compass() {
+    std::lock_guard<std::mutex> l(navMutex_);
+    float north = navCamYaw_ * (180.0f / 3.14159265f);   // where north (-z) is on screen, clockwise from the top
+    if (!navHasTarget_) return {0, 0, 0, 0, north};
+    float dx = navTargetX_ - navPlayerX_, dz = navTargetZ_ - navPlayerZ_;
+    // The camera looks along (-sin yaw, -cos yaw); screen right is (cos yaw, -sin yaw).
+    float c = cosf(navCamYaw_), sn = sinf(navCamYaw_);
+    float fwd = -sn * dx - c * dz, right = c * dx - sn * dz;
+    float deg = atan2f(right, fwd) * (180.0f / 3.14159265f);
+    return {1, deg, sqrtf(dx * dx + dz * dz), (float) navTargetKind_, north};
 }
 
 jobjectArray Renderer::getMapEntities(JNIEnv* env) {
