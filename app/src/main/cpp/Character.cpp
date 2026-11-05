@@ -298,6 +298,16 @@ void Character::updateMissions(float deltaTime) {
     }
 }
 
+void Character::awakenElement(Element e) {
+    using namespace SkillTreeData;
+    const SkillNode& n = e == Element::FIRE ? kFireTree[0] : e == Element::WATER ? kWaterTree[0]
+                       : e == Element::WIND ? kWindTree[0] : kEarthTree[0];
+    auto it = skills_.find(n.name);
+    if (it != skills_.end()) it->second->setLevel(it->second->getLevel() + 2);
+    syncTreeSpells();
+    setSpellSlot(0, n.name);
+}
+
 bool Character::equipSpell(const std::string& skillName) {
     if (areSpellSlotsFull()) return false;
     if (isSpellEquipped(skillName)) return false;

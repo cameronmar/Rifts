@@ -10,7 +10,7 @@
 // and take. Monster reads them; the HUD's target card and the Enemy Cards
 // screen show them.
 namespace EnemyCards {
-    constexpr int kRaceCount = (int) MonsterRace::BOUDA + 1;
+    constexpr int kRaceCount = (int) MonsterRace::WEREWOLF + 1;
     constexpr int kClassCount = (int) MonsterClass::GENERAL + 1;
 
     struct Race {

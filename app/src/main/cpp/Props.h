@@ -46,7 +46,8 @@ private:
     };
     struct Instance {
         int kind; float x, y, z, yaw, scale;
-        int gate = -1;          // index into gates_, -1 = always there
+        int gate = -1;          // index into gates_: gone once that quest is done (-1 = always there)
+        int showGate = -1;      // index into gates_: only there once that quest is done
         bool hidden = false;
     };
     void scatter();

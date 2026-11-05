@@ -34,6 +34,8 @@ struct Encounter {
     std::vector<StoryBeat> enter, cleared;
     std::vector<StoryBeat> phase2, phase3; // raids: at 66% and 33% boss health
     std::vector<EncounterWave> phaseAdds;  // raids: adds that join at each phase
+    bool placed = false;               // a fight at a spot (a beacon there), not where you stand
+    float atX = 0.0f, atZ = 0.0f;
 };
 
 struct StoryZone {
@@ -93,25 +95,32 @@ public:
         return nullptr;
     }
 
+    // Scripted fights that happen at a place (a beacon leads you there).
+    static std::vector<StoryZone> placeFights(std::vector<StoryZone> z) {
+        for (auto& e : z[kSiloLine].encounters)
+            if (e.id == "gantry") { e.placed = true; e.atX = 8.0f; e.atZ = -9.0f; }   // in front of the silo row
+        return z;
+    }
+
     static const std::vector<StoryZone>& zones() {
         using namespace story;
         using R = MonsterRace;
         using C = MonsterClass;
-        static const std::vector<StoryZone> z = {
+        static const std::vector<StoryZone> z = placeFights({
             // 0 - Prologue: The Long Paddock ----------------------------------------------
             { "Prologue", "Canterbury Silo Line", "The Levy Post", 1, 3,
               { "Sgt. Rewi", "Pvt. Hale", "Sister Mary" },
-              { {R::BEAST_MEN, C::FOOT_SOLDIER, "Kobold Grain-Thief", 2}, {R::LIZARD_MEN, C::FOOT_SOLDIER, "Lizardman Raider", 1} },
+              { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Grain-Thief", 2}, {R::LIZARD_MEN, C::FOOT_SOLDIER, "Lizardman Raider", 1} },
               {
                 { "gantry", "The Silo Gantry", EncounterKind::FIGHT,
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::ORC, C::FOOT_SOLDIER, "Tusked Raider", 2} },
+                  { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::ORC, C::FOOT_SOLDIER, "Tusked Raider", 2} },
                   false,
                   { tell("Ropes drop from the tear. Kobolds swarm the silo ladders with hooks and nets, and bigger shapes with tusks come down behind them."),
                     tell("Hale fires first. Ordinary rounds spark off scale."),
                     say("Sgt. Rewi", "Good rounds, Farmer. Pick your shot.") },
                   { tell("The last of them goes off the gantry rail.") } },
                 { "silo_seven", "Silo Seven", EncounterKind::DUNGEON,
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::LIZARD_MEN, C::CAPTAIN, "Red-Crest Lieutenant", 1} },
+                  { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::LIZARD_MEN, C::CAPTAIN, "Red-Crest Lieutenant", 1} },
                   false,
                   { tell("Inside silo seven, grain hisses down the chute in a gold sheet."),
                     tell("A lizardman with a crest of red spines is dragging the main chute open.") },
@@ -133,7 +142,7 @@ public:
             // 1 - Act 1: The Collar --------------------------------------------------------
             { "Act 1: The Collar", "The Horizon Steppe", "The Den", 3, 10,
               { "Haska", "Mother Vell", "Ennis Marlow", "Ardan", "Sister Mary", "The Collar-Smith" },
-              { {R::BEAST_MEN, C::FOOT_SOLDIER, "Werewolf Raider", 1}, {R::BEAST_MEN, C::FOOT_SOLDIER, "Kobold Packrunner", 2} },
+              { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1}, {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Packrunner", 2} },
               {
                 { "camp_raid", "The Raid", EncounterKind::FIGHT,
                   { {R::BOUDA, C::FOOT_SOLDIER, "Bouda Guard", 2} },
@@ -142,25 +151,25 @@ public:
                     tell("A bouda comes at you out of the smoke, chains swinging, and you have nothing but your hands and a collar that drinks whatever your hands try to do.") },
                   { tell("When it's down, Mary's at the gap in the wall, helping an old woman over the rubble. She waves you on.") } },
                 { "arms_wagons", "The Arms Wagons", EncounterKind::DUNGEON,
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Wagon Guard", 3}, {R::BEAST_MEN, C::ELITE, "Wagon Guard", 2},
-                    {R::BEAST_MEN, C::CAPTAIN, "The Collar-Master", 1} },
+                  { {R::KOBOLD, C::FOOT_SOLDIER, "Wagon Hand", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Wagon Guard", 2},
+                    {R::ORC, C::ELITE, "The Collar-Master", 1} },
                   false,
                   { tell("The tribute wagons stand in a ring for the night, tarps lashed down tight."), // DRAFT
                     say("Haska", "Whatever they're guarding that hard, I want to see it.") },          // DRAFT
                   { tell("The Collar-Master goes down among the crates."),                             // DRAFT
                     tell("Chained to the last wagon is an Ironblood smith, iron bands clamped round both his arms.") } }, // DRAFT
                 { "the_pens", "The Pens", EncounterKind::RAID,
-                  { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 3}, {R::BEAST_MEN, C::COMMANDER, "Skarn Grey-Hide", 1} },
+                  { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 2}, {R::WEREWOLF, C::CAPTAIN, "Skarn Grey-Hide", 1} },
                   false,
                   { tell("The resistance hits the camp at moonrise. Every cage in the pens is full."),     // DRAFT
                     say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back.") }, // DRAFT
                   { tell("Skarn Grey-Hide goes down in the mud of the pens. The cages open, one by one.") }, // DRAFT
                   { say("Skarn Grey-Hide", "Pack! To me!"), tell("Werewolves pour over the palisade.") },  // DRAFT
                   { tell("Skarn tears off his grey mantle. He isn't calling the pack any more.") },       // DRAFT
-                  { {R::BEAST_MEN, C::FOOT_SOLDIER, "Werewolf Raider", 2} } },
+                  { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1} } },
               },
               {} },
-        };
+        });
         return z;
     }
 
@@ -190,7 +199,8 @@ public:
                 tell("Something steps through onto the lip of the tear, tall and scaled, and tastes the air. From the other side, a great many voices answer."),
                 say("Pvt. Hale", "They're here for the wheat."),
                 say("Sgt. Rewi", "Then they can't have it. Hale, Farmer, on me. Sister, get inside and bar the door."),
-                say("Sister Mary", "Yes, Sergeant.") };
+                say("Sister Mary", "Yes, Sergeant."),
+                say("Sgt. Rewi", "To the silos. Move!") };   // DRAFT: the fight is at the silo row
             v.push_back(harvest);
 
             Quest rounds = scene(P, "p_six_rounds", "Six Rounds", "p_harvest", { clear("gantry", "Hold the silo gantry") });

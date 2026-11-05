@@ -83,6 +83,9 @@ struct EmbeddedClip {
     std::string clipName;       // name the game refers to it by ("roll")
     std::string animationName;  // glTF animation name ("Roll_Dodge_1")
     bool extractRootMotion = false;
+    // Play only this stretch of the clip (seconds; end 0 = to its end): skips
+    // a long lead-in or tail. Charged_Axe_Chop kneels for its first 3.35 s.
+    float start = 0.0f, end = 0.0f;
 };
 
 // One extra animation-only source file to merge into a SkeletalModel, keyed

@@ -9,7 +9,7 @@
 // that switches on this enum's ordinal (there isn't any today, but keep it
 // that way) silently shifts.
 // Appended, not inserted: names and tables are indexed by this order.
-enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD, BOUDA };
+enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD, BOUDA, KOBOLD, WEREWOLF };
 
 // Stats come from the enemy cards (EnemyCards.h): race, class and level.
 class Monster {

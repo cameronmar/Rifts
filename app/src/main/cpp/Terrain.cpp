@@ -1,4 +1,5 @@
 #include "Terrain.h"
+#include "Lighting.h"
 #include "TextureAsset.h"
 
 #include <cmath>
@@ -46,10 +47,12 @@ namespace {
 
     const Settlement::ZoneWorld* gWorld = nullptr;
     const Settlement::ZoneWorld& world() {
-        if (!gWorld) gWorld = &Settlement::forZone(0);
+        if (!gWorld) gWorld = &Settlement::forZone(99);
         return *gWorld;
     }
     bool steppe() { return world().world == Settlement::World::STEPPE; }
+    bool farm() { return world().world == Settlement::World::FARM; }
+    bool openLand() { return steppe() || farm(); }   // settlements' clearings, low downs at the edge
 
     // The wilds before clearings and mountains.
     float wildsBase(float x, float z) {
@@ -63,7 +66,9 @@ namespace {
     float steppeBase(float x, float z) {
         return fbm(x * 0.011f, z * 0.011f, 41, 3) * 7.0f + fbm(x * 0.06f, z * 0.06f, 43, 2) * 0.5f;
     }
-    float baseHeight(float x, float z) { return steppe() ? steppeBase(x, z) : wildsBase(x, z); }
+    // Farmland: near flat, the faintest roll across the paddocks.
+    float farmBase(float x, float z) { return fbm(x * 0.012f, z * 0.012f, 51, 2) * 1.4f; }
+    float baseHeight(float x, float z) { return steppe() ? steppeBase(x, z) : farm() ? farmBase(x, z) : wildsBase(x, z); }
 
     // Flat ground at the land's own level: the wilds' fight clearings, the
     // steppe's settlements.
@@ -74,7 +79,7 @@ namespace {
         if (gClearingsFor != &world()) {
             gClearingsFor = &world();
             gClearings.clear();
-            if (steppe()) {
+            if (openLand()) {
                 for (const auto& p : world().places)
                     if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius});
                 gClearings.push_back({world().dungeon.x, world().dungeon.z, 8.0f});
@@ -222,6 +227,7 @@ in vec2 vWorld;
 in vec3 vNormal;
 uniform sampler2D uColor;
 uniform sampler2D uDetail;
+uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 void main() {
     vec3 c = texture(uColor, vUV).rgb;
@@ -232,7 +238,7 @@ void main() {
     vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
     float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
     vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap), 1.0);
+    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, 1.0);
 }
 )fragment";
 
@@ -255,6 +261,7 @@ void main() {
 precision highp float;
 in vec2 vUV;
 uniform float uTime;
+uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 void main() {
     float u = vUV.x, v = vUV.y, t = uTime;
@@ -264,7 +271,7 @@ void main() {
     vec3 c = mix(deep, sky, 0.30 + 0.22 * a + 0.12 * b);
     c += vec3(0.85, 0.82, 0.74) * smoothstep(0.55, 0.95, a * b) * 0.22;   // soft glints, no sparkle
     float edge = (1.0 - smoothstep(0.6, 1.0, abs(v))) * smoothstep(2.5, 6.0, u);   // rises at the spring
-    outColor = vec4(c, 0.82 * edge);
+    outColor = vec4(c * uLight, 0.82 * edge);
 }
 )fragment";
 
@@ -307,7 +314,7 @@ namespace Terrain {
     float meshHalfExtent() { return ::world().playHalfExtent + 24.0f; }
 
     Biome biome(float x, float z) {
-        if (steppe()) return {1.0f, 0.0f, 0.0f};   // grassland: the forest's share of everything
+        if (openLand()) return {1.0f, 0.0f, 0.0f};   // grassland: the forest's share of everything
         float zz = z + fbm(x * 0.05f, z * 0.05f, 7, 3) * 9.0f;   // ragged borders
         float tundra = sstep(-11.0f, -25.0f, zz);
         float swamp = sstep(11.0f, 25.0f, zz);
@@ -340,6 +347,7 @@ namespace Terrain {
 
     const char* biomeName(float x, float z) {
         if (steppe()) return "Steppe";
+        if (farm()) return "Farmland";
         Biome b = biome(x, z);
         if (b.tundra > b.forest && b.tundra > b.swamp) return "Tundra";
         if (b.swamp > b.forest) return "Swamp";
@@ -353,7 +361,7 @@ namespace Terrain {
             if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * 0.55f, c.r, d));
         }
         float ax = fabsf(x), az = fabsf(z);
-        if (steppe()) {
+        if (openLand()) {
             // Low downs past the play area: the steppe's horizon, not a wall.
             const float edge = ::world().playHalfExtent;
             float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.03f, z * 0.03f, 45, 2) * 6.0f;
@@ -390,7 +398,7 @@ namespace Terrain {
         // The mesh: heights on a grid, normals from neighbours.
         constexpr int N = kGridCells + 1;
         const float H = meshHalfExtent(), step = 2 * H / kGridCells;
-        const bool isSteppe = steppe();
+        const bool isSteppe = openLand(), isFarm = farm();
         std::vector<float> hs(N * N);
         for (int j = 0; j < N; j++)
             for (int i = 0; i < N; i++) hs[j * N + i] = height(-H + i * step, -H + j * step);
@@ -454,6 +462,16 @@ namespace Terrain {
                     float d0 = fbm(x * 0.04f, z * 0.04f, 15, 3);
                     Rgb g = lerp(steppeGreen, steppeGold, sstep(-0.35f, 0.35f, d0 + d1 * 0.35f));
                     g = lerp(g, straw, sstep(0.45f, 0.8f, d1 + d2 * 0.4f) * 0.7f);
+                    if (isFarm) {
+                        // Harvested stubble in header rows (east-west), the
+                        // Petersens' last standing wheat to the south-east.
+                        const Rgb stubble{0.66f, 0.56f, 0.33f}, stubbleDark{0.50f, 0.41f, 0.23f};
+                        const Rgb wheat{0.78f, 0.64f, 0.30f}, wheatDark{0.62f, 0.49f, 0.20f};
+                        float rows = 0.5f + 0.5f * sinf(z * 2.1f + d1 * 0.6f);
+                        g = lerp(lerp(stubble, stubbleDark, rows * 0.6f), straw, sstep(0.3f, 0.8f, d2) * 0.35f);
+                        float standing = sstep(20.0f, 26.0f, x + fbm(x * 0.05f, z * 0.05f, 53, 2) * 5.0f) * sstep(14.0f, 20.0f, z);
+                        g = lerp(g, lerp(wheat, wheatDark, sstep(-0.3f, 0.5f, d1)), standing);
+                    }
                     // In a ravine: lush green by the water, wet dark stone under it.
                     for (const auto& rc : ravines()) {
                         RavineAt ra = ravineAt(rc, x, z);
@@ -586,6 +604,7 @@ namespace Terrain {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         glUseProgram(waterProgram_);
+        glUniform3fv(glGetUniformLocation(waterProgram_, "uLight"), 1, Lighting::light());
         glUniformMatrix4fv(wViewProj_, 1, GL_FALSE, viewProj);
         glUniform1f(wTime_, fmodf(seconds, 1000.0f));
         glBindBuffer(GL_ARRAY_BUFFER, waterVbo_);
@@ -615,6 +634,7 @@ namespace Terrain {
     void Mesh::draw(const float* viewProj) const {
         if (!program_) return;
         glUseProgram(program_);
+        glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
         glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, colorTex_);

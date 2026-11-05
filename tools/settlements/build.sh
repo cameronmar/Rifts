@@ -9,6 +9,6 @@ mkdir -p "$out"
 for d in "3D Assets/Settlements"/*/; do
   n=$(basename "$d")
   [ -f "$d/model/model.glb" ] || continue
-  case $n in heart_wagon|yurt|palisade|war_tent|palisade_gate|cage_wagon) px=1024 ;; *) px=512 ;; esac
+  case $n in heart_wagon|yurt|palisade|war_tent|palisade_gate|cage_wagon|silo|depot|header) px=1024 ;; *) px=512 ;; esac
   python tools/warden/strip_textures.py "$d/model/model.glb" "$out/$n.glb" $px
 done

@@ -63,6 +63,44 @@ public:
         queue_.clear();   // the earlier zone's lines that were waiting
         enterZoneLocked(z);
     }
+    // Device tests: every quest before `id` done (its flags, its encounters
+    // cleared, its XP and gold paid), then into that quest's zone - a stage
+    // select for testing the story from the middle.
+    void debugSkipTo(const std::string& id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return;
+        const Quest* target = nullptr;
+        for (const auto& q : StoryData::quests()) if (q.id == id) target = &q;
+        if (!target) { aout << "STORY: no quest " << id << std::endl; return; }
+        std::string done;
+        int xp = 0, gold = 0;
+        for (const auto& q : StoryData::quests()) {
+            if (q.id == id) break;
+            if (q.hidden) continue;   // side quests stay as they are
+            done += q.id + "=" + std::to_string((int)QuestStatus::COMPLETED) + ";";
+            for (const auto& f : q.completeFlags) qm_->setFlag(f);
+            for (const auto& o : q.objectives) {
+                if (o.type == ObjectiveType::CLEAR_ENCOUNTER) {
+                    qm_->setFlag("cleared_" + o.target);
+                    for (int zi = 0; zi < (int) StoryData::zones().size(); zi++)   // the kills it would have paid
+                        if (const Encounter* e = StoryData::encounter(zi, o.target))
+                            for (const auto& w : e->waves) xp += 22 * std::max(1, w.count);
+                }
+                if (o.type == ObjectiveType::KILL_RACE) xp += 22 * o.required;
+            }
+            xp += q.rewardXP; gold += q.rewardGold;
+        }
+        qm_->deserialize(done);
+        queue_.clear();
+        encounter_.clear();
+        open_ = false;
+        events_.push_back({Event::REWARD, xp, gold, "skipped ahead"});
+        visited_ |= 1 << target->zone;   // no arrival lines again
+        enterZoneLocked(target->zone);
+        if (target->zone == zone_ && !world().startUntil.empty() && playedLocked(world().startUntil))
+            events_.push_back({Event::TO_HUB});
+        aout << "STORY: skipped to " << id << std::endl;
+    }
     void unbind() { std::lock_guard<std::mutex> lock(mutex_); qm_ = nullptr; queue_.clear(); open_ = false; encounter_.clear(); }
 
     int zone() const { return zone_; }
@@ -99,6 +137,8 @@ public:
     // The world holds still while there's something to read.
     bool paused() const { std::lock_guard<std::mutex> lock(mutex_); return open_ || !queue_.empty(); }
     bool sceneWaiting() const { std::lock_guard<std::mutex> lock(mutex_); return !open_ && !queue_.empty(); }
+    // A scene is on (its panel open, or lines waiting to show).
+    bool busy() const { std::lock_guard<std::mutex> lock(mutex_); return open_ || !queue_.empty(); }
     void panelClosed() { std::lock_guard<std::mutex> lock(mutex_); open_ = false; }
 
     // The panel's contents: {title, line, button labels...} or {"@close"}.
@@ -167,6 +207,31 @@ public:
         return qm_ && z && k >= 0 && k < (int)z->npcs.size() ? qm_->markerFor(z->npcs[k]) : 0;
     }
 
+    bool hasFlag(const std::string& f) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && qm_->hasFlag(f);
+    }
+    void setFlag(const std::string& f) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->setFlag(f);
+    }
+    // No magic of your own until the collar breaks (Act 1, Break Your
+    // Collar): on Earth you've never cast; in Eden the collar drinks it.
+    bool collared() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && !qm_->hasFlag("collar_broken");
+    }
+
+    // Device tests: zone, quest states, flags, the open encounter, in one line.
+    std::string debugDump() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return "unbound";
+        std::string flags;
+        for (const auto& f : qm_->flags()) flags += (flags.empty() ? "" : ",") + f;
+        return "zone " + std::to_string(zone_) + " | quests " + qm_->serialize() + " | flags " + flags +
+               " | encounter " + encounter_ + " | queue " + std::to_string(queue_.size()) + (open_ ? " open" : "");
+    }
+
     // The HUD's line when no quest is tracked: who has something for you.
     std::string hint() const {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -188,6 +253,7 @@ public:
         const Encounter* e = encounterLocked();
         return e && e->unarmed;
     }
+    std::string encounterId() const { std::lock_guard<std::mutex> lock(mutex_); return encounter_; }
     std::string encounterName() const {
         std::lock_guard<std::mutex> lock(mutex_);
         const Encounter* e = encounterLocked();
@@ -203,10 +269,11 @@ public:
         if (!z) return false;
         for (const auto& e : z->encounters) {
             if (!qm_->encounterWanted(e.id)) continue;
-            if (e.kind != EncounterKind::FIGHT) {
-                Place p = e.kind == EncounterKind::RAID ? world().raid : world().dungeon;
+            if (e.kind != EncounterKind::FIGHT || e.placed) {
+                Place p = e.placed ? Place{e.atX, e.atZ} : e.kind == EncounterKind::RAID ? world().raid : world().dungeon;
+                float r = e.placed ? 2.5f * kEntranceRadius : kEntranceRadius;   // a fight's spot is a wide one
                 float dx = px - p.x, dz = pz - p.z;
-                if (dx * dx + dz * dz > kEntranceRadius * kEntranceRadius) continue;
+                if (dx * dx + dz * dz > r * r) continue;
             }
             encounter_ = e.id;
             wave_ = 0;
@@ -225,8 +292,8 @@ public:
         const StoryZone* z = zoneData();
         if (!qm_ || !z || !encounter_.empty()) return out;
         for (const auto& e : z->encounters)
-            if (e.kind != EncounterKind::FIGHT && qm_->encounterWanted(e.id))
-                out.push_back(e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
+            if ((e.kind != EncounterKind::FIGHT || e.placed) && qm_->encounterWanted(e.id))
+                out.push_back(e.placed ? Place{e.atX, e.atZ} : e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
         return out;
     }
 

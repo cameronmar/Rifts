@@ -237,3 +237,15 @@ time,endpoint,task_id,label,status,credits
 2026-11-05 13:30,/v1/image-to-image,01a1a953-3e18-72a2-81ba-3067d1765dce,ironblood_m.png,SUCCEEDED,9
 2026-11-05 13:30,/v1/image-to-image,01a1a953-3e36-7219-81ae-f24595b07420,ironblood_f.png,SUCCEEDED,9
 2026-11-05 13:31,/v1/image-to-image,01a1a953-3e19-70ce-bc4f-39bd645a67f6,caelharan_m.png,SUCCEEDED,9
+2026-11-05 14:26,/v1/text-to-image,01a1a987-1f9d-7625-ae1e-aea0b9504d70,header.png,SUCCEEDED,9
+2026-11-05 14:26,/v1/text-to-image,01a1a987-1f2d-742e-9f34-d2706c851e94,levy_post.png,SUCCEEDED,9
+2026-11-05 14:27,/v1/text-to-image,01a1a987-1f2f-7729-a77b-02c5646ac3ae,silo.png,SUCCEEDED,9
+2026-11-05 14:27,/v1/text-to-image,01a1a987-1f3b-7011-b1a4-6cc51fe10212,depot.png,SUCCEEDED,9
+2026-11-05 14:28,/v1/image-to-3d,01a1a989-1886-748c-b46f-aa35849cf372,model,SUCCEEDED,15
+2026-11-05 14:29,/v1/image-to-3d,01a1a989-1878-72c1-9e9b-4105cddb9513,model,SUCCEEDED,15
+2026-11-05 14:29,/v1/image-to-3d,01a1a989-1876-7090-8269-02decc57de84,model,SUCCEEDED,15
+2026-11-05 14:29,/v1/image-to-3d,01a1a989-1878-72c0-becc-c86e95ceb3b6,model,SUCCEEDED,15
+2026-11-05 14:45,/v1/image-to-3d,01a1a997-75a1-7629-ac81-5b79a3586ba9,werewolf_m,SUCCEEDED,15
+2026-11-05 14:45,/v1/image-to-3d,01a1a997-75a0-734d-85fc-fb60942ee5bf,kobold_m,SUCCEEDED,15
+2026-11-05 14:46,/v1/rigging,01a1a999-2234-757b-974f-0529559c39aa,rig 01a1a997,SUCCEEDED,5
+2026-11-05 14:46,/v1/rigging,01a1a999-2231-736d-a521-ccbdb7376955,rig 01a1a997,SUCCEEDED,5

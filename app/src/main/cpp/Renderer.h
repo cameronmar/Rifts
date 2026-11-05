@@ -135,6 +135,15 @@ public:
     inline static std::atomic<bool> debugTeleportPending_{false};
     static void debugZone(int zone) { debugZonePending_.store(zone); }
     inline static std::atomic<int> debugZonePending_{-1};
+    // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
+    static void debugDump() { debugDumpPending_.store(true); }
+    static void debugSkip(const std::string& quest) {
+        std::lock_guard<std::mutex> lock(debugSkipMutex_);
+        debugSkipTo_ = quest;
+    }
+    inline static std::mutex debugSkipMutex_;
+    inline static std::string debugSkipTo_;
+    inline static std::atomic<bool> debugDumpPending_{false};
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
@@ -396,6 +405,7 @@ private:
     // whole fight on a phone.
     struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed; };
     void poseCampNpc(int i);
+    bool campNpcShown(const Camp::Npc& n) const;
     void poseFigure(CampNpcState& st, bool female, int head, const std::string& gearSet, int seed);
     CampNpcState campNpcs_[Camp::kNpcCount];
     bool campSpoke_[Camp::kNpcCount] = {};   // a kind/hard word already said this visit
@@ -413,6 +423,13 @@ public:
     std::vector<std::string> campDialogue(int npc, int option);
     // A story scene is waiting to be read (the panel opens it by itself).
     bool storySceneWaiting() const { return story_.sceneWaiting(); }
+    // The demo's end: the Pens raided and the smith's last line read. True
+    // once (the "demo_end_seen" flag is set and saved with the story).
+    bool takeDemoEnded() {
+        if (!storyBoundTo_ || story_.hasFlag("demo_end_seen") || !story_.questDone("a1_pens")) return false;
+        story_.setFlag("demo_end_seen");
+        return true;
+    }
     void storyPanelClosed() { story_.panelClosed(); }
 private:
     // --- The story (StoryDirector.h, StoryData.h) ---
@@ -427,6 +444,7 @@ private:
     std::atomic<bool> storyRebind_{false};
     bool hordeMode_ = false;
     float fieldPackTimer_ = 0.0f;
+    bool fieldPackActive_ = false;   // the fight on now is a roaming pack, not the story's
     int storyLevel() const;
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
     // The story's beasts (the Regal Beasts' models/game/<file>.glb: four-legged,
@@ -510,6 +528,8 @@ private:
     std::shared_ptr<Model> trollWeaponModel_;
     std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
     std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
+    std::shared_ptr<SkeletalModel> koboldSkeletalModel_;
+    std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
     std::shared_ptr<SkeletalModel> fallenSkeletalModel_;
     std::shared_ptr<Model> fallenWeaponModel_;
@@ -708,6 +728,10 @@ private:
     int trialScore_ = 0;
     int trialTarget_ = 0;
     std::string trialResult_;          // shown on the HUD for a while after a trial ends
+    // A line over the objective for a moment (objectiveText): 1 no magic yet,
+    // 2 the collar drinks a cast, 3 the collar's broken.
+    std::atomic<int> hudFlash_{0};
+    std::atomic<float> hudFlashTimer_{0.0f};
     float trialResultTimer_ = 0.0f;
     void addTrialScore(int points);
     void endRankTrial(bool earned);
