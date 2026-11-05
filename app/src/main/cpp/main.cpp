@@ -131,6 +131,11 @@ Java_com_example_rifts_MainActivity_unequipSlot(JNIEnv *env, jobject thiz, jint 
     return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->unequipSlot(slot) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getWorldZone(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->worldZone() : -1;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_example_rifts_MainActivity_takeSfx(JNIEnv *env, jobject thiz) {
     std::vector<int> ids;

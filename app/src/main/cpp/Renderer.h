@@ -143,6 +143,7 @@ public:
     // fight on, no scene playing, alive) and clears the request.
     static constexpr float kAutosaveSeconds = 180.0f;
     void requestAutosave() { autosaveWanted_.store(true); }
+    int worldZone() const { return worldZone_; }   // the ground that's built (ambience follows it)
     // Sound: the render thread queues effects (Sfx ids, Kotlin's Sfx.kt has
     // the same list); the UI thread drains them and plays them.
     enum Sfx { SFX_SWING, SFX_SWING_HEAVY, SFX_HIT, SFX_HIT_HEAVY, SFX_ENEMY_DIE, SFX_HURT, SFX_BLOCK, SFX_PARRY,

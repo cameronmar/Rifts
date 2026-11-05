@@ -210,6 +210,58 @@ def tap():
     return band(rng.standard_normal(len(t(d))), 1500, 5000) * env(d, 0.0005, 0.008) + tone(d, 900, 600) * env(d, 0.0005, 0.01) * 0.5
 
 
+# --- Ambience (seamless loops, 22 kHz) --------------------------------------------
+def loop_fade(sig, sr, xf=1.0):
+    """Crossfades the tail into the head so the loop has no seam."""
+    k = int(sr * xf)
+    head, tail = sig[:k], sig[-k:]
+    ramp = np.linspace(0, 1, k)
+    out = sig[k:].copy()
+    out[-k:] = tail * (1 - ramp) + head * ramp
+    return out
+
+
+def wind(d=14.0, sr=22050):
+    n = int(sr * d)
+    x = np.arange(n) / sr
+    noise = rng.standard_normal(n)
+    f = np.fft.rfftfreq(n, 1 / sr)
+    S = np.fft.rfft(noise)
+    S *= 1 / (1 + (f / 500) ** 2) * (f > 40)          # a soft, low roar
+    base = np.fft.irfft(S, n)
+    gust = 0.55 + 0.45 * np.sin(2 * np.pi * x / 7.0) * np.sin(2 * np.pi * x / 3.1 + 1.0)
+    S2 = np.fft.rfft(rng.standard_normal(n)) * np.exp(-((f - 900) / 350) ** 2)   # a whistle on the gusts
+    whistle = np.fft.irfft(S2, n) * np.clip(gust - 0.6, 0, 1) * 1.5
+    return loop_fade(base * gust + whistle, sr)
+
+
+def night(d=14.0, sr=22050):
+    n = int(sr * d)
+    x = np.arange(n) / sr
+    air = wind(d, sr)[: n - int(sr * 1.0)] * 0.35
+    crickets = np.zeros(n)
+    for c in range(5):   # five crickets, each chirping in its own rhythm
+        f0 = 4200 + 600 * c
+        rate = 0.9 + 0.35 * c
+        phase = rng.random()
+        chirp = (np.sin(2 * np.pi * (x * rate + phase)) > 0.6).astype(float)
+        trill = (np.sin(2 * np.pi * 32 * x) > 0).astype(float)
+        crickets += np.sin(2 * np.pi * f0 * x) * chirp * trill * (0.25 + 0.15 * rng.random())
+    crickets = loop_fade(crickets, sr)
+    m = min(len(air), len(crickets))
+    return air[:m] + crickets[:m] * 0.5
+
+
+def write_sr(name, sig, sr, peak):
+    os.makedirs(OUT, exist_ok=True)
+    sig = sig - np.mean(sig)
+    data = (sig / (np.max(np.abs(sig)) or 1) * peak * 32767).astype(np.int16)   # no end fade: it loops
+    with wave.open(os.path.join(OUT, f"sfx_{name}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes(data.tobytes())
+    print(f"sfx_{name}.wav  {len(data) / sr:.2f}s")
+
+
 if __name__ == "__main__":
     write("swing", swing(), 0.7)
     write("swing_heavy", swing(True), 0.8)
@@ -229,3 +281,5 @@ if __name__ == "__main__":
     write("level_up", level_up(), 0.75)
     write("coin", coin(), 0.6)
     write("tap", tap(), 0.5)
+    write_sr("amb_wind", wind(), 22050, 0.6)
+    write_sr("amb_night", night(), 22050, 0.6)

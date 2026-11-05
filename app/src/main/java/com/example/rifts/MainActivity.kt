@@ -1122,6 +1122,13 @@ class MainActivity : GameActivity() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 for (id in takeSfx() ?: IntArray(0)) sfx.playEngine(id)
+                // The ambience follows the ground: night on the farm, wind on the steppe.
+                sfx.ambient(when {
+                    currentUIState == UIState.START_SCREEN || currentUIState == UIState.CREATOR -> null
+                    getWorldZone() == 0 -> "amb_night"
+                    getWorldZone() >= 0 -> "amb_wind"
+                    else -> null
+                })
                 mapUpdateHandler.postDelayed(this, 30)
             }
         })
@@ -1241,6 +1248,7 @@ class MainActivity : GameActivity() {
     private external fun isEngineReady(): Boolean
     private external fun pollAutosave(): Boolean
     private external fun takeSfx(): IntArray?
+    private external fun getWorldZone(): Int
     private external fun getGearRows(): Array<String>?
     private external fun getDerivedStats(): Array<String>?
     private external fun unequipSlot(slot: Int): Boolean
@@ -1536,6 +1544,17 @@ class MainActivity : GameActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    // Sound stops with the app (SoundPool would keep the ambience looping).
+    override fun onPause() {
+        super.onPause()
+        if (::sfx.isInitialized) sfx.pause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::sfx.isInitialized) sfx.resume()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

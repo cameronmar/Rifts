@@ -26,7 +26,7 @@ class Sfx(context: Context) {
     private val varied = setOf("swing", "swing_heavy", "hit", "hit_heavy", "enemy_die", "hurt", "block", "dodge", "anvil", "anvil_dull")
 
     init {
-        val all = engineIds + listOf("anvil", "anvil_dull", "quench", "steel_down", "tap")
+        val all = engineIds + listOf("anvil", "anvil_dull", "quench", "steel_down", "tap", "amb_wind", "amb_night")
         for (n in all) {
             val res = context.resources.getIdentifier("sfx_$n", "raw", context.packageName)
             if (res != 0) ids[n] = pool.load(context, res, 1)
@@ -41,4 +41,21 @@ class Sfx(context: Context) {
     }
 
     fun playEngine(id: Int) { engineIds.getOrNull(id)?.let { play(it) } }
+
+    // One ambient loop at a time, quiet under everything: "amb_night" (the
+    // prologue's midnight farm), "amb_wind" (the steppe, the wilds), or null.
+    private var ambientName: String? = null
+    private var ambientStream = 0
+    var ambientLevel = 0.22f
+    fun ambient(name: String?) {
+        if (name == ambientName) return
+        if (ambientStream != 0) pool.stop(ambientStream)
+        ambientStream = 0
+        ambientName = name
+        val id = name?.let { ids[it] } ?: return
+        ambientStream = pool.play(id, ambientLevel * volume, ambientLevel * volume, 0, -1, 1f)
+        if (ambientStream == 0) ambientName = null   // not loaded yet: try again next time
+    }
+    fun pause() = pool.autoPause()
+    fun resume() = pool.autoResume()
 }
