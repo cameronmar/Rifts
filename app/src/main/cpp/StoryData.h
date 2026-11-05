@@ -152,11 +152,11 @@ public:
               say("Haska", "Keep them off it. The bears are bringing the harness.") },
             { say("Haska", "That's ours now. Iron, cloth, two good axes.") }));
         z[kSteppe].encounters.push_back(at("old_scar", "Old Scar",
-            { {R::WEREWOLF, C::FOOT_SOLDIER, "Old Scar's Pack", 2}, {R::WEREWOLF, C::ELITE, "Old Scar", 1} }, 60.0f, 70.0f,
+            { {R::WEREWOLF, C::FOOT_SOLDIER, "Old Scar's Pack", 1}, {R::WEREWOLF, C::ELITE, "Old Scar", 1} }, 60.0f, 70.0f,
             { tell("A grey werewolf with a ruined eye stands up out of the grass. His pack fans out around you.") },
             { tell("Old Scar goes down. He's wearing three collars round his wrist like bangles, all of them cut.") }));
         z[kSteppe].encounters.push_back(at("spotted_grin", "Spotted Grin",
-            { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 2}, {R::BOUDA, C::ELITE, "Spotted Grin", 1} }, -60.0f, -10.0f,
+            { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 1}, {R::BOUDA, C::ELITE, "Spotted Grin", 1} }, -60.0f, -10.0f,
             { tell("The tracker has her nose to the ground. She looks up, and she grins.") },
             { tell("Spotted Grin's tally board falls in the grass. Every name on it is crossed out but one: yours.") }));
         return z;
