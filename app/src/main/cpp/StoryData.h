@@ -151,22 +151,22 @@ public:
                     tell("A bouda comes at you out of the smoke, chains swinging, and you have nothing but your hands and a collar that drinks whatever your hands try to do.") },
                   { tell("When it's down, Mary's at the gap in the wall, helping an old woman over the rubble. She waves you on.") } },
                 { "arms_wagons", "The Arms Wagons", EncounterKind::DUNGEON,
-                  { {R::KOBOLD, C::FOOT_SOLDIER, "Wagon Hand", 3}, {R::WEREWOLF, C::ELITE, "Wagon Guard", 2},
-                    {R::ORC, C::CAPTAIN, "The Collar-Master", 1} },
+                  { {R::KOBOLD, C::FOOT_SOLDIER, "Wagon Hand", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Wagon Guard", 2},
+                    {R::ORC, C::ELITE, "The Collar-Master", 1} },
                   false,
                   { tell("The tribute wagons stand in a ring for the night, tarps lashed down tight."), // DRAFT
                     say("Haska", "Whatever they're guarding that hard, I want to see it.") },          // DRAFT
                   { tell("The Collar-Master goes down among the crates."),                             // DRAFT
                     tell("Chained to the last wagon is an Ironblood smith, iron bands clamped round both his arms.") } }, // DRAFT
                 { "the_pens", "The Pens", EncounterKind::RAID,
-                  { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 3}, {R::WEREWOLF, C::COMMANDER, "Skarn Grey-Hide", 1} },
+                  { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 2}, {R::WEREWOLF, C::CAPTAIN, "Skarn Grey-Hide", 1} },
                   false,
                   { tell("The resistance hits the camp at moonrise. Every cage in the pens is full."),     // DRAFT
                     say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back.") }, // DRAFT
                   { tell("Skarn Grey-Hide goes down in the mud of the pens. The cages open, one by one.") }, // DRAFT
                   { say("Skarn Grey-Hide", "Pack! To me!"), tell("Werewolves pour over the palisade.") },  // DRAFT
                   { tell("Skarn tears off his grey mantle. He isn't calling the pack any more.") },       // DRAFT
-                  { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 2} } },
+                  { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1} } },
               },
               {} },
         });

@@ -702,6 +702,13 @@ Java_com_example_rifts_MainActivity_debugDump(JNIEnv *env, jobject thiz) {
     Renderer::debugDump();
 }
 
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring quest) {
+    const char* s = env->GetStringUTFChars(quest, nullptr);
+    Renderer::debugSkip(s ? s : "");
+    if (s) env->ReleaseStringUTFChars(quest, s);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_campNearbyNpc(JNIEnv *env, jobject thiz) {
     if (!g_pApp || !g_pApp->userData) return -1;

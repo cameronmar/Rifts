@@ -137,6 +137,12 @@ public:
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
+    static void debugSkip(const std::string& quest) {
+        std::lock_guard<std::mutex> lock(debugSkipMutex_);
+        debugSkipTo_ = quest;
+    }
+    inline static std::mutex debugSkipMutex_;
+    inline static std::string debugSkipTo_;
     inline static std::atomic<bool> debugDumpPending_{false};
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
@@ -438,6 +444,7 @@ private:
     std::atomic<bool> storyRebind_{false};
     bool hordeMode_ = false;
     float fieldPackTimer_ = 0.0f;
+    bool fieldPackActive_ = false;   // the fight on now is a roaming pack, not the story's
     int storyLevel() const;
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
     // The story's beasts (the Regal Beasts' models/game/<file>.glb: four-legged,

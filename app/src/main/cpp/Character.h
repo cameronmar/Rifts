@@ -576,6 +576,11 @@ public:
 
     void takeDamage(float amount);
     void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; currentStamina_ = maxStamina_; }
+    // Back up by a share of the maximum (never past it).
+    void heal(float fraction) {
+        currentHealth_ = std::min(maxHealth_, currentHealth_ + maxHealth_ * fraction);
+        currentMana_ = std::min(maxMana_, currentMana_ + maxMana_ * fraction);
+    }
     void update(float deltaTime);
 
     // --- Stamina (dodge/roll gate) ---

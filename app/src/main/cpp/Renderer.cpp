@@ -504,6 +504,11 @@ void Renderer::render() {
         int dz = debugZonePending_.exchange(-1);
         if (dz >= 0) story_.debugEnter(dz);
     }
+    {
+        std::string skip;
+        { std::lock_guard<std::mutex> lock(debugSkipMutex_); skip.swap(debugSkipTo_); }
+        if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
+    }
     if (debugDumpPending_.exchange(false)) {
         aout << "DEBUG: at " << playerPos_.x << "," << playerPos_.z << " level " << player_->getLevel()
              << " hp% " << player_->getHealthPercent() << " | " << story_.debugDump() << std::endl;
@@ -514,7 +519,7 @@ void Renderer::render() {
                      << " marker " << story_.marker(k) << std::endl;
             }
         for (const auto& e : story_.entrances()) aout << "DEBUG: entrance at " << e.x << "," << e.z << std::endl;
-        aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << std::endl;
+        aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << " enemy at " << enemyPos_.x << "," << enemyPos_.z << " submap " << inSubMap_ << std::endl;
     }
     syncWorld();
     for (const auto& e : story_.takeEvents()) {
@@ -3107,12 +3112,15 @@ std::string Renderer::objectiveText() const {
             case 1: return "No magic in you. Not yet";
             case 2: return "The collar drinks it";
             case 3: return "Your magic is awake";
+            case 4: return "The beasts cover you";
         }
     }
     if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
     std::string quest = player_->getQuestManager().getActiveObjectiveText();
     if (!quest.empty()) return quest;
     if (std::string hint = story_.hint(); !hint.empty()) return hint;
+    if (story_.bound() && story_.hasFlag("demo_end_seen")) return "Act 1 complete. Act 2 is coming";
+    if (story_.bound()) return "Explore the steppe";   // the story's zones have no order contracts
     if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
     return player_->getContractText();
 }
@@ -4446,8 +4454,8 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (race == MonsterRace::KOBOLD && koboldSkeletalModel_)
         return {koboldSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.1f / 2.1f, 0.6f};
     if (race == MonsterRace::WEREWOLF && werewolfSkeletalModel_)
-        return {werewolfSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * (cls >= MonsterClass::COMMANDER ? 1.12f : 1.0f),
-                cls >= MonsterClass::COMMANDER ? 1.25f : 1.1f};
+        return {werewolfSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.12f : 1.0f),
+                cls >= MonsterClass::CAPTAIN ? 1.25f : 1.1f};
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
         return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
@@ -4770,6 +4778,13 @@ Vector3 Renderer::storyNpcPos(int k) const {
 void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds) {
     if (!player_ || group.empty()) return;
     state_ = GameState::COMBAT;
+    // In a raid the Regal Beasts fight beside you: between waves they cover
+    // you long enough to get your breath back.
+    if (const Encounter* e = StoryData::encounter(story_.zone(), story_.encounterId()); e && e->kind == EncounterKind::RAID) {
+        player_->heal(adds ? 0.2f : 0.4f);
+        hudFlash_.store(4);
+        hudFlashTimer_.store(2.5f);
+    }
     int level = storyLevel();
     auto make = [&](const EncounterWave& w) {
         auto m = std::make_unique<Monster>(w.race, w.cls, level);
@@ -4824,6 +4839,18 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
 void Renderer::updateStory(float deltaTime) {
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
     fieldPackTimer_ -= deltaTime;
+    // A story fight takes over from a roaming pack: the pack melts away
+    // (the encounter's own wave can't come on while it's alive).
+    if (fieldPackActive_ && story_.inEncounter()) {
+        fieldPackActive_ = false;
+        if (currentMonster_ && !isMonsterDying_) {
+            currentMonster_.reset();
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            squadMonsters_.clear();
+            state_ = GameState::BASE;
+            aout << "STORY: the roaming pack falls back" << std::endl;
+        }
+    }
     if (currentMonster_ || isMonsterDying_) {
         // A raid boss calls its pack at two-thirds and one-third health.
         if (currentMonster_ && !isMonsterDying_ && story_.lastWave() &&
@@ -4837,7 +4864,14 @@ void Renderer::updateStory(float deltaTime) {
         EncounterWave wave;
         int index = 0;
         if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
-        else fieldPackTimer_ = 10.0f;   // won: a breather before the field stirs
+        else {
+            // Won: what's left of the fight (a boss's pack) breaks and runs,
+            // and a breather before the field stirs.
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            squadMonsters_.clear();
+            state_ = GameState::BASE;
+            fieldPackTimer_ = 10.0f;
+        }
         return;
     }
     if (story_.maybeStartEncounter(playerPos_.x, playerPos_.z)) return;
@@ -4847,9 +4881,12 @@ void Renderer::updateStory(float deltaTime) {
     if (story_.inOpening()) return;
     // Nothing's come through on the silo line until the rift opens over seven.
     if (story_.zone() == StoryData::kSiloLine && !story_.questDone("p_six_rounds")) return;
+    // The den is safe ground (the beasts keep it), and nothing jumps you mid-scene.
+    if (Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || story_.busy()) return;
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
     spawnStoryGroup(z->field, false);
+    fieldPackActive_ = true;
     fieldPackTimer_ = 25.0f;   // a pack, then a long quiet: the field is crossed, not held
 }
 

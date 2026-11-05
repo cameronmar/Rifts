@@ -72,11 +72,13 @@ class MainActivity : GameActivity() {
     // Device tests (debuggable builds only): commands while the game runs, e.g.
     //   am broadcast -a com.example.rifts.DEBUG --es goto -50,28
     //   am broadcast -a com.example.rifts.DEBUG --ez dump true   (logs DEBUG: lines)
+    //   am broadcast -a com.example.rifts.DEBUG --es skip a1_smith (a stage select: earlier quests done)
     private val debugReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, i: android.content.Intent) {
             i.getStringExtra("goto")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                 ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
+            i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             if (i.getBooleanExtra("dump", false)) debugDump()
         }
     }
@@ -1101,6 +1103,7 @@ class MainActivity : GameActivity() {
     private external fun debugTeleport(x: Float, z: Float)
     private external fun debugZone(zone: Int)
     private external fun debugDump()
+    private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun storySceneWaiting(): Boolean
