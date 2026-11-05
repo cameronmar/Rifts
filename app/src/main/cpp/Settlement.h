@@ -399,12 +399,12 @@ inline const ZoneWorld& forZone(int zone) {
     static const ZoneWorld kSiloLine = [] {
         // hub, start, dungeon (silo seven's door), raid (unused)
         ZoneWorld w{World::FARM, 60.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
-                    {33.0f, -14.0f}, {60.0f, 60.0f}, {}};
+                    {33.0f, -10.0f}, {60.0f, 60.0f}, {}};
         Place line{"The Silo Line", "Farm", 4.0f, -18.0f, 40.0f, 0.35f, {}, {}, {}};
         for (int i = 0; i < 7; i++)   // silo one at the west end, seven at the east
             line.pieces.push_back({SILO, -18.0f + i * 8.5f, -21.0f, 0.0f, 1.0f});
-        line.pieces.push_back({CRATES, 30.0f, -15.0f, 0.4f});
-        line.pieces.push_back({SACKS, 28.0f, -14.0f, 1.1f});
+        line.pieces.push_back({CRATES, 41.5f, -14.0f, 0.4f});   // by seven, clear of its door
+        line.pieces.push_back({SACKS, 24.0f, -15.0f, 1.1f});
         line.pieces.push_back({SACKS, -10.0f, -15.5f, 0.3f});
         line.lanes = {{-30.0f, 8.0f}, {33.0f, -14.0f}};   // the track along the row
         w.places.push_back(line);
