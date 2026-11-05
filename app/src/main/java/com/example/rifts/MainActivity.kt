@@ -42,6 +42,7 @@ class MainActivity : GameActivity() {
     private lateinit var questJournal: QuestJournalScreen
     private lateinit var forgeScreen: ForgeScreen
     private lateinit var inventoryScreen: InventoryScreen
+    private lateinit var sfx: Sfx
     private lateinit var characterScreen: CharacterScreen
     private var journalReturn = UIState.HUD
     private var isMapFullscreen = false
@@ -189,7 +190,9 @@ class MainActivity : GameActivity() {
         questJournal = QuestJournalScreen(this, { getQuestJournal() }, { id -> trackQuest(id) }, { switchUI(journalReturn) })
         root.addView(questJournal.view)
 
+        sfx = Sfx(this)
         forgeScreen = ForgeScreen(this,
+            sound = { sfx.play(it) },
             options = { forgeOptions() },
             preview = { t, b, m, g, n, mask, w -> forgePreview(t, b, m, g, n, mask, w) },
             make = { t, b, m, g, n, mask, w, blows -> forgeMake(t, b, m, g, n, mask, w, blows) },
@@ -1115,6 +1118,13 @@ class MainActivity : GameActivity() {
                 mapUpdateHandler.postDelayed(this, 250)
             }
         })
+        // The engine's sound effects, drained often so they land on the blow.
+        mapUpdateHandler.post(object : Runnable {
+            override fun run() {
+                for (id in takeSfx() ?: IntArray(0)) sfx.playEngine(id)
+                mapUpdateHandler.postDelayed(this, 30)
+            }
+        })
         // The compass, more often so its needle turns smoothly.
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
@@ -1143,7 +1153,11 @@ class MainActivity : GameActivity() {
     private fun saveGame(quiet: Boolean = false) {
         val data = getSerializedCharacterData()
         if (data.isEmpty()) return   // no character yet: never write an empty save
-        if (savesOff) { if (!quiet) Toast.makeText(this, "Saving is off (test run)", Toast.LENGTH_SHORT).show(); return }
+        if (savesOff) {
+            android.util.Log.i("RIFTS", if (quiet) "AUTOSAVE: due (test run, not written)" else "SAVE: pressed (test run, not written)")
+            if (!quiet) Toast.makeText(this, "Saving is off (test run)", Toast.LENGTH_SHORT).show() else showSavedMark()
+            return
+        }
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
         if (quiet) showSavedMark() else Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
     }
@@ -1226,6 +1240,7 @@ class MainActivity : GameActivity() {
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
     private external fun pollAutosave(): Boolean
+    private external fun takeSfx(): IntArray?
     private external fun getGearRows(): Array<String>?
     private external fun getDerivedStats(): Array<String>?
     private external fun unequipSlot(slot: Int): Boolean

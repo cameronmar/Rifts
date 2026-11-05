@@ -498,6 +498,7 @@ void Renderer::render() {
     } else if (storyBoundTo_ != player_.get() || storyRebind_.exchange(false)) {
         story_.bind(player_->getQuestManager(), player_->getStoryZone(), player_->getStoryVisited(),
                     player_->getSavedQuests(), player_->getSavedFlags());
+        if (!player_->getSavedTracked().empty()) story_.setTracked(player_->getSavedTracked());
         storyBoundTo_ = player_.get();
         storyNpcsZone_ = -1;
     }
@@ -528,6 +529,12 @@ void Renderer::render() {
             }
         for (const auto& e : story_.entrances()) aout << "DEBUG: entrance at " << e.x << "," << e.z << std::endl;
         {
+            std::string sv = player_->saveData();
+            size_t f = sv.find("|fog"), tr = sv.find("|track");
+            aout << "DEBUG: save " << sv.size() << " chars, fog " << (f == std::string::npos ? 0 : (int) (sv.find('|', f + 1) == std::string::npos ? sv.size() - f : sv.find('|', f + 1) - f))
+                 << " chars, track " << (tr == std::string::npos ? std::string("-") : sv.substr(tr + 6, sv.find('|', tr + 1) - tr - 6)) << std::endl;
+        }
+        {
             auto c = compass();
             auto t = story_.target();
             aout << "DEBUG: compass has " << c[0] << " bearing " << c[1] << " dist " << c[2] << " kind " << c[3]
@@ -540,6 +547,7 @@ void Renderer::render() {
         switch (e.kind) {
             case StoryDirector::Event::REWARD: {
                 requestAutosave();   // a quest handed in
+                playSfx(SFX_QUEST);
                 player_->addOverallExperience((float) e.a);
                 if (e.b > 0) { DropResult gold{}; gold.gold = e.b; player_->addLoot(gold); }
                 aout << "REWARD: " << e.text << " +" << e.a << " XP, +" << e.b << " gold" << std::endl;
@@ -610,6 +618,7 @@ void Renderer::render() {
     if ((autosaveTimer_ += deltaTime) >= kAutosaveSeconds) { autosaveTimer_ = 0.0f; requestAutosave(); }
     if (player_->getLevel() > lastKnownPlayerLevel_) {
         requestAutosave();
+        playSfx(SFX_LEVEL_UP);
         lastKnownPlayerLevel_ = player_->getLevel();
         playerLevelUpTimer_ = kLevelUpDuration;
         levelUpOrigin_ = playerPos_;
@@ -1610,6 +1619,7 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
                 activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                 player_->addSkillExperience("Luck", 4.0f);
                 aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
+                playSfx(SFX_PARRY);
                 player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
                 addTrialScore(OrderSystem::kScoreParry);
                 break;
@@ -1626,10 +1636,12 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
                 if (evaded && dist <= kOrcReach * e.size) {
                     activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     aout << "COMBAT: Dodged the orc's swing" << std::endl;
+                    playSfx(SFX_DODGE);
                     player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
                     addTrialScore(OrderSystem::kScoreDodge);
                 } else if (dist <= kOrcReach * e.size && facing >= kOrcReachCos) {
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
+                    playSfx(result.damage > 0 ? SFX_HURT : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
                         playerHitTimer_ = kHitFlashDuration;
@@ -2236,6 +2248,7 @@ void Renderer::processHit(float damage, const std::string& specialEffect, const 
 
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = kHitFlashDuration;
+    playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up)
@@ -2248,6 +2261,7 @@ void Renderer::processHit(float damage, const std::string& specialEffect, const 
 
     if (currentMonster_->isDead()) {
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
+        playSfx(SFX_ENEMY_DIE);
         isMonsterDying_ = true;
         monsterDeathTimer_ = 1.0f;
         // Rigged enemies fall with their death clip and are removed when it ends.
@@ -2424,6 +2438,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
                     rollTimer_ = kRollDuration;
                 }
                 aout << "INPUT: Executing Roll!" << std::endl;
+                playSfx(SFX_DODGE);
             } else {
                 // The dodge clip is an in-place evasive lean, so the player
                 // holds position for it rather than sliding.
@@ -2437,6 +2452,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
                 }
                 player_->addSkillExperience("Luck", 1.0f);
                 aout << "INPUT: Executing Dodge!" << std::endl;
+                playSfx(SFX_DODGE);
             }
         } else {
             aout << "INPUT: Not enough stamina to " << (wantRoll ? "roll" : "dodge") << "!" << std::endl;
@@ -2469,6 +2485,7 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             castStep_ = step;
             lockOnNearest();   // face the target before the spell leaves the hand
             triggerOneShot(playerAnim_, skel, kCastCombo[step].clip);
+            playSfx(SFX_SPELL);
             playerAnim_.oneShotRate = kCastCombo[step].rate;
             activeCast_.damage *= kCastCombo[step].damageScale;
             aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << kCastCombo[step].clip << ")" << std::endl;
@@ -2659,6 +2676,7 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     const AttackMove& m = movesOf(currentMoveset_)[move];
     if (!skel || !skel->hasClip(m.clip)) return;
     triggerOneShot(playerAnim_, skel, m.clip);
+    playSfx(move == kHeavyMove ? SFX_SWING_HEAVY : SFX_SWING);
     // Mastery of the weapon in hand quickens the swing (looser and slower
     // while learning, crisp at mastery).
     {
@@ -2835,6 +2853,7 @@ void Renderer::strikeSquadMember(SquadMonster& m) {
     float dealt = m.monster->afterDefense(strikeDamage_);
     m.monster->takeDamage(dealt);
     m.hitFlash = kHitFlashDuration;
+    playSfx(strikeHeavy_ ? SFX_HIT_HEAVY : SFX_HIT);
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
     triggerOneShot(m.anim, skel, "hit");
     activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
@@ -2842,6 +2861,7 @@ void Renderer::strikeSquadMember(SquadMonster& m) {
     if (player_) player_->addCombatSkillExperience(strikeSkill_, 5.0f, strikeHeavy_);
     if (!m.monster->isDead()) return;
     aout << "--- SQUAD ENEMY DEFEATED! ---" << std::endl;
+    playSfx(SFX_ENEMY_DIE);
     m.deathTimer = 1.0f;
     if (skel && skel->hasClip("death")) {
         triggerOneShot(m.anim, skel, "death");
@@ -3027,6 +3047,7 @@ std::string Renderer::monsterDisplayName() const {
 void Renderer::applyMonsterAttack() {
     if (!player_ || !currentMonster_) return;
     auto result = CombatSystem::calculateMonsterAttack(*currentMonster_, *player_);
+    playSfx(result.damage > 0 ? SFX_HURT : SFX_BLOCK);
     if (result.damage > 0) {
         player_->takeDamage(result.damage);
         playerHitTimer_ = kHitFlashDuration;

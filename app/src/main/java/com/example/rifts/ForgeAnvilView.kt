@@ -33,6 +33,7 @@ class ForgeAnvilView(context: Context) : View(context) {
     private var cool = 1.7f
     private var title = ""
     private var done: ((FloatArray) -> Unit)? = null
+    var sound: ((String) -> Unit)? = null   // "steel_down", "anvil", "anvil_dull", "quench" (Sfx)
 
     private enum class Phase { INTRO, HEAT, HIT, QUENCH, OVER }
     private var phase = Phase.OVER
@@ -119,6 +120,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             shake = 6f * dp * (0.3f + acc)
         }
         phase = Phase.HIT; phaseT = 0f
+        sound?.invoke(if (acc >= 0.5f) "anvil" else if (acc > 0f) "anvil_dull" else "tap")
     }
 
     // --- Frame -------------------------------------------------------------
@@ -145,14 +147,14 @@ class ForgeAnvilView(context: Context) : View(context) {
         phaseT += dt
         shake = max(0f, shake - 40f * dp * dt)
         when (phase) {
-            Phase.INTRO -> if (phaseT > 1.1f) newSpot()
+            Phase.INTRO -> if (phaseT > 1.1f) { sound?.invoke("steel_down"); newSpot() }
             Phase.HEAT -> {
                 // Flares up fast, then cools over `cool` seconds.
                 heat = if (phaseT < 0.25f) phaseT / 0.25f else max(0f, 1f - (phaseT - 0.25f) / cool)
                 if (phaseT > 0.25f && heat <= 0f) { strike(barLeft + spotX * (barRight - barLeft), barY, 0f); verdict = "TOO COLD" }
             }
             Phase.HIT -> if (phaseT > 0.7f) {
-                if (results.size >= strikes) { phase = Phase.QUENCH; phaseT = 0f } else newSpot()
+                if (results.size >= strikes) { phase = Phase.QUENCH; phaseT = 0f; sound?.invoke("quench") } else newSpot()
             }
             Phase.QUENCH -> {
                 if (Random.nextFloat() < 0.6f) puffs.add(Puff(barLeft + Random.nextFloat() * (barRight - barLeft), barY - barH, 8f * dp, 1f))

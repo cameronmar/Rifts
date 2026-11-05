@@ -131,6 +131,15 @@ Java_com_example_rifts_MainActivity_unequipSlot(JNIEnv *env, jobject thiz, jint 
     return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->unequipSlot(slot) ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jintArray JNICALL
+Java_com_example_rifts_MainActivity_takeSfx(JNIEnv *env, jobject thiz) {
+    std::vector<int> ids;
+    if (g_pApp && g_pApp->userData) ids = reinterpret_cast<Renderer *>(g_pApp->userData)->takeSfx();
+    jintArray out = env->NewIntArray((jsize) ids.size());
+    if (!ids.empty()) env->SetIntArrayRegion(out, 0, (jsize) ids.size(), reinterpret_cast<const jint *>(ids.data()));
+    return out;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_pollAutosave(JNIEnv *env, jobject thiz) {
     return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->pollAutosave() ? JNI_TRUE : JNI_FALSE;

@@ -78,6 +78,43 @@ public:
         return grid(zone_);
     }
 
+    // Save: "zone:hex;zone:hex" (each grid packed 8 cells to a byte).
+    std::string serialize() {
+        std::lock_guard<std::mutex> l(mutex_);
+        static const char* hx = "0123456789abcdef";
+        std::string out;
+        for (auto& [zone, g] : fog_) {
+            if (std::none_of(g.begin(), g.end(), [](uint8_t c) { return c != 0; })) continue;
+            if (!out.empty()) out += ";";
+            out += std::to_string(zone) + ":";
+            for (size_t i = 0; i < g.size(); i += 8) {
+                int b = 0;
+                for (int k = 0; k < 8 && i + k < g.size(); k++) if (g[i + k]) b |= 1 << k;
+                out += hx[b >> 4]; out += hx[b & 15];
+            }
+        }
+        return out;
+    }
+    void deserialize(const std::string& s) {
+        std::lock_guard<std::mutex> l(mutex_);
+        size_t at = 0;
+        while (at < s.size()) {
+            size_t end = s.find(';', at); if (end == std::string::npos) end = s.size();
+            std::string part = s.substr(at, end - at);
+            size_t colon = part.find(':');
+            if (colon != std::string::npos) {
+                int zone = std::atoi(part.c_str());
+                auto& g = grid(zone);
+                std::string hexs = part.substr(colon + 1);
+                for (size_t j = 0; j + 1 < hexs.size() && j / 2 * 8 < g.size(); j += 2) {
+                    int b = std::stoi(hexs.substr(j, 2), nullptr, 16);
+                    for (int k = 0; k < 8 && j / 2 * 8 + k < g.size(); k++) g[j / 2 * 8 + k] = (b >> k) & 1;
+                }
+            }
+            at = end + 1;
+        }
+    }
+
 private:
     std::vector<uint8_t>& grid(int zone) {
         auto& g = fog_[zone];

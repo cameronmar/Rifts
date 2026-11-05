@@ -43,15 +43,15 @@ inline const std::vector<Technique>& techniques() {
         {"Plain Forging", "", "Heat it, hammer it, quench it. Honest work.",
          "", 0, 1.00f, 3, 0, 1.0f, 1.0f, 1.00f, 1.7f},
         {"Quench and Temper", "Tempered", "Hardened in the quench, then tempered so it bends before it breaks. Lasts far longer.",
-         "Novice Blacksmith", 8, 1.08f, 3, 0, 1.0f, 1.6f, 0.95f, 1.6f},
+         "Novice Blacksmith", 5, 1.08f, 3, 0, 1.0f, 1.6f, 0.95f, 1.6f},
         {"Folded Steel", "Folded", "Drawn out and folded over and over until the grain runs true. A keener, stronger edge.",
-         "Novice Blacksmith", 20, 1.25f, 4, 0, 1.0f, 1.2f, 0.85f, 1.5f},
+         "Novice Blacksmith", 12, 1.25f, 4, 0, 1.0f, 1.2f, 0.85f, 1.5f},
         {"Pattern Welding", "Pattern-Welded", "Rods of hard and soft metal twisted and forge-welded. Room for one more property.",
-         "Apprentice Blacksmith", 20, 1.35f, 4, 1, 1.15f, 1.3f, 0.80f, 1.4f},
+         "Apprentice Blacksmith", 10, 1.35f, 4, 1, 1.15f, 1.3f, 0.80f, 1.4f},
         {"Rune Forging", "Rune-Forged", "The mana stones are hammered into the steel itself, not set in it. Stones count for half again as much.",
-         "Journeyman Blacksmith", 30, 1.50f, 5, 1, 1.5f, 1.4f, 0.72f, 1.3f},
+         "Journeyman Blacksmith", 15, 1.50f, 5, 1, 1.5f, 1.4f, 0.72f, 1.3f},
         {"Heart Forging", "Heart-Forged", "Worked at a Heart's own heat. Few smiths live to learn it.",
-         "Master Blacksmith", 40, 1.80f, 5, 2, 2.0f, 1.6f, 0.65f, 1.2f},
+         "Master Blacksmith", 20, 1.80f, 5, 2, 2.0f, 1.6f, 0.65f, 1.2f},
     };
     return k;
 }
@@ -247,7 +247,9 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     for (int prop : p.properties) item->addMagicAttribute(std::string("Forged ") + propertyName(prop));
 
     r.item = item;
-    r.xp = played ? 4.0f + 10.0f * acc + 2.0f * p.technique : 2.0f + p.technique;
+    // Smithing costs 500 XP a level at first (Skill::getXPToNextLevel): a perfect
+    // forging is about half a level, skipping the anvil a tenth.
+    r.xp = played ? 60.0f + 200.0f * acc + 20.0f * p.technique : 40.0f + 10.0f * p.technique;
     return r;
 }
 

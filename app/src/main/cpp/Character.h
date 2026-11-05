@@ -765,6 +765,9 @@ public:
         // The story (StoryDirector): zone and visited zones, quest progress, story flags.
         ss << "|story" << storyZone_ << "," << storyVisited_
            << "|quests" << questManager_.serialize() << "|flags" << questManager_.serializeFlags();
+        // The quest the journal tracks, and what the map has seen.
+        if (!questManager_.trackedId().empty()) ss << "|track" << questManager_.trackedId();
+        if (std::string fog = const_cast<MapSystem&>(map_).serialize(); !fog.empty()) ss << "|fog" << fog;
         return ss.str();
     }
 
@@ -775,6 +778,7 @@ public:
     int getStoryVisited() const { return storyVisited_; }
     const std::string& getSavedQuests() const { return savedQuests_; }
     const std::string& getSavedFlags() const { return savedFlags_; }
+    const std::string& getSavedTracked() const { return savedTracked_; }
 
     void loadData(const std::string& data) {
         std::stringstream ss(data);
@@ -878,6 +882,8 @@ public:
             }
             else if (item.rfind("quests", 0) == 0) savedQuests_ = item.substr(6);
             else if (item.rfind("flags", 0) == 0) savedFlags_ = item.substr(5);
+            else if (item.rfind("track", 0) == 0) savedTracked_ = item.substr(5);
+            else if (item.rfind("fog", 0) == 0) map_.deserialize(item.substr(3));
             else if (item.rfind("recog", 0) == 0) {
                 std::stringstream rs(item.substr(5));
                 std::string v;
@@ -951,6 +957,7 @@ private:
     QuestManager questManager_;
     int storyZone_ = 0, storyVisited_ = 0;
     std::string savedQuests_, savedFlags_;   // from the last load, until the story binds
+    std::string savedTracked_;
     StatusEffectManager effects_;
     bool isWardActive_;
     Element currentWard_;

@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 // Native side: Renderer::forgeOptions / forgePreview / forgeMake (rows split by '|').
 class ForgeScreen(
     context: Context,
+    private val sound: (String) -> Unit,
     private val options: () -> Array<String>?,
     private val preview: (Int, Int, Int, Int, Int, Int, Int) -> Array<String>?,
     private val make: (Int, Int, Int, Int, Int, Int, Int, FloatArray) -> Array<String>?,
@@ -50,7 +51,7 @@ class ForgeScreen(
     private val rightPane = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(10), px(14), px(10)) }
     // The buttons stay at the foot of the right panel, outside its scroll.
     private val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10), 0, px(10), px(10)) }
-    private val anvil = ForgeAnvilView(context).apply { visibility = View.GONE; isClickable = true }
+    private val anvil = ForgeAnvilView(context).apply { visibility = View.GONE; isClickable = true; sound = { this@ForgeScreen.sound(it) } }
 
     val view = FrameLayout(context).apply {
         setBackgroundResource(R.drawable.screen_backdrop_ornate)

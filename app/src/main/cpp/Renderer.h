@@ -143,6 +143,14 @@ public:
     // fight on, no scene playing, alive) and clears the request.
     static constexpr float kAutosaveSeconds = 180.0f;
     void requestAutosave() { autosaveWanted_.store(true); }
+    // Sound: the render thread queues effects (Sfx ids, Kotlin's Sfx.kt has
+    // the same list); the UI thread drains them and plays them.
+    enum Sfx { SFX_SWING, SFX_SWING_HEAVY, SFX_HIT, SFX_HIT_HEAVY, SFX_ENEMY_DIE, SFX_HURT, SFX_BLOCK, SFX_PARRY,
+               SFX_DODGE, SFX_SPELL, SFX_LEVEL_UP, SFX_QUEST, SFX_COIN };
+    void playSfx(int id) { std::lock_guard<std::mutex> l(sfxMutex_); if (sfxQueue_.size() < 16) sfxQueue_.push_back(id); }
+    std::vector<int> takeSfx() { std::lock_guard<std::mutex> l(sfxMutex_); std::vector<int> o; o.swap(sfxQueue_); return o; }
+    std::mutex sfxMutex_;
+    std::vector<int> sfxQueue_;
     bool pollAutosave();
     std::atomic<bool> autosaveWanted_{false};
     float autosaveTimer_ = 0.0f;

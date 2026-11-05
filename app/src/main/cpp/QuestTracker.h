@@ -303,6 +303,7 @@ public:
     // in the journal while it's still open, else the first main quest in
     // progress, else any visible quest in progress.
     void setTracked(const std::string& id) { tracked_ = id; }
+    const std::string& trackedId() const { return tracked_; }
     const Quest* tracked() const {
         auto open = [](const Quest& q) { return q.status == QuestStatus::IN_PROGRESS || q.status == QuestStatus::READY_TO_TURN_IN; };
         if (auto it = quests_.find(tracked_); it != quests_.end() && open(it->second)) return &it->second;
