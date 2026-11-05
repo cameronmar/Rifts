@@ -168,10 +168,10 @@ class ForgeAnvilView(context: Context) : View(context) {
 
     private fun drawSmithy(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
-        fill.shader = LinearGradient(0f, 0f, 0f, h, Color.rgb(18, 12, 10), Color.rgb(44, 22, 12), Shader.TileMode.CLAMP)
+        fill.alpha = 255; fill.shader = LinearGradient(0f, 0f, 0f, h, Color.rgb(18, 12, 10), Color.rgb(44, 22, 12), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, fill)
         // The forge's glow behind the anvil.
-        fill.shader = RadialGradient(w * 0.5f, anvilTop, w * 0.45f, Color.argb(120, 255, 110, 30), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        fill.alpha = 255; fill.shader = RadialGradient(w * 0.5f, anvilTop, w * 0.45f, Color.argb(120, 255, 110, 30), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, fill)
         fill.shader = null
         // Floor.
@@ -199,7 +199,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             moveTo(w * 0.36f, top + h * 0.17f); lineTo(w * 0.67f, top + h * 0.17f)
             lineTo(w * 0.70f, h * 0.87f); lineTo(w * 0.33f, h * 0.87f); close()
         }
-        fill.shader = LinearGradient(0f, top, 0f, h * 0.87f, Color.rgb(70, 68, 72), Color.rgb(22, 22, 26), Shader.TileMode.CLAMP)
+        fill.alpha = 255; fill.shader = LinearGradient(0f, top, 0f, h * 0.87f, Color.rgb(70, 68, 72), Color.rgb(22, 22, 26), Shader.TileMode.CLAMP)
         for (p in listOf(foot, waist, horn, face)) c.drawPath(p, fill)
         fill.shader = null
         // Lit edge of the face.
@@ -229,7 +229,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             moveTo(l, y - hh / 2); lineTo(r - hh * 1.2f, y - hh / 2); lineTo(r, y); lineTo(r - hh * 1.2f, y + hh / 2); lineTo(l, y + hh / 2); close()
         }
         val col = steelColour()
-        fill.shader = LinearGradient(0f, y - hh / 2, 0f, y + hh / 2, col[1], col[0], Shader.TileMode.CLAMP)
+        fill.alpha = 255; fill.shader = LinearGradient(0f, y - hh / 2, 0f, y + hh / 2, col[1], col[0], Shader.TileMode.CLAMP)
         c.drawPath(blade, fill)
         fill.shader = null
         // The tongs, holding the left end.
@@ -242,12 +242,15 @@ class ForgeAnvilView(context: Context) : View(context) {
             val k = if (phase == Phase.HEAT) heat else max(0f, 0.6f - phaseT)
             if (k > 0.01f) {
                 val rr = spotR * (1.6f + 0.4f * sin(phaseT * 18f) * k)
-                fill.shader = RadialGradient(sx, y, rr * 1.6f,
+                fill.alpha = 255; fill.shader = RadialGradient(sx, y, rr * 1.6f,
                     intArrayOf(Color.argb((255 * k).toInt(), 255, 255, 235), Color.argb((230 * k).toInt(), 255, 200, 80),
                         Color.argb((150 * k).toInt(), 255, 110, 20), Color.TRANSPARENT),
                     floatArrayOf(0f, 0.25f, 0.6f, 1f), Shader.TileMode.CLAMP)
                 c.drawCircle(sx, y, rr * 1.6f, fill)
                 fill.shader = null
+                // The white-hot heart: the bit to hit.
+                fill.color = Color.argb((255 * k).toInt(), 255, 252, 225)
+                c.drawCircle(sx, y, max(barH * 0.42f, rr * 0.38f), fill)
             }
         }
     }
@@ -257,7 +260,7 @@ class ForgeAnvilView(context: Context) : View(context) {
         // Down in 0.1 s, held, back up.
         val t = phaseT
         val raise = if (t < 0.1f) 1f - t / 0.1f else if (t < 0.25f) 0f else min(1f, (t - 0.25f) / 0.3f)
-        val ang = -70f * raise
+        val ang = 70f * raise   // clockwise lifts the head (left of the pivot) up
         c.save()
         val pivotX = hitX + width * 0.16f; val pivotY = hitY - height * 0.05f
         c.rotate(ang, pivotX, pivotY)

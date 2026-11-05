@@ -137,6 +137,9 @@ public:
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
+    // Device tests: metals, stones and gold for the forge (applied next frame).
+    static void debugForgeKit() { debugForgeKitPending_.store(true); }
+    inline static std::atomic<bool> debugForgeKitPending_{false};
     static void debugSkip(const std::string& quest) {
         std::lock_guard<std::mutex> lock(debugSkipMutex_);
         debugSkipTo_ = quest;
@@ -225,13 +228,13 @@ public:
     bool craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeIndex);
     // The forge (ForgeCraft.h), UI thread. Rows split by '|':
     //   options: "S|smith level|tier|luck|gold|max stones", "T|i|name|about|unlocked|needs|strikes|spot|cool|extra",
-    //            "I|i|name|metal bars", "P|i|name", "M|i|name|bars|forgeable", "G|i|name|count"
+    //            "I|i|name|metal bars|armour 0/1", "P|i|name", "M|i|name|bars|forgeable", "G|i|name|count"
     //   preview: "R|name|lo|hi" per stat, then "C|gold|bars|max properties|max stones|luck chance %|ok|why"
     //   make:    "N|name|rank", "R|name|lo|hi|value|past the limit 0/1", "X|xp|accuracy (-1 skipped)", or "E|why"
     std::vector<std::string> forgeOptions();
-    std::vector<std::string> forgePreview(int technique, int blueprint, int metal, int stone, int stones, int propertyMask);
+    std::vector<std::string> forgePreview(int technique, int blueprint, int metal, int stone, int stones, int propertyMask, int weight);
     std::vector<std::string> forgeMake(int technique, int blueprint, int metal, int stone, int stones, int propertyMask,
-                                       const std::vector<float>& strikes);
+                                       int weight, const std::vector<float>& strikes);
     bool upgradeEquippedWeapon(int stoneRankIndex);
 
     // --- Inventory: equip gear that was crafted/looted rather than worn immediately ---

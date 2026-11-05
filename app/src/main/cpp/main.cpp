@@ -277,16 +277,16 @@ Java_com_example_rifts_MainActivity_forgeOptions(JNIEnv *env, jobject thiz) {
 
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_forgePreview(JNIEnv *env, jobject thiz, jint technique, jint blueprint, jint metal,
-                                                 jint stone, jint stones, jint mask) {
+                                                 jint stone, jint stones, jint mask, jint weight) {
     std::vector<std::string> rows;
     if (g_pApp && g_pApp->userData)
-        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgePreview(technique, blueprint, metal, stone, stones, mask);
+        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
     return toStringArray(env, rows);
 }
 
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_forgeMake(JNIEnv *env, jobject thiz, jint technique, jint blueprint, jint metal,
-                                              jint stone, jint stones, jint mask, jfloatArray strikes) {
+                                              jint stone, jint stones, jint mask, jint weight, jfloatArray strikes) {
     std::vector<std::string> rows;
     std::vector<float> s;
     if (strikes) {
@@ -295,7 +295,7 @@ Java_com_example_rifts_MainActivity_forgeMake(JNIEnv *env, jobject thiz, jint te
         if (n > 0) env->GetFloatArrayRegion(strikes, 0, n, s.data());
     }
     if (g_pApp && g_pApp->userData)
-        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgeMake(technique, blueprint, metal, stone, stones, mask, s);
+        rows = reinterpret_cast<Renderer *>(g_pApp->userData)->forgeMake(technique, blueprint, metal, stone, stones, mask, weight, s);
     return toStringArray(env, rows);
 }
 
@@ -800,6 +800,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugDump(JNIEnv *env, jobject thiz) {
     Renderer::debugDump();
 }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugForgeKit(JNIEnv *env, jobject thiz) { Renderer::debugForgeKit(); }
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring quest) {

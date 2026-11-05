@@ -26,8 +26,8 @@ import kotlin.math.roundToInt
 class ForgeScreen(
     context: Context,
     private val options: () -> Array<String>?,
-    private val preview: (Int, Int, Int, Int, Int, Int) -> Array<String>?,
-    private val make: (Int, Int, Int, Int, Int, Int, FloatArray) -> Array<String>?,
+    private val preview: (Int, Int, Int, Int, Int, Int, Int) -> Array<String>?,
+    private val make: (Int, Int, Int, Int, Int, Int, Int, FloatArray) -> Array<String>?,
     private val openUpgrade: () -> Unit,
     private val close: () -> Unit
 ) {
@@ -39,6 +39,7 @@ class ForgeScreen(
     private var stone = 0
     private var stones = 1
     private var mask = 0
+    private var weight = 1   // armour: 0 light, 1 medium, 2 heavy
     private var rows: List<List<String>> = emptyList()
     private var maxProps = 1
     private var maxStones = 1
@@ -47,13 +48,15 @@ class ForgeScreen(
     private val header = text("", 12f, R.color.rifts_text)
     private val leftPane = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), px(6), px(12), px(12)) }
     private val rightPane = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(10), px(14), px(10)) }
+    // The buttons stay at the foot of the right panel, outside its scroll.
+    private val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(10), 0, px(10), px(10)) }
     private val anvil = ForgeAnvilView(context).apply { visibility = View.GONE; isClickable = true }
 
     val view = FrameLayout(context).apply {
         setBackgroundResource(R.drawable.screen_backdrop_ornate)
         isClickable = true
         visibility = View.GONE
-        val page = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(36), px(10), px(36), px(8)) }
+        val page = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(30), px(6), px(30), px(4)) }
         val top = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -72,7 +75,9 @@ class ForgeScreen(
         }, LinearLayout.LayoutParams(0, -1, 1.3f))
         body.addView(LinearLayout(context).apply {
             setBackgroundResource(R.drawable.panel_card)
-            addView(ScrollView(context).apply { addView(rightPane) }, LinearLayout.LayoutParams(-1, -1))
+            orientation = LinearLayout.VERTICAL
+            addView(ScrollView(context).apply { addView(rightPane) }, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(actions, LinearLayout.LayoutParams(-1, -2))
         }, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = px(10) })
         page.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(8) })
         addView(page, FrameLayout.LayoutParams(-1, -1))
@@ -105,14 +110,21 @@ class ForgeScreen(
         section("1  TECHNIQUE")
         strip(rows.filter { it[0] == "T" }.map { t ->
             val i = t[1].toInt(); val ok = t[4] == "1"
-            card(t[2], if (ok) "${t[6]} strikes" else "Needs ${t[5]}", i == technique, ok, 150) { technique = i; refresh() }
+            card(t[2], if (ok) "${t[6]} strikes" else "Needs " + t[5].replace(" Blacksmith level ", " Lv "), i == technique, ok, 160) { technique = i; refresh() }
         })
         section("2  WHAT TO MAKE")
         strip(rows.filter { it[0] == "I" }.map { b ->
             val i = b[1].toInt()
-            card(b[2], "${b[3]} bars", i == blueprint, true, 110) { blueprint = i; refresh() }
+            card(b[2], if (b.getOrNull(4) == "1") "armour" else "${b[3]} bars", i == blueprint, true, 100) { blueprint = i; refresh() }
         })
-        val pv = (preview(technique, blueprint, metal, stone, stones, mask) ?: emptyArray()).map { it.split("|") }
+        if (rows.any { it[0] == "I" && it[1] == "$blueprint" && it.getOrNull(4) == "1" }) {
+            // Armour: how heavy. Heavier takes more metal and gives more Defence.
+            val about = listOf("Light: less Defence, more mana", "Medium: a bit of everything", "Heavy: most Defence, needs Constitution")
+            strip(listOf("Light", "Medium", "Heavy").mapIndexed { i, w ->
+                card(w, about[i].substringAfter(": "), i == weight, true, 150) { weight = i; refresh() }
+            })
+        }
+        val pv = (preview(technique, blueprint, metal, stone, stones, mask, weight) ?: emptyArray()).map { it.split("|") }
         maxProps = pv.firstOrNull { it[0] == "C" }?.getOrNull(3)?.toIntOrNull() ?: 1
         // Drop picks past what this smith and technique allow.
         while (Integer.bitCount(mask) > maxProps) mask = mask and (Integer.highestOneBit(mask)).inv()
@@ -145,11 +157,12 @@ class ForgeScreen(
     // --- The preview -----------------------------------------------------------
     private fun buildPreview() {
         rightPane.removeAllViews()
-        val pv = (preview(technique, blueprint, metal, stone, stones, mask) ?: emptyArray()).map { it.split("|") }
+        actions.removeAllViews()
+        val pv = (preview(technique, blueprint, metal, stone, stones, mask, weight) ?: emptyArray()).map { it.split("|") }
         val t = rows.firstOrNull { it[0] == "T" && it[1] == "$technique" }
         val b = rows.firstOrNull { it[0] == "I" && it[1] == "$blueprint" }
         val m = rows.firstOrNull { it[0] == "M" && it[1] == "$metal" }
-        rightPane.addView(text("${m?.get(2) ?: ""} ${b?.get(2) ?: ""}", 17f, R.color.rifts_gold_light).apply { typeface = cinzel() })
+        rightPane.addView(text((if (b?.getOrNull(4) == "1") listOf("Light", "Medium", "Heavy")[weight] + " " else "") + "${m?.get(2) ?: ""} ${b?.get(2) ?: ""}", 17f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         if (t != null) {
             rightPane.addView(text(t[2], 12f, R.color.rifts_gold))
             rightPane.addView(text(t[3], 11f, R.color.rifts_text_dim).apply { setPadding(0, px(2), 0, px(6)) })
@@ -172,19 +185,20 @@ class ForgeScreen(
                 finish(blows)
             }
         }.apply { isEnabled = ok; alpha = if (ok) 1f else 0.45f }
-        rightPane.addView(play, LinearLayout.LayoutParams(-1, px(44)).apply { topMargin = px(10) })
+        actions.addView(play, LinearLayout.LayoutParams(0, px(44), 1.3f))
         val skip = button("SKIP THE ANVIL", R.drawable.pause_row_button) { finish(FloatArray(0)) }.apply { isEnabled = ok; alpha = if (ok) 1f else 0.45f }
-        rightPane.addView(skip, LinearLayout.LayoutParams(-1, px(40)).apply { topMargin = px(6) })
+        actions.addView(skip, LinearLayout.LayoutParams(0, px(44), 1f).apply { leftMargin = px(6) })
     }
 
     private fun finish(blows: FloatArray) {
-        val out = (make(technique, blueprint, metal, stone, stones, mask, blows) ?: emptyArray()).map { it.split("|") }
+        val out = (make(technique, blueprint, metal, stone, stones, mask, weight, blows) ?: emptyArray()).map { it.split("|") }
         showingResult = true
         rightPane.removeAllViews()
+        actions.removeAllViews()
         val err = out.firstOrNull { it[0] == "E" }
         if (err != null) {
             rightPane.addView(text(err.getOrElse(1) { "The forge wouldn't take it." }, 13f, R.color.rifts_gold))
-            rightPane.addView(button("BACK", R.drawable.pause_row_button) { showingResult = false; refresh() }, LinearLayout.LayoutParams(-1, px(40)).apply { topMargin = px(10) })
+            actions.addView(button("BACK", R.drawable.pause_row_button) { showingResult = false; refresh() }, LinearLayout.LayoutParams(-1, px(44)))
             return
         }
         val n = out.firstOrNull { it[0] == "N" }
@@ -204,7 +218,7 @@ class ForgeScreen(
         }
         if (lucky > 0) rightPane.addView(text("Luck! $lucky stat${if (lucky > 1) "s" else ""} broke past the limit.", 12f, R.color.rifts_gold).apply { setPadding(0, px(6), 0, 0) })
         rightPane.addView(text("+${x?.getOrNull(1) ?: "0"} Smithing XP  ·  in your inventory", 11f, R.color.rifts_text_dim).apply { setPadding(0, px(6), 0, 0) })
-        rightPane.addView(button("FORGE ANOTHER", R.drawable.ui_button_gold_small) { showingResult = false; refresh() },
+        actions.addView(button("FORGE ANOTHER", R.drawable.ui_button_gold_small) { showingResult = false; refresh() },
             LinearLayout.LayoutParams(-1, px(44)).apply { topMargin = px(10) })
         // Header (gold, metal counts) moved.
         rows = (options() ?: emptyArray()).map { it.split("|") }
@@ -263,7 +277,7 @@ class ForgeScreen(
             setOnClickListener { if (enabled) click() }
             addView(text(title, 12f, if (selected) R.color.rifts_gold_light else R.color.rifts_text).apply { gravity = Gravity.CENTER })
             if (sub.isNotEmpty()) addView(text(sub, 10f, R.color.rifts_text_dim).apply { gravity = Gravity.CENTER })
-            layoutParams = LinearLayout.LayoutParams(px(widthDp), px(54)).apply { rightMargin = px(6) }
+            layoutParams = LinearLayout.LayoutParams(px(widthDp), px(46)).apply { rightMargin = px(6) }
         }
 
     private fun heading(s: String) = text(s, 11f, R.color.rifts_gold).apply {

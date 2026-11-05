@@ -503,6 +503,17 @@ public:
     }
     float getTotalInt() const { return totalInt_; }
     float getDefense() const { return defense_; }
+    // Armour's Defence: the Defence stat on each worn armour piece (forged or
+    // bought; a new character's starting set has none, its protection is its
+    // class profile). Incoming blows are cut to 100 / (100 + this).
+    static constexpr float kArmourDefenceScale = 0.4f;
+    float getArmourDefence() const {
+        float d = 0;
+        for (auto const& [slot, item] : equipment_)
+            if (item && item->getArmorClass() != ArmorClass::NONE) d += item->getStats().defense;
+        return d * kArmourDefenceScale;
+    }
+    float armourDamageMult() const { return 100.0f / (100.0f + getArmourDefence()); }
     float getResist() const { return resistBonus_; }
     float getGearDamage() const {
         float gearDmg = 0;

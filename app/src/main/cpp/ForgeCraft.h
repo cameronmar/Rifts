@@ -60,10 +60,18 @@ struct Blueprint {
     const char* name;
     Slot slot;
     WeaponType type;
-    int metal;          // metal bars it takes
+    int metal;          // metal bars it takes (armour: at medium weight)
     float damage;       // base damage per point of the metal's damage
     float block;        // base block chance (shields)
+    float defence = 0;  // armour: base Defence per point of the metal's defence
+    bool armour() const { return defence > 0; }
 };
+
+// Armour weight: Light / Medium / Heavy (ArmorClass, and ArmorSystem's
+// profiles on top). Heavier takes more metal and gives more Defence.
+inline const char* weightName(int w) { static const char* k[] = {"Light", "Medium", "Heavy"}; return k[std::clamp(w, 0, 2)]; }
+inline float weightDefence(int w) { static const float k[] = {0.6f, 1.0f, 1.6f}; return k[std::clamp(w, 0, 2)]; }
+inline int weightBars(int w) { static const int k[] = {-1, 0, 2}; return k[std::clamp(w, 0, 2)]; }
 
 inline const std::vector<Blueprint>& blueprints() {
     static const std::vector<Blueprint> k = {
@@ -71,6 +79,11 @@ inline const std::vector<Blueprint>& blueprints() {
         {"Greatsword", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.50f, 0.0f},
         {"Crossbow", Slot::HAND_R, WeaponType::RANGED, 4, 1.15f, 0.0f},
         {"Shield", Slot::HAND_L, WeaponType::NONE, 4, 0.0f, 0.06f},
+        {"Helm", Slot::HEAD, WeaponType::NONE, 3, 0.0f, 0.0f, 0.8f},
+        {"Cuirass", Slot::TORSO, WeaponType::NONE, 6, 0.0f, 0.0f, 1.6f},
+        {"Bracers", Slot::FOREARM_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f},
+        {"Greaves", Slot::LEG_L, WeaponType::NONE, 4, 0.0f, 0.0f, 1.0f},
+        {"Boots", Slot::FOOT_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f},
     };
     return k;
 }
@@ -107,7 +120,8 @@ inline int maxStones(const Smith& s) { return std::min(5, 1 + s.level / 25); }
 struct Range { std::string name; float lo, hi; int prop; };   // prop -1: the base stat
 
 struct Plan {
-    int technique = 0, blueprint = 0, metal = 0, stone = 0, stones = 1;
+    int technique = 0, blueprint = 0, metal = 0, stone = 0, stones = 1, weight = 1;
+    int bars() const;
     std::vector<int> properties;
 };
 
@@ -122,7 +136,10 @@ inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
     float metalMult = m.baseDamage / 10.0f;   // iron 1 .. adamantium 40
     float lo = smithLow(s), hi = smithHigh(s);
     std::vector<Range> out;
-    if (b.damage > 0) {
+    if (b.armour()) {
+        float base = m.baseDefense * b.defence * weightDefence(p.weight) * t.power * stones;
+        out.push_back({"Defence", base * lo, base * hi, -3});
+    } else if (b.damage > 0) {
         float base = m.baseDamage * b.damage * t.power * stones;
         out.push_back({"Damage", base * lo, base * hi, -1});
     } else {
@@ -198,10 +215,12 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
 
     std::string name;
     if (played && acc >= 0.9f) name += "Masterwork ";
+    if (b.armour()) name += std::string(weightName(p.weight)) + " ";
     if (t.adjective[0]) name += std::string(t.adjective) + " ";
     name += m.name + " " + b.name;
     auto item = std::make_shared<Item>(name, b.slot, (EquipmentRank) rank);
     item->setWeaponType(b.type);
+    if (b.armour()) item->setArmorClass((ArmorClass) (1 + std::clamp(p.weight, 0, 2)));   // LIGHT, MEDIUM, HEAVY
     auto& st = item->getStats();
     st.uniqueness = std::min(1.0f, m.uniquenessBonus + 0.05f * p.technique + (played ? 0.1f * acc : 0.0f));
     st.maxDurability = 100.0f * t.durability;
@@ -212,6 +231,7 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
         switch (rg.prop) {
             case -1: st.rawDamage = out.value; break;
             case -2: st.blockChanceBonus = std::min(0.5f, out.value); break;
+            case -3: st.defense = out.value; break;
             case ATTACK: st.attack += out.value; break;
             case INTELLIGENCE: st.intelligence += out.value; break;
             case CONSTITUTION: st.constitution += out.value; break;
@@ -229,6 +249,11 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     r.item = item;
     r.xp = played ? 4.0f + 10.0f * acc + 2.0f * p.technique : 2.0f + p.technique;
     return r;
+}
+
+inline int Plan::bars() const {
+    const auto& b = blueprints()[blueprint];
+    return std::max(1, b.metal + (b.armour() ? weightBars(weight) : 0));
 }
 
 } // namespace ForgeCraft

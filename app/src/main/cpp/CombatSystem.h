@@ -65,7 +65,8 @@ public:
 
         // Armor Negation
         float negation = defender.getArmorNegation();
-        float finalDmg = baseDmg * (1.0f - negation) * (1.0f - defender.getDamageReduction());   // heavy armour
+        float finalDmg = baseDmg * (1.0f - negation) * (1.0f - defender.getDamageReduction())   // heavy armour
+                         * defender.armourDamageMult();                                          // armour's Defence
 
         return { finalDmg, "" };
     }

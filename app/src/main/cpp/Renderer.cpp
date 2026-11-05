@@ -510,6 +510,13 @@ void Renderer::render() {
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); skip.swap(debugSkipTo_); }
         if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
     }
+    if (debugForgeKitPending_.exchange(false)) {
+        for (int m = 0; m < 2; m++) player_->addMetal((MetalType) m, 30);
+        player_->grantManaStone(ManaStoneRank::COMMON, 6);
+        player_->grantManaStone(ManaStoneRank::UNCOMMON, 3);
+        DropResult gold{}; gold.gold = 3000; player_->addLoot(gold);
+        aout << "DEBUG: forge kit" << std::endl;
+    }
     if (debugDumpPending_.exchange(false)) {
         aout << "DEBUG: at " << playerPos_.x << "," << playerPos_.z << " level " << player_->getLevel()
              << " hp% " << player_->getHealthPercent() << " | " << story_.debugDump() << std::endl;
@@ -3337,6 +3344,8 @@ std::string Renderer::getClassSummaryText() {
         if (o != player_->getOrder())
             ss << "  ·  " << Character::getOrderName(o) << "s: " << Camp::standingName(player_->getRecognition(o));
     ss << "\n" << player_->getArmorSummary();
+    if (float d = player_->getArmourDefence(); d > 0.5f)
+        ss << "  ·  Armour Defence " << (int) roundf(d) << " (blows " << (int) roundf((1.0f - player_->armourDamageMult()) * 100.0f) << "% softer)";
     return ss.str();
 }
 
@@ -3428,8 +3437,9 @@ namespace {
         if (fabsf(v) < 1.0f) snprintf(b, sizeof b, "%.3f", v); else snprintf(b, sizeof b, "%.1f", v);
         return b;
     }
-    ForgeCraft::Plan planOf(int technique, int blueprint, int metal, int stone, int stones, int mask, int maxProps) {
+    ForgeCraft::Plan planOf(int technique, int blueprint, int metal, int stone, int stones, int mask, int maxProps, int weight) {
         ForgeCraft::Plan p;
+        p.weight = std::clamp(weight, 0, 2);
         p.technique = std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1);
         p.blueprint = std::clamp(blueprint, 0, (int) ForgeCraft::blueprints().size() - 1);
         p.metal = std::clamp(metal, 0, (int) MetalType::ADAMANTIUM);
@@ -3456,7 +3466,7 @@ std::vector<std::string> Renderer::forgeOptions() {
                       "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
-    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal));
+    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0"));
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
     for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
         MetalType m = (MetalType) i;
@@ -3469,46 +3479,45 @@ std::vector<std::string> Renderer::forgeOptions() {
     return out;
 }
 
-std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, int metal, int stone, int stones, int mask) {
+std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, int metal, int stone, int stones, int mask, int weight) {
     std::vector<std::string> out;
     if (!player_) return out;
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
     int maxProps = ForgeCraft::maxProperties(s, t);
-    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, maxProps);
+    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, maxProps, weight);
     for (const auto& r : ForgeCraft::ranges(s, p)) out.push_back("R|" + r.name + "|" + fmt(r.lo) + "|" + fmt(r.hi));
-    const auto& b = ForgeCraft::blueprints()[p.blueprint];
+    int bars = p.bars();
     int gold = ForgeCraft::goldCost(p);
     std::string why;
     MetalType m = (MetalType) p.metal;
     if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
     else if (player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
-    else if (player_->getMetalCount(m) < b.metal) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(b.metal) + " bars)";
+    else if (player_->getMetalCount(m) < bars) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(bars) + " bars)";
     else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
     else if (player_->getGold() < gold) why = "Not enough gold";
     else if (!inSafePlace()) why = "Not while you're fighting";
-    out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(b.metal) + "|" + std::to_string(maxProps) + "|" +
+    out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
                   "|" + (why.empty() ? "1" : "0") + "|" + why);
     return out;
 }
 
 std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int metal, int stone, int stones, int mask,
-                                             const std::vector<float>& strikes) {
+                                             int weight, const std::vector<float>& strikes) {
     std::vector<std::string> out;
     if (!player_) return {"E|No smith"};
-    auto check = forgePreview(technique, blueprint, metal, stone, stones, mask);
+    auto check = forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
     std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why
     { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
-    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t));
-    const auto& b = ForgeCraft::blueprints()[p.blueprint];
+    auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t), weight);
     if (!player_->spendGold(ForgeCraft::goldCost(p))) return {"E|Not enough gold"};
-    player_->addMetal((MetalType) p.metal, -b.metal);
+    player_->addMetal((MetalType) p.metal, -p.bars());
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
     auto r = ForgeCraft::forge(s, p, strikes);
     player_->addItemToInventory(r.item);

@@ -592,6 +592,7 @@ void Character::grantOrderSet() {
     for (int piece = 0; piece < 6; ++piece) {
         ShopItem s = ShopSystem::armourPiece(order_, piece, MetalType::IRON, MilitaryRank::CORPORAL);
         auto item = SmithingSystem::createGear(s.name, s.slot, s.metal, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+        item->getStats().defense = 0;   // starting armour: its class profile only (getArmourDefence)
         item->setArmorClass(s.armorClass);
         if (getEquippedItem(s.slot)) inventory_.push_back(item);
         else equipment_[s.slot] = item;
@@ -751,6 +752,7 @@ void Character::grantWardenSet() {
     for (const auto &p : kSet) {
         auto item = SmithingSystem::createGear(p.name, p.slot, p.metal, 0, ManaStoneRank::COMMON, WeaponType::NONE);
         item->getStats().blockChanceBonus = p.block;
+        item->getStats().defense = 0;   // starting armour: its class profile only (getArmourDefence)
         item->setArmorClass(ArmorClass::MEDIUM);
         if (getEquippedItem(p.slot)) inventory_.push_back(item);
         else equipment_[p.slot] = item;
@@ -807,6 +809,7 @@ void Character::grantVanguardSet() {
     };
     for (const auto &p : kSet) {
         auto item = SmithingSystem::createGear(p.name, p.slot, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+        item->getStats().defense = 0;   // starting armour: its class profile only (getArmourDefence)
         item->setArmorClass(ArmorClass::HEAVY);
         inventory_.push_back(item);
     }

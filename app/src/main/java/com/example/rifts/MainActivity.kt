@@ -84,6 +84,7 @@ class MainActivity : GameActivity() {
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             if (i.getBooleanExtra("dump", false)) debugDump()
+            if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
         }
     }
 
@@ -165,8 +166,8 @@ class MainActivity : GameActivity() {
 
         forgeScreen = ForgeScreen(this,
             options = { forgeOptions() },
-            preview = { t, b, m, g, n, mask -> forgePreview(t, b, m, g, n, mask) },
-            make = { t, b, m, g, n, mask, blows -> forgeMake(t, b, m, g, n, mask, blows) },
+            preview = { t, b, m, g, n, mask, w -> forgePreview(t, b, m, g, n, mask, w) },
+            make = { t, b, m, g, n, mask, w, blows -> forgeMake(t, b, m, g, n, mask, w, blows) },
             openUpgrade = { forgeTabIsCraft = false; refreshForge(); switchUI(UIState.FORGE) },
             close = { switchUI(UIState.HUD) })
         root.addView(forgeScreen.view)
@@ -1113,6 +1114,7 @@ class MainActivity : GameActivity() {
     private external fun debugTeleport(x: Float, z: Float)
     private external fun debugZone(zone: Int)
     private external fun debugDump()
+    private external fun debugForgeKit()
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
@@ -1163,8 +1165,8 @@ class MainActivity : GameActivity() {
     private external fun getCompass(): FloatArray?
     private external fun getQuestJournal(): Array<String>?
     private external fun forgeOptions(): Array<String>?
-    private external fun forgePreview(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int): Array<String>?
-    private external fun forgeMake(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int, strikes: FloatArray): Array<String>?
+    private external fun forgePreview(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int, weight: Int): Array<String>?
+    private external fun forgeMake(technique: Int, blueprint: Int, metal: Int, stone: Int, stones: Int, mask: Int, weight: Int, strikes: FloatArray): Array<String>?
     private external fun trackQuest(id: String)
     private external fun getTargetCard(): String
     private external fun getEnemyCards(level: Int, enemyClass: Int): Array<String>?
