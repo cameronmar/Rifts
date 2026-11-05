@@ -8,7 +8,10 @@
 // events (rewards, travel, tone) on the render thread. Dialogue calls come
 // from the UI thread, so every public call takes the lock.
 
+#include <algorithm>
+#include <cmath>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -28,8 +31,8 @@ public:
     static constexpr float kEntranceRadius = 4.5f;
 
     struct Event {
-        enum Kind { REWARD, TRAVEL, TONE, TO_HUB } kind;
-        int a = 0, b = 0;      // REWARD: xp, gold. TRAVEL: zone. TONE: ChoiceTone. TO_HUB: none
+        enum Kind { REWARD, TRAVEL, TONE, TO_HUB, ITEM } kind;
+        int a = 0, b = 0;      // REWARD: xp, gold. TRAVEL: zone. TONE: ChoiceTone. TO_HUB: none. ITEM: kind, count (Quest::rewardItems)
         std::string text;
     };
 
@@ -198,6 +201,7 @@ public:
         const StoryZone* z = zoneData();
         if (!qm_ || !z || k < 0 || k >= (int)z->npcs.size()) return false;
         // The collar-smith walks into the den once he's been taken off the wagons.
+        if (qm_->hasFlag("gone:" + z->npcs[k])) return false;   // escorted away (a side quest's completeFlags)
         if (z->npcs[k] == "The Collar-Smith") return qm_->hasFlag("cleared_arms_wagons") && !qm_->hasFlag("smith_gone");
         return true;
     }
@@ -294,8 +298,54 @@ public:
         for (const auto& e : z->encounters)
             if ((e.kind != EncounterKind::FIGHT || e.placed) && qm_->encounterWanted(e.id))
                 out.push_back(e.placed ? Place{e.atX, e.atZ} : e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
+        for (const auto& s : qm_->nextSpots(zone_)) out.push_back({s.first, s.second});   // side quests' spots
         return out;
     }
+
+    // Each frame, where you stand: the side quests' spots you reach, and the
+    // people you're escorting walking after you (they stop to wait 2 m off).
+    void updateWorld(float px, float pz, float dt) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return;
+        bool moved = false;
+        auto found = qm_->reachSpot(zone_, px, pz, 3.5f);
+        for (const auto& b : found) queue_.push_back(b);
+        moved = !found.empty();
+        auto escorts = qm_->activeEscorts(zone_);
+        for (auto it = follow_.begin(); it != follow_.end();) {   // finished or dropped escorts go home
+            bool live = std::any_of(escorts.begin(), escorts.end(), [&](const QuestManager::Escort& e) { return e.who == it->first; });
+            it = live ? std::next(it) : follow_.erase(it);
+        }
+        for (const auto& e : escorts) {
+            auto it = follow_.find(e.who);
+            if (it == follow_.end()) {
+                Place from = world().hub;
+                for (const auto& st : world().stands) if (st.name == e.who) from = {st.x, st.z};
+                it = follow_.emplace(e.who, from).first;
+            }
+            Place& f = it->second;
+            float dx = px - f.x, dz = pz - f.z, d = sqrtf(dx * dx + dz * dz);
+            if (d > 2.4f && d < 30.0f) {   // they keep up at a walk; too far and they wait for you
+                float step = std::min(d - 2.0f, 4.2f * dt);
+                f.x += dx / d * step; f.z += dz / d * step;
+            }
+            if ((f.x - e.x) * (f.x - e.x) + (f.z - e.z) * (f.z - e.z) < 4.5f * 4.5f) {
+                qm_->escortArrived(e.who);
+                aout << "STORY: " << e.who << " is safe" << std::endl;
+                moved = true;
+            }
+        }
+        if (moved) settleLocked();
+    }
+    // Where an escorted person is now (false: at their stand as usual).
+    bool escortPos(const std::string& who, Place& out) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = follow_.find(who);
+        if (it == follow_.end()) return false;
+        out = it->second;
+        return true;
+    }
+    void resetEscorts() { std::lock_guard<std::mutex> lock(mutex_); follow_.clear(); }
 
     // The field is clear: the encounter's next wave, or false once it's won
     // (the cleared beats queue and the quests hear about it).
@@ -376,6 +426,20 @@ private:
 
     void completedLocked(const Quest& q) {
         if (q.rewardXP > 0 || q.rewardGold > 0) events_.push_back({Event::REWARD, q.rewardXP, q.rewardGold, q.title});
+        for (const auto& it : q.rewardItems) events_.push_back({Event::ITEM, it.first, it.second, q.title});
+        // A side quest says what it paid.
+        if (q.type == QuestType::SIDE && !q.hidden) {
+            static const char* kMetal[] = {"iron", "steel", "orichalcum", "titanium", "adamantium"};
+            static const char* kStone[] = {"common", "uncommon", "rare", "legendary"};
+            std::string s = "Reward: " + std::to_string(q.rewardXP) + " XP, " + std::to_string(q.rewardGold) + " gold";
+            for (const auto& it : q.rewardItems) {
+                s += ", " + std::to_string(it.second) + " ";
+                if (it.first >= 0 && it.first < 5) s += kMetal[it.first];
+                else if (it.first >= 10 && it.first < 14) s += std::string(kStone[it.first - 10]) + (it.second > 1 ? " mana stones" : " mana stone");
+                else s += "components";
+            }
+            queue_.push_back({"", s + "."});
+        }
         if (q.travelToZone >= 0) pendingTravel_ = q.travelToZone;
         // Its lines come first; then it counts as played.
         if (std::all_of(queue_.begin(), queue_.end(), isMarker)) playedOutLocked(q.id);
@@ -421,6 +485,7 @@ private:
     mutable std::mutex mutex_;
     QuestManager* qm_ = nullptr;
     int zone_ = 0;
+    std::map<std::string, Place> follow_;   // people being escorted, where they are
     int visited_ = 0;
     std::deque<StoryBeat> queue_;
     bool open_ = false;

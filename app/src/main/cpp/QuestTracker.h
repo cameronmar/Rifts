@@ -17,7 +17,9 @@
 
 enum class QuestStatus { NOT_STARTED, IN_PROGRESS, READY_TO_TURN_IN, COMPLETED, FAILED };
 enum class QuestType { MAIN, SIDE, DUNGEON, RAID, RADIANT };
-enum class ObjectiveType { KILL_RACE, KILL_NAMED, TALK_TO, VISIT_ZONE, CLEAR_ENCOUNTER, COLLECT_STONES };
+enum class ObjectiveType { KILL_RACE, KILL_NAMED, TALK_TO, VISIT_ZONE, CLEAR_ENCOUNTER, COLLECT_STONES,
+                           VISIT_SPOT,   // go to each spot in turn (investigate, find items); a beacon on the next
+                           ESCORT };     // bring `target` (a story person, who follows you) to spots[0]
 
 // The tone of a dialogue choice: the HUD's Friendly / Aggressive / Apathetic
 // buttons (PersonalityStats ResponseType order). NONE = a named choice that
@@ -47,6 +49,8 @@ struct QuestObjective {
     int required = 1;
     std::string label;     // shown on the HUD
     std::vector<StoryBeat> talkBeats; // TALK_TO: what the target says
+    std::vector<std::pair<float, float>> spots;     // VISIT_SPOT: in order; ESCORT: the destination
+    std::vector<std::vector<StoryBeat>> spotBeats;  // VISIT_SPOT: what you find at each spot
     int progress = 0;
     bool done() const { return progress >= required; }
 };
@@ -68,6 +72,10 @@ struct Quest {
     std::vector<std::string> completeFlags; // set when it completes
     int rewardXP = 0;
     int rewardGold = 0;
+    // Materials paid on completion: {kind, count}, kind = a MetalType (0 iron,
+    // 1 steel, 2 orichalcum...), 10 + a ManaStoneRank (10 common, 11 uncommon,
+    // 12 rare), 20 components.
+    std::vector<std::pair<int, int>> rewardItems;
     int travelToZone = -1;        // story zone to move to after completion
     bool autoStart = false;       // offered by itself, no giver needed
     bool autoComplete = false;    // completes the moment objectives are done (no turn-in)
@@ -150,6 +158,58 @@ public:
     }
     std::vector<std::string> onClearEncounter(const std::string& id) {
         return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::CLEAR_ENCOUNTER && o.target == id; }, 1);
+    }
+
+    // You reach a spot: the next spot of any VISIT_SPOT objective in this zone
+    // within `radius` counts, and returns what's found there.
+    std::vector<StoryBeat> reachSpot(int zone, float x, float z, float radius) {
+        std::vector<StoryBeat> out;
+        for (auto& id : order_) {
+            Quest& q = quests_[id];
+            if (q.status != QuestStatus::IN_PROGRESS || (q.zone >= 0 && q.zone != zone)) continue;
+            for (auto& o : q.objectives) {
+                if (o.type != ObjectiveType::VISIT_SPOT || o.done() || o.progress >= (int) o.spots.size()) continue;
+                auto s = o.spots[o.progress];
+                if ((s.first - x) * (s.first - x) + (s.second - z) * (s.second - z) > radius * radius) continue;
+                if (o.progress < (int) o.spotBeats.size()) {
+                    auto b = resolve(o.spotBeats[o.progress]);
+                    out.insert(out.end(), b.begin(), b.end());
+                }
+                o.progress++;
+                aout << "QUEST: " << q.title << " - " << o.label << " " << o.progress << "/" << o.required << std::endl;
+                checkReady(q);
+            }
+        }
+        return out;
+    }
+    // Where the beacons go: the next spot of each spot objective, an escort's destination.
+    std::vector<std::pair<float, float>> nextSpots(int zone) const {
+        std::vector<std::pair<float, float>> out;
+        for (auto& id : order_) {
+            const Quest& q = quests_.at(id);
+            if (q.status != QuestStatus::IN_PROGRESS || (q.zone >= 0 && q.zone != zone)) continue;
+            for (auto& o : q.objectives)
+                if ((o.type == ObjectiveType::VISIT_SPOT || o.type == ObjectiveType::ESCORT) && !o.done() &&
+                    o.progress < (int) o.spots.size())
+                    out.push_back(o.spots[o.type == ObjectiveType::ESCORT ? 0 : o.progress]);
+        }
+        return out;
+    }
+    // Escorts under way in this zone: {who, destination}.
+    struct Escort { std::string who; float x, z; };
+    std::vector<Escort> activeEscorts(int zone) const {
+        std::vector<Escort> out;
+        for (auto& id : order_) {
+            const Quest& q = quests_.at(id);
+            if (q.status != QuestStatus::IN_PROGRESS || (q.zone >= 0 && q.zone != zone)) continue;
+            for (auto& o : q.objectives)
+                if (o.type == ObjectiveType::ESCORT && !o.done() && !o.spots.empty())
+                    out.push_back({o.target, o.spots[0].first, o.spots[0].second});
+        }
+        return out;
+    }
+    void escortArrived(const std::string& who) {
+        advance([&](const QuestObjective& o) { return o.type == ObjectiveType::ESCORT && o.target == who; }, 1);
     }
 
     // Quests that start by themselves in this zone: accepted now, offers returned in order.

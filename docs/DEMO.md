@@ -23,6 +23,34 @@ lines marked DRAFT still need approval.
 
 The den is safe ground: no roaming packs there, and nothing attacks while story text is on screen.
 
+## Side quests
+
+Seventeen, in five kinds. Givers show a gold marker; a beacon leads to each spot or fight. Rewards are XP, gold and
+materials for the forge (the den's smith: "Use the forge" needs 3 metal, a mana stone and 100 gold a weapon).
+
+| Quest | Kind | Giver | Unlocks after | Rewards |
+| --- | --- | --- | --- | --- |
+| The Petersens' Dogs | Investigate | Pvt. Hale | Start | 40 XP, 10 gold, 1 iron |
+| Spilled Rounds | Find items | Sgt. Rewi | Six Rounds | 60 XP, 15 gold, 1 common stone |
+| Bar the Door | Protect | Sister Mary | Six Rounds | 80 XP, 15 gold, 1 iron |
+| Steppe Sage | Find items | Tamsin | The Deliberation | 180 XP, 40 gold, 2 common stones |
+| Tamsin's Walk | Escort | Mother Vell | Steppe Sage | 220 XP, 60 gold, 2 iron |
+| The Salt Pan | Escort | Ennis Marlow | The Deliberation | 200 XP, 50 gold, 2 common stones |
+| Hold the Mouth | Protect | Ardan | The Deliberation | 260 XP, 70 gold, 3 iron |
+| The Salvage Cart | Protect | Haska | The Deliberation | 240 XP, 60 gold, 1 steel |
+| Snare Lines | Eliminate | Ardan | The Deliberation | 200 XP, 50 gold, 3 iron |
+| Old Scar | Eliminate | Haska | The Arms Tribute | 300 XP, 80 gold, 1 steel, 1 uncommon stone |
+| Spotted Grin | Eliminate | Ardan | The Arms Tribute | 280 XP, 70 gold, 2 iron, 1 uncommon stone |
+| The Burned Wagon | Investigate | Mother Vell | The Deliberation | 220 XP, 50 gold, 1 uncommon stone |
+| The Note in the Iron | Investigate | Ennis Marlow | The Deliberation | 200 XP, 40 gold, 2 common stones |
+| Hale's Trail | Investigate | Sister Mary | The Deliberation | 220 XP, 50 gold, 1 uncommon stone |
+| Den Tokens | Find items | Mother Vell | The Deliberation | 240 XP, 60 gold, 1 uncommon stone |
+| Iron for the Smith | Find items | The Collar-Smith | The Collar-Smith | 220 XP, 40 gold, 4 iron, 1 steel |
+| Thread (hidden) | Find items | Sister Mary | The Deliberation | 50 XP |
+
+- **Escort:** the person walks after you at a walk and waits if you get more than 30 m ahead; die and they go back.
+- **Protect:** the fight is held at its spot. Walk more than 30 m away and it's lost; try again from its beacon.
+
 ## Testing from the middle (debug builds)
 
 Fresh characters only. The title screen's CONTINUE loads the real save, so don't script taps there.

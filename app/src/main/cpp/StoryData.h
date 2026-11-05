@@ -63,6 +63,15 @@ inline QuestObjective killNamed(const std::string& name, int n) { QuestObjective
 inline QuestObjective killRace(MonsterRace r, int n, const std::string& label) { QuestObjective o{ObjectiveType::KILL_RACE, ""}; o.value = (int)r; o.required = n; o.label = label; return o; }
 inline QuestObjective talkTo(const std::string& npc, std::vector<B> beats) { QuestObjective o{ObjectiveType::TALK_TO, npc}; o.label = "Talk to " + npc; o.talkBeats = std::move(beats); return o; }
 inline QuestObjective clear(const std::string& id, const std::string& label) { QuestObjective o{ObjectiveType::CLEAR_ENCOUNTER, id}; o.label = label; return o; }
+// Investigate / find items: each spot in turn, with what's found there.
+inline QuestObjective visit(const std::string& label, std::vector<std::pair<float, float>> spots, std::vector<std::vector<B>> found) {
+    QuestObjective o{ObjectiveType::VISIT_SPOT, ""}; o.label = label; o.required = (int) spots.size();
+    o.spots = std::move(spots); o.spotBeats = std::move(found); return o;
+}
+// Escort: `who` (a story person in the zone) follows you to x,z.
+inline QuestObjective escort(const std::string& who, float x, float z, const std::string& label) {
+    QuestObjective o{ObjectiveType::ESCORT, who}; o.label = label; o.spots = {{x, z}}; return o;
+}
 
 inline Quest quest(int zone, const std::string& id, const std::string& title, QuestType type, const std::string& giver,
                    const std::string& prereq, std::vector<QuestObjective> objectives, int xp, int gold) {
@@ -75,6 +84,14 @@ inline Quest scene(int zone, const std::string& id, const std::string& title, co
                    std::vector<QuestObjective> objectives = {}) {
     Quest q = quest(zone, id, title, QuestType::MAIN, "", prereq, std::move(objectives), 0, 0);
     q.autoStart = true; q.autoComplete = true;
+    return q;
+}
+// A side quest: given by `giver`, turned in to them, paying XP, gold and materials
+// ({kind, count}: 0 iron, 1 steel, 10 common / 11 uncommon / 12 rare mana stones, 20 components).
+inline Quest side(int zone, const std::string& id, const std::string& title, const std::string& giver, const std::string& prereq,
+                  std::vector<QuestObjective> objectives, int xp, int gold, std::vector<std::pair<int, int>> items) {
+    Quest q = quest(zone, id, title, QuestType::SIDE, giver, prereq, std::move(objectives), xp, gold);
+    q.rewardItems = std::move(items);
     return q;
 }
 } // namespace story
@@ -99,6 +116,49 @@ public:
     static std::vector<StoryZone> placeFights(std::vector<StoryZone> z) {
         for (auto& e : z[kSiloLine].encounters)
             if (e.id == "gantry") { e.placed = true; e.atX = 8.0f; e.atZ = -9.0f; }   // in front of the silo row
+        using namespace story;
+        using R = MonsterRace;
+        using C = MonsterClass;
+        auto at = [](const std::string& id, const std::string& name, std::vector<EncounterWave> waves, float x, float z,
+                     std::vector<StoryBeat> enter, std::vector<StoryBeat> cleared) {
+            Encounter e; e.id = id; e.name = name; e.kind = EncounterKind::FIGHT; e.waves = std::move(waves);
+            e.enter = std::move(enter); e.cleared = std::move(cleared); e.placed = true; e.atX = x; e.atZ = z;
+            return e;
+        };
+        // --- Side quests' fights (protect, eliminate, escort ambushes) ---
+        z[kSiloLine].encounters.push_back(at("depot_door", "Bar the Door",
+            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2}, {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2} }, -30.0f, 8.0f,
+            { tell("Kobolds come down the row toward the depot, hooks out, sniffing at the door."),
+              say("Sister Mary", "Behind you. I've got the bar.") },
+            { tell("The last one drops its hook and runs for the dark.") }));
+        z[kSteppe].encounters.push_back(at("tamsin_ambush", "The Drover Track", 
+            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Snatcher", 2}, {R::BOUDA, C::FOOT_SOLDIER, "Bouda Catcher", 1} }, -20.0f, 62.0f,
+            { tell("Something laughs in the long grass. The Bouda has been following the track.") },
+            { say("Tamsin", "It knew my name. It had my name on its tally.") }));
+        z[kSteppe].encounters.push_back(at("salt_pan", "The Salt Pan",
+            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Raker", 3} }, -40.0f, -30.0f,
+            { tell("Kobolds are raking salt into sacks on the pan. They drop the rakes and come at you.") },
+            { tell("The pan is white and flat and quiet again.") }));
+        z[kSteppe].encounters.push_back(at("den_mouth", "Hold the Mouth",
+            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Scout", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Prober", 2},
+              {R::WEREWOLF, C::ELITE, "Pack Scout", 1} }, -87.0f, 97.0f,
+            { say("Ardan", "Here they come. Hold where you stand. If they get past us, they find the den."),
+              tell("Shapes move in the downs, low and fast.") },
+            { say("Ardan", "They'll go back and say there's nothing here. Good.") }));
+        z[kSteppe].encounters.push_back(at("salvage_cart", "The Salvage Cart",
+            { {R::BOUDA, C::FOOT_SOLDIER, "Bouda Scavenger", 2}, {R::BOUDA, C::FOOT_SOLDIER, "Bouda Scavenger", 2},
+              {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Hauler", 2} }, -30.0f, -40.0f,
+            { tell("The Bouda want the cart back. They come in pairs, laughing."),
+              say("Haska", "Keep them off it. The bears are bringing the harness.") },
+            { say("Haska", "That's ours now. Iron, cloth, two good axes.") }));
+        z[kSteppe].encounters.push_back(at("old_scar", "Old Scar",
+            { {R::WEREWOLF, C::FOOT_SOLDIER, "Old Scar's Pack", 2}, {R::WEREWOLF, C::ELITE, "Old Scar", 1} }, 60.0f, 70.0f,
+            { tell("A grey werewolf with a ruined eye stands up out of the grass. His pack fans out around you.") },
+            { tell("Old Scar goes down. He's wearing three collars round his wrist like bangles, all of them cut.") }));
+        z[kSteppe].encounters.push_back(at("spotted_grin", "Spotted Grin",
+            { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 2}, {R::BOUDA, C::ELITE, "Spotted Grin", 1} }, -60.0f, -10.0f,
+            { tell("The tracker has her nose to the ground. She looks up, and she grins.") },
+            { tell("Spotted Grin's tally board falls in the grass. Every name on it is crossed out but one: yours.") }));
         return z;
     }
 
@@ -122,8 +182,8 @@ public:
                 { "silo_seven", "Silo Seven", EncounterKind::DUNGEON,
                   { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::LIZARD_MEN, C::CAPTAIN, "Red-Crest Lieutenant", 1} },
                   false,
-                  { tell("Inside silo seven, grain hisses down the chute in a gold sheet."),
-                    tell("A lizardman with a crest of red spines is dragging the main chute open.") },
+                  { tell("At silo seven's door, grain hisses out of the open chute in a gold sheet."),
+                    tell("A lizardman with a crest of red spines is hauling the chute wider.") },
                   { tell("You fire. Green light flares under its scales, and it folds over the rail."),
                     tell("Five.") } },
               },
@@ -141,7 +201,7 @@ public:
 
             // 1 - Act 1: The Collar --------------------------------------------------------
             { "Act 1: The Collar", "The Horizon Steppe", "The Den", 3, 10,
-              { "Haska", "Mother Vell", "Ennis Marlow", "Ardan", "Sister Mary", "The Collar-Smith" },
+              { "Haska", "Mother Vell", "Ennis Marlow", "Ardan", "Sister Mary", "The Collar-Smith", "Tamsin" },
               { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1}, {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Packrunner", 2} },
               {
                 { "camp_raid", "The Raid", EncounterKind::FIGHT,
@@ -393,6 +453,148 @@ public:
                 say("Sister Mary", "It's a common stitch.") };
             thread.completeFlags = { "mary_1" };
             v.push_back(thread);
+
+            // --- Side quests: escort, protect, eliminate, investigate, find items ----
+            // Rewards: XP, gold, materials for the forge ({0 iron | 1 steel | 10 common /
+            // 11 uncommon stone | 20 components, count}).
+            auto addSide = [&](Quest q, std::vector<StoryBeat> offer, std::string waiting, std::vector<StoryBeat> done) {
+                q.offer = std::move(offer); q.waitingLine = std::move(waiting); q.complete = std::move(done);
+                v.push_back(q);
+            };
+            // Prologue.
+            addSide(side(P, "s_dogs", "The Petersens' Dogs", "Pvt. Hale", "",
+                    { visit("Check on the Petersens' header", {{37.0f, 29.0f}}, {{
+                        tell("The header sits in the last of the wheat, engine ticking as it cools. The cab door hangs open."),
+                        tell("In the stubble round it: small three-toed prints, a lot of them, all heading for the silos.") }}) },
+                    40, 10, {{0, 1}}),
+                { say("Pvt. Hale", "The Petersens' dogs have gone quiet. Dogs don't go quiet. Go and look, would you?") },
+                "The header, out in the paddock.",
+                { say("Pvt. Hale", "Prints. Little ones. Huh."), say("Pvt. Hale", "Probably foxes. Big foxes. With shoes.") });
+            addSide(side(P, "s_rounds", "Spilled Rounds", "Sgt. Rewi", "p_six_rounds",
+                    { visit("Pick up the spilled rounds", {{0.0f, -12.0f}, {15.0f, -11.0f}, {26.0f, -12.0f}}, {
+                        { tell("A charged-jade round in the stubble, still warm.") },
+                        { tell("Another, half under a dead kobold's net.") },
+                        { tell("The last one, by seven's ladder. Six again.") } }) },
+                    60, 15, {{10, 1}}),
+                { say("Sgt. Rewi", "You fired them all, Farmer. Pick up what didn't hit. We don't get more.") },
+                "Rounds, Farmer. Along the row.",
+                { say("Sgt. Rewi", "Good. Count them twice.") });
+            addSide(side(P, "s_door", "Bar the Door", "Sister Mary", "p_six_rounds",
+                    { clear("depot_door", "Hold the depot door") }, 80, 15, {{0, 1}}),
+                { say("Sister Mary", "They'll come for the papers. I'd rather they didn't."), say("Sister Mary", "Stand at the door with me.") },
+                "The door, please.",
+                { say("Sister Mary", "Thank you. Nobody ever thinks to guard the paperwork.") });
+
+            // Act 1.
+            addSide(side(A, "s_sage", "Steppe Sage", "Tamsin", "a1_deliberation",
+                    { visit("Gather steppe sage", {{-25.0f, 5.0f}, {-15.0f, -45.0f}, {-35.0f, -15.0f}, {-10.0f, 50.0f}, {5.0f, 85.0f}}, {
+                        { tell("Grey-green sage, crushed under a bootprint. You take what's whole.") },
+                        { tell("A clump by a dry wallow.") },
+                        { tell("A good thick clump. It smells of rain.") },
+                        { tell("Sage round a cairn of old stones.") },
+                        { tell("The last of it, at the edge of the downs.") } }) },
+                    180, 40, {{10, 2}}),
+                { say("Tamsin", "The collars rub the skin raw. There's sage on the steppe that takes the sting out. Five clumps would do the whole den.") },
+                "Five clumps. The grey-green kind.",
+                { say("Tamsin", "That's the one. I'll have a salve by morning.") });
+            addSide(side(A, "s_tamsin", "Tamsin's Walk", "Mother Vell", "s_sage",
+                    { escort("Tamsin", 10.0f, 70.0f, "Walk Tamsin to the Drover track"), clear("tamsin_ambush", "Keep her safe on the track") },
+                    220, 60, {{0, 2}}),
+                { say("Mother Vell", "Tamsin's people drove cattle on the far side of the downs. A drover family will take her north."),
+                  say("Mother Vell", "Walk her to the track. Stay close. The Bouda count their losses.") },
+                "The Drover track, north and east.",
+                { say("Mother Vell", "She's gone home. That's one."), tell("Down the bank, someone has left Tamsin's salve in a row of little pots.") });
+            v.back().completeFlags = {"gone:Tamsin"};
+            addSide(side(A, "s_salt", "The Salt Pan", "Ennis Marlow", "a1_deliberation",
+                    { escort("Ennis Marlow", -40.0f, -30.0f, "Walk Ennis to the salt pan"), clear("salt_pan", "Drive off the rakers") },
+                    200, 50, {{10, 2}}),
+                { say("Ennis Marlow", "Twenty years in a cage. I'd like to see a horizon without bars across it. There's a salt pan south of here."),
+                  say("Ennis Marlow", "Walk with me? My knees aren't what they were.") },
+                "The salt pan. Slowly.",
+                { say("Ennis Marlow", "Flat and white all the way to the edge. I'd forgotten the sky did that.") });
+            addSide(side(A, "s_mouth", "Hold the Mouth", "Ardan", "a1_deliberation",
+                    { clear("den_mouth", "Hold the den's mouth") }, 260, 70, {{0, 3}}),
+                { say("Ardan", "The host sends scouts down the downs at dusk. If one sees the mouth of the den, we move or we die."),
+                  say("Ardan", "Stand with me at the mouth. Prove the collar doesn't make you theirs.") },
+                "The mouth of the den. South.",
+                { say("Ardan", "You stood. I'll remember that.") });
+            addSide(side(A, "s_cart", "The Salvage Cart", "Haska", "a1_deliberation",
+                    { clear("salvage_cart", "Guard the cart") }, 240, 60, {{1, 1}}),
+                { say("Haska", "A supply cart broke an axle on the arms road. The bears are bringing a harness, but the Bouda want it back."),
+                  say("Haska", "Keep them off it until the bears get there.") },
+                "The cart, south-west on the arms road.",
+                { say("Haska", "Iron, cloth, two good axes. The smith will want the iron.") });
+            addSide(side(A, "s_scar", "Old Scar", "Haska", "a1_tribute",
+                    { clear("old_scar", "Hunt Old Scar") }, 300, 80, {{1, 1}, {11, 1}}),
+                { say("Haska", "There's a werewolf the host calls Old Scar. He runs down anyone who gets out of the pens."),
+                  say("Haska", "He's out on the eastern downs. Bring back what he's wearing.") },
+                "The eastern downs. Old Scar.",
+                { tell("You hand over the cut collars."), say("Haska", "Three people he caught. Three people we'll never find."),
+                  say("Haska", "Thank you.") });
+            addSide(side(A, "s_snares", "Snare Lines", "Ardan", "a1_deliberation",
+                    { killRace(MonsterRace::KOBOLD, 8, "Clear the kobold snare crews") }, 200, 50, {{0, 3}}),
+                { say("Ardan", "Kobolds string snares across the game trails. The cubs keep stepping in them."),
+                  say("Ardan", "Eight of them, and the rest will learn.") },
+                "Kobolds. Eight.",
+                { say("Ardan", "The cubs can run again. Hm. Good work.") });
+            addSide(side(A, "s_grin", "Spotted Grin", "Ardan", "a1_tribute",
+                    { clear("spotted_grin", "Hunt the Bouda tracker") }, 280, 70, {{0, 2}, {11, 1}}),
+                { say("Ardan", "One of the Bouda is a tracker. She's following the scent of everyone we freed. She calls herself Spotted Grin."),
+                  say("Ardan", "West of the camp. End her before she finds the den.") },
+                "The tracker, west of the camp.",
+                { tell("You hand Ardan the tally board."), say("Ardan", "Your name, and no one else's left. They want you badly, Earthborn."),
+                  say("Ardan", "Let them want.") });
+            addSide(side(A, "s_wagon", "The Burned Wagon", "Mother Vell", "a1_deliberation",
+                    { visit("Follow the burned wagon's trail", {{70.0f, -60.0f}, {85.0f, -80.0f}, {60.0f, -88.0f}}, {
+                        { tell("A wagon, burned to its axles. Not by raiders: the fire started inside, where the crates were.") },
+                        { tell("Tracks leading away. One set, human, dragging a leg.") },
+                        { tell("A courier in the host's colours, dead under a thorn bush. In his satchel, a list: wagon days, and a mark beside each, two chains crossed.") } }) },
+                    220, 50, {{11, 1}}),
+                { say("Mother Vell", "The wolves found a wagon burned on the southern road. Not our work."),
+                  say("Mother Vell", "Find out whose. A thing burned is a thing someone wanted unseen.") },
+                "The burned wagon, south-east.",
+                { say("Mother Vell", "Two chains crossed. The smith will know that mark."), say("Mother Vell", "Keep the list. It's worth more than the wagon.") });
+            addSide(side(A, "s_note", "The Note in the Iron", "Ennis Marlow", "a1_deliberation",
+                    { visit("Listen to the camp's collars", {{78.0f, -8.0f}, {55.0f, -12.0f}, {40.0f, -4.0f}}, {
+                        { tell("At the broken wall, your collar hums. A single note, very low.") },
+                        { tell("By the empty cages the note is louder. The other collars here are hanging open, and they're humming too.") },
+                        { tell("At the Heart's wagon the note is so deep you feel it in your teeth. Every collar in the camp is singing along with it.") } }) },
+                    200, 40, {{10, 2}}),
+                { say("Ennis Marlow", "Ardan says the collars sing. He's right. I've heard it twenty years and never asked where from."),
+                  say("Ennis Marlow", "Go back to the camp, carefully. Listen. See where it gets louder.") },
+                "Listen for the note.",
+                { say("Ennis Marlow", "The Heart. It hums and they answer."), say("Ennis Marlow", "Or something under the Heart. Something it hangs from.") });
+            addSide(side(A, "s_tokens", "Den Tokens", "Mother Vell", "a1_deliberation",
+                    { visit("Find the scattered den tokens", {{-20.0f, 40.0f}, {0.0f, 60.0f}, {-30.0f, 82.0f}, {-5.0f, 30.0f}}, {
+                        { tell("A carved bone token on a cord: a bear's paw.") },
+                        { tell("A wooden token, a wolf's head, half trodden into the mud.") },
+                        { tell("A stone token with a hole bored through. An elephant.") },
+                        { tell("The last: a lion, carved small, the cord bitten through.") } }) },
+                    240, 60, {{11, 1}}),
+                { say("Mother Vell", "When the host raided the old den, our tokens were scattered over the steppe. Each one is a name."),
+                  say("Mother Vell", "There are four still out there. Bring them home.") },
+                "Four tokens. Four names.",
+                { tell("Mother Vell ties the tokens into her shawl, one by one."), say("Mother Vell", "Now they're remembered again.") });
+            addSide(side(A, "s_iron", "Iron for the Smith", "The Collar-Smith", "a1_smith",
+                    { visit("Find the tribute iron", {{-48.0f, -36.0f}, {-70.0f, -58.0f}, {-48.0f, -80.0f}}, {
+                        { tell("A bundle of bar iron, thrown clear when the wagons broke.") },
+                        { tell("Another, sunk in a wallow. You haul it out.") },
+                        { tell("The last bundle, still strapped, Barzuel's mark stamped on every bar.") } }) },
+                    220, 40, {{0, 4}, {1, 1}}),
+                { say("The Collar-Smith", "There's bar iron scattered round the wagons. Bring it to me, and I'll show you what good iron does."),
+                  say("The Collar-Smith", "Then the forge is yours to use.") },
+                "The iron. Round the wagons.",
+                { say("The Collar-Smith", "Good iron. Barzuel's own. Keep it: the forge by the fire is lit now."),
+                  say("The Collar-Smith", "Make something that's yours.") });
+            addSide(side(A, "s_hale", "Hale's Trail", "Sister Mary", "a1_deliberation",
+                    { visit("Search the broker's corner", {{59.0f, -25.0f}, {53.0f, -28.0f}}, {
+                        { tell("The broker's tally board, kicked into the dirt. Your section's names are on it. Beside Corin Hale: \"Earthborn, earth-touched. The Deep. The Anvil road.\"") },
+                        { tell("In the broker's tent, a sealed letter of sale. Bronze wax, two chains crossed. Paid in collars.") } }) },
+                    220, 50, {{11, 1}}),
+                { say("Sister Mary", "The broker kept records. Men like that always do."),
+                  say("Sister Mary", "Go back to his corner of the camp. I want to know where they took Corin.") },
+                "The broker's corner.",
+                { say("Sister Mary", "The Deep. The Anvil road."), tell("She writes it in her ledger, very neatly."), say("Sister Mary", "Then we know where.") });
 
             return v;
         }();

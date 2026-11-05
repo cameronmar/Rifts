@@ -218,7 +218,8 @@ namespace detail {
         // sacks (the broker has it rolled away), the Sister's, and the last
         // is Ennis's (Story Bible v2, The Collar). Strangers in the first
         // two. All of them are out after the raid.
-        for (int k = 0; k < 6; k++) put(CAGE_WAGON, 36.0f, -11.0f + k * 4.4f, 0.0f, 1.0f, k == 3 ? "a1_wake" : "");
+        // (Yours, the third, has its door torn off by the bear in the raid: gone once you're out.)
+        for (int k = 0; k < 6; k++) put(CAGE_WAGON, 36.0f, -11.0f + k * 4.4f, 0.0f, 1.0f, k == 3 ? "a1_wake" : k == 2 ? "a1_raid" : "");
         {
             // Each cage sits on the back of its wagon: its middle is 0.8 m
             // east of the wagon's, its straw floor 1.15 m up with 1.7 m of
@@ -257,7 +258,7 @@ namespace detail {
         };
         raider(BEAST_WOLF, 36.6f, -2.2f, -kPi / 2, 2.75f);   // on the roof of your cage (the third)
         raider(BEAST_LION, 45.5f, 1.0f, -kPi / 2 - 0.3f);
-        raider(BEAST_BEAR, 39.5f, 6.0f, -kPi / 2 + 0.4f);
+        raider(BEAST_BEAR, 39.8f, -0.4f, -kPi / 2 - 0.2f);   // at your cage, the door in its paws
         raider(BEAST_ELEPHANT, 54.0f, -3.0f, -kPi / 2 + 0.2f);
 
         // The Pens: a stockade of 3 m fence sections, its gate on the north side.
@@ -361,6 +362,7 @@ namespace detail {
         stand("The Collar-Smith", at(38.5f, -6.5f), d.hub);
         stand("Sister Mary", {maryFire.x + 1.9f * sinf(ma), maryFire.z + 1.9f * cosf(ma)}, maryFire);   // mending, by the fire
         stand("Ennis Marlow", at(53.0f, 1.2f), at(53.0f, 4.5f));  // down the bank, turned to the water
+        stand("Tamsin", at(33.5f, -6.0f), d.hub);                 // a freed drover, by the fire
         // The bear who pulled your cage door off, keeping watch by the mouth.
         {
             Spot b = at(30.5f, 4.5f), f = d.hub;

@@ -551,6 +551,12 @@ void Renderer::render() {
             case StoryDirector::Event::TONE:
                 player_->getPersonality().addChoice((ResponseType) e.a);
                 break;
+            case StoryDirector::Event::ITEM:   // a quest's materials, for the forge
+                if (e.a >= 0 && e.a <= (int) MetalType::ADAMANTIUM) player_->addMetal((MetalType) e.a, e.b);
+                else if (e.a >= 10 && e.a <= 10 + (int) ManaStoneRank::LEGENDARY) player_->grantManaStone((ManaStoneRank) (e.a - 10), e.b);
+                else { DropResult parts{}; parts.componentCount = e.b; player_->addLoot(parts); }
+                aout << "REWARD: " << e.text << " item " << e.a << " x" << e.b << std::endl;
+                break;
             case StoryDirector::Event::TO_HUB:
                 // Carried off after the opening (the raid): wake at the hub,
                 // patched up by the beasts.
@@ -3120,6 +3126,7 @@ std::string Renderer::objectiveText() const {
             case 2: return "The collar drinks it";
             case 3: return "Your magic is awake";
             case 4: return "The beasts cover you";
+            case 5: return "You fell back. Try again from the beacon";
         }
     }
     if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
@@ -3842,6 +3849,7 @@ void Renderer::handlePlayerDeath() {
     // start: the cage line), and the fight that felled you can be tried again.
     if (story_.bound()) {
         story_.abandonEncounter();
+        story_.resetEscorts();   // whoever you were escorting goes back to wait
         hordeMode_ = false;
         state_ = GameState::COMBAT;
         StoryDirector::Place at = story_.arrival();
@@ -4737,7 +4745,7 @@ namespace {
         {"Sgt. Rewi", false, 2, "vanguard"}, {"Pvt. Hale", false, 1, "under"}, {"Sister Mary", true, 3, "under"},
         {"Haska", false, 3, "warden", "haska.glb", 1.75f}, {"Mother Vell", true, 2, "templar", "vell.glb", 5.2f},
         {"Ennis Marlow", false, 2, "under"}, {"Ardan", false, 1, "vanguard", "ardan.glb", 2.4f},
-        {"The Collar-Smith", false, 3, "under"},
+        {"The Collar-Smith", false, 3, "under"}, {"Tamsin", true, 1, "under"},
     };
     StoryLook storyLook(const std::string& name) {
         for (const auto& l : kStoryLooks) if (name == l.name) return l;
@@ -4777,6 +4785,10 @@ float Renderer::storyNpcRestYaw(int k, Vector3 at) const {
 }
 
 Vector3 Renderer::storyNpcPos(int k) const {
+    if (const StoryZone* z = story_.zoneData(); z && k >= 0 && k < (int) z->npcs.size()) {
+        StoryDirector::Place f;
+        if (story_.escortPos(z->npcs[k], f)) return {f.x, groundHeight(f.x, f.z), f.z};   // walking with you
+    }
     if (const Settlement::Stand* st = storyStand(k)) return {st->x, groundHeight(st->x, st->z), st->z};
     int n = std::max(1, (int) storyNpcs_.size());
     float a = 0.35f + 6.2831853f * (float) k / (float) n;
@@ -4847,6 +4859,24 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
 
 void Renderer::updateStory(float deltaTime) {
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
+    story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
+    // A protect or hold fight is held where it is: walk away and it's lost
+    // (tried again from its beacon).
+    if (story_.inEncounter()) {
+        if (const Encounter* e = StoryData::encounter(story_.zone(), story_.encounterId()); e && e->placed) {
+            float dx = playerPos_.x - e->atX, dz = playerPos_.z - e->atZ;
+            if (dx * dx + dz * dz > 30.0f * 30.0f) {
+                story_.abandonEncounter();
+                currentMonster_.reset();
+                { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+                state_ = GameState::BASE;
+                hudFlash_.store(5);
+                hudFlashTimer_.store(3.0f);
+                aout << "STORY: left the fight at " << e->name << std::endl;
+                return;
+            }
+        }
+    }
     fieldPackTimer_ -= deltaTime;
     // A story fight takes over from a roaming pack: stepping onto its beacon
     // starts it even mid-skirmish, and the pack melts away (the encounter's
@@ -4915,6 +4945,7 @@ void Renderer::drawStory(const float* viewProj) {
         storyNpcsZone_ = story_.zone();
     }
     const Vector4 tint = {1, 1, 1, 1};
+    beastClock_ += frameDeltaTime_;
     for (int k = 0; k < (int) storyNpcs_.size(); k++) {
         if (!story_.npcPresent(k)) continue;
         Vector3 at = storyNpcPos(k);
@@ -4928,7 +4959,11 @@ void Renderer::drawStory(const float* viewProj) {
         // Models are 2 units tall; the player's 1.8 m draws at kPlayerDrawScale.
         float s = beast ? kPlayerDrawScale * look.heightM / 1.8f
                         : kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
-        if (beast) renderModel(*beast, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
+        if (beast) {
+            // Breathing: the beasts have no rig, so the chest rises and falls a little.
+            float breath = 1.0f + 0.012f * sinf(beastClock_ * 1.7f + 1.3f * k);
+            renderModel(*beast, viewProj, at, {0, st.yawDeg + 2.0f * sinf(beastClock_ * 0.4f + k)}, {s, s * breath, s}, tint);
+        }
         for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
         // Over their heads: gold for new work (!), blue for work to hand in (?).
         if (int mark = story_.marker(k))

@@ -451,6 +451,7 @@ private:
     // unrigged, standing as built), loaded on first sight.
     std::map<std::string, std::shared_ptr<Model>> storyBeasts_;
     const Model* storyBeast(const char* file);
+    float beastClock_ = 0.0f;   // the beasts' breathing
     int storyNpcsZone_ = -1;
     Vector3 storyNpcPos(int k) const;
     const Settlement::Stand* storyStand(int k) const;
