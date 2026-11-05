@@ -1,4 +1,5 @@
 #include "GpuSkinning.h"
+#include "Lighting.h"
 
 #include <cmath>
 #include <cstddef>
@@ -75,6 +76,7 @@ uniform vec4 uSkinColor;
 uniform vec4 uHairColor;
 uniform vec4 uEyeColor;
 
+uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 
 vec3 repaint(vec3 c, float weight, vec4 target, float luma) {
@@ -123,7 +125,7 @@ void main() {
     // lifts the silhouette off the background and rounds the shading.
     float facing = clamp(dot(n, -uViewDir), 0.0, 1.0);
     float rim = pow(1.0 - facing, 3.0) * 0.32;
-    vec3 lighting = ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim;
+    vec3 lighting = (ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim) * uLight;
     vec3 spec = vec3(0.0);
     if (uHero > 0.0) {
         // Portrait light: a warm key with a short wrap, so brows, nose and
@@ -364,6 +366,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     const Indices &idx = indicesFor(skel, m, hideMask);
 
     glUseProgram(program_);
+    glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
     glUniformMatrix4fv(uMVP_, 1, GL_FALSE, mvp);
     if (uNormalMat_ != -1) glUniformMatrix3fv(uNormalMat_, 1, GL_FALSE, normalMat_);
     glUniformMatrix4fv(uBones_, (GLsizei) joints, GL_FALSE, skinMatrices16.data());

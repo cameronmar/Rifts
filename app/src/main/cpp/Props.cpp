@@ -1,4 +1,5 @@
 #include "Props.h"
+#include "Lighting.h"
 
 #include <cmath>
 #include <cstdint>
@@ -29,6 +30,7 @@ precision mediump float;
 in vec2 vUV;
 in vec3 vNormal;
 uniform sampler2D uTex;
+uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
@@ -37,7 +39,7 @@ void main() {
     vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
     float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
     vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap), 1.0);
+    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, 1.0);
 }
 )fragment";
 
@@ -107,7 +109,8 @@ bool Props::init(AAssetManager* assets) {
             kind.solidRadius = kSpecs[k].solidRadius;
         } else {
             const auto& sp = Settlement::spec(k - BIOME_KINDS);
-            file = std::string("models/game/settlements/") + sp.file + ".glb";
+            file = sp.file[0] == '@' ? std::string("models/game/") + (sp.file + 1) + ".glb"
+                                     : std::string("models/game/settlements/") + sp.file + ".glb";
             kind.height = sp.height;
             kind.building = true;
         }
@@ -159,11 +162,13 @@ void Props::setWorld(int zone) {
             int k = BIOME_KINDS + pc.piece;
             if (!kinds_[k].model) continue;
             Instance in{k, pc.x, Terrain::height(pc.x, pc.z) - 0.05f + pc.lift, pc.z, pc.yaw, pc.scale};
-            if (!pc.goneAfter.empty()) {
-                auto it = std::find(gates_.begin(), gates_.end(), pc.goneAfter);
-                in.gate = (int) (it - gates_.begin());
-                if (it == gates_.end()) gates_.push_back(pc.goneAfter);
-            }
+            auto gateFor = [&](const std::string& q) {
+                auto it = std::find(gates_.begin(), gates_.end(), q);
+                if (it == gates_.end()) { gates_.push_back(q); return (int) gates_.size() - 1; }
+                return (int) (it - gates_.begin());
+            };
+            if (!pc.goneAfter.empty()) in.gate = gateFor(pc.goneAfter);
+            if (!pc.shownAfter.empty()) { in.showGate = gateFor(pc.shownAfter); in.hidden = true; }
             instances_.push_back(in);
         }
     }
@@ -175,6 +180,7 @@ void Props::setWorld(int zone) {
 // One candidate per 4 m cell, jittered, kept by biome odds.
 void Props::scatter() {
     const bool steppe = Terrain::world().world == Settlement::World::STEPPE;
+    const bool farm = Terrain::world().world == Settlement::World::FARM;
     constexpr float kCell = 4.0f;
     const float reach = Terrain::meshHalfExtent() - 6.0f;
     int cells = (int) (2 * reach / kCell);
@@ -190,7 +196,11 @@ void Props::scatter() {
             if (slope > 0.9f) continue;
             // Odds per kind, weighted by how much of each biome is here.
             float odds[BIOME_KINDS] = {};
-            if (steppe) {
+            if (farm) {
+                // Cleared paddocks: only the odd shrub along a fence line.
+                odds[BUSH] = 0.008f;
+                odds[BOULDER] = 0.003f;
+            } else if (steppe) {
                 // Open grass: a little scrub, stones, the odd dead tree.
                 odds[BUSH] = 0.045f;
                 odds[BOULDER] = 0.02f;
@@ -240,7 +250,9 @@ void Props::refreshGates(const std::function<bool(const std::string&)>& questDon
     if (gates_.empty()) return;
     std::vector<char> gone(gates_.size());
     for (size_t g = 0; g < gates_.size(); g++) gone[g] = questDone(gates_[g]);
-    for (auto& in : instances_) if (in.gate >= 0) in.hidden = gone[in.gate];
+    for (auto& in : instances_)
+        if (in.gate >= 0 || in.showGate >= 0)
+            in.hidden = (in.gate >= 0 && gone[in.gate]) || (in.showGate >= 0 && !gone[in.showGate]);
 }
 
 void Props::contextLost() {
@@ -252,6 +264,7 @@ void Props::contextLost() {
 void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     if (!program_ || kinds_.empty()) return;
     glUseProgram(program_);
+    glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
     glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(uTex_, 0);

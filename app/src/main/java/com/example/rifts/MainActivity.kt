@@ -69,8 +69,25 @@ class MainActivity : GameActivity() {
 
     private var currentUIState = UIState.START_SCREEN
 
+    // Device tests (debuggable builds only): commands while the game runs, e.g.
+    //   am broadcast -a com.example.rifts.DEBUG --es goto -50,28
+    //   am broadcast -a com.example.rifts.DEBUG --ez dump true   (logs DEBUG: lines)
+    private val debugReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, i: android.content.Intent) {
+            i.getStringExtra("goto")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
+                ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
+            i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
+            if (i.getBooleanExtra("dump", false)) debugDump()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            val filter = android.content.IntentFilter("com.example.rifts.DEBUG")
+            if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(debugReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
+            else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(debugReceiver, filter)
+        }
         
         val root = FrameLayout(this)
         addContentView(
@@ -1083,9 +1100,11 @@ class MainActivity : GameActivity() {
 
     private external fun debugTeleport(x: Float, z: Float)
     private external fun debugZone(zone: Int)
+    private external fun debugDump()
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun storySceneWaiting(): Boolean
+    private external fun storyDemoEnded(): Boolean
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
@@ -1139,6 +1158,19 @@ class MainActivity : GameActivity() {
         switchUI(UIState.ENEMY_CARDS)
     }
 
+    // The end of the Act 1 demo (after the Pens): thanks, and what's next.
+    private fun showDemoEnd() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Act 1 complete: The Collar")
+            .setMessage("Thank you for playing the Free Ground demo.\n\n" +
+                "Hale was sold to the Deep, and every collar in Eden hangs on two chains. " +
+                "Act 2, The Deep, is coming.\n\nYou can keep exploring the steppe, or save and finish here.")
+            .setPositiveButton("Keep exploring", null)
+            .setNegativeButton("Save and quit") { _, _ -> saveGame(); finishAffinity() }
+            .setCancelable(false)
+            .show()
+    }
+
     // The locked target's card at the top of the screen; tap it for the full cards.
     private fun setupTargetCard() {
         val box = hudView.findViewById<View>(R.id.enemy_hud_container)
@@ -1156,6 +1188,7 @@ class MainActivity : GameActivity() {
                     bar.progress = f[2].toIntOrNull() ?: 0
                     line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
                 }
+                if (currentUIState == UIState.HUD && storyDemoEnded()) showDemoEnd()
                 mapUpdateHandler.postDelayed(this, 200)
             }
         })

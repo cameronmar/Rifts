@@ -20,6 +20,8 @@
   "ORC": {"name": "Orc", "show": true, "health": 100, "damage": 20, "defense": 0, "xp": 20, "resist": {}, "blurb": "They swarm. Cut them down in arcs."},
   "FROST_TROLL": {"name": "Frost Troll", "show": true, "health": 220, "damage": 26, "defense": 15, "xp": 32, "attack": "ICE", "resist": {"FIRE": -0.3, "WATER": 0.25}, "blurb": "A hulking brute of the tundra. Ice melts."},
   "BOG_LIZARD": {"name": "Bog Lizardman", "show": true, "health": 90, "damage": 18, "defense": 5, "xp": 20, "attack": "WATER", "resist": {"WATER": 0.25, "WIND": -0.15}, "blurb": "The bog soaks up water; wind dries it out."},
-  "BOUDA": {"name": "Bouda", "show": true, "health": 95, "damage": 19, "defense": 5, "xp": 20, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Hyena slavers who keep the Horde's captives. Earth stops the wind at their backs."}
+  "BOUDA": {"name": "Bouda", "show": true, "health": 95, "damage": 19, "defense": 5, "xp": 20, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Hyena slavers who keep the Horde's captives. Earth stops the wind at their backs."},
+  "KOBOLD": {"name": "Kobold", "show": true, "health": 70, "damage": 14, "defense": 0, "xp": 15, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Dog-headed engine crews. They come in packs and pull you down."},
+  "WEREWOLF": {"name": "Werewolf", "show": true, "health": 125, "damage": 22, "defense": 5, "xp": 26, "attack": "WIND", "resist": {"WIND": 0.15, "EARTH": -0.15}, "blurb": "The Horde's berserker core. Earth holds where wind can't."}
  }
 }

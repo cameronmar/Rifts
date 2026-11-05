@@ -6,7 +6,7 @@
 
 namespace {
     const char* kRaceKeys[EnemyCards::kRaceCount] = {"BEAST_MEN", "CAEL_HARAN", "HREN_DAR", "DEMON", "FALLEN", "ANGELIC",
-                                                     "HUMAN", "LIZARD_MEN", "ORC", "FROST_TROLL", "BOG_LIZARD", "BOUDA"};
+                                                     "HUMAN", "LIZARD_MEN", "ORC", "FROST_TROLL", "BOG_LIZARD", "BOUDA", "KOBOLD", "WEREWOLF"};
     const char* kClassKeys[EnemyCards::kClassCount] = {"FOOT_SOLDIER", "ELITE", "CAPTAIN", "COMMANDER", "GENERAL"};
     const char* kElementKeys[] = {"FIRE", "WATER", "WIND", "EARTH", "LIGHTNING", "ICE", "METAL", "PLANT", "LIGHT", "NONE"};
     const char* kElementNames[] = {"Fire", "Water", "Wind", "Earth", "Lightning", "Ice", "Metal", "Plant", "Light", "Physical"};

@@ -19,11 +19,14 @@
 
 namespace Settlement {
 
-enum class World { WILDS, STEPPE };
+enum class World { WILDS, STEPPE, FARM };
 
 enum Piece {
     HEART_WAGON, YURT, HIDE_TENT, WAR_TENT, CAGE_WAGON, SUPPLY_CART, PALISADE, PALISADE_GATE,
-    PEN_FENCE, FIREPIT, HIDE_RACK, WAR_TOTEM, CRATES, WATCHTOWER, TALLY_TABLE, SACKS, PIECE_COUNT
+    PEN_FENCE, FIREPIT, HIDE_RACK, WAR_TOTEM, CRATES, WATCHTOWER, TALLY_TABLE, SACKS,
+    SILO, DEPOT, LEVY_POST, HEADER,
+    BEAST_WOLF, BEAST_LION, BEAST_ELEPHANT, BEAST_BEAR,   // the Regal Beasts in scenes (models/game/, not settlements/)
+    PIECE_COUNT
 };
 
 struct PieceSpec {
@@ -40,6 +43,8 @@ inline const PieceSpec& spec(int p) {
         {"cage_wagon", 3.0f}, {"supply_cart", 2.2f}, {"palisade", 3.5f}, {"palisade_gate", 6.5f},
         {"pen_fence", 1.8f}, {"firepit", 1.6f}, {"hide_rack", 2.4f}, {"war_totem", 5.5f},
         {"crates", 1.6f}, {"watchtower", 8.0f}, {"tally_table", 1.4f}, {"sacks", 1.0f},
+        {"silo", 17.0f}, {"depot", 5.5f}, {"levy_post", 3.2f}, {"header", 4.2f},
+        {"@haska", 1.75f}, {"@ardan", 2.4f}, {"@vell", 5.2f}, {"@bear", 2.5f},   // '@': models/game/<name>.glb
     };
     return k[p];
 }
@@ -49,6 +54,7 @@ struct Placed {
     float x, z, yaw, scale = 1.0f;
     std::string goneAfter;   // quest id: the piece is gone once it's complete (the broken east wall)
     float lift = 0.0f;       // metres above the ground (sacks on a wagon bed)
+    std::string shownAfter;  // quest id: only there once it's complete (the beasts in the raid)
 };
 
 struct Spot { float x, z; };
@@ -241,6 +247,19 @@ namespace detail {
         p.fires.push_back({cx + 29.0f, cz - 4.0f});
         put(FIREPIT, 29.0f, -4.0f, 0.0f);
 
+        // The raid (a1_raid): the Regal Beasts through the broken east wall.
+        // The grey wolf on your cage's roof, the lion in the gap, the bear at
+        // the cage line pulling a door off, the elephant out past the wall.
+        auto raider = [&](int piece, float lx, float lz, float yaw, float lift = 0.0f) {
+            Placed b{piece, cx + lx, cz + lz, yaw, 1.0f, "a1_raid", lift};
+            b.shownAfter = "a1_wake";
+            p.pieces.push_back(b);
+        };
+        raider(BEAST_WOLF, 36.6f, -2.2f, -kPi / 2, 2.75f);   // on the roof of your cage (the third)
+        raider(BEAST_LION, 45.5f, 1.0f, -kPi / 2 - 0.3f);
+        raider(BEAST_BEAR, 39.5f, 6.0f, -kPi / 2 + 0.4f);
+        raider(BEAST_ELEPHANT, 54.0f, -3.0f, -kPi / 2 + 0.2f);
+
         // The Pens: a stockade of 3 m fence sections, its gate on the north side.
         const float px = 30.0f * sinf(kPensAngle), pz = 30.0f * cosf(kPensAngle);   // ~(19.8, 22.5)
         const int kAlongX = 5, kAlongZ = 4;
@@ -342,6 +361,13 @@ namespace detail {
         stand("The Collar-Smith", at(38.5f, -6.5f), d.hub);
         stand("Sister Mary", {maryFire.x + 1.9f * sinf(ma), maryFire.z + 1.9f * cosf(ma)}, maryFire);   // mending, by the fire
         stand("Ennis Marlow", at(53.0f, 1.2f), at(53.0f, 4.5f));  // down the bank, turned to the water
+        // The bear who pulled your cage door off, keeping watch by the mouth.
+        {
+            Spot b = at(30.5f, 4.5f), f = d.hub;
+            Placed bear{BEAST_BEAR, b.x, b.z, atan2f(f.x - b.x, f.z - b.z), 1.0f};
+            bear.shownAfter = "a1_raid";
+            d.place.pieces.push_back(bear);
+        }
         return d;
     }
 
@@ -366,6 +392,38 @@ namespace detail {
 // The world for a story zone (StoryData's zone index).
 inline const ZoneWorld& forZone(int zone) {
     // Prologue: the old forest world and its clearings (the silo line comes later).
+    // The prologue: the Canterbury silo line at midnight in harvest week. A
+    // row of seven co-op silos on flat stubble, the levy post (the hub) at
+    // the west end, the Vigil depot at the end of the row where Mary waits,
+    // the Petersens' header still out in the last of the wheat.
+    static const ZoneWorld kSiloLine = [] {
+        // hub, start, dungeon (silo seven's door), raid (unused)
+        ZoneWorld w{World::FARM, 60.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
+                    {33.0f, -14.0f}, {60.0f, 60.0f}, {}};
+        Place line{"The Silo Line", "Farm", 4.0f, -18.0f, 40.0f, 0.35f, {}, {}, {}};
+        for (int i = 0; i < 7; i++)   // silo one at the west end, seven at the east
+            line.pieces.push_back({SILO, -18.0f + i * 8.5f, -21.0f, 0.0f, 1.0f});
+        line.pieces.push_back({CRATES, 30.0f, -15.0f, 0.4f});
+        line.pieces.push_back({SACKS, 28.0f, -14.0f, 1.1f});
+        line.pieces.push_back({SACKS, -10.0f, -15.5f, 0.3f});
+        line.lanes = {{-30.0f, 8.0f}, {33.0f, -14.0f}};   // the track along the row
+        w.places.push_back(line);
+        Place post{"The Levy Post", "Post", -25.0f, 10.0f, 12.0f, 0.5f, {}, {}, {}};
+        post.pieces.push_back({LEVY_POST, -27.5f, 14.5f, 2.6f});
+        post.pieces.push_back({CRATES, -21.0f, 13.5f, 0.8f});
+        post.pieces.push_back({FIREPIT, -25.0f, 10.0f, 0.0f});
+        w.places.push_back(post);
+        Place depot{"The Vigil Depot", "Depot", -38.0f, 0.0f, 9.0f, 0.4f, {}, {}, {}};
+        depot.pieces.push_back({DEPOT, -38.0f, -2.5f, 0.35f});
+        depot.pieces.push_back({SACKS, -34.0f, 1.0f, 0.2f});
+        w.places.push_back(depot);
+        Place field{"The Petersens' Paddock", "Field", 40.0f, 32.0f, 0.0f, 0.0f, {}, {}, {}};
+        field.pieces.push_back({HEADER, 40.0f, 32.0f, -0.9f});
+        w.places.push_back(field);
+        w.stands = {{"Sister Mary", -36.5f, 2.5f, -25.0f, 10.0f}};   // under the depot lamp
+        w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};
+        return w;
+    }();
     static const ZoneWorld kWilds = [] {
         ZoneWorld w{World::WILDS, 40.0f, {-25.0f, 10.0f}, {-23.5f, 4.5f}, "",
                     {-22.0f, -25.0f}, {22.0f, 25.0f}, {}};
@@ -391,7 +449,8 @@ inline const ZoneWorld& forZone(int zone) {
         w.stands = den.stands;
         return w;
     }();
-    return zone == 1 ? kSteppe : kWilds;
+    // Zones outside the story (horde mode, rank trials) use the wilds.
+    return zone == 0 ? kSiloLine : zone == 1 ? kSteppe : kWilds;
 }
 
 }  // namespace Settlement

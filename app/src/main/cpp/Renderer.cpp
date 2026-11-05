@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "Lighting.h"
 #include "OrderSystem.h"
 #include "ThirdParty/json.hpp"
 #include "EnemyCards.h"
@@ -392,6 +393,7 @@ uniform vec4 uTintColor;
 // 1 = unlit glow for effects (light column, blast wave), 0 = lit.
 uniform float uEmissive;
 
+uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 
 void main() {
@@ -404,7 +406,7 @@ void main() {
     vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
     float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
     vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    vec3 lighting = mix(ambient + vec3(0.62, 0.59, 0.54) * wrap, vec3(1.0), uEmissive);
+    vec3 lighting = mix((ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, vec3(1.0), uEmissive);
     outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
@@ -471,6 +473,7 @@ void Renderer::render() {
     spellFx_.update(deltaTime);
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
+    hudFlashTimer_.store(std::max(0.0f, hudFlashTimer_.load() - deltaTime));
     applyCreatorRequests();
     // (A debug zone goes first: its arrival would overwrite the spot.)
     if (player_ && !creatorMode_ && debugZonePending_.load() < 0 && debugTeleportPending_.exchange(false)) {
@@ -500,6 +503,18 @@ void Renderer::render() {
     if (storyBoundTo_) {
         int dz = debugZonePending_.exchange(-1);
         if (dz >= 0) story_.debugEnter(dz);
+    }
+    if (debugDumpPending_.exchange(false)) {
+        aout << "DEBUG: at " << playerPos_.x << "," << playerPos_.z << " level " << player_->getLevel()
+             << " hp% " << player_->getHealthPercent() << " | " << story_.debugDump() << std::endl;
+        if (const StoryZone* z = story_.zoneData())
+            for (int k = 0; k < (int) z->npcs.size(); k++) {
+                Vector3 p = storyNpcPos(k);
+                aout << "DEBUG: npc " << z->npcs[k] << " at " << p.x << "," << p.z << " present " << story_.npcPresent(k)
+                     << " marker " << story_.marker(k) << std::endl;
+            }
+        for (const auto& e : story_.entrances()) aout << "DEBUG: entrance at " << e.x << "," << e.z << std::endl;
+        aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << std::endl;
     }
     syncWorld();
     for (const auto& e : story_.takeEvents()) {
@@ -728,6 +743,7 @@ void Renderer::render() {
         else if (hour >= 5 && hour < 7) bg_color = {0.6f, 0.5f, 0.7f};
     }
 
+    if (Lighting::gLook.fixedSky) bg_color = {Lighting::gLook.sky[0], Lighting::gLook.sky[1], Lighting::gLook.sky[2]};
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -1972,7 +1988,7 @@ void Renderer::drawFootShadows(const float* viewProj) {
     if (!creatorMode_ && player_) {
         for (int i = 0; i < Camp::kNpcCount; i++) {
             const auto& n = Camp::kNpcs[i];
-            if (!Camp::present(n, player_->getOrder())) continue;
+            if (!campNpcShown(n)) continue;
             Vector3 at = {Camp::x() + n.x, 0.0f, Camp::z() + n.z};
             float dx = playerPos_.x - at.x, dz = playerPos_.z - at.z;
             if (dx * dx + dz * dz < kCampDrawDistance * kCampDrawDistance) pool(at, kFootShadowPlayer, 1.0f);
@@ -2160,7 +2176,7 @@ void Renderer::spawnMonster() {
         }
     }
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda"};
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda", "Kobold", "Werewolf"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
@@ -2224,6 +2240,10 @@ void Renderer::grantKillRewards(const Monster& monster, const Vector3& pos, cons
     player_->addLoot(drops);
     player_->incrementKills();
     story_.onKill((int) monster.getRace(), monster.getName());
+    // The Horde's kinds count as Beast Men too ("Ambush the tribute guards").
+    MonsterRace r = monster.getRace();
+    if (r == MonsterRace::KOBOLD || r == MonsterRace::WEREWOLF || r == MonsterRace::BOUDA)
+        story_.onKill((int) MonsterRace::BEAST_MEN, "");
     aout << "[KILLS: " << player_->getMonsterKills() << "]" << std::endl;
     int killClass = (int) monster.getMonsterClass();
     if (monster.getMonsterClass() >= MonsterClass::CAPTAIN) player_->onOrderEvent(OrderSystem::ContractKind::SLAY_LEADERS);
@@ -2794,6 +2814,12 @@ void Renderer::strikeSquadMember(SquadMonster& m) {
 
 void Renderer::handleSpell(int index) {
     if (!player_) return;
+    if (storyBoundTo_ && story_.collared()) {
+        // On Earth there's nothing there yet; in Eden the collar takes it.
+        hudFlash_.store(story_.zone() == StoryData::kSiloLine ? 1 : 2);
+        hudFlashTimer_.store(2.5f);
+        return;
+    }
     auto equippedNames = player_->getEquippedSpells();
     if (index >= 0 && index < equippedNames.size()) {
         const Spell* spell = player_->findSpellByName(equippedNames[index]);
@@ -2948,6 +2974,8 @@ std::string Renderer::monsterDisplayName() const {
         case MonsterRace::FROST_TROLL: return "Frost Troll";
         case MonsterRace::BOG_LIZARD: return "Bog Lizardman";
         case MonsterRace::BOUDA:      return "Bouda Slaver";
+        case MonsterRace::KOBOLD:     return "Kobold";
+        case MonsterRace::WEREWOLF:   return "Werewolf";
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
         case MonsterRace::ANGELIC:    return "Celestial Guardian";
@@ -3074,6 +3102,13 @@ std::string Renderer::objectiveText() const {
     if (rankTrialActive_)
         return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
+    if (hudFlashTimer_.load() > 0.0f) {
+        switch (hudFlash_.load()) {
+            case 1: return "No magic in you. Not yet";
+            case 2: return "The collar drinks it";
+            case 3: return "Your magic is awake";
+        }
+    }
     if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
     std::string quest = player_->getQuestManager().getActiveObjectiveText();
     if (!quest.empty()) return quest;
@@ -4343,6 +4378,9 @@ void Renderer::createModels() {
     // The Bouda (People & Races): hyena slavers who keep the Horde's camps,
     // club and chains built in, on the orc's clips (tools/races/build_regal.sh).
     boudaSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "bouda.glb"), "", {}, 150, 120, 80, orcClips);
+    // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
+    koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
+    werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
 }
 
 /*!
@@ -4404,6 +4442,12 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
         return {lizardSkeletalModel_.get(), lizardWeaponModel_.get(), 0.97f, 0.8f};
     if (race == MonsterRace::FROST_TROLL && trollSkeletalModel_)
         return {trollSkeletalModel_.get(), trollWeaponModel_.get(), 1.55f, 1.35f};
+    // Heights: an orc foot soldier is 2.1 m at kOrcDrawScale.
+    if (race == MonsterRace::KOBOLD && koboldSkeletalModel_)
+        return {koboldSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.1f / 2.1f, 0.6f};
+    if (race == MonsterRace::WEREWOLF && werewolfSkeletalModel_)
+        return {werewolfSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * (cls >= MonsterClass::COMMANDER ? 1.12f : 1.0f),
+                cls >= MonsterClass::COMMANDER ? 1.25f : 1.1f};
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
         return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
@@ -4436,6 +4480,8 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::FROST_TROLL: return trollSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.7f, 0.85f, 1.0f, 1.0f};
         case MonsterRace::BOG_LIZARD: return bogLizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.5f, 0.7f, 0.4f, 1.0f};
         case MonsterRace::BOUDA:      return boudaSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.85f, 0.7f, 0.45f, 1.0f};
+        case MonsterRace::KOBOLD:     return koboldSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.8f, 0.65f, 0.5f, 1.0f};
+        case MonsterRace::WEREWOLF:   return werewolfSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.6f, 0.6f, 0.65f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
@@ -4492,6 +4538,17 @@ void Renderer::beginCrossfade(CharacterAnimState& st) {
     st.fadeRemaining = kAnimCrossfadeSeconds;
 }
 
+// Who of the camp's people stand at this hub. The story zones have their own
+// people: none on Earth (the prologue), and in the den only the resistance's
+// quartermaster, smith and healer - no order emissaries in Eden.
+bool Renderer::campNpcShown(const Camp::Npc& n) const {
+    if (!Camp::present(n, player_->getOrder())) return false;
+    if (!story_.bound()) return true;
+    if (story_.zone() == StoryData::kSiloLine) return false;
+    if (story_.zone() == StoryData::kSteppe) return n.role != Camp::Role::EMISSARY;
+    return true;
+}
+
 void Renderer::updateCamp(float deltaTime) {
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
@@ -4509,7 +4566,7 @@ void Renderer::updateCamp(float deltaTime) {
             st.yawDeg = yawDegFromDirection(Camp::x() - x, Camp::z() - z);   // facing the fire
             st.placed = true;
         }
-        if (!Camp::present(n, player_->getOrder())) continue;
+        if (!campNpcShown(n)) continue;
         float px = playerPos_.x - x, pz = playerPos_.z - z;
         float d = sqrtf(px * px + pz * pz);
         float face = d < 6.0f ? yawDegFromDirection(px, pz) : yawDegFromDirection(Camp::x() - x, Camp::z() - z);
@@ -4636,7 +4693,7 @@ void Renderer::drawCamp(const float* viewProj) {
     const Vector4 tint = {1, 1, 1, 1};
     for (int i = 0; i < Camp::kNpcCount; i++) {
         const auto& n = Camp::kNpcs[i];
-        if (!Camp::present(n, player_->getOrder())) continue;
+        if (!campNpcShown(n)) continue;
         float x = Camp::x() + n.x, z = Camp::z() + n.z;
         float ndx = playerPos_.x - x, ndz = playerPos_.z - z;
         if (ndx * ndx + ndz * ndz > kCampDrawDistance * kCampDrawDistance) continue;
@@ -4726,7 +4783,21 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
     if (!adds) {
         currentMonster_ = make(*members[0]);
         currentMonsterRace_ = members[0]->race;
-        enemyPos_ = {playerPos_.x, 0.0f, playerPos_.z - 7.0f};
+        // In front of you, or the first way round that's clear of buildings
+        // (a fight under the silo row mustn't start inside a silo).
+        float sdx = 0.0f, sdz = -1.0f;
+        for (int k = 0; k < 8; k++) {
+            float a = 3.14159265f * (float) k / 4.0f, dx = -sinf(a), dz = -cosf(a);
+            float cx = playerPos_.x + 7.0f * dx, cz = playerPos_.z + 7.0f * dz;
+            bool clear = true;
+            for (const auto& place : Terrain::world().places)
+                for (const auto& pc : place.pieces) {
+                    float r = std::max(2.5f, Settlement::spec(pc.piece).height * 0.4f * pc.scale) + 2.5f;
+                    if ((pc.x - cx) * (pc.x - cx) + (pc.z - cz) * (pc.z - cz) < r * r) clear = false;
+                }
+            if (clear) { sdx = dx; sdz = dz; break; }
+        }
+        enemyPos_ = {playerPos_.x + 7.0f * sdx, 0.0f, playerPos_.z + 7.0f * sdz};
         clampToMapBounds(enemyPos_);
         enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
         enemyYawDeg_ = 0.0f;
@@ -4774,6 +4845,8 @@ void Renderer::updateStory(float deltaTime) {
     // (collared in the Horizon Camp, the only fight is the raid).
     const StoryZone* z = story_.zoneData();
     if (story_.inOpening()) return;
+    // Nothing's come through on the silo line until the rift opens over seven.
+    if (story_.zone() == StoryData::kSiloLine && !story_.questDone("p_six_rounds")) return;
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
     spawnStoryGroup(z->field, false);
@@ -4897,7 +4970,7 @@ float Renderer::groundHeight(float worldX, float worldZ) const {
 // props on a change (render thread, GL current), and keeps the settlements'
 // story-gated pieces (the Horizon Camp's east wall) in step with the quests.
 void Renderer::syncWorld() {
-    int zone = storyBoundTo_ ? story_.zone() : 0;
+    int zone = storyBoundTo_ ? story_.zone() : 99;   // 99: outside the story (horde mode, trials): the wilds
     if (zone != worldZone_) {
         worldZone_ = zone;
         Terrain::setWorld(zone);
@@ -4915,6 +4988,31 @@ void Renderer::syncWorld() {
         aout << "World for zone " << zone << " built in "
              << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
     }
+    // The collar broken: the element chosen wakes (once; the flag remembers).
+    if (storyBoundTo_ && !story_.hasFlag("awakened")) {
+        static const struct { const char* flag; Element e; } kAff[] = {
+            {"affinity_fire", Element::FIRE}, {"affinity_water", Element::WATER},
+            {"affinity_earth", Element::EARTH}, {"affinity_wind", Element::WIND}};
+        for (const auto& a : kAff)
+            if (story_.hasFlag(a.flag)) {
+                player_->awakenElement(a.e);
+                story_.setFlag("awakened");
+                hudFlash_.store(3);
+                hudFlashTimer_.store(4.0f);
+                aout << "STORY: magic awakened to " << a.flag << std::endl;
+                break;
+            }
+    }
+    // The story's time of day (Lighting.h): the prologue is midnight on the
+    // silo line; Act 1 wakes under a bruise-coloured dusk, the raids come at
+    // night, and the den between them is day.
+    if (!storyBoundTo_) Lighting::gLook = Lighting::kDay;
+    else if (zone == StoryData::kSiloLine) Lighting::gLook = Lighting::kMidnight;
+    else if (zone == StoryData::kSteppe) {
+        std::string enc = story_.encounterName();
+        bool night = enc == "The Raid" || enc == "The Pens" || (story_.questDone("a1_wake") && !story_.questDone("a1_raid"));
+        Lighting::gLook = night ? Lighting::kMidnight : !story_.questDone("a1_raid") ? Lighting::kSteppeDusk : Lighting::kDay;
+    } else Lighting::gLook = Lighting::kDay;
     gateTimer_ -= frameDeltaTime_;
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;

@@ -1,4 +1,5 @@
 #include "Shader.h"
+#include "Lighting.h"
 
 #include "AndroidOut.h"
 #include "Model.h"
@@ -120,6 +121,8 @@ GLuint Shader::loadShader(GLenum shaderType, const std::string &shaderSource) {
 
 void Shader::activate() const {
     glUseProgram(program_);
+    GLint light = glGetUniformLocation(program_, "uLight");
+    if (light >= 0) glUniform3fv(light, 1, Lighting::light());
 }
 
 void Shader::deactivate() const {

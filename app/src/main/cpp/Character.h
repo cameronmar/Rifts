@@ -157,6 +157,9 @@ public:
 
     // --- Spells & Skills ---
     bool equipSpell(const std::string& skillName);
+    // The collar breaks and your magic wakes to one element: its first
+    // spell goes in the first slot, two levels up (once - the story flags it).
+    void awakenElement(Element e);
     void unequipSpell(const std::string& skillName);
     bool isSpellEquipped(const std::string& skillName) const;
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
@@ -205,8 +208,8 @@ public:
     static constexpr int kAttributePointsPerSkillLevel = 3;
     // Test phase: faster progress so skills and builds can be tried. Set both
     // to 1 for release.
-    static constexpr float kTestXpMult = 10.0f;
-    static constexpr int kTestPointMult = 3;
+    static constexpr float kTestXpMult = 1.0f;   // was 10 for combat tests; 1 for the Act 1 demo
+    static constexpr int kTestPointMult = 1;     // was 3 for combat tests
     void addSkillExperience(const std::string& name, float amount) {
         // Every combat/usage XP call site still passes the old flat skill
         // name it always has ("Fire", "One-Handed", "Athleticism", ...) -

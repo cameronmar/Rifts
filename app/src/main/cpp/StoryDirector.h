@@ -167,6 +167,31 @@ public:
         return qm_ && z && k >= 0 && k < (int)z->npcs.size() ? qm_->markerFor(z->npcs[k]) : 0;
     }
 
+    bool hasFlag(const std::string& f) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && qm_->hasFlag(f);
+    }
+    void setFlag(const std::string& f) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->setFlag(f);
+    }
+    // No magic of your own until the collar breaks (Act 1, Break Your
+    // Collar): on Earth you've never cast; in Eden the collar drinks it.
+    bool collared() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && !qm_->hasFlag("collar_broken");
+    }
+
+    // Device tests: zone, quest states, flags, the open encounter, in one line.
+    std::string debugDump() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return "unbound";
+        std::string flags;
+        for (const auto& f : qm_->flags()) flags += (flags.empty() ? "" : ",") + f;
+        return "zone " + std::to_string(zone_) + " | quests " + qm_->serialize() + " | flags " + flags +
+               " | encounter " + encounter_ + " | queue " + std::to_string(queue_.size()) + (open_ ? " open" : "");
+    }
+
     // The HUD's line when no quest is tracked: who has something for you.
     std::string hint() const {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -203,10 +228,11 @@ public:
         if (!z) return false;
         for (const auto& e : z->encounters) {
             if (!qm_->encounterWanted(e.id)) continue;
-            if (e.kind != EncounterKind::FIGHT) {
-                Place p = e.kind == EncounterKind::RAID ? world().raid : world().dungeon;
+            if (e.kind != EncounterKind::FIGHT || e.placed) {
+                Place p = e.placed ? Place{e.atX, e.atZ} : e.kind == EncounterKind::RAID ? world().raid : world().dungeon;
+                float r = e.placed ? 2.5f * kEntranceRadius : kEntranceRadius;   // a fight's spot is a wide one
                 float dx = px - p.x, dz = pz - p.z;
-                if (dx * dx + dz * dz > kEntranceRadius * kEntranceRadius) continue;
+                if (dx * dx + dz * dz > r * r) continue;
             }
             encounter_ = e.id;
             wave_ = 0;
@@ -225,8 +251,8 @@ public:
         const StoryZone* z = zoneData();
         if (!qm_ || !z || !encounter_.empty()) return out;
         for (const auto& e : z->encounters)
-            if (e.kind != EncounterKind::FIGHT && qm_->encounterWanted(e.id))
-                out.push_back(e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
+            if ((e.kind != EncounterKind::FIGHT || e.placed) && qm_->encounterWanted(e.id))
+                out.push_back(e.placed ? Place{e.atX, e.atZ} : e.kind == EncounterKind::RAID ? world().raid : world().dungeon);
         return out;
     }
 
