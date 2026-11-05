@@ -533,7 +533,9 @@ void Renderer::render() {
             case StoryDirector::Event::TRAVEL: {
                 // Each zone starts at its hub, the camp, with the field quiet -
                 // or where its opening plays (Act 1: the Horizon Camp's cages).
+                // You come to whole: the rift took a night.
                 syncWorld();
+                player_->restoreAll();
                 isMonsterDying_ = false;
                 currentMonster_ = nullptr;
                 { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
@@ -550,7 +552,9 @@ void Renderer::render() {
                 player_->getPersonality().addChoice((ResponseType) e.a);
                 break;
             case StoryDirector::Event::TO_HUB:
-                // Carried off after the opening (the raid): wake at the hub.
+                // Carried off after the opening (the raid): wake at the hub,
+                // patched up by the beasts.
+                player_->restoreAll();
                 playerPos_ = {story_.world().wake.x, 0.0f, story_.world().wake.z};
                 playerVelocity_ = {0, 0, 0};
                 playerGroundedYInitialized_ = false;
@@ -559,6 +563,9 @@ void Renderer::render() {
         }
     }
     if (storyBoundTo_) player_->setStoryPlace(story_.zone(), story_.visited());
+    // The den is safe ground: you get your strength back there between missions.
+    if (storyBoundTo_ && !currentMonster_ && Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f)
+        player_->heal(0.06f * deltaTime);
 
     player_->update(deltaTime);
     if (player_->isDead()) {
@@ -4839,8 +4846,10 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
 void Renderer::updateStory(float deltaTime) {
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
     fieldPackTimer_ -= deltaTime;
-    // A story fight takes over from a roaming pack: the pack melts away
-    // (the encounter's own wave can't come on while it's alive).
+    // A story fight takes over from a roaming pack: stepping onto its beacon
+    // starts it even mid-skirmish, and the pack melts away (the encounter's
+    // own wave can't come on while it's alive).
+    if (fieldPackActive_ && !story_.inEncounter()) story_.maybeStartEncounter(playerPos_.x, playerPos_.z);
     if (fieldPackActive_ && story_.inEncounter()) {
         fieldPackActive_ = false;
         if (currentMonster_ && !isMonsterDying_) {
