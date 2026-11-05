@@ -4,6 +4,8 @@
 #include "AndroidOut.h"
 #include <cmath>
 
+static jobjectArray toStringArray(JNIEnv *env, const std::vector<std::string> &rows);
+
 extern "C" {
 
 struct android_app *g_pApp = nullptr;
@@ -108,6 +110,30 @@ Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobj
         return env->NewStringUTF(pRenderer->getSerializedCharacterData().c_str());
     }
     return env->NewStringUTF("");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getGearRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->gearRows();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getDerivedStats(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->derivedStats();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_unequipSlot(JNIEnv *env, jobject thiz, jint slot) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->unequipSlot(slot) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_pollAutosave(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->pollAutosave() ? JNI_TRUE : JNI_FALSE;
 }
 
 // True once the engine (the Renderer) exists: calls before then are dropped.

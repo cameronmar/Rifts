@@ -539,12 +539,14 @@ void Renderer::render() {
     for (const auto& e : story_.takeEvents()) {
         switch (e.kind) {
             case StoryDirector::Event::REWARD: {
+                requestAutosave();   // a quest handed in
                 player_->addOverallExperience((float) e.a);
                 if (e.b > 0) { DropResult gold{}; gold.gold = e.b; player_->addLoot(gold); }
                 aout << "REWARD: " << e.text << " +" << e.a << " XP, +" << e.b << " gold" << std::endl;
                 break;
             }
             case StoryDirector::Event::TRAVEL: {
+                requestAutosave();
                 // Each zone starts at its hub, the camp, with the field quiet -
                 // or where its opening plays (Act 1: the Horizon Camp's cages).
                 // You come to whole: the rift took a night.
@@ -605,7 +607,9 @@ void Renderer::render() {
     refreshNav(deltaTime);
     updateRenderArea();
 
+    if ((autosaveTimer_ += deltaTime) >= kAutosaveSeconds) { autosaveTimer_ = 0.0f; requestAutosave(); }
     if (player_->getLevel() > lastKnownPlayerLevel_) {
+        requestAutosave();
         lastKnownPlayerLevel_ = player_->getLevel();
         playerLevelUpTimer_ = kLevelUpDuration;
         levelUpOrigin_ = playerPos_;
@@ -3451,6 +3455,66 @@ namespace {
     }
 }
 
+std::vector<std::string> Renderer::gearRows() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    auto f = [](float v) { char b[24]; snprintf(b, sizeof b, fabsf(v) < 1.0f ? "%.3f" : "%.1f", v); return std::string(b); };
+    auto row = [&](const std::shared_ptr<Item>& it) {
+        auto& s = it->getStats();
+        int used = 0;
+        for (const auto& so : it->getSockets()) if (so != "Empty") used++;
+        std::string traits;
+        for (const auto& a : it->getMagicAttributes()) traits += (traits.empty() ? "" : ";") + a;
+        return it->getName() + "|" + std::to_string((int) it->getRank()) + "|" + std::to_string((int) it->getArmorClass()) + "|" +
+               std::to_string((int) it->getWeaponType()) + "|" + f(s.rawDamage) + "|" + f(s.defense) + "|" + f(s.attack) + "|" +
+               f(s.intelligence) + "|" + f(s.constitution) + "|" + f(s.blockChanceBonus) + "|" + f(s.durability) + "|" +
+               f(s.maxDurability) + "|" + std::to_string(used) + "|" + std::to_string(it->getSockets().size()) + "|" + traits;
+    };
+    for (const auto& [slot, it] : player_->getEquipment())
+        if (it) out.push_back("E|" + std::to_string((int) slot) + "|" + row(it));
+    const auto& inv = player_->getInventory();
+    for (int i = 0; i < (int) inv.size(); i++)
+        if (inv[i]) out.push_back("I|" + std::to_string(i) + "|" + std::to_string((int) inv[i]->getSlot()) + "|" + row(inv[i]));
+    return out;
+}
+
+bool Renderer::unequipSlot(int slot) {
+    if (!player_ || slot < 0 || slot > (int) Slot::CLOAK) return false;
+    return player_->unequipToInventory((Slot) slot);
+}
+
+std::vector<std::string> Renderer::derivedStats() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    const Character& c = *player_;
+    auto n = [](float v) { return std::to_string((int) roundf(v)); };
+    auto pc = [](float v) { return std::to_string((int) roundf(v * 100.0f)) + "%"; };
+    out.push_back("Offence|Strike power|" + n(c.getStrikePower()));
+    out.push_back("Offence|Attack|" + n(c.getTotalAttack()));
+    out.push_back("Offence|Intelligence|" + n(c.getTotalInt()));
+    out.push_back("Offence|Spell damage|+" + pc(c.getMagicDamageMult() - 1.0f));
+    out.push_back("Defence|Health|" + n(c.getMaxHealth()));
+    out.push_back("Defence|Armour Defence|" + n(c.getArmourDefence()) + "  (blows " + pc(1.0f - c.armourDamageMult()) + " softer)");
+    out.push_back("Defence|Armour rating|" + pc(c.getArmorNegation()));
+    out.push_back("Defence|Block chance|" + pc(c.getBlockChance()));
+    if (c.getDamageReduction() > 0.001f) out.push_back("Defence|Heavy armour|-" + pc(c.getDamageReduction()) + " damage");
+    out.push_back("Resources|Mana|" + n(c.getMaxMana()));
+    out.push_back("Resources|Stamina|" + n(c.getMaxStamina()));
+    out.push_back("Progress|Experience|" + n(c.getExperience()) + " / " + n(Character::getXPRequiredForLevel(c.getLevel())));
+    out.push_back("Progress|Skill points|" + std::to_string(c.getSkillPoints()));
+    out.push_back("Progress|Enemies defeated|" + std::to_string(c.getMonsterKills()));
+    return out;
+}
+
+bool Renderer::pollAutosave() {
+    if (!player_ || creatorMode_ || !autosaveWanted_.load()) return false;
+    if (playerDying_ || player_->getHealthPercent() <= 0) return false;
+    if (currentMonster_ || story_.inEncounter() || story_.busy()) return false;   // not mid-fight, not mid-scene
+    autosaveWanted_.store(false);
+    autosaveTimer_ = 0.0f;
+    return true;
+}
+
 std::vector<std::string> Renderer::forgeOptions() {
     std::vector<std::string> out;
     if (!player_) return out;
@@ -3522,6 +3586,7 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     auto r = ForgeCraft::forge(s, p, strikes);
     player_->addItemToInventory(r.item);
     player_->addSkillExperience("Smithing", r.xp);
+    requestAutosave();
     out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()));
     for (const auto& st : r.stats)
         out.push_back("R|" + st.name + "|" + fmt(st.lo) + "|" + fmt(st.hi) + "|" + fmt(st.value) + "|" + (st.over ? "1" : "0"));

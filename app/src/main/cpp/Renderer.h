@@ -137,6 +137,15 @@ public:
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
+    // Autosave: the game asks for a save at good moments (a quest handed in,
+    // a journey, a forging, a level) and every kAutosaveSeconds; the UI
+    // thread polls pollAutosave(), which says yes once it's also safe (no
+    // fight on, no scene playing, alive) and clears the request.
+    static constexpr float kAutosaveSeconds = 180.0f;
+    void requestAutosave() { autosaveWanted_.store(true); }
+    bool pollAutosave();
+    std::atomic<bool> autosaveWanted_{false};
+    float autosaveTimer_ = 0.0f;
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     inline static std::atomic<bool> debugForgeKitPending_{false};
@@ -231,6 +240,13 @@ public:
     //            "I|i|name|metal bars|armour 0/1", "P|i|name", "M|i|name|bars|forgeable", "G|i|name|count"
     //   preview: "R|name|lo|hi" per stat, then "C|gold|bars|max properties|max stones|luck chance %|ok|why"
     //   make:    "N|name|rank", "R|name|lo|hi|value|past the limit 0/1", "X|xp|accuracy (-1 skipped)", or "E|why"
+    // The inventory and character screens (UI thread). Gear rows, '|' split:
+    //   "E|slot|name|rank|armour class|weapon type|damage|defence|attack|int|con|block|durability|max|sockets used|sockets|traits;..."
+    //   "I|pack index|slot|..." the same for what's in the pack.
+    std::vector<std::string> gearRows();
+    bool unequipSlot(int slot);
+    // Derived stats for the character sheet: "group|label|value".
+    std::vector<std::string> derivedStats();
     std::vector<std::string> forgeOptions();
     std::vector<std::string> forgePreview(int technique, int blueprint, int metal, int stone, int stones, int propertyMask, int weight);
     std::vector<std::string> forgeMake(int technique, int blueprint, int metal, int stone, int stones, int propertyMask,

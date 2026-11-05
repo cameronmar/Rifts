@@ -526,6 +526,19 @@ public:
     float getTotalPierce() const;
 
     bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
+    // Takes off what's worn in `slot` and puts it in the pack.
+    bool unequipToInventory(Slot slot) {
+        auto it = equipment_.find(slot);
+        if (it == equipment_.end() || !it->second) return false;
+        inventory_.push_back(it->second);
+        equipment_.erase(it);
+        recalculateStats();
+        return true;
+    }
+    const std::map<Slot, std::shared_ptr<Item>>& getEquipment() const { return equipment_; }
+    const std::vector<std::shared_ptr<Item>>& getInventory() const { return inventory_; }
+    float getMaxMana() const { return maxMana_; }
+    float getMaxStamina() const { return maxStamina_; }
     std::shared_ptr<Item> getEquippedItem(Slot slot) const {
         auto it = equipment_.find(slot);
         return it != equipment_.end() ? it->second : nullptr;

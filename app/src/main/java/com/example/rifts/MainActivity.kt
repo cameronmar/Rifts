@@ -41,6 +41,8 @@ class MainActivity : GameActivity() {
     private lateinit var questCompass: QuestCompassView
     private lateinit var questJournal: QuestJournalScreen
     private lateinit var forgeScreen: ForgeScreen
+    private lateinit var inventoryScreen: InventoryScreen
+    private lateinit var characterScreen: CharacterScreen
     private var journalReturn = UIState.HUD
     private var isMapFullscreen = false
     private val mapUpdateHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -108,10 +110,33 @@ class MainActivity : GameActivity() {
         root.addView(hud)
         hudView = hud
 
-        inventoryView = layoutInflater.inflate(R.layout.inventory_ui, root, false) as FrameLayout
+        inventoryScreen = InventoryScreen(this,
+            gear = { getGearRows() },
+            equip = { equipInventoryItem(it) },
+            unequip = { unequipSlot(it) },
+            icon = { itemIcon(it) },
+            spellIcon = { skillIcon(it) },
+            knownSpells = { getKnownSpells() },
+            equippedSpells = { getEquippedSpells() },
+            toggleSpell = { toggleSpellEquip(it) },
+            spellSlotsFull = { areSpellSlotsFull() },
+            header = { inventoryHeader() },
+            save = { saveGame() },
+            close = { switchUI(UIState.HUD) })
+        inventoryView = inventoryScreen.view
         root.addView(inventoryView)
 
-        characterView = layoutInflater.inflate(R.layout.character_ui, root, false) as FrameLayout
+        characterScreen = CharacterScreen(this,
+            summary = { getClassSummaryText() },
+            points = { getAttributePoints() },
+            attributes = { getAttributesInfo() },
+            invest = { investAttributePoint(it) },
+            derived = { getDerivedStats() },
+            openSkills = { switchUI(UIState.SKILL_CATEGORIES) },
+            openInventory = { updateInventoryUI(); switchUI(UIState.INVENTORY) },
+            openQuests = { openJournal(UIState.CHARACTER) },
+            close = { switchUI(UIState.HUD) })
+        characterView = characterScreen.view
         root.addView(characterView)
 
         forgeView = layoutInflater.inflate(R.layout.forge_ui, root, false) as FrameLayout
@@ -801,7 +826,16 @@ class MainActivity : GameActivity() {
         startScreenView.findViewById<Button>(R.id.btn_continue_game).visibility = if (hasSave) View.VISIBLE else View.GONE
 
         startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
-            openCreator()
+            // One save slot, and the game autosaves: a new character will
+            // replace the saved one, so ask first.
+            if (!savesOff && getSharedPreferences("rifts_save", MODE_PRIVATE).contains("character")) {
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Start a new character?")
+                    .setMessage("There's one save slot. Once your new character saves (the game saves by itself), it replaces the character you have saved now.")
+                    .setPositiveButton("New character") { _, _ -> openCreator() }
+                    .setNegativeButton("Back", null)
+                    .show()
+            } else openCreator()
         }
         startScreenView.findViewById<Button>(R.id.btn_continue_game).setOnClickListener {
             continueSavedGame()
@@ -970,18 +1004,6 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_choice_apathetic).setOnClickListener { onChoiceClicked(2) }
         hud.findViewById<Button>(R.id.btn_talk_npc).setOnClickListener { onNPCTalk(2) } 
 
-        inventoryView.findViewById<Button>(R.id.btn_save).setOnClickListener {
-            saveGame()
-        }
-
-        // This was the only bug: every other panel's close button is wired below
-        // (btn_close_hq, btn_close_shop, btn_close_skills, btn_close_forge) but
-        // inventory's never was - its "BACK" button did nothing, and since the
-        // inventory overlay covers the HUD's own toggle button, there was no way
-        // out of it at all short of the system back button (see dispatchKeyEvent).
-        inventoryView.findViewById<Button>(R.id.btn_close_inventory).setOnClickListener {
-            switchUI(UIState.HUD)
-        }
     }
 
     // Reports the stick as a unit-circle vector (the engine moves the player
@@ -1111,10 +1133,38 @@ class MainActivity : GameActivity() {
         switchUI(UIState.JOURNAL)
     }
 
-    private fun saveGame() {
+    // Device tests launch with `--ez no_save true`: nothing is ever written,
+    // so a test character can't replace the player's save.
+    private val savesOff by lazy {
+        applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            intent.getBooleanExtra("no_save", false)
+    }
+
+    private fun saveGame(quiet: Boolean = false) {
         val data = getSerializedCharacterData()
+        if (data.isEmpty()) return   // no character yet: never write an empty save
+        if (savesOff) { if (!quiet) Toast.makeText(this, "Saving is off (test run)", Toast.LENGTH_SHORT).show(); return }
         getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
-        Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
+        if (quiet) showSavedMark() else Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
+    }
+
+    // Autosave's small "Saved" under the quest line, fading out.
+    private fun showSavedMark() {
+        val t = hudView.findViewById<TextView>(R.id.text_dialogue) ?: return
+        val mark = TextView(this).apply {
+            text = "Saved"
+            textSize = 10f
+            setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.rifts_gold_light))
+            setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+        }
+        val root = hudView as? RelativeLayout ?: return
+        val lp = RelativeLayout.LayoutParams(-2, -2)
+        val loc = IntArray(2); t.getLocationInWindow(loc)
+        val rootLoc = IntArray(2); root.getLocationInWindow(rootLoc)
+        lp.leftMargin = loc[0] - rootLoc[0] + (16 * resources.displayMetrics.density).toInt()
+        lp.topMargin = loc[1] - rootLoc[1] + t.height + (6 * resources.displayMetrics.density).toInt()
+        root.addView(mark, lp)
+        mark.animate().alpha(0f).setStartDelay(1200).setDuration(800).withEndAction { root.removeView(mark) }.start()
     }
 
     // A shop NPC in the world: a trader outside your order.
@@ -1175,6 +1225,10 @@ class MainActivity : GameActivity() {
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
+    private external fun pollAutosave(): Boolean
+    private external fun getGearRows(): Array<String>?
+    private external fun getDerivedStats(): Array<String>?
+    private external fun unequipSlot(slot: Int): Boolean
     private external fun onForgeClicked(): Boolean
     private external fun getInventoryItems(): Array<String>?
     private external fun onBuyMapClicked()
@@ -1234,6 +1288,7 @@ class MainActivity : GameActivity() {
                     line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
                 }
                 if (currentUIState == UIState.HUD && storyDemoEnded()) showDemoEnd()
+                if ((currentUIState == UIState.HUD || currentUIState == UIState.FORGE_CRAFT) && pollAutosave()) saveGame(quiet = true)
                 mapUpdateHandler.postDelayed(this, 200)
             }
         })
@@ -1276,189 +1331,19 @@ class MainActivity : GameActivity() {
         else -> "ALL"
     }
 
-    private fun setupInventoryTabs() {
-        val tabs = mapOf(
-            "ALL" to R.id.btn_cat_all, "HEAD" to R.id.btn_cat_head, "TORSO" to R.id.btn_cat_torso,
-            "ARMS" to R.id.btn_cat_arms, "LEGS" to R.id.btn_cat_legs, "JEWELRY" to R.id.btn_cat_jewelry,
-            "SPELLS" to R.id.btn_cat_spells
-        )
-        for ((category, id) in tabs) {
-            inventoryView.findViewById<Button>(id).setOnClickListener {
-                inventoryCategory = category
-                updateInventoryUI()
-            }
-        }
-    }
+    // The inventory and character screens (InventoryScreen, CharacterScreen).
+    private fun setupInventoryTabs() {}
+    private fun setupCharacterSheet() {}
+    private fun updateInventoryUI() = inventoryScreen.show()
+    private fun refreshCharacterSheet() = characterScreen.show()
 
-    private fun refreshInventoryTabHighlight() {
-        val tabs = mapOf(
-            "ALL" to R.id.btn_cat_all, "HEAD" to R.id.btn_cat_head, "TORSO" to R.id.btn_cat_torso,
-            "ARMS" to R.id.btn_cat_arms, "LEGS" to R.id.btn_cat_legs, "JEWELRY" to R.id.btn_cat_jewelry,
-            "SPELLS" to R.id.btn_cat_spells
-        )
-        for ((category, id) in tabs) {
-            val btn = inventoryView.findViewById<Button>(id)
-            val active = category == inventoryCategory
-            btn.setBackgroundResource(if (active) R.drawable.tab_active else R.drawable.tab_inactive)
-            btn.setTextColor(android.graphics.Color.parseColor(if (active) "#F4DDA0" else "#F5F0E6"))
-        }
-    }
-
-    private fun updateInventoryUI() {
-        inventoryView.findViewById<TextView>(R.id.text_gold).text = "Gold: ${getPlayerGold()}"
-        refreshInventoryTabHighlight()
-
-        // Equipment column - same real equipped-item data as the Character sheet.
-        val equipRaw = getEquipmentSlotsInfo() ?: emptyArray()
-        val equipList = inventoryView.findViewById<ListView>(R.id.equipment_list)
-        equipList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, equipRaw) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: layoutInflater.inflate(R.layout.equipment_row, parent, false)
-                val parts = equipRaw[position].split("|")
-                view.findViewById<TextView>(R.id.equip_row_slot).text = parts.getOrElse(0) { "" }
-                view.findViewById<TextView>(R.id.equip_row_item).text = parts.getOrElse(1) { "Empty" }
-                val item = parts.getOrElse(1) { "Empty" }
-                val icon = if (item == "Empty") null else itemIcon(item)
-                view.findViewById<View>(R.id.equip_row_swatch).background =
-                    if (icon != null) android.graphics.drawable.BitmapDrawable(resources, icon)
-                    else resources.getDrawable(if (item == "Empty") R.drawable.slot_empty else R.drawable.slot_filled, theme)
-                return view
-            }
-        }
-
-        // Backpack grid - loot/gear ("name|slotInt", true inventory_ index preserved
-        // even though the visible list is filtered by category) plus known spells.
-        val lootRaw = getInventoryItems() ?: emptyArray()
-        val knownSpells = getKnownSpells() ?: emptyArray()
-
-        data class Entry(val label: String, val trueIndex: Int, val spellName: String?)
-        val lootEntries = lootRaw.mapIndexed { index, raw ->
-            val parts = raw.split("|")
-            val name = parts.getOrElse(0) { "" }
-            val slotInt = parts.getOrElse(1) { "-1" }.toIntOrNull() ?: -1
-            Entry(name, index, null) to categoryForSlot(slotInt)
-        }
-        val spellEntries = knownSpells.map { Entry("[Spell] $it", -1, it) to "SPELLS" }
-
-        val visible = (lootEntries + spellEntries).filter { (_, cat) -> inventoryCategory == "ALL" || cat == inventoryCategory }.map { it.first }
-
-        val grid = inventoryView.findViewById<GridView>(R.id.inventory_grid)
-        val gridScrollPosition = grid.firstVisiblePosition
-        val gridScrollOffset = grid.getChildAt(0)?.top ?: 0
-        grid.adapter = object : ArrayAdapter<Entry>(this, android.R.layout.simple_list_item_1, visible) {
-            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                val view = super.getView(position, convertView, parent) as TextView
-                val entry = visible[position]
-
-                // Item (or spell) icon above its name.
-                val iconBmp = if (entry.spellName != null) skillIcon(entry.spellName) else itemIcon(entry.label)
-                val size = (40 * resources.displayMetrics.density).toInt()
-                val iconDrawable = iconBmp?.let { android.graphics.drawable.BitmapDrawable(resources, it).apply { setBounds(0, 0, size, size) } }
-                view.setCompoundDrawables(null, iconDrawable, null, null)
-                view.compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
-
-                val equipped = getEquippedSpells() ?: emptyArray()
-                // Steel-and-gold slot; equipped spells get the gold-lit frame.
-                val isEquipped = entry.spellName != null && equipped.contains(entry.spellName)
-                view.setBackgroundResource(if (isEquipped) R.drawable.slot_selected else R.drawable.slot_filled)
-                val padH = (10 * resources.displayMetrics.density).toInt()
-                view.setPadding(padH, padH, padH, padH)
-                view.minHeight = (96 * resources.displayMetrics.density).toInt()
-                view.gravity = android.view.Gravity.CENTER
-
-                view.setOnClickListener {
-                    if (entry.spellName == null) {
-                        // Loot/gear entry - tap to equip it (swaps with whatever
-                        // was in that slot, which lands back in the inventory).
-                        if (equipInventoryItem(entry.trueIndex)) {
-                            updateInventoryUI()
-                        } else {
-                            Toast.makeText(this@MainActivity, "Couldn't equip that item", Toast.LENGTH_SHORT).show()
-                        }
-                        return@setOnClickListener
-                    }
-                    if (equipped.contains(entry.spellName)) {
-                        toggleSpellEquip(entry.spellName)
-                        updateInventoryUI()
-                    } else if (!areSpellSlotsFull()) {
-                        toggleSpellEquip(entry.spellName)
-                        updateInventoryUI()
-                    } else {
-                        Toast.makeText(this@MainActivity, "Spell slots full!", Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                view.text = entry.label.removePrefix("[Spell] ")
-                view.textSize = 10f
-                view.setTextColor(android.graphics.Color.parseColor(if (isEquipped) "#F4DDA0" else "#EDE6D6"))
-                return view
-            }
-        }
-        grid.setSelectionFromTop(gridScrollPosition, gridScrollOffset)
-    }
-
-    private fun setupCharacterSheet() {
-        characterView.findViewById<Button>(R.id.btn_close_character).setOnClickListener { switchUI(UIState.HUD) }
-        characterView.findViewById<Button>(R.id.btn_char_tab_skills).setOnClickListener {
-            switchUI(UIState.SKILL_CATEGORIES)
-        }
-        characterView.findViewById<Button>(R.id.btn_char_tab_inventory).setOnClickListener {
-            updateInventoryUI()
-            switchUI(UIState.INVENTORY)
-        }
-        characterView.findViewById<Button>(R.id.btn_char_tab_journal).setOnClickListener { openJournal(UIState.CHARACTER) }
-    }
-
-    private fun refreshCharacterSheet() {
-        // First line (who you are) sits in the slim header; renown, standings
-        // and armour sit above the attributes.
-        val summary = getClassSummaryText().split("\n")
-        characterView.findViewById<TextView>(R.id.text_class_summary).text = summary.first()
-        characterView.findViewById<TextView>(R.id.text_class_detail).text = summary.drop(1).joinToString("\n")
-        characterView.findViewById<TextView>(R.id.text_attribute_points).text = getAttributePoints().toString()
-
-        val attrsRaw = getAttributesInfo() ?: emptyArray()
-        val attrList = characterView.findViewById<ListView>(R.id.attribute_list)
-        val attrScrollPosition = attrList.firstVisiblePosition
-        val attrScrollOffset = attrList.getChildAt(0)?.top ?: 0
-        attrList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, attrsRaw) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: layoutInflater.inflate(R.layout.skill_row, parent, false)
-                val parts = attrsRaw[position].split("|")
-                val name = parts.getOrElse(0) { "" }
-                val points = parts.getOrElse(1) { "0" }
-
-                view.findViewById<TextView>(R.id.skill_row_name).text = name
-                view.findViewById<TextView>(R.id.skill_row_points).text = points
-                view.findViewById<TextView>(R.id.skill_row_badge).text = points
-                view.findViewById<TextView>(R.id.skill_row_badge).setBackgroundResource(R.drawable.skill_rank_badge)
-                view.findViewById<Button>(R.id.skill_row_invest).setOnClickListener {
-                    investAttributePoint(name)
-                    refreshCharacterSheet()
-                }
-
-                return view
-            }
-        }
-        attrList.setSelectionFromTop(attrScrollPosition, attrScrollOffset)
-
-        val equipRaw = getEquipmentSlotsInfo() ?: emptyArray()
-        val equipList = characterView.findViewById<ListView>(R.id.equipment_list)
-        equipList.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, equipRaw) {
-            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val view = convertView ?: layoutInflater.inflate(R.layout.equipment_row, parent, false)
-                val parts = equipRaw[position].split("|")
-                val slotLabel = parts.getOrElse(0) { "" }
-                val itemName = parts.getOrElse(1) { "Empty" }
-
-                view.findViewById<TextView>(R.id.equip_row_slot).text = slotLabel
-                view.findViewById<TextView>(R.id.equip_row_item).text = itemName
-                view.findViewById<View>(R.id.equip_row_swatch)
-                    .setBackgroundResource(if (itemName == "Empty") R.drawable.slot_empty else R.drawable.slot_filled)
-
-                return view
-            }
-        }
+    // Gold and the forge's materials, for the inventory's header.
+    private fun inventoryHeader(): String {
+        val metals = (getForgeMaterialsInfo() ?: emptyArray()).map { it.split("|") }
+            .filter { (it.getOrNull(1)?.toIntOrNull() ?: 0) > 0 }.joinToString("  ·  ") { "${it[0]} ${it[1]}" }
+        val stones = (getForgeStonesInfo() ?: emptyArray()).map { it.split("|") }
+            .filter { (it.getOrNull(1)?.toIntOrNull() ?: 0) > 0 }.joinToString("  ·  ") { "${it[0]} stone ${it[1]}" }
+        return listOf("${getPlayerGold()} gold", metals, stones).filter { it.isNotEmpty() }.joinToString("  ·  ")
     }
 
     private fun setupForge() {
