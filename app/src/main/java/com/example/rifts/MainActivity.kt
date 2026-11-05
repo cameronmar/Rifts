@@ -854,7 +854,27 @@ class MainActivity : GameActivity() {
         switchUI(UIState.START_SCREEN)
     }
 
+    // CONTINUE: the engine has to exist first, or the character and the save
+    // would be dropped (a black world with an empty HUD). Tapped while it's
+    // still loading, it waits and then continues by itself.
+    private var continueWaiting = false
     private fun continueSavedGame() {
+        if (!isEngineReady()) {
+            if (continueWaiting) return
+            continueWaiting = true
+            val b = startScreenView.findViewById<Button>(R.id.btn_continue_game)
+            val label = b.text
+            b.text = "Loading..."
+            mapUpdateHandler.post(object : Runnable {
+                override fun run() {
+                    if (!isEngineReady()) { mapUpdateHandler.postDelayed(this, 250); return }
+                    continueWaiting = false
+                    b.text = label
+                    if (currentUIState == UIState.START_SCREEN) continueSavedGame()
+                }
+            })
+            return
+        }
         onInitializeCharacter(continueOrder, continueGender)
         // The save carries the order, name and looks (saves from before
         // them load as a Warden with the default look).
@@ -1154,6 +1174,7 @@ class MainActivity : GameActivity() {
     private external fun joinTestGuild()
     private external fun getSerializedCharacterData(): String
     private external fun loadSerializedCharacterData(data: String)
+    private external fun isEngineReady(): Boolean
     private external fun onForgeClicked(): Boolean
     private external fun getInventoryItems(): Array<String>?
     private external fun onBuyMapClicked()

@@ -110,6 +110,12 @@ Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobj
     return env->NewStringUTF("");
 }
 
+// True once the engine (the Renderer) exists: calls before then are dropped.
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isEngineReady(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_loadSerializedCharacterData(JNIEnv *env, jobject thiz, jstring data) {
     if (g_pApp && g_pApp->userData) {
