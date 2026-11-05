@@ -140,7 +140,7 @@ public:
             { tell("Kobolds are raking salt into sacks on the pan. They drop the rakes and come at you.") },
             { tell("The pan is white and flat and quiet again.") }));
         z[kSteppe].encounters.push_back(at("den_mouth", "Hold the Mouth",
-            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Scout", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Prober", 2},
+            { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Scout", 2}, {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Prober", 1},
               {R::WEREWOLF, C::ELITE, "Pack Scout", 1} }, -87.0f, 97.0f,
             { say("Ardan", "Here they come. Hold where you stand. If they get past us, they find the den."),
               tell("Shapes move in the downs, low and fast.") },
