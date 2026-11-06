@@ -222,12 +222,75 @@ public:
         if (routeMigratedSkillExperience(name, amount)) return;
 
         if (!skills_.count(name)) return;
+        freeXp_ += feedSkill(name, amount * kTestXpMult);
+    }
+
+    // Free XP: usage XP that a mastered skill can't hold any more. It can be
+    // poured into any skill you're allowed to raise, a level at a time.
+    float getFreeXp() const { return freeXp_; }
+    void grantFreeXp(float xp) { freeXp_ += xp; }   // debug test kit
+    struct FreeXpSpend { float used = 0; int prevLevel = 0; float prevExp = 0; };
+    FreeXpSpend spendFreeXp(const std::string& name) {
+        FreeXpSpend r;
+        auto it = skills_.find(name);
+        if (freeXp_ < 1.0f || it == skills_.end() || it->second->isMastered()) return r;
+        if (const auto* node = SkillTreeData::findNode(name))
+            if (const auto* pre = SkillTreeData::findPrerequisiteNode(*node))
+                if (getSkillLevel(pre->name) < SkillTreeData::kPrerequisiteLevel) return r;
+        auto& sk = it->second;
+        r.prevLevel = sk->getLevel(); r.prevExp = sk->getExperience();
+        float need = sk->getXPToNextLevel() - sk->getExperience();
+        r.used = std::min(freeXp_, need);
+        freeXp_ -= r.used;
+        // Recycled XP raises the skill but grants no attribute points.
+        if (r.used >= need - 0.01f) {
+            sk->setExperience(0.0f);
+            sk->levelUp();
+            syncTreeSpells(); checkLightUnlock(); checkTierTitles();
+        } else sk->setExperience(r.prevExp + r.used);
+        recalculateStats();
+        return r;
+    }
+    bool refundFreeXp(const std::string& name, const FreeXpSpend& s) {
+        auto it = skills_.find(name);
+        if (it == skills_.end()) return false;
+        if (it->second->getLevel() > s.prevLevel && !canLowerTo(name, s.prevLevel)) return false;
+        it->second->setLevel(s.prevLevel);
+        it->second->setExperience(s.prevExp);
+        freeXp_ += s.used;
+        syncTreeSpells();
+        recalculateStats();
+        return true;
+    }
+    // A skill can't drop below what a later skill in its tree stands on.
+    bool canLowerTo(const std::string& name, int level) const {
+        if (level >= SkillTreeData::kPrerequisiteLevel) return true;
+        for (const auto& [other, sk] : skills_) {
+            const auto* node = SkillTreeData::findNode(other);
+            const auto* pre = node ? SkillTreeData::findPrerequisiteNode(*node) : nullptr;
+            if (pre && name == pre->name && sk->getLevel() > 1) return false;
+        }
+        return true;
+    }
+
+private:
+    float freeXp_ = 0.0f;
+    // Feeds one skill; levels it as its bar fills (+ attribute points per
+    // level). Returns what a mastered skill couldn't take.
+    float feedSkill(const std::string& name, float xp) {
         auto& skill = skills_[name];
         int levelBefore = skill->getLevel();
-        skill->addExperience(amount * kTestXpMult);
+        float rest = skill->addExperience(xp);
         int levelsGained = skill->getLevel() - levelBefore;
-        if (levelsGained > 0) attributePoints_ += kAttributePointsPerSkillLevel * levelsGained;
+        if (levelsGained > 0) {
+            attributePoints_ += kAttributePointsPerSkillLevel * levelsGained;
+            syncTreeSpells(); checkLightUnlock(); checkTierTitles();
+            recalculateStats();
+            aout << "SKILL UP: " << name << " " << skill->getLevel() << std::endl;
+        }
+        return rest;
     }
+public:
 
     // Feeds `amount` XP to the first not-yet-mastered node in `branch` of
     // `tree` - the node the player is actually working toward next - rather
@@ -237,13 +300,15 @@ public:
     // chain correctly.
     template<size_t N>
     void addTreeExperience(const std::array<SkillTreeData::SkillNode, N>& tree, SkillTreeData::Branch branch, float amount) {
+        // A mastered node's overflow runs on into the next one; once the
+        // whole branch is mastered the XP becomes free XP.
+        float xp = amount * kTestXpMult;
         for (const auto& node : tree) {
+            if (xp <= 0.0f) return;
             if (node.branch != branch) continue;
-            if (skills_.count(node.name) && !skills_.at(node.name)->isMastered()) {
-                addSkillExperience(node.name, amount);
-                return;
-            }
+            if (skills_.count(node.name) && !skills_.at(node.name)->isMastered()) xp = feedSkill(node.name, xp);
         }
+        freeXp_ += xp;
     }
 
     // Sum of levels across every node in a singular 5-node chain, divided
@@ -608,13 +673,7 @@ public:
         auto it = skills_.find(name);
         if (it == skills_.end() || it->second->getLevel() <= 1) return false;
         int after = it->second->getLevel() - 1;
-        // Never below what a later skill in its tree stands on.
-        if (after < SkillTreeData::kPrerequisiteLevel)
-            for (const auto& [other, sk] : skills_) {
-                const auto* node = SkillTreeData::findNode(other);
-                const auto* pre = node ? SkillTreeData::findPrerequisiteNode(*node) : nullptr;
-                if (pre && name == pre->name && sk->getLevel() > 1) return false;
-            }
+        if (!canLowerTo(name, after)) return false;
         it->second->setLevel(after);
         skillPoints_++;
         syncTreeSpells();
@@ -793,6 +852,14 @@ public:
         // The quest the journal tracks, and what the map has seen.
         if (!questManager_.trackedId().empty()) ss << "|track" << questManager_.trackedId();
         if (std::string fog = const_cast<MapSystem&>(map_).serialize(); !fog.empty()) ss << "|fog" << fog;
+        // Skill bars part-filled by use, and free XP.
+        {
+            std::string sxp;
+            for (const auto& [n, sk] : skills_)
+                if (sk->getExperience() >= 1.0f) sxp += (sxp.empty() ? "" : ",") + n + ":" + std::to_string((int) sk->getExperience());
+            if (!sxp.empty()) ss << "|sxp" << sxp;
+        }
+        if (freeXp_ >= 1.0f) ss << "|freexp" << (int) freeXp_;
         return ss.str();
     }
 
@@ -909,6 +976,17 @@ public:
             else if (item.rfind("flags", 0) == 0) savedFlags_ = item.substr(5);
             else if (item.rfind("track", 0) == 0) savedTracked_ = item.substr(5);
             else if (item.rfind("fog", 0) == 0) map_.deserialize(item.substr(3));
+            else if (item.rfind("freexp", 0) == 0) freeXp_ = std::max(0, num(6));
+            else if (item.rfind("sxp", 0) == 0) {
+                std::stringstream xs(item.substr(3));
+                std::string pair;
+                while (std::getline(xs, pair, ',')) {
+                    auto c = pair.rfind(':');
+                    if (c == std::string::npos) continue;
+                    auto it = skills_.find(pair.substr(0, c));
+                    if (it != skills_.end()) it->second->setExperience((float) std::atoi(pair.c_str() + c + 1));
+                }
+            }
             else if (item.rfind("recog", 0) == 0) {
                 std::stringstream rs(item.substr(5));
                 std::string v;

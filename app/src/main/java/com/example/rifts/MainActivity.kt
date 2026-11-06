@@ -588,6 +588,11 @@ class MainActivity : GameActivity() {
             refreshSkillWeb()
         }
         skillCategoriesView.findViewById<Button>(R.id.btn_web_commit).setOnClickListener { commitPoints(); refreshSkillWeb() }
+        skillCategoriesView.findViewById<Button>(R.id.card_freexp).setOnClickListener {
+            val node = web.selected ?: return@setOnClickListener
+            if (!spendFreeXp(node.name)) Toast.makeText(this, "No free XP to pour in, or this skill can't take it yet", Toast.LENGTH_SHORT).show()
+            refreshSkillWeb()
+        }
         skillCategoriesView.findViewById<Button>(R.id.card_invest).setOnClickListener {
             val node = web.selected ?: return@setOnClickListener
             investSkillPoint(node.name)
@@ -665,6 +670,12 @@ class MainActivity : GameActivity() {
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
         val back = draftCount(node.name)
         card.findViewById<Button>(R.id.card_refund).apply { isEnabled = back > 0; alpha = if (back > 0) 1f else 0.35f }
+        val free = getFreeXp()
+        card.findViewById<Button>(R.id.card_freexp).apply {
+            visibility = if (free > 0) View.VISIBLE else View.GONE
+            val ok = node.unlocked && !node.mastered
+            isEnabled = ok; alpha = if (ok) 1f else 0.35f
+        }
     }
 
     private val itemIconCache = HashMap<String, android.graphics.Bitmap?>()
@@ -1392,6 +1403,8 @@ class MainActivity : GameActivity() {
     private external fun commitPoints()
     private external fun revertPoints()
     private external fun draftPoints(): Int
+    private external fun spendFreeXp(skillName: String): Boolean
+    private external fun getFreeXp(): Int
     private external fun draftCount(name: String): Int
     private external fun getEquipmentSlotsInfo(): Array<String>?
     private external fun getClassSummaryText(): String

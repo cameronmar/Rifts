@@ -246,7 +246,10 @@ public:
     void revertPoints();
     int draftPoints();
     int draftCount(const std::string& name);
-    std::vector<std::pair<bool, std::string>> draft_;   // {attribute?, name}, newest last
+    bool spendFreeXp(const std::string& skillName);
+    int freeXp() { return player_ ? (int) player_->getFreeXp() : 0; }
+    struct DraftSpend { bool first; std::string second; bool freeXp = false; Character::FreeXpSpend fx{}; };   // {attribute?, name}
+    std::vector<DraftSpend> draft_;   // newest last
     const Character* draftOwner_ = nullptr;
     void draftCheck() { if (draftOwner_ != player_.get()) { draft_.clear(); draftOwner_ = player_.get(); } }
     std::vector<std::string> getEquipmentSlotsInfo();

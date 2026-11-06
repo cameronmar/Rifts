@@ -177,6 +177,18 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/card_freexp"
+            android:layout_width="wrap_content"
+            android:layout_height="46dp"
+            android:layout_marginLeft="10dp"
+            android:background="@drawable/pause_row_button"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="FREE XP"
+            android:textColor="@color/rifts_gold_light"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/card_refund"
             android:layout_width="46dp"
             android:layout_height="46dp"

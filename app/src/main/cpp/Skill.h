@@ -20,9 +20,21 @@ public:
     Skill(std::string name, int masteryLimit = 10)
         : name_(std::move(name)), level_(1), experience_(0.0f), masteryLimit_(masteryLimit) {}
 
-    void addExperience(float amount) {
-        if (level_ < masteryLimit_) experience_ += amount;
+    // Usage XP: a full bar levels the skill and the rest carries on. Once the
+    // skill is mastered nothing more fits - what's left is returned, and the
+    // character banks it as free XP for other skills.
+    float addExperience(float amount) {
+        if (amount <= 0.0f) return 0.0f;
+        if (level_ >= masteryLimit_) return amount;
+        experience_ += amount;
+        while (level_ < masteryLimit_ && experience_ >= getXPToNextLevel()) {
+            experience_ -= getXPToNextLevel();
+            level_++;
+        }
+        if (level_ >= masteryLimit_) { float rest = experience_; experience_ = 0.0f; return rest; }
+        return 0.0f;
     }
+    void setExperience(float e) { experience_ = std::max(0.0f, e); }
 
     // Advances level_ by one, from a spent skill point. Caller is responsible
     // for any prerequisite check (see SkillTreeData.h) - a bare Skill has no

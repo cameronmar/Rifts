@@ -629,6 +629,12 @@ JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_refundSkillPoint(JNIEnv *env, jobject, jstring name) {
     auto *r = rendererOrNull(); return r && r->refundSkillPoint(jstr(env, name));
 }
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_spendFreeXp(JNIEnv *env, jobject, jstring name) {
+    auto *r = rendererOrNull(); return r && r->spendFreeXp(jstr(env, name));
+}
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getFreeXp(JNIEnv *, jobject) { auto *r = rendererOrNull(); return r ? r->freeXp() : 0; }
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_commitPoints(JNIEnv *, jobject) { if (auto *r = rendererOrNull()) r->commitPoints(); }
 JNIEXPORT void JNICALL

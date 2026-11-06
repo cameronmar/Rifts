@@ -522,6 +522,7 @@ void Renderer::render() {
         for (const auto& node : SkillTreeData::kSmithingTree)
             fill += std::max(0, SkillTreeData::kTierCaps[node.tier] - player_->getSkillLevel(node.name));
         player_->grantSkillPoints(fill);
+        player_->grantFreeXp(5000.0f);
         forgeAnyMetal_ = true;
         aout << "DEBUG: forge kit (+" << fill << " skill points)" << std::endl;
     }
@@ -3240,6 +3241,7 @@ std::string Renderer::getSkillTreeHeaderText() {
     std::stringstream ss;
     ss << "Level " << player_->getLevel() << "  ·  XP " << (int)player_->getExperience() << "/"
        << (int)player_->getXPToNextLevel() << "  ·  Skill Points: " << player_->getSkillPoints();
+    if (player_->getFreeXp() >= 1.0f) ss << "  ·  Free XP: " << (int) player_->getFreeXp();
     return ss.str();
 }
 
@@ -3374,7 +3376,8 @@ bool Renderer::refundSkillPoint(const std::string& skillName) {
     draftCheck();
     for (int i = (int) draft_.size() - 1; i >= 0; i--) {
         if (draft_[i].first || draft_[i].second != skillName) continue;
-        if (!player_->refundSkillPoint(skillName)) return false;
+        // The last thing done to this skill: a point or a pour of free XP.
+        if (draft_[i].freeXp ? !player_->refundFreeXp(skillName, draft_[i].fx) : !player_->refundSkillPoint(skillName)) return false;
         draft_.erase(draft_.begin() + i);
         return true;
     }
@@ -3394,8 +3397,19 @@ void Renderer::revertPoints() {
     while (!draft_.empty()) {   // newest first, so prerequisites come off last
         auto d = draft_.back(); draft_.pop_back();
         if (d.first) { for (auto a : kAllAttributes) if (Character::getAttributeName(a) == d.second) player_->refundAttributePoint(a); }
+        else if (d.freeXp) player_->refundFreeXp(d.second, d.fx);
         else player_->refundSkillPoint(d.second);
     }
+}
+
+bool Renderer::spendFreeXp(const std::string& skillName) {
+    if (!player_) return false;
+    draftCheck();
+    auto r = player_->spendFreeXp(skillName);
+    if (r.used <= 0.0f) return false;
+    DraftSpend d{false, skillName}; d.freeXp = true; d.fx = r;
+    draft_.push_back(d);
+    return true;
 }
 
 int Renderer::draftPoints() { draftCheck(); return (int) draft_.size(); }
