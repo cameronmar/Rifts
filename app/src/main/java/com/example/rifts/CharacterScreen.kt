@@ -82,6 +82,16 @@ class CharacterScreen(
         for (l in lines.drop(1)) leftPane.addView(text(l, 10f, R.color.rifts_text_dim))
         val p = points()
         leftPane.addView(heading(if (p > 0) "ATTRIBUTES  ·  $p TO SPEND" else "ATTRIBUTES"))
+        val pending = draftTotal()
+        skillsTab?.let { PendingGlow.set(it, pending > 0) }
+        pendingChanged()
+        if (pending > 0) {
+            leftPane.addView(text("$pending point${if (pending == 1) "" else "s"} not yet committed. COMMIT locks them in.", 10f, R.color.rifts_text_dim).apply { setPadding(0, px(6), 0, px(4)) })
+            val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            bar.addView(button("COMMIT", R.drawable.ui_button_gold_small) { commit(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f))
+            bar.addView(button("UNDO ALL", R.drawable.pause_row_button) { revert(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f).apply { leftMargin = px(6) })
+            leftPane.addView(bar)
+        }
         for (row in attributes() ?: emptyArray()) {
             val f = row.split("|")
             val name = f.getOrElse(0) { "" }
@@ -98,16 +108,6 @@ class CharacterScreen(
             }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(4) })
             leftPane.addView(r)
             leftPane.addView(View(ctx).apply { setBackgroundColor(ContextCompat.getColor(ctx, R.color.rifts_border)) }, LinearLayout.LayoutParams(-1, 1))
-        }
-        val pending = draftTotal()
-        skillsTab?.let { PendingGlow.set(it, pending > 0) }
-        pendingChanged()
-        if (pending > 0) {
-            leftPane.addView(text("$pending point${if (pending == 1) "" else "s"} not yet committed. The stats show them already; COMMIT locks them in.", 10f, R.color.rifts_text_dim).apply { setPadding(0, px(6), 0, px(4)) })
-            val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            bar.addView(button("COMMIT", R.drawable.ui_button_gold_small) { commit(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f))
-            bar.addView(button("UNDO ALL", R.drawable.pause_row_button) { revert(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f).apply { leftMargin = px(6) })
-            leftPane.addView(bar)
         }
         middlePane.removeAllViews()
         var group = ""
