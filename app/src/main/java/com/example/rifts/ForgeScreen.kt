@@ -30,7 +30,8 @@ class ForgeScreen(
     private val preview: (Int, Int, Int, Int, Int, Int, Int) -> Array<String>?,
     private val make: (Int, Int, Int, Int, Int, Int, Int, FloatArray) -> Array<String>?,
     private val openUpgrade: () -> Unit,
-    private val close: () -> Unit
+    private val close: () -> Unit,
+    private val testKit: (() -> Unit)? = null   // debug builds only
 ) {
     private val ctx = context
     private val dp = context.resources.displayMetrics.density
@@ -66,6 +67,12 @@ class ForgeScreen(
         }
         top.addView(text("THE FORGE", 16f, R.color.rifts_gold).apply { typeface = cinzel() })
         top.addView(header, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(16) })
+        testKit?.let { kit ->
+            top.addView(button("TEST KIT", R.drawable.btn_fantasy) {
+                kit(); sound("coin")
+                postDelayed({ refresh() }, 300)   // the engine hands it out on its next frame
+            }, LinearLayout.LayoutParams(px(110), px(38)).apply { rightMargin = px(6) })
+        }
         top.addView(button("UPGRADE", R.drawable.btn_fantasy) { openUpgrade() }, LinearLayout.LayoutParams(px(104), px(38)).apply { rightMargin = px(6) })
         top.addView(button("CLOSE", R.drawable.btn_fantasy) { close() }, LinearLayout.LayoutParams(px(92), px(38)))
         page.addView(top)

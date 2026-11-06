@@ -596,6 +596,31 @@ public:
     float getExperience() const { return experience_; }
     float getXPToNextLevel() const { return getXPRequiredForLevel(level_); }
     int getSkillPoints() const { return skillPoints_; }
+    void grantSkillPoints(int n) { skillPoints_ += n; }   // debug test kit
+    // Taking back one point (the Renderer's draft decides which ones may be).
+    bool refundAttributePoint(Attribute a) {
+        if (getAttributeValue(a) <= 0) return false;
+        attributes_[a]--; attributePoints_++;
+        recalculateStats();
+        return true;
+    }
+    bool refundSkillPoint(const std::string& name) {
+        auto it = skills_.find(name);
+        if (it == skills_.end() || it->second->getLevel() <= 1) return false;
+        int after = it->second->getLevel() - 1;
+        // Never below what a later skill in its tree stands on.
+        if (after < SkillTreeData::kPrerequisiteLevel)
+            for (const auto& [other, sk] : skills_) {
+                const auto* node = SkillTreeData::findNode(other);
+                const auto* pre = node ? SkillTreeData::findPrerequisiteNode(*node) : nullptr;
+                if (pre && name == pre->name && sk->getLevel() > 1) return false;
+            }
+        it->second->setLevel(after);
+        skillPoints_++;
+        syncTreeSpells();
+        recalculateStats();
+        return true;
+    }
     const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
 
     void takeDamage(float amount);

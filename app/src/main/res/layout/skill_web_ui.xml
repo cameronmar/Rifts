@@ -72,6 +72,20 @@
             android:paddingRight="12dp"
             android:text="LIST"
             android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@+id/btn_web_commit"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_centerVertical="true"
+            android:layout_marginRight="8dp"
+            android:layout_toLeftOf="@id/btn_skill_web_list"
+            android:background="@drawable/ui_button_gold_small"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:text="COMMIT"
+            android:textColor="@color/rifts_text"
+            android:visibility="gone" />
     </RelativeLayout>
 
     <TextView
@@ -158,6 +172,17 @@
                 <Button android:id="@+id/card_slot_4" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="4" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
             </LinearLayout>
         </LinearLayout>
+
+        <Button
+            android:id="@+id/card_refund"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginLeft="10dp"
+            android:background="@drawable/pause_row_button"
+            android:padding="0dp"
+            android:text="−"
+            android:textSize="20sp"
+            android:textColor="@color/rifts_text" />
 
         <Button
             android:id="@+id/card_invest"

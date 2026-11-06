@@ -158,6 +158,7 @@ public:
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     inline static std::atomic<bool> debugForgeKitPending_{false};
+    bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
         std::lock_guard<std::mutex> lock(debugSkipMutex_);
         debugSkipTo_ = quest;
@@ -236,6 +237,18 @@ public:
     int getAttributePoints();
     std::vector<std::string> getAttributesInfo();
     void investAttributePoint(const std::string& attrName);
+    // Points spent since the last COMMIT can be taken back one at a time;
+    // COMMIT locks them in, UNDO ALL hands them all back. (Load and the
+    // creator spend points directly, so they never land in the draft.)
+    bool refundAttributePoint(const std::string& attrName);
+    bool refundSkillPoint(const std::string& skillName);
+    void commitPoints();
+    void revertPoints();
+    int draftPoints();
+    int draftCount(const std::string& name);
+    std::vector<std::pair<bool, std::string>> draft_;   // {attribute?, name}, newest last
+    const Character* draftOwner_ = nullptr;
+    void draftCheck() { if (draftOwner_ != player_.get()) { draft_.clear(); draftOwner_ = player_.get(); } }
     std::vector<std::string> getEquipmentSlotsInfo();
     std::string getClassSummaryText();
 

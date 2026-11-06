@@ -617,6 +617,29 @@ Java_com_example_rifts_MainActivity_investAttributePoint(JNIEnv *env, jobject th
     }
 }
 
+static std::string jstr(JNIEnv *env, jstring s) {
+    const char *c = env->GetStringUTFChars(s, 0); std::string out(c); env->ReleaseStringUTFChars(s, c); return out;
+}
+static Renderer *rendererOrNull() { return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr; }
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_refundAttributePoint(JNIEnv *env, jobject, jstring name) {
+    auto *r = rendererOrNull(); return r && r->refundAttributePoint(jstr(env, name));
+}
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_refundSkillPoint(JNIEnv *env, jobject, jstring name) {
+    auto *r = rendererOrNull(); return r && r->refundSkillPoint(jstr(env, name));
+}
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_commitPoints(JNIEnv *, jobject) { if (auto *r = rendererOrNull()) r->commitPoints(); }
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_revertPoints(JNIEnv *, jobject) { if (auto *r = rendererOrNull()) r->revertPoints(); }
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_draftPoints(JNIEnv *, jobject) { auto *r = rendererOrNull(); return r ? r->draftPoints() : 0; }
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_draftCount(JNIEnv *env, jobject, jstring name) {
+    auto *r = rendererOrNull(); return r ? r->draftCount(jstr(env, name)) : 0;
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getEquipmentSlotsInfo(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {

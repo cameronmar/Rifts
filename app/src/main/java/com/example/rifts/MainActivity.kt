@@ -132,6 +132,11 @@ class MainActivity : GameActivity() {
             points = { getAttributePoints() },
             attributes = { getAttributesInfo() },
             invest = { investAttributePoint(it) },
+            refund = { refundAttributePoint(it) },
+            draftCount = { draftCount(it) },
+            draftTotal = { draftPoints() },
+            commit = { commitPoints() },
+            revert = { revertPoints() },
             derived = { getDerivedStats() },
             openSkills = { switchUI(UIState.SKILL_CATEGORIES) },
             openInventory = { updateInventoryUI(); switchUI(UIState.INVENTORY) },
@@ -197,7 +202,8 @@ class MainActivity : GameActivity() {
             preview = { t, b, m, g, n, mask, w -> forgePreview(t, b, m, g, n, mask, w) },
             make = { t, b, m, g, n, mask, w, blows -> forgeMake(t, b, m, g, n, mask, w, blows) },
             openUpgrade = { forgeTabIsCraft = false; refreshForge(); switchUI(UIState.FORGE) },
-            close = { switchUI(UIState.HUD) })
+            close = { switchUI(UIState.HUD) },
+            testKit = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) ({ debugForgeKit() }) else null)
         root.addView(forgeScreen.view)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
@@ -221,7 +227,27 @@ class MainActivity : GameActivity() {
         switchUI(UIState.START_SCREEN)
     }
 
+    // Leaving the menus with points spent but not committed: keep or undo.
+    private var askingPoints = false
+    private fun askPoints(then: () -> Unit) {
+        if (askingPoints) return
+        askingPoints = true
+        val n = draftPoints()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Keep your points?")
+            .setMessage("You spent $n point${if (n == 1) "" else "s"} without committing.")
+            .setPositiveButton("COMMIT") { _, _ -> commitPoints(); then() }
+            .setNegativeButton("UNDO") { _, _ -> revertPoints(); then() }
+            .setNeutralButton("STAY", null)
+            .setOnDismissListener { askingPoints = false }
+            .show()
+    }
+
     private fun switchUI(state: UIState) {
+        if (state == UIState.HUD && currentUIState != UIState.HUD && !askingPoints && draftPoints() > 0) {
+            askPoints { switchUI(UIState.HUD) }
+            return
+        }
         val previous = currentUIState
         currentUIState = state
         // Menus freeze the battle behind them; only the HUD and dialogue run
@@ -547,6 +573,13 @@ class MainActivity : GameActivity() {
             switchUI(UIState.SKILLS)
         }
         web.onNodeSelected = { node -> showSkillCard(node) }
+        skillCategoriesView.findViewById<Button>(R.id.card_refund).setOnClickListener {
+            val node = web.selected ?: return@setOnClickListener
+            if (!refundSkillPoint(node.name)) Toast.makeText(this, "Only points spent since your last commit can be taken back" +
+                (if (draftCount(node.name) > 0) " - and not while a later skill stands on this one" else ""), Toast.LENGTH_SHORT).show()
+            refreshSkillWeb()
+        }
+        skillCategoriesView.findViewById<Button>(R.id.btn_web_commit).setOnClickListener { commitPoints(); refreshSkillWeb() }
         skillCategoriesView.findViewById<Button>(R.id.card_invest).setOnClickListener {
             val node = web.selected ?: return@setOnClickListener
             investSkillPoint(node.name)
@@ -577,7 +610,10 @@ class MainActivity : GameActivity() {
 
     private fun refreshSkillWeb() {
         val web = skillCategoriesView.findViewById<SkillWebView>(R.id.skill_web)
-        skillCategoriesView.findViewById<TextView>(R.id.text_web_points).text = getSkillTreeHeaderText()
+        val pending = draftPoints()
+        skillCategoriesView.findViewById<TextView>(R.id.text_web_points).text = getSkillTreeHeaderText() +
+            (if (pending > 0) "  ·  $pending not committed" else "")
+        skillCategoriesView.findViewById<Button>(R.id.btn_web_commit).visibility = if (pending > 0) View.VISIBLE else View.GONE
         val equipped = getEquippedSpells() ?: emptyArray()
         val cats = mutableListOf<SkillWebView.Category>()
         for ((tree, color) in elementTrees) {
@@ -618,6 +654,8 @@ class MainActivity : GameActivity() {
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
         card.findViewById<View>(R.id.card_slots).visibility = if (node.isSpell && node.unlocked) View.VISIBLE else View.GONE
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
+        val back = draftCount(node.name)
+        card.findViewById<Button>(R.id.card_refund).apply { isEnabled = back > 0; alpha = if (back > 0) 1f else 0.35f }
     }
 
     private val itemIconCache = HashMap<String, android.graphics.Bitmap?>()
@@ -763,6 +801,10 @@ class MainActivity : GameActivity() {
                         .setTitle(node.name)
                         .setMessage("${node.tierName} tier\nLevel ${node.level} / ${node.cap}\nProgress to next level: ${node.xpProgress}%")
                         .setPositiveButton("OK", null)
+                        .setNeutralButton("TAKE BACK") { _, _ ->
+                            if (!refundSkillPoint(node.name)) Toast.makeText(this, "Only points spent since your last commit can be taken back", Toast.LENGTH_SHORT).show()
+                            refreshTreeView()
+                        }
                         .show()
                     true
                 }
@@ -1335,6 +1377,12 @@ class MainActivity : GameActivity() {
     private external fun getAttributePoints(): Int
     private external fun getAttributesInfo(): Array<String>?
     private external fun investAttributePoint(attrName: String)
+    private external fun refundAttributePoint(attrName: String): Boolean
+    private external fun refundSkillPoint(skillName: String): Boolean
+    private external fun commitPoints()
+    private external fun revertPoints()
+    private external fun draftPoints(): Int
+    private external fun draftCount(name: String): Int
     private external fun getEquipmentSlotsInfo(): Array<String>?
     private external fun getClassSummaryText(): String
     private external fun getForgeMaterialsInfo(): Array<String>?

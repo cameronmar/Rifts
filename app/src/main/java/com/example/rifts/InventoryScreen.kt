@@ -150,6 +150,7 @@ class InventoryScreen(
 
     private fun parse(): List<Gear> = (gear() ?: emptyArray()).mapNotNull { r ->
         val f = r.split("|")
+        if (f[0] != "E" && f[0] != "I") return@mapNotNull null
         val worn = f[0] == "E"
         val o = if (worn) 1 else 2   // where the shared fields start
         if (f.size < o + 16) return@mapNotNull null
@@ -282,11 +283,7 @@ class InventoryScreen(
             return
         }
         val g = picked
-        if (g == null) {
-            card.addView(text("Tap an item in your pack or a slot on the doll.", 11f, R.color.rifts_text_dim))
-            card.addView(text("A rank's colour runs under each icon: " + rankNames.indices.drop(1).joinToString(", ") { rankNames[it] } + ".", 10f, R.color.rifts_text_dim).apply { setPadding(0, px(8), 0, 0) })
-            return
-        }
+        if (g == null) { buildTotals(); return }
         if (g.name.isEmpty()) {   // an empty slot
             card.addView(text(slotNames[g.slot], 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
             card.addView(text("Nothing worn here.", 11f, R.color.rifts_text_dim))
@@ -330,10 +327,39 @@ class InventoryScreen(
         for (t in g.traits) card.addView(text(t, 11f, R.color.rifts_gold))
         if (g.worn) cardActions.addView(button("TAKE OFF", R.drawable.pause_row_button, 10f) {
             if (unequip(g.slot)) { picked = null; refresh() }
-        }, LinearLayout.LayoutParams(-1, px(38)))
+        }, LinearLayout.LayoutParams(0, px(38), 1f))
         else cardActions.addView(button(if (o != null) "EQUIP (SWAP)" else "EQUIP", R.drawable.ui_button_gold_small, 10f) {
             if (equip(g.index)) { picked = null; refresh() }
-        }, LinearLayout.LayoutParams(-1, px(38)))
+        }, LinearLayout.LayoutParams(0, px(38), 1f))
+        cardActions.addView(button("TOTALS", R.drawable.pause_row_button, 10f) { showTotals() },
+            LinearLayout.LayoutParams(px(70), px(38)).apply { leftMargin = px(4) })
+    }
+
+    private fun showTotals() { picked = null; pickedSpell = null; buildDoll(); buildGrid(); buildCard() }
+
+    // Nothing picked: what everything worn adds up to, and the effects in play.
+    private fun buildTotals() {
+        val rows = (gear() ?: emptyArray()).map { it.split("|") }
+        card.addView(text("WHAT YOU WEAR", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
+        for (t in rows.filter { it[0] == "T" && it.size >= 3 }) {
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, px(1), 0, px(1)) }
+            row.addView(text(t[1], 11f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(text(t[2], 11f, R.color.rifts_gold_light))
+            card.addView(row)
+        }
+        val fx = rows.filter { it[0] == "F" && it.size >= 2 }
+        card.addView(text("ACTIVE EFFECTS", 12f, R.color.rifts_gold).apply { typeface = cinzel(); setPadding(0, px(10), 0, px(2)) })
+        if (fx.isEmpty()) card.addView(text("None yet.", 10f, R.color.rifts_text_dim))
+        for (e in fx) {
+            val s = e.drop(1).joinToString("|")
+            val warn = s.startsWith("!")
+            card.addView(TextView(ctx).apply {
+                text = "•  " + s.removePrefix("!"); textSize = 10f; setPadding(0, px(2), 0, px(2))
+                setTextColor(if (warn) Color.rgb(220, 110, 90) else ContextCompat.getColor(ctx, R.color.rifts_text))
+            })
+        }
+        card.addView(text("Tap an item or a slot to see it on its own. A rank's colour runs under each icon: " +
+            rankNames.indices.drop(1).joinToString(", ") { rankNames[it] } + ".", 9f, R.color.rifts_text_dim).apply { setPadding(0, px(10), 0, 0) })
     }
 
     // --- Pieces ------------------------------------------------------------------------

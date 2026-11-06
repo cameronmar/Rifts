@@ -512,11 +512,18 @@ void Renderer::render() {
         if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
     }
     if (debugForgeKitPending_.exchange(false)) {
-        for (int m = 0; m < 2; m++) player_->addMetal((MetalType) m, 30);
-        player_->grantManaStone(ManaStoneRank::COMMON, 6);
-        player_->grantManaStone(ManaStoneRank::UNCOMMON, 3);
-        DropResult gold{}; gold.gold = 3000; player_->addLoot(gold);
-        aout << "DEBUG: forge kit" << std::endl;
+        // Test kit (debug builds): every metal and stone grade, gold, and
+        // enough skill points to take every Smithing node to its cap. Rank
+        // locks on metals are lifted for the rest of this session.
+        for (int m = 0; m <= (int) MetalType::ADAMANTIUM; m++) player_->addMetal((MetalType) m, 60);
+        for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; r++) player_->grantManaStone((ManaStoneRank) r, 25);
+        DropResult gold{}; gold.gold = 20000; player_->addLoot(gold);
+        int fill = 0;
+        for (const auto& node : SkillTreeData::kSmithingTree)
+            fill += std::max(0, SkillTreeData::kTierCaps[node.tier] - player_->getSkillLevel(node.name));
+        player_->grantSkillPoints(fill);
+        forgeAnyMetal_ = true;
+        aout << "DEBUG: forge kit (+" << fill << " skill points)" << std::endl;
     }
     if (debugDumpPending_.exchange(false)) {
         aout << "DEBUG: at " << playerPos_.x << "," << playerPos_.z << " level " << player_->getLevel()
@@ -3307,7 +3314,11 @@ std::vector<std::string> Renderer::getTreeInfo(const std::string& treeId) {
 }
 
 void Renderer::investSkillPoint(const std::string& skillName) {
-    if (player_) player_->investPoint(skillName);
+    if (!player_) return;
+    draftCheck();
+    int before = player_->getSkillLevel(skillName);
+    player_->investPoint(skillName);
+    if (player_->getSkillLevel(skillName) > before) draft_.push_back({false, skillName});
 }
 
 namespace {
@@ -3337,10 +3348,62 @@ void Renderer::investAttributePoint(const std::string& attrName) {
     if (!player_) return;
     for (auto a : kAllAttributes) {
         if (Character::getAttributeName(a) == attrName) {
-            player_->investAttributePoint(a);
+            if (player_->investAttributePoint(a)) { draftCheck(); draft_.push_back({true, attrName}); }
             return;
         }
     }
+}
+
+bool Renderer::refundAttributePoint(const std::string& attrName) {
+    if (!player_) return false;
+    draftCheck();
+    for (int i = (int) draft_.size() - 1; i >= 0; i--) {
+        if (!draft_[i].first || draft_[i].second != attrName) continue;
+        for (auto a : kAllAttributes)
+            if (Character::getAttributeName(a) == attrName && player_->refundAttributePoint(a)) {
+                draft_.erase(draft_.begin() + i);
+                return true;
+            }
+        return false;
+    }
+    return false;
+}
+
+bool Renderer::refundSkillPoint(const std::string& skillName) {
+    if (!player_) return false;
+    draftCheck();
+    for (int i = (int) draft_.size() - 1; i >= 0; i--) {
+        if (draft_[i].first || draft_[i].second != skillName) continue;
+        if (!player_->refundSkillPoint(skillName)) return false;
+        draft_.erase(draft_.begin() + i);
+        return true;
+    }
+    return false;
+}
+
+void Renderer::commitPoints() {
+    draftCheck();
+    if (draft_.empty()) return;
+    draft_.clear();
+    requestAutosave();
+}
+
+void Renderer::revertPoints() {
+    if (!player_) return;
+    draftCheck();
+    while (!draft_.empty()) {   // newest first, so prerequisites come off last
+        auto d = draft_.back(); draft_.pop_back();
+        if (d.first) { for (auto a : kAllAttributes) if (Character::getAttributeName(a) == d.second) player_->refundAttributePoint(a); }
+        else player_->refundSkillPoint(d.second);
+    }
+}
+
+int Renderer::draftPoints() { draftCheck(); return (int) draft_.size(); }
+int Renderer::draftCount(const std::string& name) {
+    draftCheck();
+    int n = 0;
+    for (const auto& e : draft_) if (e.second == name) n++;
+    return n;
 }
 
 std::vector<std::string> Renderer::getEquipmentSlotsInfo() {
@@ -3418,7 +3481,7 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     constexpr int kStoneCost = 1;
     int goldCost = 100 * (metalIndex + 1);
 
-    if (player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
+    if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
     if (player_->getMetalCount(metal) < kMetalCost) return false;
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
     if (!player_->spendGold(goldCost)) return false;
@@ -3496,6 +3559,80 @@ std::vector<std::string> Renderer::gearRows() {
     const auto& inv = player_->getInventory();
     for (int i = 0; i < (int) inv.size(); i++)
         if (inv[i]) out.push_back("I|" + std::to_string(i) + "|" + std::to_string((int) inv[i]->getSlot()) + "|" + row(inv[i]));
+
+    // What everything worn adds up to (T|label|value), and the effects in
+    // play (F|text) - for the inventory's summary panel.
+    const Character& c = *player_;
+    float dmg = 0, atk = 0, intel = 0, con = 0, block = 0, resist = 0, hp = 0, mana = 0, sta = 0, magic = 0, red = 0;
+    float cls[3][6] = {};   // per class: attack, int, con, mana, stamina, (magic or reduction)
+    int count[3] = {0, 0, 0}, stonesSet = 0;
+    std::vector<std::string> traits;
+    for (const auto& [slot, it] : c.getEquipment()) {
+        if (!it) continue;
+        const auto& s = it->getStats();
+        if (slot == Slot::HAND_R || slot == Slot::HAND_L) dmg += s.rawDamage;
+        atk += s.attack; intel += s.intelligence; con += s.constitution; block += s.blockChanceBonus; resist += s.resistBonus;
+        for (const auto& so : it->getSockets()) {
+            if (so == "Legendary Stone") { hp += 100; mana += 50; stonesSet++; }
+            else if (so != "Empty") { hp += 20; mana += 10; stonesSet++; }
+        }
+        ArmorClass ac = it->getArmorClass();
+        if (ac != ArmorClass::NONE) {
+            auto p = ArmorSystem::profile(ac);
+            int k = ac == ArmorClass::LIGHT ? 0 : ac == ArmorClass::MEDIUM ? 1 : 2;
+            count[k]++;
+            cls[k][0] += p.attack; cls[k][1] += p.intelligence; cls[k][2] += p.constitution;
+            cls[k][3] += p.maxMana; cls[k][4] += p.maxStamina; cls[k][5] += p.magicDamage + p.damageReduction;
+            atk += p.attack; intel += p.intelligence; con += p.constitution; mana += p.maxMana; sta += p.maxStamina;
+            magic += p.magicDamage; red += p.damageReduction;
+        }
+        for (const auto& a : it->getMagicAttributes()) traits.push_back(a + "  (" + it->getName() + ")");
+    }
+    auto n = [](float v) { return std::to_string((int) roundf(v)); };
+    auto plus = [&](float v) { return (v >= 0 ? "+" : "") + n(v); };
+    auto pc = [](float v) { return std::to_string((int) roundf(v * 100.0f)) + "%"; };
+    if (dmg > 0) out.push_back("T|Weapon damage|" + n(dmg));
+    out.push_back("T|Armour Defence|" + n(c.getArmourDefence()) + "  (" + pc(1.0f - c.armourDamageMult()) + " softer)");
+    if (fabsf(atk) > 0.01f) out.push_back("T|Attack|" + plus(atk));
+    if (fabsf(intel) > 0.01f) out.push_back("T|Intelligence|" + plus(intel));
+    if (fabsf(con) > 0.01f) out.push_back("T|Constitution|" + plus(con));
+    if (block > 0.0005f) out.push_back("T|Block chance|+" + pc(block));
+    if (resist > 0.0005f) out.push_back("T|Resist|+" + pc(resist));
+    if (hp > 0) out.push_back("T|Health|+" + n(hp));
+    if (mana > 0) out.push_back("T|Mana|+" + n(mana));
+    if (sta > 0) out.push_back("T|Stamina|+" + n(sta));
+    if (magic > 0.0005f) out.push_back("T|Spell damage|+" + pc(magic));
+    if (red > 0.0005f) out.push_back("T|Damage taken|-" + pc(red));
+
+    auto stats = [&](int k) {
+        std::string s;
+        const char* names[] = {"Attack", "Intelligence", "Constitution", "mana", "stamina"};
+        for (int i = 0; i < 5; i++) if (cls[k][i] > 0) s += (s.empty() ? "" : ", ") + plus(cls[k][i]) + " " + names[i];
+        return s;
+    };
+    if (count[0]) out.push_back("F|Light armour x" + std::to_string(count[0]) + ": " + stats(0) +
+                                (cls[0][5] > 0 ? ", +" + pc(cls[0][5]) + " spell damage" : ""));
+    if (count[1]) out.push_back("F|Medium armour x" + std::to_string(count[1]) + ": " + stats(1));
+    if (count[2]) {
+        out.push_back("F|Heavy armour x" + std::to_string(count[2]) + ": " + stats(2) +
+                      (cls[2][5] > 0 ? ", damage taken -" + pc(cls[2][5]) : ""));
+        int need = count[2] * ArmorSystem::kHeavyConPerPiece, have = c.getAttributeValue(Attribute::CONSTITUTION);
+        if (have >= need) out.push_back("F|Heavy armour needs " + std::to_string(need) + " Constitution: you have " + std::to_string(have) + ", no penalty");
+        else {
+            float short_ = 1.0f - (float) have / need;
+            out.push_back("F|!Heavy armour needs " + std::to_string(need) + " Constitution, you have " + std::to_string(have) +
+                          ": stamina -" + pc(ArmorSystem::kMaxStaminaPenalty * short_) + ", dodges and rolls cost +" +
+                          pc(ArmorSystem::kMaxCostPenalty * short_));
+        }
+    }
+    if (stonesSet) out.push_back("F|" + std::to_string(stonesSet) + " mana stone" + (stonesSet > 1 ? "s" : "") + " set: +" + n(hp) + " health, +" + n(mana) + " mana");
+    for (const auto& t : traits) out.push_back("F|" + t);
+    switch (c.getOrder()) {
+        case Order::WARDEN: out.push_back("F|Warden: health x1.5, Attack and Intelligence x1.05"); break;
+        case Order::SENTINEL: out.push_back("F|Sentinel: health and Intelligence x1.1"); break;
+        case Order::TEMPLAR: out.push_back("F|Templar: health x2, Attack x1.05"); break;
+        default: break;
+    }
     return out;
 }
 
@@ -3531,6 +3668,7 @@ bool Renderer::pollAutosave() {
     if (!player_ || creatorMode_ || !autosaveWanted_.load()) return false;
     if (playerDying_ || player_->getHealthPercent() <= 0) return false;
     if (currentMonster_ || story_.inEncounter() || story_.busy()) return false;   // not mid-fight, not mid-scene
+    if (!draft_.empty() && draftOwner_ == player_.get()) return false;               // points not yet committed
     autosaveWanted_.store(false);
     autosaveTimer_ = 0.0f;
     return true;
@@ -3556,7 +3694,7 @@ std::vector<std::string> Renderer::forgeOptions() {
     for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
         MetalType m = (MetalType) i;
         out.push_back("M|" + std::to_string(i) + "|" + Materials::getProperties(m).name + "|" + std::to_string(player_->getMetalCount(m)) +
-                      "|" + (player_->getRank() >= ShopSystem::rankToForge(m) ? "1" : "0"));
+                      "|" + (forgeAnyMetal_ || player_->getRank() >= ShopSystem::rankToForge(m) ? "1" : "0"));
     }
     static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
     for (int i = 0; i <= (int) ManaStoneRank::LEGENDARY; i++)
@@ -3578,7 +3716,7 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     std::string why;
     MetalType m = (MetalType) p.metal;
     if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
-    else if (player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
+    else if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
     else if (player_->getMetalCount(m) < bars) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(bars) + " bars)";
     else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
     else if (player_->getGold() < gold) why = "Not enough gold";

@@ -22,6 +22,11 @@ class CharacterScreen(
     private val points: () -> Int,
     private val attributes: () -> Array<String>?, // "name|points"
     private val invest: (String) -> Unit,
+    private val refund: (String) -> Boolean,
+    private val draftCount: (String) -> Int,
+    private val draftTotal: () -> Int,
+    private val commit: () -> Unit,
+    private val revert: () -> Unit,
     private val derived: () -> Array<String>?,    // "group|label|value"
     private val openSkills: () -> Unit,
     private val openInventory: () -> Unit,
@@ -79,12 +84,25 @@ class CharacterScreen(
             val name = f.getOrElse(0) { "" }
             val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(2), 0, px(2)) }
             r.addView(text(name, 13f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+            val added = draftCount(name)
+            if (added > 0) r.addView(text("+$added", 11f, R.color.rifts_gold).apply { setTextColor(android.graphics.Color.rgb(120, 210, 110)) })
             r.addView(text(f.getOrElse(1) { "0" }, 13f, R.color.rifts_gold_light).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(px(36), -2))
+            r.addView(button("−", R.drawable.pause_row_button) { refund(name); refresh() }.apply {
+                isEnabled = added > 0; alpha = if (added > 0) 1f else 0.35f
+            }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(8) })
             r.addView(button("+", R.drawable.pause_row_button) { invest(name); refresh() }.apply {
                 isEnabled = p > 0; alpha = if (p > 0) 1f else 0.35f
-            }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(8) })
+            }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(4) })
             leftPane.addView(r)
             leftPane.addView(View(ctx).apply { setBackgroundColor(ContextCompat.getColor(ctx, R.color.rifts_border)) }, LinearLayout.LayoutParams(-1, 1))
+        }
+        val pending = draftTotal()
+        if (pending > 0) {
+            leftPane.addView(text("$pending point${if (pending == 1) "" else "s"} not yet committed. The stats show them already; COMMIT locks them in.", 10f, R.color.rifts_text_dim).apply { setPadding(0, px(6), 0, px(4)) })
+            val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            bar.addView(button("COMMIT", R.drawable.ui_button_gold_small) { commit(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f))
+            bar.addView(button("UNDO ALL", R.drawable.pause_row_button) { revert(); refresh() }, LinearLayout.LayoutParams(0, px(34), 1f).apply { leftMargin = px(6) })
+            leftPane.addView(bar)
         }
         middlePane.removeAllViews()
         var group = ""
