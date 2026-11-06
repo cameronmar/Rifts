@@ -30,6 +30,9 @@ public:
     // Props standing between the camera and its focus are left out, so a
     // tree never hides the player.
     void draw(const float* viewProj, Vector3 cameraFocus, Vector3 cameraEye) const;
+    // Depth only into the shadow map (Shadows.h): every prop within `range`
+    // of centre, with the generic depth program (position attribute, uMVP).
+    void drawShadows(const float* lightVP, Vector3 centre, float range, GLuint program, GLint uMVP, GLint aPos) const;
     // Pushes a ground position out of any solid prop it overlaps.
     void collide(Vector3& pos, float radius) const;
     size_t instanceCount() const { return instances_.size(); }

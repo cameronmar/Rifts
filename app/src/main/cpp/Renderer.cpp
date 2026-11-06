@@ -377,6 +377,7 @@ void main() {
     fragUV = inUV;
     fragNormal = uNormalMat * inNormal;
     gl_Position = uMVP * vec4(inPosition, 1.0);
+    passWorld(fragNormal);
 }
 )vertex";
 
@@ -402,14 +403,13 @@ void main() {
     vec4 c = texture(uTexture, fragUV);
     if (c.a < 0.5 && uEmissive < 0.5) discard;   // (effects fade softly)
     vec3 n = normalize(fragNormal);
-    // Soft light: the sun wrapped past the terminator so shading rolls off
-    // smoothly, over sky light from above and warm bounce from the ground.
-    // Same in GpuSkinning.cpp, Terrain.cpp and Props.cpp - keep them in step.
-    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
-    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
-    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    vec3 lighting = mix((ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, vec3(1.0), uEmissive);
-    outColor = vec4(c.rgb * lighting * uTintColor.rgb, c.a * uTintColor.a);
+    // Soft light (Lighting.h): the sun wrapped past the terminator so shading
+    // rolls off smoothly, in its shadow map; sky light from above, bounce
+    // from below; the fires near by.
+    float wrap = sunWrap(n, 0.4);
+    vec3 lighting = ambientOf(n) + uSunCol * wrap * sunShadow(n) + pointsAt(n);
+    vec3 lit = finish(c.rgb * lighting, 1.0);
+    outColor = vec4(mix(lit, c.rgb, uEmissive) * uTintColor.rgb, c.a * uTintColor.a);
 }
 )fragment";
 
@@ -817,6 +817,7 @@ void Renderer::render() {
                                  -fwd.y * 0.55f + right.y * 0.90f + up.y * 0.10f,
                                  -fwd.z * 0.55f + right.z * 0.90f + up.z * 0.10f});
             gpuSkinner_.setHeroLight(1.0f, key, fill);
+            creatorKey_ = key;
         } else {
             gpuSkinner_.setHeroLight(0.0f, {-0.45f, 0.55f, 0.70f}, {0.8f, 0.1f, 0.6f});
         }
@@ -1018,10 +1019,30 @@ void Renderer::render() {
     if (!models_.empty()) {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
+        // This frame's light (Lighting.h): the zone's look (silo seven's room
+        // has its own), the camera, fog into the sky colour, the fires and
+        // spells near the player.
+        Lighting::gLook = inSilo_ ? Lighting::kSiloInside : Lighting::gWorldLook;
+        if (creatorMode_) {
+            Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
+        }
+        Lighting::gFrame.shadowOffset = creatorMode_ ? 0.12f : 1.0f;
+        Lighting::gFrame.serial++;
+        Lighting::invert(viewProjection, Lighting::gFrame.invViewProj);
+        Lighting::gFrame.eye[0] = camEye.x; Lighting::gFrame.eye[1] = camEye.y; Lighting::gFrame.eye[2] = camEye.z;
+        Lighting::gFrame.fogCol[0] = bg_color.x; Lighting::gFrame.fogCol[1] = bg_color.y; Lighting::gFrame.fogCol[2] = bg_color.z;
+        Lighting::gFrame.fogScale = (creatorMode_ || inSilo_) ? 0.0f : 1.0f;
+        gatherLights(animClock(frameStart));
+        if (debugGfxOff_.load() & 2) Lighting::gFrame.points = 0;
+        if (debugGfxOff_.load() & 4) Lighting::gFrame.fogScale = 0.0f;
 
         // 1. Draw Ground - the terrain (forest, tundra, swamp, mountains);
         // the flat green plane only if it couldn't be built.
-        if (terrain_.ready()) {
+        bool hall = creatorMode_ && drawCreatorBackdrop();
+        if (hall) {
+            drawFootShadows(viewProjection);
+            shader_->activate();
+        } else if (terrain_.ready()) {
             // Inside silo seven the room is the whole world: no field outside it.
             if (!inSilo_) terrain_.draw(viewProjection);
             drawSiloInside(viewProjection);
@@ -1032,6 +1053,12 @@ void Renderer::render() {
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
                         {worldHalfExtent() * 2.0f, kGroundThickness, worldHalfExtent() * 2.0f});
+
+        // The characters cast shadows (recorded as they're drawn, drawn into
+        // the map at the end of the frame).
+        bool casting = shadow_.ready();
+        shadow_.setRecording(casting);
+        gpuSkinner_.setRecording(casting);
 
         // 2. Draw Player (Always visible in both states)
         Vector3 playerRot = {0, playerYawDeg_, 0};
@@ -1158,7 +1185,7 @@ void Renderer::render() {
             }
         }
 
-        if (!creatorMode_) { drawCamp(viewProjection); drawStory(viewProjection); }
+        if (!creatorMode_) { drawPersistent_ = true; drawCamp(viewProjection); drawStory(viewProjection); drawPersistent_ = false; }
         if (creatorMode_) {
             // Only the character in the creator.
         } else if (state_ == GameState::BASE) {
@@ -1249,6 +1276,9 @@ void Renderer::render() {
             }
         }
 
+        shadow_.setRecording(false);
+        gpuSkinner_.setRecording(false);
+
         // 4. Draw Projectiles
         // Arrows (the only physical projectiles) are drawn by SpellFx below.
         // Spell effects: camera-facing, so they need the screen-plane axes.
@@ -1302,6 +1332,8 @@ void Renderer::render() {
         }
     }
 
+    shadowPass(camEye);
+    trimMeshCache();
     PerfClock::time_point swapStart = PerfClock::now();
     eglSwapBuffers(display_, surface_);
     PerfClock::time_point swapEnd = PerfClock::now();
@@ -1313,7 +1345,7 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms) | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << std::endl;
         frameStats_ = FrameStats{};
     }
@@ -2184,6 +2216,43 @@ void Renderer::drawLevelUpEffect(const float* viewProj, const Vector3& at, float
     glDepthMask(GL_TRUE);
 }
 
+const Renderer::MeshCache* Renderer::cachedMesh(const Model& model) {
+    size_t n = model.getVertexCount();
+    if (n == 0 || model.getIndexCount() == 0) return nullptr;
+    const Vertex* v = model.getVertexData();
+    const Vertex& a = v[n / 3];
+    const Vertex& b = v[n - 1];
+    float probe[6] = {a.position.x, a.position.y, a.position.z, b.position.x, b.position.y, b.position.z};
+    MeshCache& c = meshCache_[&model];
+    bool same = c.vbo && c.data == (const void*) v && c.verts == n && c.indexCount == (GLsizei) model.getIndexCount() &&
+                std::equal(probe, probe + 6, c.probe);
+    if (!same) {
+        if (!c.vbo) { glGenBuffers(1, &c.vbo); glGenBuffers(1, &c.ibo); }
+        glBindBuffer(GL_ARRAY_BUFFER, c.vbo);
+        glBufferData(GL_ARRAY_BUFFER, n * sizeof(Vertex), v, GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, c.ibo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, model.getIndexCount() * sizeof(Index), model.getIndexData(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+        c.data = v; c.verts = n; c.indexCount = (GLsizei) model.getIndexCount();
+        std::copy(probe, probe + 6, c.probe);
+    }
+    c.lastFrame = meshFrame_;
+    return &c;
+}
+
+void Renderer::trimMeshCache() {
+    ++meshFrame_;
+    if (meshFrame_ % 60) return;
+    for (auto it = meshCache_.begin(); it != meshCache_.end();) {
+        if (meshFrame_ - it->second.lastFrame > 240) {
+            glDeleteBuffers(1, &it->second.vbo);
+            glDeleteBuffers(1, &it->second.ibo);
+            it = meshCache_.erase(it);
+        } else ++it;
+    }
+}
+
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
     float modelMatrix[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
@@ -2193,12 +2262,20 @@ void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 po
 
     float normalMat[9];
     normalMatrixOf(modelMatrix, normalMat);
+    const MeshCache* mc = drawPersistent_ ? cachedMesh(model) : nullptr;
+    if (shadow_.recording()) {
+        if (mc) shadow_.recordBuffers(mc->vbo, mc->ibo, mc->indexCount, modelMatrix);
+        else shadow_.record(model, modelMatrix, false);
+    }
     shader_->activate();
+    Lighting::objectPoints(shader_->program(), true, pos.x, pos.y, pos.z);
     shader_->setProjectionMatrix(mvp);
     shader_->setNormalMatrix(normalMat);
     shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
     shader_->setEmissive(0.0f);
-    shader_->drawModel(model);
+    if (mc) shader_->drawBuffers(mc->vbo, mc->ibo, mc->indexCount, model.getTexture().getTextureID());
+    else shader_->drawModel(model);
+    Lighting::objectPoints(shader_->program(), false);
 }
 
 void Renderer::spawnMonster() {
@@ -4585,7 +4662,7 @@ void Renderer::onSurfaceCreated() {
     PRINT_GL_STRING_AS_LIST(GL_EXTENSIONS);
 
     shader_ = std::unique_ptr<Shader>(
-            Shader::loadShader(vertex, fragment, "inPosition", "inUV", "inNormal", "uMVP"));
+            Shader::loadShader(Lighting::withVertex(vertex), Lighting::withFragment(fragment), "inPosition", "inUV", "inNormal", "uMVP"));
     assert(shader_);
 
     // Note: there's only one shader in this demo, so I'll activate it here. For a more complex game
@@ -4593,8 +4670,12 @@ void Renderer::onSurfaceCreated() {
     // Fresh context: the old one's buffers died with it.
     gpuSkinner_.contextLost();
     spellFx_.contextLost();
+    Lighting::contextLost();
+    shadow_.contextLost();
+    meshCache_.clear();   // their buffers died with the context
     if (!spellFx_.init()) aout << "Spell effects unavailable" << std::endl;
     if (!gpuSkinner_.init()) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
+    if (!shadow_.init()) aout << "Shadows unavailable" << std::endl;
 
     shader_->activate();
 
@@ -5619,13 +5700,14 @@ void Renderer::syncWorld() {
     // The story's time of day (Lighting.h): the prologue is midnight on the
     // silo line; Act 1 wakes under a bruise-coloured dusk, the raids come at
     // night, and the den between them is day.
-    if (!storyBoundTo_) Lighting::gLook = Lighting::kDay;
-    else if (zone == StoryData::kSiloLine) Lighting::gLook = Lighting::kMidnight;
+    if (!storyBoundTo_) Lighting::gWorldLook = Lighting::kDay;
+    else if (zone == StoryData::kSiloLine) Lighting::gWorldLook = Lighting::kMidnight;
     else if (zone == StoryData::kSteppe) {
         std::string enc = story_.encounterName();
         bool night = enc == "The Raid" || enc == "The Pens" || (story_.questDone("a1_wake") && !story_.questDone("a1_raid"));
-        Lighting::gLook = night ? Lighting::kMidnight : !story_.questDone("a1_raid") ? Lighting::kSteppeDusk : Lighting::kDay;
-    } else Lighting::gLook = Lighting::kDay;
+        Lighting::gWorldLook = night ? Lighting::kMidnight : !story_.questDone("a1_raid") ? Lighting::kSteppeDusk : Lighting::kDay;
+    } else Lighting::gWorldLook = Lighting::kDay;
+    Lighting::gLook = Lighting::gWorldLook;
     gateTimer_ -= frameDeltaTime_;
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
@@ -5651,6 +5733,153 @@ namespace {
     constexpr float kSiloRoomR = 9.3f;
     struct SiloBlock { float x, z, r; };
     constexpr SiloBlock kSiloBlocks[] = {{7.3f, 3.3f, 1.5f}, {-6.0f, 6.0f, 0.8f}, {-7.0f, -2.5f, 1.0f}};
+}
+
+// The sun's shadow map for the next frame: a box round the ground the camera
+// sees (centred a little ahead of the player, toward the top of the screen),
+// the props there, then this frame's recorded characters.
+void Renderer::shadowPass(Vector3 camEye) {
+    auto t0 = std::chrono::steady_clock::now();
+    if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1)) {
+        shadow_.clear();
+        gpuSkinner_.clearShadows();
+        Lighting::gFrame.shadowOn = 0.0f;
+        return;
+    }
+    float fx = cameraFocus_.x - camEye.x, fz = cameraFocus_.z - camEye.z;
+    float fl = sqrtf(fx * fx + fz * fz);
+    if (fl > 1e-3f) { fx /= fl; fz /= fl; }
+    // In the creator: a tight box round the character from the portrait key
+    // (fine enough for the brows and nose to shade the face).
+    float kRadius = creatorMode_ ? 1.25f : 22.0f;
+    float centre[3] = {cameraFocus_.x + fx * 6.0f, groundHeight(cameraFocus_.x, cameraFocus_.z), cameraFocus_.z + fz * 6.0f};
+    if (creatorMode_) { centre[0] = playerPos_.x; centre[1] = playerPos_.y + 1.0f; centre[2] = playerPos_.z; }
+    frameStats_.casters += shadow_.staticCount() + gpuSkinner_.shadowCasts();
+    frameStats_.casterVerts += shadow_.staticVerts();
+    int off = debugGfxOff_.load();
+    bool props = !inSilo_ && !creatorMode_ && !(off & 8);
+    if (!props) {
+        // The creator (the key turns with the camera) and silo seven: a fresh box every frame.
+        shadow_.aim(centre, Lighting::gLook.sunDir, kRadius, creatorMode_ ? 8.0f : 70.0f);
+        shadow_.forgetStatic();
+        shadow_.begin();
+    } else {
+        // The props' map is redrawn only when the box moves (Shadows.h).
+        if (shadow_.needStatic(centre, Lighting::gLook.sunDir)) {
+            shadow_.aim(centre, Lighting::gLook.sunDir, kRadius, 70.0f);
+            shadow_.beginStatic();
+            props_.drawShadows(shadow_.lightViewProj(), {centre[0], centre[1], centre[2]}, kRadius * 1.15f,
+                               shadow_.depthProgram(), shadow_.depthMVP(), shadow_.depthPosition());
+            frameStats_.staticRedraws += 1;
+        }
+        shadow_.begin(true);
+    }
+    if (off & 32) shadow_.clear();
+    if (off & 16) gpuSkinner_.clearShadows();
+    shadow_.drawStatics();
+    // Characters: the ones in the fight round the player (each is skinned
+    // again for its shadow - on a busy steppe, every figure on screen cost
+    // ~7 ms); further off they keep their soft foot shadows.
+    {
+        float near[3] = {playerPos_.x, playerPos_.y, playerPos_.z};
+        gpuSkinner_.drawShadows(shadow_.lightViewProj(), Lighting::gFrame.invViewProj, creatorMode_ ? centre : near, creatorMode_ ? 4.0f : 12.0f);
+    }
+    shadow_.end(width_, height_);
+    glActiveTexture(GL_TEXTURE5);
+    glBindTexture(GL_TEXTURE_2D, shadow_.texture());
+    glActiveTexture(GL_TEXTURE0);
+    std::copy(shadow_.textureMatrix(), shadow_.textureMatrix() + 16, Lighting::gFrame.shadowMat);
+    Lighting::gFrame.shadowTexel = shadow_.texel();
+    Lighting::gFrame.shadowOn = inSilo_ ? 0.0f : 1.0f;
+    frameStats_.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
+bool Renderer::drawCreatorBackdrop() {
+    if (!creatorHallTried_) {
+        creatorHallTried_ = true;
+        creatorHall_ = TextureAsset::loadAsset(app_->activity->assetManager, "ui/creator/hall.jpg");
+        if (!creatorHall_) aout << "CREATOR: no hall backdrop" << std::endl;
+        std::vector<Vertex> v = {{Vector3{-1, -1, 0.999f}, Vector2{0, 1}, Vector3{0, 0, 1}}, {Vector3{1, -1, 0.999f}, Vector2{1, 1}, Vector3{0, 0, 1}},
+                                 {Vector3{-1, 1, 0.999f}, Vector2{0, 0}, Vector3{0, 0, 1}}, {Vector3{1, 1, 0.999f}, Vector2{1, 0}, Vector3{0, 0, 1}}};
+        backdropQuad_ = std::make_unique<Model>(std::move(v), std::vector<Index>{0, 1, 2, 1, 3, 2}, creatorHall_);
+    }
+    if (!creatorHall_ || !backdropQuad_) return false;
+    // Centre-cropped to the screen (the picture is 1600 x 720). With the
+    // close-up the camera nears the face: the hall grows a little round the
+    // face's place in it and slides to where the face is framed.
+    float imgAspect = 1600.0f / 720.0f, scrAspect = height_ > 0 ? (float) width_ / height_ : imgAspect;
+    float sx = 1.0f, sy = 1.0f;
+    if (scrAspect > imgAspect) sy = scrAspect / imgAspect; else sx = imgAspect / scrAspect;
+    float z = smoothStep(creatorZoom_);
+    float k = 1.0f + 0.32f * z;
+    float px = 0.60f * 2.0f - 1.0f, py = 1.0f - 0.27f * 2.0f;          // the face's place in the picture (NDC)
+    float qx = px + (0.64f * 2.0f - 1.0f - px) * z, qy = py + (1.0f - 0.46f * 2.0f - py) * z;
+    float m[16] = {sx * k, 0, 0, 0,  0, sy * k, 0, 0,  0, 0, 1, 0,  qx - px * k * sx, qy - py * k * sy, 0, 1};
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setProjectionMatrix(m);
+    shader_->setTintColor(1, 1, 1, 1);
+    shader_->setEmissive(1.0f);
+    shader_->drawModel(*backdropQuad_);
+    shader_->setEmissive(0.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    return true;
+}
+
+// Fires, spells and beacons light what's near them (Lighting.h keeps the
+// nearest few to the player).
+void Renderer::gatherLights(float clock) {
+    auto flick = [&](float seed) { return 0.86f + 0.08f * sinf(clock * 9.1f + seed) + 0.06f * sinf(clock * 15.7f + seed * 1.7f); };
+    auto within = [&](float x, float z, float r) { float dx = x - playerPos_.x, dz = z - playerPos_.z; return dx * dx + dz * dz < r * r; };
+    if (!creatorMode_) {
+        int k = 0;
+        for (const auto& place : Terrain::world().places) {
+            for (const auto& f : place.fires) {
+                if (!within(f.x, f.z, 40.0f)) continue;
+                float y = groundHeight(f.x, f.z), i = 1.55f * flick((float) k++);
+                Lighting::offer(f.x, y + 0.7f, f.z, 10.0f, 1.0f * i, 0.50f * i, 0.20f * i);
+            }
+        }
+        float fx = Camp::x(), fz = Camp::z();
+        if (within(fx, fz, 40.0f)) {
+            float i = 1.55f * flick(7.0f);
+            Lighting::offer(fx, groundHeight(fx, fz) + 0.7f, fz, 10.0f, 1.0f * i, 0.50f * i, 0.20f * i);
+        }
+        if (story_.bound())
+            for (const auto& p : story_.entrances())
+                if (within(p.x, p.z, 40.0f)) Lighting::offer(p.x, groundHeight(p.x, p.z) + 1.5f, p.z, 6.5f, 0.85f, 0.78f, 0.55f);
+        if (inSilo_) {   // the grain chute's gold under the roof light
+            const auto& in = Settlement::kSiloInside;
+            Lighting::offer(in.x, groundHeight(in.x, in.z) + 4.0f, in.z - 4.5f, 15.0f, 0.95f, 0.72f, 0.40f);
+        }
+    }
+    auto elementColour = [](Element e) -> Vector3 {
+        switch (e) {
+            case Element::FIRE: return {1.0f, 0.48f, 0.18f};
+            case Element::WATER: case Element::ICE: return {0.40f, 0.62f, 1.0f};
+            case Element::LIGHTNING: return {0.65f, 0.70f, 1.0f};
+            case Element::EARTH: return {1.0f, 0.72f, 0.38f};
+            case Element::PLANT: return {0.55f, 0.95f, 0.45f};
+            case Element::WIND: return {0.70f, 0.90f, 0.85f};
+            default: return {1.0f, 0.92f, 0.70f};
+        }
+    };
+    for (const auto& p : activeProjectiles_) {
+        if (!p.active || !p.isMagic) continue;
+        Vector3 c = elementColour(p.element);
+        Lighting::offer(p.pos.x, p.pos.y, p.pos.z, 6.0f, c.x * 1.3f, c.y * 1.3f, c.z * 1.3f);
+    }
+    if (!castReleased_ && offhandValid_.load()) {
+        Vector3 c = elementColour(activeCast_.element);
+        Lighting::offer(offhandX_.load(), offhandY_.load(), offhandZ_.load(), 4.0f, c.x, c.y, c.z);
+    }
+    if (playerLevelUpTimer_ > 0.0f) {
+        float k = std::min(1.0f, playerLevelUpTimer_ / kLevelUpDuration);
+        Lighting::offer(playerPos_.x, playerPos_.y + 1.5f, playerPos_.z, 9.0f, 1.2f * k, 1.05f * k, 0.7f * k);
+    }
+    Lighting::choosePoints(playerPos_.x, playerPos_.z);
 }
 
 void Renderer::updateSiloInside() {

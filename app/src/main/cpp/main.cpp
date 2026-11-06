@@ -890,6 +890,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Renderer::debugSpend(); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugGfx(JNIEnv *env, jobject thiz, jint off) { Renderer::debugGfxOff_.store(off); }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring quest) {
     const char* s = env->GetStringUTFChars(quest, nullptr);
     Renderer::debugSkip(s ? s : "");

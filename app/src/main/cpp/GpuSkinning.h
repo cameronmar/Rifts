@@ -60,6 +60,15 @@ public:
               Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
               const Recolor *recolor = nullptr);
 
+    // Shadow casters (Shadows.h): while recording, each draw is kept (its
+    // pose copied); drawShadows draws them again depth-only from the light
+    // (lightVP) - their model matrices come back out of their mvp through
+    // the camera's inverse view-projection - and forgets them.
+    void setRecording(bool on) { recording_ = on; }
+    void drawShadows(const float *lightVP, const float *invCameraVP, const float *centre, float reach);
+    void clearShadows() { casts_ = 0; }
+    size_t shadowCasts() const { return casts_; }
+
 private:
     struct Indices {
         GLuint ibo = 0;
@@ -71,6 +80,20 @@ private:
     };
     Mesh &meshFor(const SkeletalModel &skel);
     const Indices &indicesFor(const SkeletalModel &skel, Mesh &mesh, uint32_t hideMask);
+
+    struct Cast {
+        const SkeletalModel *skel = nullptr;
+        std::vector<float> bones;
+        float mvp[16];
+        Vector3 origin;
+        float scale = 1.0f;
+        uint32_t mask = 0;
+    };
+    std::vector<Cast> castPool_;
+    size_t casts_ = 0;
+    bool recording_ = false;
+    GLuint depthProgram_ = 0;
+    GLint dPos_ = -1, dJoints_ = -1, dWeights_ = -1, dMVP_ = -1, dBones_ = -1, dOrigin_ = -1, dScale_ = -1;
 
     GLuint program_ = 0;
     GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aTangent_ = -1, aJoints_ = -1, aWeights_ = -1;

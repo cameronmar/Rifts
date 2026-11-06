@@ -121,8 +121,7 @@ GLuint Shader::loadShader(GLenum shaderType, const std::string &shaderSource) {
 
 void Shader::activate() const {
     glUseProgram(program_);
-    GLint light = glGetUniformLocation(program_, "uLight");
-    if (light >= 0) glUniform3fv(light, 1, Lighting::light());
+    Lighting::apply(program_);
 }
 
 void Shader::deactivate() const {
@@ -173,6 +172,25 @@ void Shader::drawModel(const Model &model) const {
     glDisableVertexAttribArray(normal_);
     glDisableVertexAttribArray(uv_);
     glDisableVertexAttribArray(position_);
+}
+
+void Shader::drawBuffers(GLuint vbo, GLuint ibo, GLsizei indexCount, GLuint texture) const {
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo);
+    glVertexAttribPointer(position_, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void *) 0);
+    glEnableVertexAttribArray(position_);
+    glVertexAttribPointer(uv_, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void *) sizeof(Vector3));
+    glEnableVertexAttribArray(uv_);
+    glVertexAttribPointer(normal_, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void *) (sizeof(Vector3) + sizeof(Vector2)));
+    glEnableVertexAttribArray(normal_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, nullptr);
+    glDisableVertexAttribArray(normal_);
+    glDisableVertexAttribArray(uv_);
+    glDisableVertexAttribArray(position_);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 
 void Shader::setProjectionMatrix(float *projectionMatrix) const {

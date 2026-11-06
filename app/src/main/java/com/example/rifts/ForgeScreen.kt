@@ -58,6 +58,16 @@ class ForgeScreen(
         setBackgroundResource(R.drawable.screen_backdrop_ornate)
         isClickable = true
         visibility = View.GONE
+        // The smithy itself behind the panels, dimmed and out of focus.
+        try {
+            val bmp = context.assets.open("ui/forge/smithy.jpg").use { android.graphics.BitmapFactory.decodeStream(it) }
+            addView(android.widget.ImageView(context).apply {
+                setImageBitmap(bmp)
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                setColorFilter(android.graphics.Color.argb(120, 0, 0, 0), android.graphics.PorterDuff.Mode.SRC_ATOP)
+                setRenderEffect(android.graphics.RenderEffect.createBlurEffect(14f * dp, 14f * dp, android.graphics.Shader.TileMode.CLAMP))
+            }, FrameLayout.LayoutParams(-1, -1))
+        } catch (e: Exception) { }
         val page = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(30), px(6), px(30), px(4)) }
         val top = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL

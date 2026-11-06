@@ -40,6 +40,7 @@ void main() {
     fragTangent = vec4(uNormalMat * (mat3(skin) * inTangent.xyz), inTangent.w);
     fragUV = inUV;
     gl_Position = uMVP * vec4((p - uNormOrigin) * uNormScale, 1.0);
+    passWorld(fragNormal);
 }
 )vertex";
 
@@ -117,16 +118,22 @@ void main() {
     // Soft light - same as the static shader in Renderer.cpp. Skin wraps
     // further round (light carried under it), so a face's shaded side
     // falls off gently instead of splitting at the nose.
-    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
     float spread = mix(0.4, 0.9, skin);
-    float wrap = clamp((dot(n, sun) + spread) / (1.0 + spread), 0.0, 1.0);
-    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
+    float wrap = sunWrap(n, spread);
+    float shade = sunShadow(n);
     // A soft sky-coloured rim where the surface turns away from the camera:
     // lifts the silhouette off the background and rounds the shading.
     float facing = clamp(dot(n, -uViewDir), 0.0, 1.0);
     float rim = pow(1.0 - facing, 3.0) * 0.32;
-    vec3 lighting = (ambient + vec3(0.62, 0.59, 0.54) * wrap + vec3(0.70, 0.76, 0.86) * rim) * uLight;
-    vec3 spec = vec3(0.0);
+    vec3 lighting = ambientOf(n) + uSunCol * wrap * shade + uSkyAmb * 1.4 * rim + pointsAt(n);
+    // The sun's highlight. No metal/roughness maps: bright, unsaturated texels
+    // (steel, mail, buckles) shine; cloth, leather, hair and skin barely.
+    float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float metal = smoothstep(0.22, 0.5, lum) * (1.0 - smoothstep(0.06, 0.2, sat)) * (1.0 - skin);
+    vec3 hs = normalize(uSunDir - uViewDir);
+    float nh = max(dot(n, hs), 0.0);
+    vec3 spec = uSunCol * (pow(nh, mix(14.0, 48.0, metal)) * mix(0.05, 0.55, metal) * shade * (1.0 - uHero));
     if (uHero > 0.0) {
         // Portrait light: a warm key with a short wrap, so brows, nose and
         // chin throw shade; the shade warms (light scattering under skin)
@@ -137,6 +144,11 @@ void main() {
         float soft = mix(0.12, 0.28, skin);
         float key = clamp((ndl + soft) / (1.0 + soft), 0.0, 1.0);
         key *= key * (3.0 - 2.0 * key);
+        // The key's own shadow (the creator's map is aimed along it): brows,
+        // nose and chin shade the face, the arms the body. Softened - the
+        // key is a large soft light - and skin lets a little through red.
+        float ks = mix(1.0, shade, 0.85);
+        key *= ks;
         vec3 scatter = vec3(0.26, 0.06, 0.02) * skin * (1.0 - key) * clamp(ndl + 0.7, 0.0, 1.0);
         float fill = clamp(dot(n, uFillDir) * 0.5 + 0.5, 0.0, 1.0);
         fill *= fill;
@@ -154,9 +166,33 @@ void main() {
         heroLight = heroLight - over + over / (1.0 + 1.6 * over);
         lighting = mix(lighting, heroLight, uHero);
     }
-    lighting = mix(lighting, vec3(1.0), uEmissive);
-    outColor = vec4((c.rgb * lighting + spec * (1.0 - uEmissive)) * uTintColor.rgb, c.a * uTintColor.a);
+    vec3 lit = finish(c.rgb * lighting + spec, 1.0 - uHero);
+    outColor = vec4(mix(lit, c.rgb, uEmissive) * uTintColor.rgb, c.a * uTintColor.a);
 }
+)fragment";
+
+    // Depth only, for the shadow map: the same skinning, nothing else.
+    const char *kSkinnedDepthVertex = R"vertex(#version 300 es
+in vec3 inPosition;
+in vec4 inJoints;
+in vec4 inWeights;
+uniform mat4 uMVP;
+uniform mat4 uBones[48];
+uniform vec3 uNormOrigin;
+uniform float uNormScale;
+void main() {
+    mat4 skin = uBones[int(inJoints.x)] * inWeights.x
+              + uBones[int(inJoints.y)] * inWeights.y
+              + uBones[int(inJoints.z)] * inWeights.z
+              + uBones[int(inJoints.w)] * inWeights.w;
+    vec3 p = (skin * vec4(inPosition, 1.0)).xyz;
+    gl_Position = uMVP * vec4((p - uNormOrigin) * uNormScale, 1.0);
+}
+)vertex";
+    const char *kDepthFragment = R"fragment(#version 300 es
+precision mediump float;
+out vec4 outColor;
+void main() { outColor = vec4(1.0); }
 )fragment";
 
     struct GpuVertex {
@@ -186,8 +222,9 @@ void main() {
 }
 
 bool GpuSkinner::init() {
-    GLuint vs = compile(GL_VERTEX_SHADER, kSkinnedVertex);
-    GLuint fs = compile(GL_FRAGMENT_SHADER, kSkinnedFragment);
+    std::string vsrc = Lighting::withVertex(kSkinnedVertex), fsrc = Lighting::withFragment(kSkinnedFragment);
+    GLuint vs = compile(GL_VERTEX_SHADER, vsrc.c_str());
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fsrc.c_str());
     if (!vs || !fs) {
         if (vs) glDeleteShader(vs);
         if (fs) glDeleteShader(fs);
@@ -239,7 +276,88 @@ bool GpuSkinner::init() {
     return true;
 }
 
+void GpuSkinner::drawShadows(const float *lightVP, const float *invCameraVP, const float *centre, float reach) {
+    if (casts_ == 0) return;
+    if (!depthProgram_ && program_) {
+        GLuint vs = compile(GL_VERTEX_SHADER, kSkinnedDepthVertex), fs = compile(GL_FRAGMENT_SHADER, kDepthFragment);
+        if (vs && fs) {
+            depthProgram_ = glCreateProgram();
+            glAttachShader(depthProgram_, vs);
+            glAttachShader(depthProgram_, fs);
+            glLinkProgram(depthProgram_);
+            GLint ok = 0;
+            glGetProgramiv(depthProgram_, GL_LINK_STATUS, &ok);
+            if (!ok) { glDeleteProgram(depthProgram_); depthProgram_ = 0; }
+        }
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        if (depthProgram_) {
+            dPos_ = glGetAttribLocation(depthProgram_, "inPosition");
+            dJoints_ = glGetAttribLocation(depthProgram_, "inJoints");
+            dWeights_ = glGetAttribLocation(depthProgram_, "inWeights");
+            dMVP_ = glGetUniformLocation(depthProgram_, "uMVP");
+            dBones_ = glGetUniformLocation(depthProgram_, "uBones");
+            dOrigin_ = glGetUniformLocation(depthProgram_, "uNormOrigin");
+            dScale_ = glGetUniformLocation(depthProgram_, "uNormScale");
+        }
+    }
+    if (!depthProgram_) { casts_ = 0; return; }
+    // light * inverse(camera) once, in double: each cast's mvp becomes the light's.
+    double toLight[16];
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 4; r++) {
+            double v = 0;
+            for (int k = 0; k < 4; k++) v += (double) lightVP[k * 4 + r] * invCameraVP[c * 4 + k];
+            toLight[c * 4 + r] = v;
+        }
+    glUseProgram(depthProgram_);
+    glEnableVertexAttribArray(dPos_);
+    glEnableVertexAttribArray(dJoints_);
+    glEnableVertexAttribArray(dWeights_);
+    float mvp[16];
+    for (size_t i = 0; i < casts_; i++) {
+        const Cast &c = castPool_[i];
+        // Where it stands (its model matrix's translation): outside the box, no shadow to draw.
+        {
+            double w[4];
+            for (int r = 0; r < 4; r++) {
+                w[r] = 0;
+                for (int k = 0; k < 4; k++) w[r] += (double) invCameraVP[k * 4 + r] * c.mvp[12 + k];
+            }
+            double dx = w[0] / w[3] - centre[0], dz = w[2] / w[3] - centre[2];
+            if (dx * dx + dz * dz > (double) reach * reach) continue;
+        }
+        for (int cc = 0; cc < 4; cc++)
+            for (int r = 0; r < 4; r++) {
+                double v = 0;
+                for (int k = 0; k < 4; k++) v += toLight[k * 4 + r] * c.mvp[cc * 4 + k];
+                mvp[cc * 4 + r] = (float) v;
+            }
+        Mesh &m = meshFor(*c.skel);
+        const Indices &idx = indicesFor(*c.skel, m, c.mask);
+        glUniformMatrix4fv(dMVP_, 1, GL_FALSE, mvp);
+        glUniformMatrix4fv(dBones_, (GLsizei) (c.bones.size() / 16), GL_FALSE, c.bones.data());
+        glUniform3f(dOrigin_, c.origin.x, c.origin.y, c.origin.z);
+        glUniform1f(dScale_, c.scale);
+        glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, idx.ibo);
+        const GLsizei stride = sizeof(GpuVertex);
+        glVertexAttribPointer(dPos_, 3, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, position));
+        glVertexAttribPointer(dJoints_, 4, GL_UNSIGNED_BYTE, GL_FALSE, stride, (void *) offsetof(GpuVertex, joints));
+        glVertexAttribPointer(dWeights_, 4, GL_FLOAT, GL_FALSE, stride, (void *) offsetof(GpuVertex, weights));
+        glDrawElements(GL_TRIANGLES, idx.count, GL_UNSIGNED_INT, nullptr);
+    }
+    glDisableVertexAttribArray(dPos_);
+    glDisableVertexAttribArray(dJoints_);
+    glDisableVertexAttribArray(dWeights_);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    casts_ = 0;
+}
+
 void GpuSkinner::contextLost() {
+    depthProgram_ = 0;
+    casts_ = 0;
     program_ = 0;
     meshes_.clear();
 }
@@ -365,8 +483,24 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     Mesh &m = meshFor(skel);
     const Indices &idx = indicesFor(skel, m, hideMask);
 
+    if (recording_ && emissive < 0.5f) {
+        if (casts_ >= castPool_.size()) castPool_.emplace_back();
+        Cast &c = castPool_[casts_++];
+        c.skel = &skel;
+        c.bones.assign(skinMatrices16.begin(), skinMatrices16.begin() + joints * 16);
+        std::copy(mvp, mvp + 16, c.mvp);
+        c.origin = normOrigin;
+        c.scale = normScale;
+        c.mask = hideMask;
+    }
     glUseProgram(program_);
-    glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
+    Lighting::apply(program_);
+    {
+        const float *iv = Lighting::gFrame.invViewProj;
+        float w[4];
+        for (int r = 0; r < 4; r++) w[r] = iv[r] * mvp[12] + iv[4 + r] * mvp[13] + iv[8 + r] * mvp[14] + iv[12 + r] * mvp[15];
+        Lighting::objectPoints(program_, true, w[0] / w[3], w[1] / w[3], w[2] / w[3]);
+    }
     glUniformMatrix4fv(uMVP_, 1, GL_FALSE, mvp);
     if (uNormalMat_ != -1) glUniformMatrix3fv(uNormalMat_, 1, GL_FALSE, normalMat_);
     glUniformMatrix4fv(uBones_, (GLsizei) joints, GL_FALSE, skinMatrices16.data());

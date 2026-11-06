@@ -22,6 +22,7 @@ void main() {
     vUV = inUV;
     vNormal = mat3(uModel) * inNormal;
     gl_Position = uViewProj * uModel * vec4(inPosition, 1.0);
+    passWorld(vNormal);
 }
 )vertex";
 
@@ -35,11 +36,10 @@ out vec4 outColor;
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
     vec3 n = normalize(vNormal);
-    // Soft light - same as the static shader in Renderer.cpp.
-    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
-    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
-    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, 1.0);
+    // Soft light (Lighting.h).
+    float wrap = sunWrap(n, 0.4);
+    vec3 lighting = ambientOf(n) + uSunCol * wrap * sunShadow(n) + pointsAt(n);
+    outColor = vec4(finish(c * lighting, 1.0), 1.0);
 }
 )fragment";
 
@@ -83,7 +83,8 @@ void main() {
 }
 
 bool Props::init(AAssetManager* assets) {
-    GLuint vs = compileStage(GL_VERTEX_SHADER, kVertex), fs = compileStage(GL_FRAGMENT_SHADER, kFragment);
+    std::string vsrc = Lighting::withVertex(kVertex), fsrc = Lighting::withFragment(kFragment);
+    GLuint vs = compileStage(GL_VERTEX_SHADER, vsrc.c_str()), fs = compileStage(GL_FRAGMENT_SHADER, fsrc.c_str());
     if (!vs || !fs) return false;
     program_ = glCreateProgram();
     glAttachShader(program_, vs);
@@ -261,10 +262,40 @@ void Props::contextLost() {
     kinds_.clear();   // models' textures belonged to the old context too
 }
 
+void Props::drawShadows(const float* lightVP, Vector3 centre, float range, GLuint program, GLint uMVP, GLint aPos) const {
+    if (!program || kinds_.empty()) return;
+    glUseProgram(program);
+    glEnableVertexAttribArray(aPos);
+    for (int k = 0; k < (int) kinds_.size(); k++) {
+        const Kind& kind = kinds_[k];
+        if (!kind.model || !kind.vbo) continue;
+        glBindBuffer(GL_ARRAY_BUFFER, kind.vbo);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, kind.ibo);
+        glVertexAttribPointer(aPos, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void*) 0);
+        float reach = range + kind.height * 1.5f;
+        for (const auto& in : instances_) {
+            if (in.kind != k || in.hidden) continue;
+            float dx = in.x - centre.x, dz = in.z - centre.z;
+            if (dx * dx + dz * dz > reach * reach) continue;
+            float s = kind.height / 2.0f * in.scale, c = cosf(in.yaw) * s, n = sinf(in.yaw) * s;
+            const float m[16] = {c, 0, -n, 0,  0, s, 0, 0,  n, 0, c, 0,  in.x, in.y, in.z, 1};
+            float mvp[16];
+            for (int cc = 0; cc < 4; cc++)
+                for (int r = 0; r < 4; r++)
+                    mvp[cc * 4 + r] = lightVP[0 * 4 + r] * m[cc * 4 + 0] + lightVP[1 * 4 + r] * m[cc * 4 + 1] + lightVP[2 * 4 + r] * m[cc * 4 + 2] + lightVP[3 * 4 + r] * m[cc * 4 + 3];
+            glUniformMatrix4fv(uMVP, 1, GL_FALSE, mvp);
+            glDrawElements(GL_TRIANGLES, kind.indexCount, GL_UNSIGNED_SHORT, (const void*) 0);
+        }
+    }
+    glDisableVertexAttribArray(aPos);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+}
+
 void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     if (!program_ || kinds_.empty()) return;
     glUseProgram(program_);
-    glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
+    Lighting::apply(program_);
     glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(uTex_, 0);

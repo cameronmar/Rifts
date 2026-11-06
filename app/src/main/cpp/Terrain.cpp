@@ -217,6 +217,7 @@ void main() {
     vWorld = inPosition.xz;
     vNormal = inNormal;
     gl_Position = uViewProj * vec4(inPosition, 1.0);
+    passWorld(vNormal);
 }
 )vertex";
 
@@ -235,11 +236,11 @@ void main() {
     float d = texture(uDetail, vWorld * 0.31).r * 0.55 + texture(uDetail, vWorld * 1.37).r * 0.45;
     c *= 0.7 + 0.6 * d;
     vec3 n = normalize(vNormal);
-    // Soft light - same as the static shader in Renderer.cpp.
-    vec3 sun = normalize(vec3(0.4, 1.0, 0.35));
-    float wrap = clamp((dot(n, sun) + 0.4) / 1.4, 0.0, 1.0);
-    vec3 ambient = mix(vec3(0.36, 0.33, 0.30), vec3(0.55, 0.60, 0.70), n.y * 0.5 + 0.5);
-    outColor = vec4(c * (ambient + vec3(0.62, 0.59, 0.54) * wrap) * uLight, 1.0);
+    // Soft light (Lighting.h), with the detail texture's grain as a hint of
+    // relief: darker grain sits a little out of the sun.
+    float wrap = sunWrap(n, 0.4) * (0.82 + 0.36 * d);
+    vec3 lighting = ambientOf(n) + uSunCol * wrap * sunShadow(n) + pointsAt(n);
+    outColor = vec4(finish(c * lighting, 1.0), 1.0);
 }
 )fragment";
 
@@ -253,6 +254,7 @@ out vec2 vUV;
 void main() {
     vUV = inUV;
     gl_Position = uViewProj * vec4(inPosition, 1.0);
+    passWorld(vec3(0.0, 1.0, 0.0));
 }
 )vertex";
     // The wave speeds are whole turns per 600 s, the renderer clock's wrap.
@@ -272,7 +274,9 @@ void main() {
     vec3 c = mix(deep, sky, 0.30 + 0.22 * a + 0.12 * b);
     c += vec3(0.85, 0.82, 0.74) * smoothstep(0.55, 0.95, a * b) * 0.22;   // soft glints, no sparkle
     float edge = (1.0 - smoothstep(0.6, 1.0, abs(v))) * smoothstep(2.5, 6.0, u);   // rises at the spring
-    outColor = vec4(c * uLight, 0.82 * edge);
+    // The sky's own colour in it, darker in shadow; fires on it.
+    vec3 lit = c * (uSkyAmb * 1.25 + uSunCol * 0.45 * sunShadow(vec3(0.0, 1.0, 0.0))) + pointsAt(vec3(0.0, 1.0, 0.0)) * 0.6;
+    outColor = vec4(finish(lit, 1.0), 0.82 * edge);
 }
 )fragment";
 
@@ -395,7 +399,8 @@ namespace Terrain {
     }
 
     bool Mesh::init() {
-        GLuint vs = compileStage(GL_VERTEX_SHADER, kVertex), fs = compileStage(GL_FRAGMENT_SHADER, kFragment);
+        std::string vsrc = Lighting::withVertex(kVertex), fsrc = Lighting::withFragment(kFragment);
+        GLuint vs = compileStage(GL_VERTEX_SHADER, vsrc.c_str()), fs = compileStage(GL_FRAGMENT_SHADER, fsrc.c_str());
         if (!vs || !fs) return false;
         program_ = glCreateProgram();
         glAttachShader(program_, vs);
@@ -581,7 +586,8 @@ namespace Terrain {
     void Mesh::buildWater() {
         waterCount_ = 0;
         if (ravines().empty()) return;
-        GLuint vs = compileStage(GL_VERTEX_SHADER, kWaterVertex), fs = compileStage(GL_FRAGMENT_SHADER, kWaterFragment);
+        std::string vsrc = Lighting::withVertex(kWaterVertex), fsrc = Lighting::withFragment(kWaterFragment);
+        GLuint vs = compileStage(GL_VERTEX_SHADER, vsrc.c_str()), fs = compileStage(GL_FRAGMENT_SHADER, fsrc.c_str());
         if (!vs || !fs) return;
         waterProgram_ = glCreateProgram();
         glAttachShader(waterProgram_, vs);
@@ -638,7 +644,7 @@ namespace Terrain {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
         glUseProgram(waterProgram_);
-        glUniform3fv(glGetUniformLocation(waterProgram_, "uLight"), 1, Lighting::light());
+        Lighting::apply(waterProgram_);
         glUniformMatrix4fv(wViewProj_, 1, GL_FALSE, viewProj);
         glUniform1f(wTime_, fmodf(seconds, 1000.0f));
         glBindBuffer(GL_ARRAY_BUFFER, waterVbo_);
@@ -668,7 +674,7 @@ namespace Terrain {
     void Mesh::draw(const float* viewProj) const {
         if (!program_) return;
         glUseProgram(program_);
-        glUniform3fv(glGetUniformLocation(program_, "uLight"), 1, Lighting::light());
+        Lighting::apply(program_);
         glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, colorTex_);

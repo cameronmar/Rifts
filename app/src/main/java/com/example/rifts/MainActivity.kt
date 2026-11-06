@@ -89,6 +89,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
+            if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
         }
     }
 
@@ -1296,6 +1297,7 @@ class MainActivity : GameActivity() {
     private external fun debugDump()
     private external fun debugForgeKit()
     private external fun debugSpend()
+    private external fun debugGfx(off: Int)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>

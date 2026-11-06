@@ -24,8 +24,11 @@ public:
     }
 
     void activate() const;
+    GLuint program() const { return program_; }
     void deactivate() const;
     void drawModel(const Model &model) const;
+    // The same from GPU buffers (vbo of Vertex, ibo of 32-bit indices).
+    void drawBuffers(GLuint vbo, GLuint ibo, GLsizei indexCount, GLuint texture) const;
     void setProjectionMatrix(float *projectionMatrix) const;
     // RGB multiplies the sampled texture color (so {1,1,1} is a no-op);
     // alpha multiplies the texture's alpha. Values above 1.0 on a channel

@@ -1,6 +1,7 @@
 #ifndef ANDROIDGLINVESTIGATIONS_RENDERER_H
 #define ANDROIDGLINVESTIGATIONS_RENDERER_H
 
+#include "Shadows.h"
 #include <EGL/egl.h>
 #include <jni.h>
 #include <memory>
@@ -163,6 +164,8 @@ public:
     // One-Handed line, as a fighter would.
     static void debugSpend() { debugSpendPending_.store(true); }
     inline static std::atomic<bool> debugSpendPending_{false};
+    // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
+    inline static std::atomic<int> debugGfxOff_{0};
     inline static std::atomic<bool> debugForgeKitPending_{false};
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
@@ -430,6 +433,7 @@ private:
     struct FrameStats {
         double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0;
         int frames = 0;
+        double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0;
     };
     FrameStats frameStats_;
     // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
@@ -541,6 +545,37 @@ private:
     // Stepping onto seven's door beacon takes you in; the fight's end brings
     // you back out to the door.
     void updateSiloInside();
+    void gatherLights(float clock);
+    // The sun's shadow map (Shadows.h): casters recorded while the scene's
+    // characters are drawn, the map drawn at the end of the frame.
+    ShadowMap shadow_;
+    bool drawPersistent_ = false;   // renderModel's models outlive the frame (posed NPCs)
+    // GPU buffers for models posed once and drawn every frame (the NPCs):
+    // drawn from client memory they'd be copied to the GPU every draw.
+    // Keyed by the Model; re-uploaded if its vertices moved or changed
+    // (a few vertices are compared); dropped when unused for a while.
+    struct MeshCache {
+        GLuint vbo = 0, ibo = 0;
+        GLsizei indexCount = 0;
+        const void* data = nullptr;
+        size_t verts = 0;
+        float probe[6] = {};
+        int lastFrame = 0;
+    };
+    std::unordered_map<const Model*, MeshCache> meshCache_;
+    int meshFrame_ = 0;
+    const MeshCache* cachedMesh(const Model& model);
+    void trimMeshCache();
+    void shadowPass(Vector3 camEye);
+    // The character creator stands the character in front of a rendered
+    // hall (tools/creator/hall.py) instead of the world: drawn first, behind
+    // everything, eased in toward the face with the camera's close-up.
+    std::shared_ptr<TextureAsset> creatorHall_;
+    bool creatorHallTried_ = false;
+    std::unique_ptr<Model> backdropQuad_;
+    bool drawCreatorBackdrop();
+    // The portrait key light's direction (world), for its shadow map in the creator.
+    Vector3 creatorKey_ = {-0.45f, 0.55f, 0.70f};
     void drawSiloInside(const float* viewProj);
     void siloCollide(Vector3& pos, float radius) const;
     bool inSilo_ = false;
