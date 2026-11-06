@@ -88,6 +88,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
+            if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
         }
     }
 
@@ -885,26 +886,17 @@ class MainActivity : GameActivity() {
     }
 
     private fun setupStartFlow() {
-        // CONTINUE only makes sense (and only shows) if there's actually a save
-        // to load - this runs once at launch since nothing on the title screen
-        // itself can create a save while it's showing.
-        val hasSave = getSharedPreferences("rifts_save", MODE_PRIVATE).contains("character")
-        startScreenView.findViewById<Button>(R.id.btn_continue_game).visibility = if (hasSave) View.VISIBLE else View.GONE
+        // CONTINUE only shows if a slot holds a save; this runs once at launch
+        // since nothing on the title screen itself can create a save.
+        startScreenView.findViewById<Button>(R.id.btn_continue_game).visibility =
+            if (SaveSlots.used(this).isNotEmpty()) View.VISIBLE else View.GONE
 
-        startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener {
-            // One save slot, and the game autosaves: a new character will
-            // replace the saved one, so ask first.
-            if (!savesOff && getSharedPreferences("rifts_save", MODE_PRIVATE).contains("character")) {
-                android.app.AlertDialog.Builder(this)
-                    .setTitle("Start a new character?")
-                    .setMessage("There's one save slot. Once your new character saves (the game saves by itself), it replaces the character you have saved now.")
-                    .setPositiveButton("New character") { _, _ -> openCreator() }
-                    .setNegativeButton("Back", null)
-                    .show()
-            } else openCreator()
-        }
+        // PLAY picks a slot for the new character: an empty one, or a used one
+        // after asking, so a new character never quietly replaces a save.
+        startScreenView.findViewById<Button>(R.id.btn_start_game).setOnClickListener { pickNewSlot() }
         startScreenView.findViewById<Button>(R.id.btn_continue_game).setOnClickListener {
-            continueSavedGame()
+            val used = SaveSlots.used(this)
+            if (used.size <= 1) used.firstOrNull()?.let { continueSavedGame(it) } else pickLoadSlot()
         }
         startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener {
             Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
@@ -943,6 +935,39 @@ class MainActivity : GameActivity() {
         )
     }
 
+    // The slot this character saves to (SaveSlots: 1 is the old single save).
+    private var activeSlot = 1
+
+    private fun slotRows(): Array<String> = Array(SaveSlots.COUNT) { i -> SaveSlots.describe(this, i + 1) }
+
+    private fun pickNewSlot() {
+        // Test runs (no_save) still show the picker; saveGame writes nothing.
+        android.app.AlertDialog.Builder(this)
+            .setTitle("New character: pick a save slot")
+            .setItems(slotRows()) { _, which ->
+                val slot = which + 1
+                if (!SaveSlots.has(this, slot)) { activeSlot = slot; openCreator(); return@setItems }
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Replace slot $slot?")
+                    .setMessage(SaveSlots.describe(this, slot) +
+                        "\n\nThis character is lost once the new one saves (the game saves by itself).")
+                    .setPositiveButton("Replace") { _, _ -> activeSlot = slot; openCreator() }
+                    .setNegativeButton("Back") { _, _ -> pickNewSlot() }
+                    .show()
+            }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    private fun pickLoadSlot() {
+        val used = SaveSlots.used(this)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Continue: pick a save")
+            .setItems(used.map { SaveSlots.describe(this, it) }.toTypedArray()) { _, which -> continueSavedGame(used[which]) }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
     private fun openCreator() {
         creatorBegin()
         creator.open()
@@ -958,7 +983,7 @@ class MainActivity : GameActivity() {
     // would be dropped (a black world with an empty HUD). Tapped while it's
     // still loading, it waits and then continues by itself.
     private var continueWaiting = false
-    private fun continueSavedGame() {
+    private fun continueSavedGame(slot: Int) {
         if (!isEngineReady()) {
             if (continueWaiting) return
             continueWaiting = true
@@ -970,7 +995,7 @@ class MainActivity : GameActivity() {
                     if (!isEngineReady()) { mapUpdateHandler.postDelayed(this, 250); return }
                     continueWaiting = false
                     b.text = label
-                    if (currentUIState == UIState.START_SCREEN) continueSavedGame()
+                    if (currentUIState == UIState.START_SCREEN) continueSavedGame(slot)
                 }
             })
             return
@@ -978,7 +1003,8 @@ class MainActivity : GameActivity() {
         onInitializeCharacter(continueOrder, continueGender)
         // The save carries the order, name and looks (saves from before
         // them load as a Warden with the default look).
-        val savedData = getSharedPreferences("rifts_save", MODE_PRIVATE).getString("character", null)
+        activeSlot = slot
+        val savedData = SaveSlots.data(this, slot)
         if (savedData != null) {
             loadSerializedCharacterData(savedData)
             Toast.makeText(this, "Welcome back!", Toast.LENGTH_LONG).show()
@@ -1228,7 +1254,7 @@ class MainActivity : GameActivity() {
             if (!quiet) Toast.makeText(this, "Saving is off (test run)", Toast.LENGTH_SHORT).show() else showSavedMark()
             return
         }
-        getSharedPreferences("rifts_save", MODE_PRIVATE).edit().putString("character", data).apply()
+        SaveSlots.write(this, activeSlot, data, getSaveSummary())
         if (quiet) showSavedMark() else Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
     }
 
@@ -1269,6 +1295,7 @@ class MainActivity : GameActivity() {
     private external fun debugZone(zone: Int)
     private external fun debugDump()
     private external fun debugForgeKit()
+    private external fun debugSpend()
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>
@@ -1307,6 +1334,7 @@ class MainActivity : GameActivity() {
     private external fun getGuildTitle(): String
     private external fun joinTestGuild()
     private external fun getSerializedCharacterData(): String
+    private external fun getSaveSummary(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
     private external fun pollAutosave(): Boolean

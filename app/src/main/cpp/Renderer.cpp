@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "MaryTest.h"
 #include "ForgeCraft.h"
 #include "Lighting.h"
 #include "OrderSystem.h"
@@ -511,6 +512,17 @@ void Renderer::render() {
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); skip.swap(debugSkipTo_); }
         if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
     }
+    if (player_ && debugSpendPending_.exchange(false)) {
+        const Attribute order[] = {Attribute::ATTACK, Attribute::CONSTITUTION, Attribute::DEXTERITY};
+        for (int k = 0; player_->getAttributePoints() > 0 && k < 1000; ++k) player_->investAttributePoint(order[k % 3]);
+        for (const auto& node : SkillTreeData::kOneHandedTree)
+            for (int k = 0; player_->getSkillPoints() > 0 && k < 100; ++k) {
+                int before = player_->getSkillPoints();
+                player_->investPoint(node.name);
+                if (player_->getSkillPoints() == before) break;
+            }
+        aout << "DEBUG: spent points" << std::endl;
+    }
     if (debugForgeKitPending_.exchange(false)) {
         // Test kit (debug builds): every metal and stone grade, gold, and
         // enough skill points to take every Smithing node to its cap. Rank
@@ -536,6 +548,8 @@ void Renderer::render() {
                      << " marker " << story_.marker(k) << std::endl;
             }
         for (const auto& e : story_.entrances()) aout << "DEBUG: entrance at " << e.x << "," << e.z << std::endl;
+        aout << "DEBUG: " << MaryTest::debugLine(player_->getQuestManager().flags(), player_->getOrder())
+             << " | orders " << player_->orderCount() << std::endl;
         {
             std::string sv = player_->saveData();
             size_t f = sv.find("|fog"), tr = sv.find("|track");
@@ -547,6 +561,26 @@ void Renderer::render() {
             auto t = story_.target();
             aout << "DEBUG: compass has " << c[0] << " bearing " << c[1] << " dist " << c[2] << " kind " << c[3]
                  << " | target " << t.quest << " : " << t.label << " (" << (int) t.kind << ") markers " << mapMarkers().size() << std::endl;
+            // Balance bot: where the target is, and whether it's the main story.
+            bool main = false;
+            QuestManager& qm = player_->getQuestManager();
+            if (!t.questId.empty()) {
+                const Quest* q = qm.find(t.questId);
+                main = q && (q->type == QuestType::MAIN || q->type == QuestType::DUNGEON || q->type == QuestType::RAID);
+            } else
+                for (const auto& id : qm.order())
+                    if (const Quest* q = qm.find(id); q && q->giver == t.npc && q->type != QuestType::SIDE && qm.isAvailable(*q)) main = true;
+            aout << "DEBUG: goal kind " << (int) t.kind << " main " << main << " quest " << (t.questId.empty() ? "-" : t.questId)
+                 << " npc " << (t.npc.empty() ? "-" : t.npc) << " at " << t.x << "," << t.z << std::endl;
+        }
+        {
+            int oneH = 0;
+            for (const auto& node : SkillTreeData::kOneHandedTree) oneH += player_->getSkillLevel(node.name);
+            aout << "DEBUG: power attack " << player_->getTotalAttack() << " maxhp " << player_->getMaxHealth()
+                 << " atk " << player_->getAttributeValue(Attribute::ATTACK) << " con " << player_->getAttributeValue(Attribute::CONSTITUTION)
+                 << " dex " << player_->getAttributeValue(Attribute::DEXTERITY) << " attrpts " << player_->getAttributePoints()
+                 << " skillpts " << player_->getSkillPoints() << " 1h " << oneH << " ath " << player_->getSkillLevel(SkillTreeData::kAthleticismTree[0].name)
+                 << " freexp " << (int) player_->getFreeXp() << " gold " << player_->getGold() << std::endl;
         }
         aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << " enemy at " << enemyPos_.x << "," << enemyPos_.z << " submap " << inSubMap_ << std::endl;
     }
@@ -601,9 +635,16 @@ void Renderer::render() {
         }
     }
     if (storyBoundTo_) player_->setStoryPlace(story_.zone(), story_.visited());
-    // The den is safe ground: you get your strength back there between missions.
-    if (storyBoundTo_ && !currentMonster_ && Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f)
-        player_->heal(0.06f * deltaTime);
+    // Getting your breath back: a few seconds out of a fight, health comes
+    // back slowly anywhere (full in about a minute), and quickly on safe
+    // ground - the den (the beasts keep it) and the hub's fire (the levy post).
+    if (currentMonster_ || isMonsterDying_) outOfCombat_ = 0.0f;
+    else outOfCombat_ += deltaTime;
+    if (storyBoundTo_ && outOfCombat_ > 4.0f) {
+        float hx = playerPos_.x - Camp::x(), hz = playerPos_.z - Camp::z();
+        bool safe = Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || hx * hx + hz * hz < 8.0f * 8.0f;
+        player_->heal((safe ? 0.06f : 0.016f) * deltaTime);
+    }
 
     player_->update(deltaTime);
     if (player_->isDead()) {
@@ -799,6 +840,7 @@ void Renderer::render() {
     }
 
     if (Lighting::gLook.fixedSky) bg_color = {Lighting::gLook.sky[0], Lighting::gLook.sky[1], Lighting::gLook.sky[2]};
+    if (inSilo_) bg_color = {0.01f, 0.01f, 0.012f};   // nothing outside silo seven's walls
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -980,10 +1022,12 @@ void Renderer::render() {
         // 1. Draw Ground - the terrain (forest, tundra, swamp, mountains);
         // the flat green plane only if it couldn't be built.
         if (terrain_.ready()) {
-            terrain_.draw(viewProjection);
-            terrain_.drawWater(viewProjection, animClock(frameStart));
+            // Inside silo seven the room is the whole world: no field outside it.
+            if (!inSilo_) terrain_.draw(viewProjection);
+            drawSiloInside(viewProjection);
+            if (!inSilo_) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
-            props_.draw(viewProjection, cameraFocus_, camEye);
+            if (!inSilo_) props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
@@ -1839,6 +1883,8 @@ void Renderer::resolveBodyCollisions() {
     }
     clampToMapBounds(playerPos_);
     for (Vector3* o : orcs) clampToMapBounds(*o);
+    siloCollide(playerPos_, 0.4f);
+    for (Vector3* o : orcs) siloCollide(*o, 0.6f);
     // Tree trunks and boulders are solid.
     props_.collide(playerPos_, 0.4f);
     for (Vector3* o : orcs) props_.collide(*o, 0.6f);
@@ -3855,7 +3901,8 @@ void Renderer::refreshNav(float deltaTime) {
     }
     const auto& w = Terrain::world();
     m.push_back("C|" + f(Camp::x()) + "|" + f(Camp::z()));
-    for (const auto& place : w.places) m.push_back("L|" + f(place.x) + "|" + f(place.z) + "|" + place.name);
+    for (const auto& place : w.places)
+        if (!place.name.empty()) m.push_back("L|" + f(place.x) + "|" + f(place.z) + "|" + place.name);
     // People: the camp's and the story's, with their ! and ?.
     for (int i = 0; i < Camp::kNpcCount; i++) {
         const auto& n = Camp::kNpcs[i];
@@ -3994,6 +4041,21 @@ std::string Renderer::getSerializedCharacterData() {
     // spawnMonster() for the same class of bug found the same way.
     if (!player_) return "";
     return player_->saveData();
+}
+
+// The title screen's save slots: "name|level|where you are in the story".
+// Where = the first main quest not yet done (the demo's last stage once all are).
+std::string Renderer::getSaveSummary() {
+    if (!player_) return "";
+    QuestManager& qm = player_->getQuestManager();
+    std::string stage;
+    for (const auto& id : qm.order()) {
+        const Quest* q = qm.find(id);
+        if (!q || (q->type != QuestType::MAIN && q->type != QuestType::DUNGEON) || q->hidden) continue;
+        stage = q->title;
+        if (q->status != QuestStatus::COMPLETED) break;
+    }
+    return player_->getName() + "|" + std::to_string(player_->getLevel()) + "|" + stage;
 }
 
 void Renderer::loadSerializedCharacterData(const std::string& data) {
@@ -5326,6 +5388,7 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
 
 void Renderer::updateStory(float deltaTime) {
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
+    updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
     // A protect or hold fight is held where it is: walk away and it's lost
     // (tried again from its beacon).
@@ -5582,6 +5645,81 @@ bool Renderer::isPlayerWithinMapBounds(float worldX, float worldZ) const {
 // Keeps pos inside the plane (with a little inset so floating-point edge
 // cases can't land exactly on the fall-trigger line), so ordinary joystick
 // movement can never walk the player off the edge of the world.
+namespace {
+    // Settlement::kSiloInside: the room's centre, how far you can walk from it,
+    // and what stands in it (game x,z; the model's Blender y is -z).
+    constexpr float kSiloRoomR = 9.3f;
+    struct SiloBlock { float x, z, r; };
+    constexpr SiloBlock kSiloBlocks[] = {{7.3f, 3.3f, 1.5f}, {-6.0f, 6.0f, 0.8f}, {-7.0f, -2.5f, 1.0f}};
+}
+
+void Renderer::updateSiloInside() {
+    const auto& in = Settlement::kSiloInside;
+    bool want = story_.zone() == StoryData::kSiloLine && story_.inEncounter() && story_.encounterId() == "silo_seven";
+    float dx = playerPos_.x - in.x, dz = playerPos_.z - in.z;
+    bool there = dx * dx + dz * dz < (kSiloRoomR + 2.0f) * (kSiloRoomR + 2.0f);
+    if (want && !inSilo_) {
+        // In through the door on the south wall, facing the chute.
+        inSilo_ = true;
+        playerPos_ = {in.x, groundHeight(in.x, in.z + 7.5f), in.z + 7.5f};
+        playerVelocity_ = {0, 0, 0};
+        playerGroundedYInitialized_ = false;
+        playerYawDeg_ = yawDegFromDirection(0.0f, -1.0f);
+        aout << "STORY: inside silo seven" << std::endl;
+    } else if (!want && inSilo_) {
+        // Out at seven's door (unless a death already took you elsewhere).
+        inSilo_ = false;
+        if (there) {
+            const auto& door = Terrain::world().dungeon;
+            playerPos_ = {door.x, groundHeight(door.x, door.z + 2.0f), door.z + 2.0f};
+            playerVelocity_ = {0, 0, 0};
+            playerGroundedYInitialized_ = false;
+            playerYawDeg_ = yawDegFromDirection(0.0f, 1.0f);
+        }
+        aout << "STORY: out of silo seven" << std::endl;
+    }
+}
+
+void Renderer::siloCollide(Vector3& pos, float radius) const {
+    if (!inSilo_) return;
+    const auto& in = Settlement::kSiloInside;
+    float dx = pos.x - in.x, dz = pos.z - in.z, d = sqrtf(dx * dx + dz * dz), lim = kSiloRoomR - radius;
+    if (d > lim && d > 1e-4f) { pos.x = in.x + dx / d * lim; pos.z = in.z + dz / d * lim; }
+    for (const auto& b : kSiloBlocks) {
+        float bx = pos.x - (in.x + b.x), bz = pos.z - (in.z + b.z), bd = sqrtf(bx * bx + bz * bz), m = b.r + radius;
+        if (bd < m && bd > 1e-4f) { pos.x = in.x + b.x + bx / bd * m; pos.z = in.z + b.z + bz / bd * m; }
+    }
+}
+
+void Renderer::drawSiloInside(const float* viewProj) {
+    if (!inSilo_) return;
+    if (!siloInside_ && !siloInsideTried_) {
+        siloInsideTried_ = true;
+        siloInside_ = GLBLoader::load(app_->activity->assetManager, "models/game/settlements/silo_inside.glb", 120, 120, 120, false);
+        if (!siloInside_) aout << "STORY: no silo_inside model" << std::endl;
+    }
+    if (!siloInside_) return;
+    const auto& in = Settlement::kSiloInside;
+    float modelMatrix[16], mvp[16], normalMat[9];
+    Utility::buildModelMatrix(modelMatrix, {in.x, groundHeight(in.x, in.z), in.z}, {0, 0, 0}, {1, 1, 1});
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    normalMatrixOf(modelMatrix, normalMat);
+    shader_->activate();
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(1, 1, 1, 1);
+    // A little self-lit: the tear's light comes in through the roof hatch
+    // and the walls hold it (the texture has the light painted in).
+    shader_->setEmissive(0.35f);
+    // The walls face inward: culling the backs drops the wall nearest the
+    // camera away, so the room reads as a cut-away.
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    shader_->drawModel(*siloInside_);
+    glDisable(GL_CULL_FACE);
+    shader_->setEmissive(0.0f);
+}
+
 void Renderer::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
     const float kLimit = worldHalfExtent() - kClampInset;

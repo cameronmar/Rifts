@@ -1,6 +1,6 @@
 # Act 1 demo: The Collar
 
-**Updated:** 5 Nov 2026 (branch `act1-demo`). A new game plays the prologue and Act 1 in order, from the
+**Updated:** 6 Nov 2026. A new game plays the prologue and Act 1 in order, from the
 silo line to the Pens, then shows a "demo complete" screen. Story text is in `app/src/main/cpp/StoryData.h`;
 lines marked DRAFT still need approval.
 
@@ -10,7 +10,7 @@ lines marked DRAFT still need approval.
 | --- | --- | --- | --- |
 | 1 | Harvest Week | The Canterbury silo line, midnight | Rewi sends you down the row to Mary at the Vigil depot, then back. No magic: you've never cast |
 | 2 | Six Rounds | The silo row | Follow the beacon to the silos; kobolds and tusked raiders come down from the rift. Hermes appears |
-| 3 | Silo Seven | Silo seven's door | Clear the kobolds and the Red-Crest Lieutenant |
+| 3 | Silo Seven | Inside silo seven | Seven's door takes you in: clear the kobolds and the Red-Crest Lieutenant under the grain chute, then you're back out at the door |
 | 4 | Nobody Gets Left | The depot | Rounds from the depot; the rift pulls everyone through |
 | 5 | The Collar | The Horizon Camp, Eden, at dusk | You wake caged and collared; Hale is sold to the Deep. Casting: "the collar drinks it" |
 | 6 | The Raid | The cage line, at night | The Regal Beasts break the east wall (Haska on your cage roof, Ardan, the bear, Mother Vell). Fight two Bouda guards bare-handed; go back for Ennis or run |
@@ -22,6 +22,14 @@ lines marked DRAFT still need approval.
 | - | Thread (hidden) | The den | Mary's blue thread, the first step of her test |
 
 The den is safe ground: no roaming packs there, and nothing attacks while story text is on screen.
+Out of a fight, health comes back slowly anywhere (full in about a minute) and quickly in the den or at the
+hub's fire.
+
+## Saves
+
+Three slots. PLAY asks which slot the new character goes in (a used slot asks before it's replaced); CONTINUE
+loads the only save, or asks which one when there are more. The game autosaves into the character's own slot.
+The save from before slots is slot 1.
 
 ## Side quests
 
@@ -59,14 +67,19 @@ Fresh characters only. The title screen's CONTINUE loads the real save, so don't
 - While playing, with `am broadcast -a com.example.rifts.DEBUG`:
   - `--es skip a1_pens` completes every quest before that one, with its flags, encounters and XP.
   - `--es goto x,z` teleports you.
-  - `--ez dump true` logs `DEBUG:` lines with your position, quest states, flags, NPC spots and beacons.
+  - `--ez dump true` logs `DEBUG:` lines with your position, quest states, flags, NPC spots and beacons, the
+    character's power (attack, health, attributes, One-Handed levels) and the hidden standing in Mary's test.
+  - `--ez spend true` spends every point as a fighter would (attributes over Attack, Constitution and
+    Dexterity; skill points down One-Handed), for balance runs.
+- Always launch test runs with `--ez no_save true`: nothing is written, so a test character can't replace a save.
 
 Quest ids, in order: `p_harvest`, `p_six_rounds`, `p_silo_seven`, `p_left`, `a1_wake`, `a1_raid`,
 `a1_deliberation`, `a1_tribute`, `a1_smith`, `a1_break`, `a1_pens`.
 
 ## Known gaps
 
-- No sound.
 - The Regal Beasts don't move: they're four-legged, and Meshy only rigs two-legged characters.
-- The prologue's "inside silo seven" is fought outside its door.
+- Mary's test: Act 1 holds its first step (the thread) and two of its nine hidden choices (going back for
+  Ennis, "I don't know" to Ardan). Her lesson, where the second or third order is taught, is in Act 3 or 4;
+  `MaryTest.h` scores it and the character keeps a set of learned orders for it.
 - The DRAFT lines (the wagons, the smith, breaking the collar, the Pens) need your pass.

@@ -59,6 +59,10 @@ struct Placed {
 
 struct Spot { float x, z; };
 
+// Inside silo seven (tools/settlements/silo_inside.py): a room in the silo
+// line's empty south-west corner, only drawn while you're in it.
+inline constexpr Spot kSiloInside = {-44.0f, 44.0f};
+
 // Someone posed in a place: the den's freed captives round their fires,
 // the prisoners in the cage line. Yaw turns them to face (sin yaw, cos yaw).
 struct Figure {
@@ -422,6 +426,8 @@ inline const ZoneWorld& forZone(int zone) {
         Place field{"The Petersens' Paddock", "Field", 40.0f, 32.0f, 0.0f, 0.0f, {}, {}, {}};
         field.pieces.push_back({HEADER, 40.0f, 32.0f, -0.9f});
         w.places.push_back(field);
+        // Level, clear ground under the silo seven room (no name: not on the map).
+        w.places.push_back(Place{"", "Inside", kSiloInside.x, kSiloInside.z, 27.0f, 0.0f, {}, {}, {}});
         w.stands = {{"Sister Mary", -36.5f, 2.5f, -25.0f, 10.0f}};   // under the depot lamp
         w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};
         return w;

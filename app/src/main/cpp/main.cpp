@@ -112,6 +112,13 @@ Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobj
     return env->NewStringUTF("");
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSaveSummary(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData)
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getSaveSummary().c_str());
+    return env->NewStringUTF("");
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getGearRows(JNIEnv *env, jobject thiz) {
     std::vector<std::string> rows;
@@ -878,6 +885,9 @@ Java_com_example_rifts_MainActivity_debugDump(JNIEnv *env, jobject thiz) {
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugForgeKit(JNIEnv *env, jobject thiz) { Renderer::debugForgeKit(); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Renderer::debugSpend(); }
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring quest) {

@@ -105,6 +105,7 @@ public:
     void joinTestGuild();
 
     std::string getSerializedCharacterData();
+    std::string getSaveSummary();
     void loadSerializedCharacterData(const std::string& data);
 
     void initializeCharacter(int order, int gender);
@@ -157,6 +158,11 @@ public:
     float autosaveTimer_ = 0.0f;
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
+    // Balance runs (debug builds): spends every attribute point evenly over
+    // Attack, Constitution and Dexterity, and skill points down the
+    // One-Handed line, as a fighter would.
+    static void debugSpend() { debugSpendPending_.store(true); }
+    inline static std::atomic<bool> debugSpendPending_{false};
     inline static std::atomic<bool> debugForgeKitPending_{false};
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
@@ -530,6 +536,17 @@ private:
     Vector3 jumpAnchor_ = {0, 0, 0};           // last frame's position, to spot teleports
     std::vector<char> placeFiguresGone_;       // ...whose goneAfter quest is done (syncWorld)
     void updateStory(float deltaTime);
+    // Inside silo seven (the prologue's dungeon): a room off in the silo
+    // line's empty south-west corner, drawn only while its fight is on.
+    // Stepping onto seven's door beacon takes you in; the fight's end brings
+    // you back out to the door.
+    void updateSiloInside();
+    void drawSiloInside(const float* viewProj);
+    void siloCollide(Vector3& pos, float radius) const;
+    bool inSilo_ = false;
+    float outOfCombat_ = 0.0f;   // seconds since the last fight ended (health comes back)
+    std::shared_ptr<Model> siloInside_;
+    bool siloInsideTried_ = false;
     // A story group: the first is the locked target, the rest its squad;
     // adds (a raid's phases) join the squad without touching the target.
     void spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds);

@@ -182,7 +182,7 @@ public:
                 { "silo_seven", "Silo Seven", EncounterKind::DUNGEON,
                   { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Grain-Thief", 3}, {R::LIZARD_MEN, C::CAPTAIN, "Red-Crest Lieutenant", 1} },
                   false,
-                  { tell("At silo seven's door, grain hisses out of the open chute in a gold sheet."),
+                  { tell("Inside silo seven, grain hisses down the chute in a gold sheet."),
                     tell("A lizardman with a crest of red spines is hauling the chute wider.") },
                   { tell("You fire. Green light flares under its scales, and it folds over the rail."),
                     tell("Five.") } },

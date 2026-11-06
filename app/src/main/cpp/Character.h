@@ -118,6 +118,12 @@ public:
     int getContractsCompleted() const { return contractsCompleted_; }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
+    // Orders the character fights in: their own, plus any Mary teaches at
+    // her lesson (MaryTest.h). Skill lines and order variants check this,
+    // never order_ alone.
+    bool knowsOrder(Order o) const { return o != Order::NONE && (o == order_ || learnedOrders_[(int)o]); }
+    void learnOrder(Order o) { if (o != Order::NONE) learnedOrders_[(int)o] = true; }
+    int orderCount() const { int n = 0; for (int o = 0; o < 3; ++o) n += knowsOrder((Order)o) ? 1 : 0; return n; }
     int getOtherOrderRank(Order o) const { return o == Order::NONE ? -1 : otherOrderRank_[(int)o]; }
     void setOtherOrderRank(Order o, int rank) { if (o != Order::NONE && o != order_) otherOrderRank_[(int)o] = rank; }
     std::string getContractText() const;
@@ -839,6 +845,8 @@ public:
            << "|contract" << contractIndex_ << "," << contractProgress_ << "," << contractTarget_;
         for (int o = 0; o < 3; ++o)
             if (otherOrderRank_[o] >= 0) ss << "|xrank" << o << "," << otherOrderRank_[o];
+        for (int o = 0; o < 3; ++o)
+            if (learnedOrders_[o]) ss << "|learned" << o;
         ss << "|recog" << recognition_[0] << "," << recognition_[1] << "," << recognition_[2];
         if (errandOrder_ != Order::NONE)
             ss << "|errand" << (int)errandOrder_ << "," << errandIndex_ << "," << errandProgress_ << "," << errandTarget_;
@@ -987,6 +995,10 @@ public:
                     if (it != skills_.end()) it->second->setExperience((float) std::atoi(pair.c_str() + c + 1));
                 }
             }
+            else if (item.rfind("learned", 0) == 0) {
+                int o = std::atoi(item.c_str() + 7);
+                if (o >= 0 && o < 3) learnedOrders_[o] = true;
+            }
             else if (item.rfind("recog", 0) == 0) {
                 std::stringstream rs(item.substr(5));
                 std::string v;
@@ -1080,6 +1092,7 @@ private:
     int contractProgress_ = 0;
     int contractTarget_ = 0;
     int otherOrderRank_[3] = {-1, -1, -1};
+    bool learnedOrders_[3] = {false, false, false};   // taught by Mary (beside order_)
     int recognition_[3] = {0, 0, 0};
     Order errandOrder_ = Order::NONE;
     int errandIndex_ = 0, errandProgress_ = 0, errandTarget_ = 0;
