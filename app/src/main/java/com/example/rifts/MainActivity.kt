@@ -219,6 +219,7 @@ class MainActivity : GameActivity() {
         setupForge()
         setupInventoryTabs()
         setupPause()
+        applySettings()
         setupTargetCard()
         setupStartFlow()
         setupDeathScreen()
@@ -865,11 +866,31 @@ class MainActivity : GameActivity() {
             updateInventoryUI()
             switchUI(UIState.INVENTORY)
         }
-        pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener {
-            Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
-        }
+        pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener { showSettings() }
         pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
         pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
+    }
+
+    // Graphics settings (kept in "rifts_settings"): shadows, and 60 fps or a
+    // steady 30 (busy scenes - the steppe's raid - can't hold 60 with shadows).
+    private fun settingsPrefs() = getSharedPreferences("rifts_settings", MODE_PRIVATE)
+    private fun applySettings() {
+        val p = settingsPrefs()
+        setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true))
+    }
+    private fun showSettings() {
+        val p = settingsPrefs()
+        val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)")
+        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true))
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Graphics")
+            .setMultiChoiceItems(names, on) { _, which, checked -> on[which] = checked }
+            .setPositiveButton("Done") { _, _ ->
+                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).apply()
+                applySettings()
+            }
+            .setNegativeButton("Back", null)
+            .show()
     }
 
     private fun setupDeathScreen() {
@@ -899,9 +920,7 @@ class MainActivity : GameActivity() {
             val used = SaveSlots.used(this)
             if (used.size <= 1) used.firstOrNull()?.let { continueSavedGame(it) } else pickLoadSlot()
         }
-        startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener {
-            Toast.makeText(this, "Settings coming soon", Toast.LENGTH_SHORT).show()
-        }
+        startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener { showSettings() }
         startScreenView.findViewById<Button>(R.id.btn_title_credits).setOnClickListener {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Credits")
@@ -1298,6 +1317,7 @@ class MainActivity : GameActivity() {
     private external fun debugForgeKit()
     private external fun debugSpend()
     private external fun debugGfx(off: Int)
+    private external fun setGraphics(shadows: Boolean, fps60: Boolean)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun campDialogue(npc: Int, option: Int): Array<String>

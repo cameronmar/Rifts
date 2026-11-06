@@ -166,6 +166,10 @@ public:
     inline static std::atomic<bool> debugSpendPending_{false};
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
+    // The player's graphics settings (MainActivity's Graphics dialog).
+    inline static std::atomic<bool> settingShadows_{true};
+    inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
+    int swapInterval_ = 0;
     inline static std::atomic<bool> debugForgeKitPending_{false};
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
@@ -571,9 +575,11 @@ private:
     // hall (tools/creator/hall.py) instead of the world: drawn first, behind
     // everything, eased in toward the face with the camera's close-up.
     std::shared_ptr<TextureAsset> creatorHall_;
+    std::shared_ptr<TextureAsset> groundDetail_;   // tools/terrain/ground_detail.py
     bool creatorHallTried_ = false;
     std::unique_ptr<Model> backdropQuad_;
     bool drawCreatorBackdrop();
+    void loadGroundDetail();
     // The portrait key light's direction (world), for its shadow map in the creator.
     Vector3 creatorKey_ = {-0.45f, 0.55f, 0.70f};
     void drawSiloInside(const float* viewProj);

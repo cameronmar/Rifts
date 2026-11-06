@@ -65,9 +65,13 @@ namespace Terrain {
         void draw(const float* viewProj) const;
         // The streams, blended over the ground (after it, before the rest).
         void drawWater(const float* viewProj, float seconds) const;
+        // A drawn detail texture (tools/terrain/ground_detail.py: relief
+        // normal in rg, grain in b) used instead of the built-in grain; 0 = none.
+        // Owned by the caller; kept across rebuilds.
+        void setDetail(GLuint texture) { detailOverride_ = texture; }
     private:
         void buildWater();
-        GLuint program_ = 0, vbo_ = 0, ibo_ = 0, colorTex_ = 0, detailTex_ = 0;
+        GLuint program_ = 0, vbo_ = 0, ibo_ = 0, colorTex_ = 0, detailTex_ = 0, detailOverride_ = 0;
         GLsizei indexCount_ = 0;
         GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1;
         GLuint waterProgram_ = 0, waterVbo_ = 0, waterIbo_ = 0;

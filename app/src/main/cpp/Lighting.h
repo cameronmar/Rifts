@@ -51,7 +51,7 @@ namespace Lighting {
                                   {20.0f, 70.0f, 0.60f}};
     // Inside silo seven: no moon, the roof's light and the chute's gold (a point light).
     constexpr Look kSiloInside = {{0.60f, 0.64f, 0.84f}, {0.01f, 0.01f, 0.012f}, true,
-                                  {0.15f, 1.0f, 0.25f}, {0.26f, 0.24f, 0.21f}, {0.17f, 0.16f, 0.15f}, {0.10f, 0.09f, 0.08f},
+                                  {0.15f, 1.0f, 0.25f}, {0.44f, 0.40f, 0.33f}, {0.32f, 0.30f, 0.27f}, {0.19f, 0.17f, 0.14f},
                                   {40.0f, 90.0f, 0.0f}};
     inline Look gWorldLook = kDay;   // the zone's (syncWorld); gLook is this frame's
 

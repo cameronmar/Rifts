@@ -225,7 +225,7 @@ void main() {
     const char* kFragment = R"fragment(#version 300 es
 precision mediump float;
 in vec2 vUV;
-in vec2 vWorld;
+in highp vec2 vWorld;
 in vec3 vNormal;
 uniform sampler2D uColor;
 uniform sampler2D uDetail;
@@ -233,12 +233,19 @@ uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 void main() {
     vec3 c = texture(uColor, vUV).rgb;
-    float d = texture(uDetail, vWorld * 0.31).r * 0.55 + texture(uDetail, vWorld * 1.37).r * 0.45;
-    c *= 0.7 + 0.6 * d;
-    vec3 n = normalize(vNormal);
-    // Soft light (Lighting.h), with the detail texture's grain as a hint of
-    // relief: darker grain sits a little out of the sun.
-    float wrap = sunWrap(n, 0.4) * (0.82 + 0.36 * d);
+    // Two scales of the detail: grain (b) multiplies the colour, relief (rg,
+    // a normal) tilts the ground's normal so the sun picks out blades,
+    // pebbles and cracks.
+    // (Scales: a 3.2 m tile - at play distance a blade is a few pixels - and
+    // a 9 m one under it so the repeat doesn't show.)
+    vec4 d1 = texture(uDetail, vWorld * 0.11 + vec2(0.37, 0.71));
+    vec4 d2 = texture(uDetail, vWorld * 0.31);
+    float d = d1.b * 0.4 + d2.b * 0.6;
+    c *= 0.66 + 0.68 * d;
+    vec2 rel = (d1.rg - 0.5) * 0.9 + (d2.rg - 0.5) * 1.6;
+    vec3 n = normalize(normalize(vNormal) + vec3(rel.x, 0.0, rel.y));
+    // Soft light (Lighting.h); the grain's dark hollows sit a little out of the sun.
+    float wrap = sunWrap(n, 0.4) * (0.9 + 0.2 * d);
     vec3 lighting = ambientOf(n) + uSunCol * wrap * sunShadow(n) + pointsAt(n);
     outColor = vec4(finish(c * lighting, 1.0), 1.0);
 }
@@ -573,7 +580,7 @@ namespace Terrain {
                 float n = noise(u, v, 21, 32) * 0.5f + noise(u * 2, v * 2, 22, 64) * 0.3f + noise(u * 4, v * 4, 23, 128) * 0.2f;
                 uint8_t g = (uint8_t) std::clamp((0.5f + 0.5f * n) * 255.0f, 0.0f, 255.0f);
                 uint8_t* p = &dp[(y * D + x) * 4];
-                p[0] = p[1] = p[2] = g; p[3] = 255;
+                p[0] = p[1] = 128; p[2] = g; p[3] = 255;   // flat relief, grain in b (the drawn detail's layout)
             }
         }
         detailTex_ = uploadTexture(dp, D, true);
@@ -680,7 +687,7 @@ namespace Terrain {
         glBindTexture(GL_TEXTURE_2D, colorTex_);
         glUniform1i(uColor_, 0);
         glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, detailTex_);
+        glBindTexture(GL_TEXTURE_2D, detailOverride_ ? detailOverride_ : detailTex_);
         glUniform1i(uDetail_, 1);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);

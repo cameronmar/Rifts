@@ -1334,6 +1334,10 @@ void Renderer::render() {
 
     shadowPass(camEye);
     trimMeshCache();
+    if (int want = settingSwapInterval_.load(); want != swapInterval_) {
+        eglSwapInterval(display_, want);
+        swapInterval_ = want;
+    }
     PerfClock::time_point swapStart = PerfClock::now();
     eglSwapBuffers(display_, surface_);
     PerfClock::time_point swapEnd = PerfClock::now();
@@ -4648,6 +4652,7 @@ void Renderer::onSurfaceCreated() {
     assert(madeCurrent);
 
     display_ = display;
+    swapInterval_ = 0;   // a new surface: the frame-rate setting goes on again
     surface_ = surface;
     context_ = context;
 
@@ -4673,6 +4678,8 @@ void Renderer::onSurfaceCreated() {
     Lighting::contextLost();
     shadow_.contextLost();
     meshCache_.clear();   // their buffers died with the context
+    groundDetail_.reset();
+    creatorHall_.reset(); creatorHallTried_ = false; backdropQuad_.reset();
     if (!spellFx_.init()) aout << "Spell effects unavailable" << std::endl;
     if (!gpuSkinner_.init()) aout << "GPU skinning unavailable, using CPU skinning" << std::endl;
     if (!shadow_.init()) aout << "Shadows unavailable" << std::endl;
@@ -4867,6 +4874,7 @@ void Renderer::createModels() {
         auto t0 = std::chrono::steady_clock::now();
         terrain_.contextLost();   // a fresh context: the old buffers died with it
         if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
+        loadGroundDetail();
         props_.contextLost();
         if (!props_.init(assetManager)) aout << "Props unavailable" << std::endl;
         aout << "Terrain built in " << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
@@ -5674,6 +5682,7 @@ void Renderer::syncWorld() {
         if (terrain_.ready()) {
             terrain_.release();
             if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
+        loadGroundDetail();
         }
         props_.setWorld(zone);
         placeFigures_.clear();
@@ -5740,7 +5749,7 @@ namespace {
 // the props there, then this frame's recorded characters.
 void Renderer::shadowPass(Vector3 camEye) {
     auto t0 = std::chrono::steady_clock::now();
-    if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1)) {
+    if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1) || !settingShadows_.load()) {
         shadow_.clear();
         gpuSkinner_.clearShadows();
         Lighting::gFrame.shadowOn = 0.0f;
@@ -5794,6 +5803,21 @@ void Renderer::shadowPass(Vector3 camEye) {
     frameStats_.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
+// The ground's drawn detail (relief and grain), tiled and mipmapped.
+void Renderer::loadGroundDetail() {
+    if (!groundDetail_) groundDetail_ = TextureAsset::loadAsset(app_->activity->assetManager, "textures/ground_detail.png");
+    if (!groundDetail_) { terrain_.setDetail(0); return; }
+    GLuint t = groundDetail_->getTextureID();
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    terrain_.setDetail(t);
+}
+
 bool Renderer::drawCreatorBackdrop() {
     if (!creatorHallTried_) {
         creatorHallTried_ = true;
@@ -5814,7 +5838,10 @@ bool Renderer::drawCreatorBackdrop() {
     float k = 1.0f + 0.32f * z;
     float px = 0.60f * 2.0f - 1.0f, py = 1.0f - 0.27f * 2.0f;          // the face's place in the picture (NDC)
     float qx = px + (0.64f * 2.0f - 1.0f - px) * z, qy = py + (1.0f - 0.46f * 2.0f - py) * z;
-    float m[16] = {sx * k, 0, 0, 0,  0, sy * k, 0, 0,  0, 0, 1, 0,  qx - px * k * sx, qy - py * k * sy, 0, 1};
+    // ...but never so far that the picture's edge comes onto the screen.
+    float tx = std::clamp(qx - px * k * sx, 1.0f - k * sx, k * sx - 1.0f);
+    float ty = std::clamp(qy - py * k * sy, 1.0f - k * sy, k * sy - 1.0f);
+    float m[16] = {sx * k, 0, 0, 0,  0, sy * k, 0, 0,  0, 0, 1, 0,  tx, ty, 0, 1};
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     shader_->activate();
