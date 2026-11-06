@@ -137,6 +137,7 @@ class MainActivity : GameActivity() {
             draftTotal = { draftPoints() },
             commit = { commitPoints() },
             revert = { revertPoints() },
+            pendingChanged = { updatePendingGlow() },
             derived = { getDerivedStats() },
             openSkills = { switchUI(UIState.SKILL_CATEGORIES) },
             openInventory = { updateInventoryUI(); switchUI(UIState.INVENTORY) },
@@ -239,11 +240,18 @@ class MainActivity : GameActivity() {
             .setPositiveButton("COMMIT") { _, _ -> commitPoints(); then() }
             .setNegativeButton("UNDO") { _, _ -> revertPoints(); then() }
             .setNeutralButton("STAY", null)
-            .setOnDismissListener { askingPoints = false }
+            .setOnDismissListener { askingPoints = false; updatePendingGlow() }
             .show()
     }
 
+    // SKL glows gold while points wait to be committed.
+    private fun updatePendingGlow() {
+        if (!::hudView.isInitialized) return
+        hudView.findViewById<Button>(R.id.btn_open_skills)?.let { PendingGlow.set(it, draftPoints() > 0) }
+    }
+
     private fun switchUI(state: UIState) {
+        updatePendingGlow()
         if (state == UIState.HUD && currentUIState != UIState.HUD && !askingPoints && draftPoints() > 0) {
             askPoints { switchUI(UIState.HUD) }
             return
@@ -614,6 +622,7 @@ class MainActivity : GameActivity() {
         skillCategoriesView.findViewById<TextView>(R.id.text_web_points).text = getSkillTreeHeaderText() +
             (if (pending > 0) "  ·  $pending not committed" else "")
         skillCategoriesView.findViewById<Button>(R.id.btn_web_commit).visibility = if (pending > 0) View.VISIBLE else View.GONE
+        updatePendingGlow()
         val equipped = getEquippedSpells() ?: emptyArray()
         val cats = mutableListOf<SkillWebView.Category>()
         for ((tree, color) in elementTrees) {
@@ -736,6 +745,7 @@ class MainActivity : GameActivity() {
     // into a single column with no branch-header row.
     private fun refreshTreeView() {
         treeView.findViewById<TextView>(R.id.text_tree_view_header).text = getSkillTreeHeaderText()
+        updatePendingGlow()
         val container = treeView.findViewById<LinearLayout>(R.id.tree_branches_container)
         container.removeAllViews()
 

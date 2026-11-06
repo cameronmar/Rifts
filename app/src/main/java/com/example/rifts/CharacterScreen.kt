@@ -27,6 +27,7 @@ class CharacterScreen(
     private val draftTotal: () -> Int,
     private val commit: () -> Unit,
     private val revert: () -> Unit,
+    private val pendingChanged: () -> Unit = {},
     private val derived: () -> Array<String>?,    // "group|label|value"
     private val openSkills: () -> Unit,
     private val openInventory: () -> Unit,
@@ -37,6 +38,7 @@ class CharacterScreen(
     private val dp = context.resources.displayMetrics.density
     private val who = text("", 11f, R.color.rifts_text)
     private val leftPane = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(10), px(14), px(10)) }
+    private var skillsTab: Button? = null
     private val middlePane = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(14), px(10), px(14), px(10)) }
 
     val view = FrameLayout(context).apply {
@@ -62,7 +64,8 @@ class CharacterScreen(
         }, LinearLayout.LayoutParams(0, -1, 1.1f).apply { leftMargin = px(8) })
         val rail = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         for ((label, go) in listOf("SKILLS" to openSkills, "INVENTORY" to openInventory, "QUESTS" to openQuests))
-            rail.addView(button(label, R.drawable.tab_inactive) { go() }, LinearLayout.LayoutParams(px(96), px(34)).apply { bottomMargin = px(4) })
+            rail.addView(button(label, R.drawable.tab_inactive) { go() }.also { if (label == "SKILLS") skillsTab = it },
+                LinearLayout.LayoutParams(px(96), px(34)).apply { bottomMargin = px(4) })
         rail.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
         rail.addView(button("CLOSE", R.drawable.btn_fantasy) { close() }, LinearLayout.LayoutParams(px(96), px(36)))
         body.addView(rail, LinearLayout.LayoutParams(-2, -1).apply { leftMargin = px(8) })
@@ -97,6 +100,8 @@ class CharacterScreen(
             leftPane.addView(View(ctx).apply { setBackgroundColor(ContextCompat.getColor(ctx, R.color.rifts_border)) }, LinearLayout.LayoutParams(-1, 1))
         }
         val pending = draftTotal()
+        skillsTab?.let { PendingGlow.set(it, pending > 0) }
+        pendingChanged()
         if (pending > 0) {
             leftPane.addView(text("$pending point${if (pending == 1) "" else "s"} not yet committed. The stats show them already; COMMIT locks them in.", 10f, R.color.rifts_text_dim).apply { setPadding(0, px(6), 0, px(4)) })
             val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
