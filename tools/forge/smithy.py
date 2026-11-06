@@ -24,7 +24,7 @@ OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app"
 if PREVIEW: OUT = os.path.join(os.environ.get("PREVIEW_DIR", OUT), "")
 os.makedirs(OUT, exist_ok=True)
 random.seed(11)
-COAL = 3.0   # the coals' glow
+COAL = 2.6   # the coals' glow
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -186,8 +186,8 @@ def coal(glow):
         link(nt, tc.outputs["Object"], v.inputs["Vector"])
         n = node(nt, "ShaderNodeTexNoise", Scale=60.0, Detail=6.0)
         link(nt, tc.outputs["Object"], n.inputs["Vector"])
-        crack = ramp(nt, v.outputs["Distance"], [(0.0, (1.0, 0.5, 0.1, 1)), (0.1, (0.9, 0.14, 0.008, 1)), (0.32, (0.16, 0.012, 0.0, 1))])
-        ash = ramp(nt, n.outputs["Fac"], [(0.45, (0.0, 0.0, 0.0, 1)), (0.6, (1, 1, 1, 1))])
+        crack = ramp(nt, v.outputs["Distance"], [(0.0, (1.0, 0.42, 0.06, 1)), (0.08, (0.75, 0.07, 0.0, 1)), (0.22, (0.03, 0.002, 0.0, 1))])
+        ash = ramp(nt, n.outputs["Fac"], [(0.5, (0.0, 0.0, 0.0, 1)), (0.62, (1, 1, 1, 1))])
         mx = node(nt, "ShaderNodeMix", _data_type="RGBA", _blend_type="MULTIPLY")
         mx.inputs[0].default_value = 1.0
         link(nt, crack.outputs[0], mx.inputs[6]); link(nt, ash.outputs[0], mx.inputs[7])
@@ -360,8 +360,8 @@ for i in range(320):
                                           rotation=(random.random() * 3, random.random() * 3, random.random() * 3))
     o = bpy.context.active_object
     o.scale = (random.uniform(0.7, 1.3), random.uniform(0.7, 1.3), random.uniform(0.5, 0.9))
-    hot = r < 0.17 or (r < 0.26 and random.random() < 0.5)
-    warm = not hot and r < 0.32
+    hot = r < 0.12 or (r < 0.22 and random.random() < 0.35)
+    warm = not hot and (r < 0.28 or random.random() < 0.25)
     o.data.materials.append(M["coalh"] if hot else M["coalw"] if warm else M["coalc"])
     o["coal"] = True
 # The hood, sooted, and its chimney.

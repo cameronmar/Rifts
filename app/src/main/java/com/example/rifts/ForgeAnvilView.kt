@@ -35,7 +35,8 @@ import kotlin.random.Random
 // out of the fire onto the anvil; each blow, one part of it flares white-hot
 // and starts to cool. Tap that heart of the heat: the closer to its centre
 // (and the hotter it still is), the better the blow. Every blow says how
-// close it was. After the last, the bar goes into the quench barrel and
+// close it was. After the last, the bar goes into the quench barrel, comes
+// back out cold to lie on the anvil while the light runs along it, and
 // `done` gets each blow's accuracy (0..1).
 //
 // The picture is drawn centre-cropped to the view; layout.json says where its
@@ -56,7 +57,7 @@ class ForgeAnvilView(context: Context) : View(context) {
     private var done: ((FloatArray) -> Unit)? = null
     var sound: ((String) -> Unit)? = null   // "steel_down", "anvil", "anvil_dull", "quench" (Sfx)
 
-    private enum class Phase { INTRO, HEAT, HIT, QUENCH, OVER }
+    private enum class Phase { INTRO, HEAT, HIT, QUENCH, REVEAL, OVER }
     private var phase = Phase.OVER
     private var phaseT = 0f
     private var clock = 0f
@@ -134,6 +135,8 @@ class ForgeAnvilView(context: Context) : View(context) {
     private val puffs = ArrayList<Puff>()
     private class Ember(var x: Float, var y: Float, var vy: Float, var life: Float, val phase: Float)
     private val embers = ArrayList<Ember>()
+    private class Drip(var x: Float, var y: Float, var vy: Float, var life: Float)
+    private val drips = ArrayList<Drip>()
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val add = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { blendMode = BlendMode.PLUS }
@@ -177,7 +180,7 @@ class ForgeAnvilView(context: Context) : View(context) {
         this.spot = spot.coerceIn(0.4f, 1.5f)
         this.cool = cool.coerceIn(0.6f, 3f)
         this.done = done
-        results.clear(); sparks.clear(); flakes.clear(); puffs.clear(); marks.clear()
+        results.clear(); sparks.clear(); flakes.clear(); puffs.clear(); marks.clear(); drips.clear()
         verdict = ""; flash = 0f; punch = 0f
         phase = Phase.INTRO; phaseT = 0f
         last = System.nanoTime()
@@ -280,7 +283,7 @@ class ForgeAnvilView(context: Context) : View(context) {
         return when (phase) {
             Phase.INTRO -> base + 0.04f * (1f - min(1f, phaseT))
             Phase.QUENCH -> base * max(0f, 1f - max(0f, phaseT - 0.55f) / 0.35f)
-            Phase.OVER -> 0f
+            Phase.REVEAL, Phase.OVER -> 0f
             else -> base
         }
     }
@@ -316,7 +319,16 @@ class ForgeAnvilView(context: Context) : View(context) {
                     val w = pt("water")
                     puffs.add(Puff(w.x + (Random.nextFloat() - 0.5f) * 80 * dp, w.y, (4 + Random.nextFloat() * 6) * dp, 0.5f + Random.nextFloat() * 0.5f, (Random.nextFloat() - 0.5f) * 40 * dp))
                 }
-                if (phaseT > 2.0f) {
+                if (phaseT > 1.55f) { phase = Phase.REVEAL; phaseT = 0f }
+            }
+            Phase.REVEAL -> {
+                // Out of the water, dripping, laid back on the anvil; then done.
+                if (phaseT < 0.5f && Random.nextFloat() < 0.5f) {
+                    val o = barOffset()
+                    drips.add(Drip(barLeft + Random.nextFloat() * (barRight - barLeft) + o.x, barY + o.y, 0f, 0.6f))
+                }
+                if (phaseT >= 0.55f && phaseT - dt < 0.55f) sound?.invoke("steel_down")
+                if (phaseT > 1.7f) {
                     phase = Phase.OVER
                     val out = results.toFloatArray()
                     post { done?.invoke(out) }
@@ -397,7 +409,14 @@ class ForgeAnvilView(context: Context) : View(context) {
                 val k = min(1f, phaseT / 0.9f); val e = 1f - (1f - k) * (1f - k)
                 PointF((1f - e) * (-width * 0.55f), (1f - e) * (-height * 0.12f) - sin(e * Math.PI.toFloat()) * height * 0.05f)
             }
-            Phase.QUENCH, Phase.OVER -> {
+            Phase.REVEAL -> {
+                val w = pt("water")
+                val mid = PointF((barLeft + barRight) / 2f, barY)
+                val k = min(1f, phaseT / 0.55f); val e = 1f - k * k * (3 - 2 * k)
+                val lift = sin((1f - e) * Math.PI.toFloat()) * height * 0.10f
+                PointF((w.x - mid.x) * e, (w.y - mid.y - height * 0.02f) * e - lift)
+            }
+            Phase.QUENCH -> {
                 val w = pt("water")
                 val mid = PointF((barLeft + barRight) / 2f, barY)
                 val k = min(1f, phaseT / 0.55f); val e = k * k * (3 - 2 * k)
@@ -414,15 +433,16 @@ class ForgeAnvilView(context: Context) : View(context) {
         val l = barLeft; val r = barRight
         val y = barY; val hh = barHalf; val d = barDepth
         c.save()
-        if (phase == Phase.QUENCH || phase == Phase.OVER) {
-            // Lifted, swung over the barrel and tipped in point first; cut
-            // off at the water.
+        // Lifted, swung over the barrel and tipped in point first (and back
+        // out again cold): cut off at the water while it's in.
+        if ((phase == Phase.QUENCH && phaseT > 0.45f) || (phase == Phase.REVEAL && phaseT < 0.3f)) {
             val w = pt("water")
-            if (phaseT > 0.45f) c.clipRect(0f, 0f, width.toFloat(), w.y + 2 * dp)
+            c.clipRect(0f, 0f, width.toFloat(), w.y + 2 * dp)
         }
         c.translate(off.x, off.y)
-        if (phase == Phase.QUENCH || phase == Phase.OVER) {
-            val k = min(1f, phaseT / 0.55f); val e = k * k * (3 - 2 * k)
+        if (phase == Phase.QUENCH || phase == Phase.REVEAL) {
+            val k = min(1f, phaseT / 0.55f)
+            val e = if (phase == Phase.REVEAL) 1f - k * k * (3 - 2 * k) else k * k * (3 - 2 * k)
             val mid = (l + r) / 2f
             c.rotate(38f * e, mid + (r - l) * 0.15f, y)
             c.scale(1f - 0.2f * e, 1f - 0.1f * e, mid, y)
@@ -471,6 +491,32 @@ class ForgeAnvilView(context: Context) : View(context) {
         stroke.color = heatColour(min(1f, bh + 0.12f)); stroke.alpha = 200
         c.drawLine(l, y - hh, r - tip, y - hh, stroke)
         stroke.alpha = 255
+        // Cold, it's steel: a cool grey with a hint of temper colour, and the
+        // light running down the blade once it's back on the anvil.
+        if (phase == Phase.REVEAL || phase == Phase.OVER) {
+            c.save()
+            c.clipPath(whole)
+            fill.shader = LinearGradient(0f, y - hh - d, 0f, y + hh, intArrayOf(Color.rgb(150, 154, 162), Color.rgb(96, 98, 106), Color.rgb(52, 52, 58)),
+                floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+            fill.alpha = 235
+            c.drawRect(l - 4 * dp, y - hh - d - 4 * dp, r + 4 * dp, y + hh + 4 * dp, fill)
+            fill.shader = LinearGradient(l, 0f, r, 0f, intArrayOf(Color.argb(60, 200, 160, 90), Color.argb(0, 0, 0, 0), Color.argb(50, 90, 110, 200)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            c.drawRect(l - 4 * dp, y - hh - d - 4 * dp, r + 4 * dp, y + hh + 4 * dp, fill)
+            fill.shader = null
+            fill.alpha = 255
+            scalePaint.alpha = 140
+            c.drawPath(whole, scalePaint)
+            val t = ((phaseT - 0.6f) / 0.8f)
+            if (phase == Phase.REVEAL && t > 0f && t < 1.2f) {
+                val sx = l - 40 * dp + (r - l + 80 * dp) * t
+                add.shader = LinearGradient(sx - 36 * dp, 0f, sx + 36 * dp, 0f, intArrayOf(Color.TRANSPARENT, Color.argb(230, 255, 252, 240), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP)
+                c.drawRect(l - 4 * dp, y - hh - d - 4 * dp, r + 4 * dp, y + hh + 4 * dp, add)
+                add.shader = null
+            }
+            c.restore()
+        }
         // Bloom: hot steel bleeds light past its edges.
         val glow = glowOf(bh, 0f)
         if (glow > 0.01f) {
@@ -530,7 +576,7 @@ class ForgeAnvilView(context: Context) : View(context) {
     private val hammerM = Matrix()
     private fun drawHammer(c: Canvas) {
         val g = a ?: return
-        if (phase == Phase.INTRO || phase == Phase.QUENCH || phase == Phase.OVER) return
+        if (phase == Phase.INTRO || phase == Phase.QUENCH || phase == Phase.REVEAL || phase == Phase.OVER) return
         // Raised over the steel while it heats; down in 0.08 s on the blow,
         // a moment on the bar, back up.
         val hitP = pt("hit"); val grip = pt("grip")
@@ -609,6 +655,16 @@ class ForgeAnvilView(context: Context) : View(context) {
             c.drawCircle(x, e.y, 1.4f * dp, add)
         }
         add.alpha = 255
+        // Water dripping off the bar.
+        val di = drips.iterator()
+        while (di.hasNext()) {
+            val q = di.next()
+            q.life -= dt
+            if (q.life <= 0f) { di.remove(); continue }
+            q.vy += g * dt; q.y += q.vy * dt
+            fill.color = Color.argb((180 * min(1f, q.life * 3f)).toInt(), 190, 205, 220)
+            c.drawOval(q.x - 1.4f * dp, q.y - 2.6f * dp, q.x + 1.4f * dp, q.y + 2.6f * dp, fill)
+        }
         // Steam off the quench.
         val pi = puffs.iterator()
         while (pi.hasNext()) {
@@ -645,7 +701,8 @@ class ForgeAnvilView(context: Context) : View(context) {
         val n = min(results.size + if (phase == Phase.HEAT) 1 else 0, strikes)
         val line = when (phase) {
             Phase.INTRO -> "The steel comes out of the fire..."
-            Phase.QUENCH, Phase.OVER -> "Into the quench."
+            Phase.QUENCH -> "Into the quench."
+            Phase.REVEAL, Phase.OVER -> "Quenched."
             else -> "Strike $n of $strikes  ·  Tap the white-hot heart of the steel"
         }
         c.drawText(line, w / 2, 60f * dp, text)
@@ -686,7 +743,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             c.drawText(verdict, w / 2, height * 0.36f - t * 30f * dp, text)
             text.alpha = 255
         }
-        if (phase == Phase.QUENCH || phase == Phase.OVER) {
+        if (phase == Phase.QUENCH || phase == Phase.REVEAL || phase == Phase.OVER) {
             val avg = if (results.isEmpty()) 0f else results.average().toFloat()
             text.textSize = 16f * dp
             text.color = Color.rgb(0xF4, 0xDD, 0xA0)

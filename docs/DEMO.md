@@ -71,12 +71,35 @@ Fresh characters only. The title screen's CONTINUE loads the real save, so don't
     character's power (attack, health, attributes, One-Handed levels) and the hidden standing in Mary's test.
   - `--ez spend true` spends every point as a fighter would (attributes over Attack, Constitution and
     Dexterity; skill points down One-Handed), for balance runs.
+  - `--ez forgekit true` gives forge metals, stones and gold.
+  - `--ei gfx N` turns graphics off by bit, to time them. The `PERF:` log line shows frame time.
+    - 1: shadows
+    - 2: fire light
+    - 4: fog
+    - 8: props' shadows
+    - 16: characters' shadows
+    - 32: static models' shadows
+    - 0: everything back on
+- The forge minigame logs `FORGE: spot x y` for each hot spot, so a script can strike it.
 - Always launch test runs with `--ez no_save true`: nothing is written, so a test character can't replace a save.
 
 Quest ids, in order: `p_harvest`, `p_six_rounds`, `p_silo_seven`, `p_left`, `a1_wake`, `a1_raid`,
 `a1_deliberation`, `a1_tribute`, `a1_smith`, `a1_break`, `a1_pens`.
 
+## Graphics
+
+- SETTINGS (on the title screen or in the pause menu) opens **Graphics**:
+  - **Shadows** turns shadows on or off.
+  - **Smooth 60 fps**, when off, holds a steady 30.
+- Busy fights with shadows on run below 60 fps. The steppe raid runs at about 30.
+- Rendered art comes from scripts in `tools/`. Rerun the script after changing a scene.
+  - `forge/smithy.py`: the forge minigame's smithy.
+  - `creator/hall.py`: the creator's hall.
+  - `terrain/ground_detail.py`: the ground's texture.
+
 ## Known gaps
+
+- The creator's close-up shows a tone patch where the shirt's collar meets the neck.
 
 - The Regal Beasts don't move: they're four-legged, and Meshy only rigs two-legged characters.
 - Mary's test: Act 1 holds its first step (the thread) and two of its nine hidden choices (going back for
