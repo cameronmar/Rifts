@@ -453,14 +453,47 @@ namespace {
         {"mh_great_slam", 1.05f, -1.0f, 1.70f, 2.2f},
         {"mh_great_swing", 1.10f, -1.0f, 1.90f, 1.9f},
     };
+    // The katana (04_KATANA.md) and the chakram (08_CHAKRAM.md).
+    constexpr AttackMove kIaiMoves[] = {
+        {"kat_iai_nukitsuke", 0.30f, 0.70f, 0.70f, 1.6f},         // the draw-cut (from the scabbard)
+        {"kat_iai_kirioroshi", 0.52f, 0.80f, 0.80f, 1.5f},
+        {"kat_iai_chiburi", 0.20f, -1.0f, 0.80f, 0.0f},           // the flick; the return follows
+        {"kat_iai_ready", 0.40f, -1.0f, 1.00f, 0.0f},             // held: still, charging the draw
+        {"kat_iai_noto", 1.30f, -1.0f, 1.40f, 0.0f},              // the return to the scabbard
+    };
+    constexpr AttackMove kKenjutsuMoves[] = {
+        {"kat_ken_kesa_giri", 0.50f, 0.74f, 0.74f, 1.3f},
+        {"kat_ken_kiri_age", 0.50f, 0.74f, 0.74f, 1.3f},
+        {"kat_ken_tsuki", 0.36f, -1.0f, 0.62f, 1.4f},
+        {"kat_ken_stance_jodan", 0.45f, -1.0f, 0.60f, 0.0f},      // held: up to jodan
+        {"kat_ken_combo", 0.44f, -1.0f, 1.70f, 1.1f},             // kesa, kiri-age, tsuki
+    };
+    constexpr AttackMove kNihangMoves[] = {
+        {"chk_nih_flat_throw", 0.36f, 0.55f, 0.55f, 1.2f},
+        {"chk_nih_flat_throw", 0.36f, 0.55f, 0.55f, 1.2f},
+        {"chk_nih_double", 0.64f, -1.0f, 0.85f, 1.1f},            // both rings
+        {"chk_nih_finger_spin", 0.98f, -1.0f, 1.10f, 1.4f},       // held: spun up, charging
+        {"chk_nih_double", 0.64f, -1.0f, 0.85f, 1.1f},
+    };
+    constexpr AttackMove kHeldRingMoves[] = {
+        {"chk_held_slash_combo", 0.25f, 1.20f, 1.20f, 0.8f},      // three slashes
+        {"chk_held_throw_close", 0.40f, 0.60f, 0.60f, 1.2f},
+        {"chk_held_slash_combo", 0.25f, -1.0f, 1.20f, 0.8f},
+        {"chk_held_parry", 0.15f, -1.0f, 0.55f, 0.0f},            // held: the blade caught in the ring
+        {"chk_held_parry", 0.15f, -1.0f, 0.55f, 0.0f},
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
                    SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
                    SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET,
                    TB_WEAVE_SET, TB_LS_SET, DG_REV_SET, DG_LOCK_SET, DG_THROW_SET,
                    FST_CAE_SET, FST_PANK_SET, FST_FOC_SET, STF_QS_SET, STF_BO_SET, STF_CAST_SET,
-                   AX_DANE_SET, AX_BEARD_SET, AX_THROW_SET, MH_MACE_SET, MH_POLL_SET, MH_GREAT_SET };
-    constexpr int kLastSet = MH_GREAT_SET;
+                   AX_DANE_SET, AX_BEARD_SET, AX_THROW_SET, MH_MACE_SET, MH_POLL_SET, MH_GREAT_SET,
+                   KAT_IAI_SET, KAT_KEN_SET, CHK_NIH_SET, CHK_HELD_SET };
+    constexpr int kLastSet = CHK_HELD_SET;
+    constexpr int kRings = 2;                    // chakram carried
+    constexpr int kRingBounces = 2;              // a thrown ring strikes up to three in turn, then comes back
+    constexpr float kIaiChargeMax = 1.0f;        // a held iai draw adds up to this much (at 1.5 s)
     constexpr int kThrowingAxes = 3;            // thrown axes on the belt
     constexpr float kBluntLands = 0.7f;         // a blunt blow lands at least this much through armour
     constexpr float kStunSeconds = 2.0f;
@@ -519,6 +552,10 @@ namespace {
             case MH_MACE_SET:    return kMaceMoves;
             case MH_POLL_SET:    return kPollaxeMoves;
             case MH_GREAT_SET:   return kGreatHammerMoves;
+            case KAT_IAI_SET:    return kIaiMoves;
+            case KAT_KEN_SET:    return kKenjutsuMoves;
+            case CHK_NIH_SET:    return kNihangMoves;
+            case CHK_HELD_SET:   return kHeldRingMoves;
             default:             return kOneHandedMoves;
         }
     }

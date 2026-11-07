@@ -493,6 +493,7 @@ private:
     std::shared_ptr<Model> swordModel_;
     std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_, longswordModel_, daggerModel_, daggerRevModel_;
     const Model* leftBladeModel() const;   // the left hand's blade (twin blades), or null
+    std::shared_ptr<Model> katanaModel_, sayaModel_, chakramModel_;
     std::shared_ptr<Model> staffModel_, daneAxeModel_, beardedAxeModel_, maceModel_, pollaxeModel_, greatHammerModel_;
     const Model* axMhModel() const;   // the axe or mace in hand
     // The fist weapons, skinned to the hands like gloves: [female][focus][left].

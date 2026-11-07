@@ -911,6 +911,28 @@ class MainActivity : GameActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (kind == 5) {
+            val kat = arrayOf(
+                "Iaijutsu: the fight decided in the draw. The sword stays in its scabbard; tap to draw and cut in one motion, then the finishing cut; hold to wait, still, charging the draw. Drawn, hold to flick the blade and sheathe.",
+                "Kenjutsu: clean stances, committed cuts. Tap for kesa-giri, kiri-age and the thrust; hold to rise to jodan; parry to answer with all three.")
+            var pickK = getFightingStyle(5)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: katana")
+                .setSingleChoiceItems(kat, pickK) { _, which -> pickK = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(5, pickK) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
+        if (kind == 9) {
+            val chk = arrayOf(
+                "Nihang throws: two rings that curve in, strike up to three foes in turn and come back to the hand. Tap to throw (the third throws both); hold to spin a ring up on the finger and charge it.",
+                "Hand-held ring: close, spinning slashes. Tap to slash and throw at close range; hold to catch a blade in the ring.")
+            var pickC = getFightingStyle(9)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: chakram")
+                .setSingleChoiceItems(chk, pickC) { _, which -> pickC = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(9, pickC) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
         if (kind == 10) {
             val ax = arrayOf(
                 "Bearded axe and shield: hook their shield away, then strike. Tap to chop, combo and hook-chop; hold to yank their shield aside. (A Dane Axe always fights as the Dane axe: huge arcs, hold to hook and pull.)",

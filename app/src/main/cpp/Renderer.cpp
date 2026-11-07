@@ -314,6 +314,7 @@ void Renderer::render() {
             case FxEvent::SPELL_IMPACT: spellFx_.impact(e.element, e.tier, e.pos); break;
             case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::ARROW: spellFx_.arrow(e.pos, e.dir); break;
+            case FxEvent::CHAKRAM: spellFx_.chakram(e.pos, e.dir); break;
             case FxEvent::DUST: activeDust_.push_back({e.pos, e.dir, 1.0f}); break;
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
@@ -606,6 +607,20 @@ void Renderer::render() {
                 if (buildHeldModel(*pSkel, skinJointMatrices_, *shield, held, nullptr, "LeftHand"))
                     renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             }
+            if (katArmed() && sayaModel_) {
+                // The scabbard: in the left hand through the iai draw and return, else on the hip.
+                const std::string& now = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
+                bool inHand = now == "kat_iai_ready" || now == "kat_iai_nukitsuke" || now == "kat_iai_noto";
+                Model held({}, std::vector<Index>{}, nullptr);
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *sayaModel_, held, inHand ? &playerAnim_ : nullptr, inHand ? "LeftHand" : "KatSaya"))
+                    renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            }
+            if (chkArmed() && chkStyle() == 0 && chakramModel_ && ringsOut_ == 0 && !gsSheathed_) {
+                // The Nihang's second ring, ready in the left hand.
+                Model held({}, std::vector<Index>{}, nullptr);
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *chakramModel_, held, &playerAnim_, "LeftHand"))
+                    renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            }
             if (const Model* lb = leftBladeModel(); lb && !story_.unarmed()) {
                 // Twin blades: the second blade in the left hand (crossed on the back while put away).
                 Model held({}, std::vector<Index>{}, nullptr);
@@ -892,6 +907,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
                     return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, nullptr, "LsHipL");
                 return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
             }
+            if (katArmed() && katanaModel_) {
+                if (gsSheathed_ && skel.socket("KatHipL"))
+                    return buildHeldModel(skel, skinJointMatrices_, *katanaModel_, out, nullptr, "KatHipL");
+                return buildHeldModel(skel, skinJointMatrices_, *katanaModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+            }
             if ((axArmed() || mhArmed()) && axMhModel()) {
                 const char* back = axArmed() ? "AxBack" : "MhBack";
                 if (gsSheathed_ && skel.socket(back))
@@ -960,6 +980,12 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
         default: return false;
     }
     if (fstArmed()) return false;   // worn on the hands (drawPlayerGear)
+    if (chkArmed() && chakramModel_) {
+        if (ringsOut_ >= kRings) return false;   // both in flight
+        if (gsSheathed_ && skel.socket("ChkBelt"))
+            return buildHeldModel(skel, skinJointMatrices_, *chakramModel_, out, nullptr, "ChkBelt");
+        return buildHeldModel(skel, skinJointMatrices_, *chakramModel_, out, &playerAnim_, "RightHand", playerBlade_);
+    }
     if ((axArmed() || mhArmed()) && axMhModel()) {   // the bearded axe, the mace
         const char* back = axArmed() ? "AxBack" : "MhBack";
         if (gsSheathed_ && skel.socket(back))
@@ -1142,7 +1168,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             // Fists closed for the caestus and pankration; the focus gauntlets' hands open to shape the spell.
             if (fstStyle() == 2) mix(kHandOpen, 0.7f); else mix(kHandFist, 1.0f);
             drift = 0.3f;
-        } else if (gsArmed() || sprArmed() || lsArmed() || stfArmed() || twoHandedAxMh()) {
+        } else if (gsArmed() || sprArmed() || lsArmed() || stfArmed() || twoHandedAxMh() || katArmed()) {
             // The greatsword (and the spear, both hands on its shaft): the right hand holds it unless it's on the back
             // (or falling); the left joins it except in the shoulder carry
             // and the draw's first half.
@@ -1152,7 +1178,9 @@ void Renderer::updatePlayerHands(float deltaTime) {
                            clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed" ||
                            clip == "stf_walk" || clip == "stf_run" || clip == "stf_idle_relaxed" || clip == "stf_cast_idle" ||
                            clip == "stf_cast_bolt" || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
-                           clip == "mh_walk" || clip == "mh_run" || clip == "mh_idle_relaxed" || clip.rfind("ax_throw", 0) == 0)) on = 0.0f;
+                           clip == "mh_walk" || clip == "mh_run" || clip == "mh_idle_relaxed" || clip.rfind("ax_throw", 0) == 0 ||
+                           clip == "kat_idle_relaxed" || clip == "kat_run" || clip == "kat_iai_chiburi")) on = 0.0f;
+            if (katArmed() && gsSheathed_ && clip != "kat_iai_ready" && clip != "kat_iai_noto") on = 0.0f;   // sheathed: the hands free
             if (!gsSheath_.empty()) {
                 float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
                 float u = gsSheathT_ / d;
@@ -1168,6 +1196,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (held == WeaponType::RANGED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
             else if (tbArmed() && !gsSheathed_) { mix(kHandGrip, 1.0f); drift = 0.2f; }   // the second blade
             else if ((axArmed() || mhArmed()) && shieldModel()) { mix(kHandGrip, 1.0f); drift = 0.2f; }   // the shield's grip
+            else if (chkArmed() && chkStyle() == 0 && ringsOut_ == 0 && !gsSheathed_) { mix(kHandGrip, 0.8f); drift = 0.2f; }   // the second ring
             else if (held == WeaponType::TWO_HANDED) {
                 // On the grip while the guard is held: the stance, or in the
                 // creator's draw the last of its three swings (the guard).
@@ -3379,7 +3408,25 @@ namespace {
              {"mh_poll_hook", "mh_poll_hook", true}, {"mh_poll_butt_jab", "mh_poll_butt_jab", true},
              {"mh_poll_haft_block", "mh_poll_haft_block", true}, {"mh_great_idle", "mh_great_idle"},
              {"mh_great_swing", "mh_great_swing", true}, {"mh_great_slam", "mh_great_slam", true},
-             {"mh_great_spin", "mh_great_spin", true}};
+             {"mh_great_spin", "mh_great_spin", true},
+             // The katana and the chakram (tools/warden/kat_styles.py, chk_styles.py).
+             {"kat_idle_relaxed", "kat_idle_relaxed"}, {"kat_walk", "kat_walk"}, {"kat_run", "kat_run"}, {"kat_draw", "kat_draw"},
+             {"kat_sheathe", "kat_sheathe"}, {"kat_dodge", "kat_dodge"}, {"kat_hit_light", "kat_hit_light"},
+             {"kat_hit_heavy", "kat_hit_heavy"}, {"kat_stagger", "kat_stagger"}, {"kat_death", "kat_death"},
+             {"kat_iai_ready", "kat_iai_ready"}, {"kat_iai_nukitsuke", "kat_iai_nukitsuke", true},
+             {"kat_iai_kirioroshi", "kat_iai_kirioroshi", true}, {"kat_iai_chiburi", "kat_iai_chiburi", true},
+             {"kat_iai_noto", "kat_iai_noto", true}, {"kat_ken_idle", "kat_ken_idle"},
+             {"kat_ken_stance_jodan", "kat_ken_stance_jodan"}, {"kat_ken_kesa_giri", "kat_ken_kesa_giri", true},
+             {"kat_ken_kiri_age", "kat_ken_kiri_age", true}, {"kat_ken_tsuki", "kat_ken_tsuki", true},
+             {"kat_ken_combo", "kat_ken_combo", true},
+             {"chk_idle_relaxed", "chk_idle_relaxed"}, {"chk_walk", "chk_walk"}, {"chk_run", "chk_run"}, {"chk_draw", "chk_draw"},
+             {"chk_sheathe", "chk_sheathe"}, {"chk_dodge", "chk_dodge"}, {"chk_hit_light", "chk_hit_light"},
+             {"chk_hit_heavy", "chk_hit_heavy"}, {"chk_stagger", "chk_stagger"}, {"chk_death", "chk_death"},
+             {"chk_nih_idle", "chk_nih_idle"}, {"chk_nih_finger_spin", "chk_nih_finger_spin", true},
+             {"chk_nih_flat_throw", "chk_nih_flat_throw", true}, {"chk_nih_double", "chk_nih_double", true},
+             {"chk_nih_catch", "chk_nih_catch"}, {"chk_held_idle", "chk_held_idle"},
+             {"chk_held_slash_combo", "chk_held_slash_combo", true}, {"chk_held_parry", "chk_held_parry", true},
+             {"chk_held_throw_close", "chk_held_throw_close", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3584,6 +3631,9 @@ void Renderer::createModels() {
     daggerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger.glb"), 160, 160, 170, false);
     daggerRevModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger_rev.glb"), 160, 160, 170, false);
     staffModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "staff.glb"), 150, 120, 90, false);
+    katanaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "katana.glb"), 160, 160, 170, false);
+    sayaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "saya.glb"), 30, 25, 22, false);
+    chakramModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "chakram.glb"), 170, 170, 180, false);
     daneAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dane_axe.glb"), 160, 160, 170, false);
     beardedAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "bearded_axe.glb"), 160, 160, 170, false);
     maceModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "mace.glb"), 160, 160, 170, false);
@@ -4657,12 +4707,14 @@ float Renderer::heldBladeLength() const {
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
             model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : heldKind() == WeaponKind::LONGSWORD ? longswordModel_.get()
-                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : (axArmed() || mhArmed()) ? axMhModel() : greatswordModel_.get();
+                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : (axArmed() || mhArmed()) ? axMhModel()
+                  : katArmed() ? katanaModel_.get() : greatswordModel_.get();
             break;
         case WeaponType::ONE_HANDED: {
             if (dgArmed() && daggerModel_) { model = daggerModel_.get(); break; }
             if (fstArmed()) return 0.0f;   // the fists strike through the strike zone
             if ((axArmed() || mhArmed()) && axMhModel()) { model = axMhModel(); break; }
+            if (chkArmed() && chakramModel_) { model = chakramModel_.get(); break; }
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();
             break;

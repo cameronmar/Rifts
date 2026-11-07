@@ -234,6 +234,32 @@ drawing side, because they pose their people as they go; they move next. For now
 - **Flag: thrown axes and knives fly as arrows** (the projectile has no model of its own yet).
 - **Flag: the great hammer model is the claw-hammer-like war hammer from Meshy, scaled up.**
 
+**W9 (katana and chakram): done.** All 21 katana clips (`04_KATANA.md`, `tools/warden/kat_styles.py`) and all 19
+chakram clips (`08_CHAKRAM.md`, `tools/warden/chk_styles.py`).
+- **The scabbard is its own object.** saya.glb is made from the katana's blade (`tools/warden/saya.py`: pushed
+  out a few millimetres, black lacquer), so it follows the blade's curve. It sits on the left hip (`KatSaya`, the
+  sheathed sword on `KatHipL`), and in the iai clips it's the left hand's item: the hand takes its mouth, pulls it
+  back as the right hand draws, and holds it for the return. Those clips begin and end with it at its hip rest, so
+  it passes between hand and hip without a jump.
+- **The model.** katana.glb (1.0 m, `weapon_convention.py`, turned so the edge is the curve's outer side).
+- **Iaijutsu.** The sword stays in the scabbard in a fight. Sheathed: tap to draw and cut in one motion
+  (`unsheathe` at the draw); hold to wait in the ready stance, the charge building to double at 1.5 s, and let go
+  to draw-cut with it. Drawn: tap for the finishing cut; hold (or the combo's third tap) to flick the blade, which
+  flows into the slow return (`sheathe`). A parry while drawn sheathes; while sheathed it draw-cuts.
+- **Kenjutsu.** Taps: kesa-giri, kiri-age, the thrust. Holding rises to jodan. A parry is answered with the
+  three-cut combo.
+- **Chakram (Nihang).** Two rings. A throw curves in, strikes the engaged enemy, then bounces to the nearest
+  enemy it hasn't struck (up to three in all, each bounce 10% harder) and comes back; the catch plays when it
+  returns. The double throws both, curving opposite ways. Holding spins a ring up on the finger, charging it.
+  Rings out of a fight come home. In flight a ring is a spinning steel ring of particles.
+- **Chakram (held).** Taps: three spinning slashes, a close throw. Holding catches a blade in the ring (a parry).
+- **Flag: the iai's "vulnerable" sheathe** has no extra penalty yet: the return is simply a long move that can't
+  strike.
+- **Flag: jodan is only a transition** (as Fiore's finestra): the doc has no jodan idle, so the stance returns to
+  chudan.
+- **Flag: the chakram is a one-handed weapon** (its skill is One-Handed), so the held style uses the blade trace
+  and the throws need no bow.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

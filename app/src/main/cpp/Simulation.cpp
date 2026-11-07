@@ -103,6 +103,11 @@ void Simulation::step(float deltaTime) {
     if (outOfCombat_ > 2.0f && arrows_ < kQuiverSize && (quiverRefill_ += deltaTime) >= 0.5f) { quiverRefill_ = 0.0f; arrows_++; }
     if (outOfCombat_ > 2.0f && knives_ < kKnives && (knifeRefill_ += deltaTime) >= 0.5f) { knifeRefill_ = 0.0f; knives_++; }   // picked up again
     if (outOfCombat_ > 2.0f) throwingAxes_ = kThrowingAxes;
+    if (outOfCombat_ > 2.0f && ringsOut_ > 0) {   // any still out come home
+        bool flying = false;
+        for (const auto& p : activeProjectiles_) flying |= p.active && p.chakram;
+        if (!flying) ringsOut_ = 0;
+    }
     if (storyBoundTo_ && outOfCombat_ > 4.0f) {
         float hx = playerPos_.x - Camp::x(), hz = playerPos_.z - Camp::z();
         bool safe = Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || hx * hx + hz * hz < 8.0f * 8.0f;
@@ -285,8 +290,9 @@ void Simulation::step(float deltaTime) {
                                             [](const DamageText& d) { return !d.active; }), activeDamageTexts_.end());
 
     // Update Projectiles
+    updateRings(deltaTime);
     for (auto& p : activeProjectiles_) {
-        if (!p.active) continue;
+        if (!p.active || p.chakram) continue;
 
         Vector3 dir = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
         float dist = sqrtf(dir.x*dir.x + dir.y*dir.y + dir.z*dir.z);
@@ -922,7 +928,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         bool heavy = attackHeavyRequested_.load();
         int set = movesetInHand();
         if (isGsSet(set)) {
-            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }   // a swing pulls it straight off the back
+            if (gsSheathed_ && set != KAT_IAI_SET) { gsSheathed_ = false; gsSheath_.clear(); }   // a swing pulls it straight off the back
             if (set == MONTANTE_SET) heavy = false;   // the montante's hold is the cycle, not a heavy
         }
         int len = comboLengthOf(set);
@@ -957,7 +963,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed() || katArmed() || chkArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1041,7 +1047,21 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 }
                 lockOnNearest();   // the aim stays on the target
             }
-        } else if ((clip == "fst_foc_cast_charged" || clip == "stf_cast_channel") && currentMove_ == kHeavyMove && bowAtFull_) {
+        } else if (clip == "kat_iai_ready" && currentMove_ == kHeavyMove && bowAtFull_) {
+            // Iai: still, the hand on the hilt; let go and the draw-cut carries the charge.
+            if (attackHeld_.load()) {
+                bowCharge_ += deltaTime;
+                playerAnim_.oneShotTime = std::max(0.0f, skel->clipEvent(clip, "draw_full"));
+                playerAnim_.oneShotRate = 0.0f;
+                lockOnNearest();
+            } else {
+                float charge = 1.0f + kIaiChargeMax * std::min(1.0f, bowCharge_ / 1.5f);
+                bowAtFull_ = false;
+                startMove(0, skel);
+                strikeDamage_ *= charge;
+                aout << "COMBAT: iai draw x" << charge << std::endl;
+            }
+        } else if ((clip == "fst_foc_cast_charged" || clip == "stf_cast_channel" || clip == "chk_nih_finger_spin") && currentMove_ == kHeavyMove && bowAtFull_) {
             // A held cast: the hands hold the gathered power at draw_full while
             // ATK is held, the charge growing; let go and the cast goes on.
             if (attackHeld_.load()) {
@@ -1292,6 +1312,108 @@ bool Simulation::sprArmed() const {
     return skel && skel->hasClip("spr_qiang_idle") && skel->hasClip("spr_walk");
 }
 
+int Simulation::katStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::KATANA), 0, 1) : 0; }
+
+bool Simulation::katArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::KATANA) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("kat_iai_ready") && skel->hasClip("kat_walk");
+}
+
+int Simulation::chkStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::CHAKRAM), 0, 1) : 0; }
+
+bool Simulation::chkArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::CHAKRAM) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("chk_nih_idle") && skel->hasClip("chk_walk");
+}
+
+// A chakram leaves the hand at the engaged enemy, curving (`curve`: which
+// way and how much), to strike it and up to kRingBounces more, then come back.
+void Simulation::throwRing(float curve) {
+    if (ringsOut_ >= kRings) { aout << "COMBAT: no rings in hand" << std::endl; return; }
+    ringsOut_++;
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.3f, playerPos_.z + cosf(yaw) * 0.6f};
+    Vector3 to = currentMonster_ && !isMonsterDying_ ? Vector3{enemyPos_.x, enemyPos_.y + 1.1f, enemyPos_.z}
+                                                     : Vector3{from.x + sinf(yaw) * 8.0f, from.y, from.z + cosf(yaw) * 8.0f};
+    spawnProjectile(from, to, strikeDamage_ * castCharge_, false, "", Element::NONE, strikeSkill_, false);
+    Projectile& r = activeProjectiles_.back();
+    r.chakram = true;
+    r.bounces = kRingBounces;
+    r.curve = curve;
+    r.speed = 13.0f;
+    castCharge_ = 1.0f;
+    aout << "COMBAT: ring thrown (" << ringsOut_ << " out)" << std::endl;
+}
+
+// Thrown rings: out along a curve, a strike, on to the next foe or home.
+void Simulation::updateRings(float deltaTime) {
+    for (auto& p : activeProjectiles_) {
+        if (!p.active || !p.chakram) continue;
+        if (p.returning) p.target = {playerPos_.x, playerGroundedY_ + 1.3f, playerPos_.z};
+        Vector3 d = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
+        float dist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (dist < (p.returning ? 0.7f : 0.5f)) {
+            if (p.returning) {
+                p.active = false;
+                ringsOut_ = std::max(0, ringsOut_ - 1);
+                aout << "COMBAT: ring caught" << std::endl;
+                const SkeletalModel* skel = currentPlayerSkeletal();
+                if (chkArmed() && skel && playerAnim_.oneShot.empty() && !playerDying_) triggerOneShot(playerAnim_, skel, "chk_nih_catch");
+                continue;
+            }
+            // A strike on whoever is here, then the next nearest it hasn't struck - or home.
+            auto near = [&](const Vector3& q, float r) { float dx = q.x - p.pos.x, dz = q.z - p.pos.z; return dx * dx + dz * dz <= r * r; };
+            if (currentMonster_ && !isMonsterDying_ && near(enemyPos_, 1.2f) &&
+                std::find(p.struck.begin(), p.struck.end(), currentMonster_.get()) == p.struck.end()) {
+                p.struck.push_back(currentMonster_.get());
+                processHit(currentMonster_->afterDefense(p.damage), "", p.skillName, false);
+            } else {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                for (auto& m : squadMonsters_)
+                    if (m.monster && !m.falling() && near(m.pos, 1.2f) &&
+                        std::find(p.struck.begin(), p.struck.end(), m.monster.get()) == p.struck.end()) {
+                        p.struck.push_back(m.monster.get());
+                        strikeDamage_ = p.damage;
+                        strikeSquadMember(m);
+                        break;
+                    }
+            }
+            fx({FxEvent::SLASH_HIT, p.pos, {0.8f, 0.0f, 0.6f}, Element::NONE, 0, false});
+            bool next = false;
+            if (p.bounces > 0) {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                float best = 6.0f * 6.0f;
+                for (auto& m : squadMonsters_) {
+                    if (!m.monster || m.falling() || std::find(p.struck.begin(), p.struck.end(), m.monster.get()) != p.struck.end()) continue;
+                    float dx = m.pos.x - p.pos.x, dz = m.pos.z - p.pos.z;
+                    if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; p.target = {m.pos.x, m.pos.y + 1.1f, m.pos.z}; next = true; }
+                }
+                if (!next && currentMonster_ && !isMonsterDying_ &&
+                    std::find(p.struck.begin(), p.struck.end(), currentMonster_.get()) == p.struck.end()) {
+                    p.target = {enemyPos_.x, enemyPos_.y + 1.1f, enemyPos_.z};
+                    next = true;
+                }
+            }
+            if (next) { p.bounces--; p.damage *= 1.1f; aout << "COMBAT: ring bounces on" << std::endl; }   // each bounce builds
+            else p.returning = true;
+            continue;
+        }
+        Vector3 dir = {d.x / dist, d.y / dist, d.z / dist};
+        if (!p.returning && p.curve != 0.0f) {
+            // Bend the flight: a sideways pull that fades as it closes in.
+            float k = p.curve * std::min(1.0f, dist / 3.0f);
+            dir = {dir.x + dir.z * k, dir.y, dir.z - dir.x * k};
+            float l = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+            dir = {dir.x / l, dir.y / l, dir.z / l};
+        }
+        p.pos = {p.pos.x + dir.x * p.speed * deltaTime, p.pos.y + dir.y * p.speed * deltaTime, p.pos.z + dir.z * p.speed * deltaTime};
+        fx({FxEvent::CHAKRAM, p.pos, dir});
+        if (p.returning && dist > 40.0f) { p.active = false; ringsOut_ = std::max(0, ringsOut_ - 1); }   // lost: it comes home anyway
+    }
+}
+
 int Simulation::axStyle() const {
     auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
     if (w && w->getWeaponType() == WeaponType::TWO_HANDED) return 0;   // the Dane axe
@@ -1454,6 +1576,16 @@ bool Simulation::gsArmed() const {
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (katArmed()) {
+        if (r == "idle") return katStyle() == 0 && gsSheathed_ ? "kat_iai_ready" : "kat_ken_idle";
+        if (r == "parry") return "kat_dodge";
+        return "kat_" + r;
+    }
+    if (chkArmed()) {
+        if (r == "idle") return chkStyle() == 1 ? "chk_held_idle" : "chk_nih_idle";
+        if (r == "parry") return "chk_dodge";
+        return "chk_" + r;
+    }
     if (axArmed()) {
         if (r == "idle") return axStyle() == 0 ? "ax_dane_idle" : "ax_beard_idle";
         if (r == "parry") return "ax_dodge";
@@ -1567,6 +1699,8 @@ std::string Simulation::styledCode() const {
     if (stfArmed()) return "stf";
     if (axArmed()) return "ax";
     if (mhArmed()) return "mh";
+    if (katArmed()) return "kat";
+    if (chkArmed()) return "chk";
     return {};
 }
 
@@ -1673,6 +1807,19 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
                 aout << "COMBAT: axe thrown (" << throwingAxes_ << " left)" << std::endl;
             }
             strikeDone_ = true;
+        } else if (name == "release" && clip.rfind("chk_", 0) == 0) {
+            int n = 0;
+            for (size_t j = 0; j < k; j++) if (ev[j].first == "release") n++;
+            throwRing(clip == "chk_held_throw_close" ? 0.0f : n == 0 ? 0.45f : -0.45f);   // the second curves the other way
+            strikeDone_ = true;
+        } else if (name == "catch") {
+            aout << "COMBAT: catch" << std::endl;
+        } else if (name == "unsheathe" && clip.rfind("kat_", 0) == 0) {
+            gsSheathed_ = false;
+            gsSheath_.clear();
+        } else if (name == "sheathe" && clip.rfind("kat_", 0) == 0) {
+            gsSheathed_ = true;
+            aout << "COMBAT: noto - sheathed" << std::endl;
         } else if (name == "stun") {
             // A blow to the helm: whoever it struck is stunned.
             if (currentMonster_ && !isMonsterDying_ &&
@@ -1795,6 +1942,9 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
             if (!guard.empty()) gsIron_ = guard == "iron" || guard == "low";
         }
     }
+    if (katArmed() && playerAnim_.oneShot == "kat_iai_chiburi" &&
+        playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= skel->clipDuration("kat_iai_chiburi"))
+        startMove(kExtraMove, skel);   // the flick done, the slow return to the scabbard
     // The montante: a held press keeps the blade going round.
     if (lsArmed() && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -1805,13 +1955,14 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
             startMove(kHeavyMove, skel);
         }
     }
-    if ((tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+    if ((tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed() || katArmed() || chkArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
         bool loop = (tbArmed() && tbStyle() == 0) || (stfArmed() && stfStyle() == 1);   // the weave, the bo's spin
         if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000) &&
             (!loop || player_->consumeStamina(kCycleStaminaPerPass * 0.6f))) {
-            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            bool iai = katArmed() && katStyle() == 0;   // the iai fighter waits in the scabbard
+            if (gsSheathed_ && !iai) { gsSheathed_ = false; gsSheath_.clear(); }
             gsPressCycled_ = true;
             startMove(kHeavyMove, skel);
             if (loop) { gsCycling_ = true; aout << "COMBAT: held loop" << std::endl; }
@@ -1864,7 +2015,8 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
         bool fighting = outOfCombat_ < 0.5f;
         bool quiet = playerAnim_.oneShot.empty() && currentMove_ < 0 && !playerDying_;
         std::string code = styledCode();
-        if (gsSheathed_ && fighting && quiet && skel->hasClip(code + "_draw")) {
+        bool iai = katArmed() && katStyle() == 0;   // the iai fighter draws only to cut
+        if (gsSheathed_ && fighting && quiet && !iai && skel->hasClip(code + "_draw")) {
             gsSheath_ = code + "_draw"; gsSheathT_ = 0.0f;
         } else if (!gsSheathed_ && outOfCombat_ > kGsSheatheAfter && quiet && !blocking_ && skel->hasClip(code + "_sheathe")) {
             gsSheath_ = code + "_sheathe"; gsSheathT_ = 0.0f;
@@ -1893,6 +2045,8 @@ int Simulation::movesetInHand() const {
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
+    if (katArmed()) return katStyle() == 1 ? KAT_KEN_SET : KAT_IAI_SET;
+    if (chkArmed()) return chkStyle() == 1 ? CHK_HELD_SET : CHK_NIH_SET;
     if (axArmed()) return axStyle() == 0 ? AX_DANE_SET : axStyle() == 2 ? AX_THROW_SET : AX_BEARD_SET;
     if (mhArmed()) return mhStyle() == 1 ? MH_POLL_SET : mhStyle() == 2 ? MH_GREAT_SET : MH_MACE_SET;
     if (fstArmed()) return fstStyle() == 1 ? FST_PANK_SET : fstStyle() == 2 ? FST_FOC_SET : FST_CAE_SET;
@@ -1926,6 +2080,12 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         currentMoveset_ = movesetInHand();
     }
     if (move >= movesIn(currentMoveset_)) return;
+    if (currentMoveset_ == KAT_IAI_SET && !clipOverride) {
+        // Sheathed, every cut is the draw-cut; drawn, the draw-cut is the finishing cut.
+        if (gsSheathed_ && (move == 1 || move == 2 || move == kExtraMove)) move = 0;
+        else if (!gsSheathed_ && move == 0) move = 1;
+        else if (!gsSheathed_ && move == kHeavyMove) move = 2;   // drawn: hold to flick and sheathe
+    }
     const AttackMove& m = movesOf(currentMoveset_)[move];
     const char* clipName = clipOverride ? clipOverride : m.clip;
     if (!skel || !skel->hasClip(clipName)) return;

@@ -844,6 +844,9 @@ void Character::grantMissingWeaponSamples() {
     add("Flanged Mace", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::MACE);
     add("Pollaxe", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::MACE);
     add("Great Hammer", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::MACE);
+    // The katana and the chakram (04, 08). The chakram is held in one hand, thrown or not.
+    add("Katana", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::KATANA);
+    add("Chakram", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::CHAKRAM);
 }
 
 // One weapon of each other moveset, so the two-handed and bow moves can be tried.

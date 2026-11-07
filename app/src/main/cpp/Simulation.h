@@ -117,6 +117,12 @@ public:
         bool isHeavy = false;
         int tier = 0;   // spell tier (SpellTier order) - scales its effect
         float area = 0.0f;   // > 0: lands on everyone within this of where it comes down (a volley)
+        // A thrown chakram: curves, strikes up to kRingBounces more in turn, then comes back to the hand.
+        bool chakram = false;
+        bool returning = false;
+        int bounces = 0;
+        float curve = 0.0f;
+        std::vector<const Monster*> struck;
     };
 
     void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
@@ -137,7 +143,7 @@ public:
 
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
-        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE } kind;
+        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM } kind;
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
@@ -483,6 +489,14 @@ protected:
     bool mhArmed() const;
     bool twoHandedAxMh() const { return (axArmed() && axStyle() == 0) || (mhArmed() && mhStyle() != 0); }
     int throwingAxes_ = 3;
+    // The katana: 0 iaijutsu (fights from the scabbard), 1 kenjutsu. The chakram: 0 Nihang throws, 1 held.
+    int katStyle() const;
+    bool katArmed() const;
+    int chkStyle() const;
+    bool chkArmed() const;
+    int ringsOut_ = 0;              // chakram in flight
+    void throwRing(float curve);
+    void updateRings(float deltaTime);
     int knives_ = 8;                // thrown knives on the belt
     float knifeRefill_ = 0.0f;
     bool parryWindow_ = false;      // parry_open..parry_close: a blow from the front is turned aside

@@ -199,6 +199,21 @@ style (the Bearded Axe: shield or thrown, from the pause menu). Debug builds: `-
 
 Blunt weapons crush through armour (at least 70% lands) and stagger.
 
+## Fighting styles: katana and chakram
+
+Characters carry a Katana and a Chakram. Debug builds: `--ei wkind 5 --ei wstyle N` (0 iaijutsu, 1 kenjutsu) and
+`--ei wkind 9 --ei wstyle N` (0 Nihang throws, 1 held ring).
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Iaijutsu (sheathed) | Draw-cut | Wait, charging; let go to draw-cut | Draw-cut |
+| Iaijutsu (drawn) | Finishing cut, then the flick and return | Flick and return to the scabbard | Return |
+| Kenjutsu | Kesa-giri, kiri-age, thrust | Rise to jodan | The three cuts |
+| Nihang throws | Throw, throw, both rings | Spin a ring up and charge it | Both rings |
+| Held ring | Slashes, close throw | Catch a blade (parry) | Catch a blade |
+
+A thrown ring strikes up to three enemies in turn and comes back.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

@@ -33,6 +33,8 @@ public:
     void castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt);
     // An arrow in flight this frame (dir: unit travel direction).
     void arrow(const Vector3& pos, const Vector3& dir);
+    // A thrown chakram this frame: a spinning steel ring.
+    void chakram(const Vector3& pos, const Vector3& dir);
     // A ward raised around the caster.
     void ward(Element element, const Vector3& center);
     // A weapon's swipe this frame: the blade's recent path as a ribbon from

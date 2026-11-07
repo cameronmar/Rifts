@@ -490,6 +490,16 @@ void SpellFx::arrow(const Vector3& pos, const Vector3& dir) {
     f.color0 = f.color1 = {0.9f, 0.88f, 0.8f, 0.9f}; add(f);
 }
 
+void SpellFx::chakram(const Vector3& pos, const Vector3& dir) {
+    Particle r; r.pos = pos; r.life = 0.001f; r.cell = RING; r.additive = false;
+    r.size0 = r.size1 = 0.34f; r.color0 = r.color1 = {0.78f, 0.80f, 0.84f, 1.0f}; add(r);
+    Particle g; g.pos = pos; g.life = 0.001f; g.cell = RING; g.additive = true;
+    g.size0 = g.size1 = 0.42f; g.color0 = g.color1 = {0.9f, 0.9f, 1.0f, 0.25f}; add(g);
+    Particle s; s.pos = {pos.x - dir.x * 0.3f, pos.y - dir.y * 0.3f, pos.z - dir.z * 0.3f}; s.vel = dir; s.life = 0.001f;
+    s.cell = STREAK; s.stretch = 0.5f; s.additive = true; s.size0 = s.size1 = 0.08f;
+    s.color0 = s.color1 = {0.85f, 0.88f, 0.95f, 0.35f}; add(s);
+}
+
 void SpellFx::update(float dt) {
     clock_ = fmodf(clock_ + dt, 1000.0f);
     size_t w = 0;
