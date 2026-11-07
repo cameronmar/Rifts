@@ -260,6 +260,14 @@ chakram clips (`08_CHAKRAM.md`, `tools/warden/chk_styles.py`).
 - **Flag: the chakram is a one-handed weapon** (its skill is One-Handed), so the held style uses the blade trace
   and the throws need no bow.
 
+**Checks before merging (7 Nov 2026).** The full Act 1 run on the phone (all 11 stages to the end dialog), the
+prologue, and every style of every weapon on both bodies, with no crashes. Fixes from them:
+- A move with no blow of its own (a clinch, a guard change) now lets the combo go on at its `cancel_open`; before,
+  pankration's clinch could never chain into the hip throw.
+- The caster's ground cast no longer also sets off the caestus slam's physical shockwave.
+- Debug builds: `--ez tough true` (enemies 8x health, the player unhurt) and `--ez awaken true` (fire magic), to
+  reach moves in a test before the enemy dies.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

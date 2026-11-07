@@ -170,7 +170,8 @@ Characters carry Twin Blades and a Fighting Knife. Debug builds: `--ei wkind 6 -
 
 Characters carry a Caestus, Focus Gauntlets and an Oak Staff. Debug builds: `--ei wkind 8 --ei wstyle N` (fists:
 0 caestus boxing, 1 pankration, 2 focus gauntlets), `--ei wkind 12 --ei wstyle N` (staff: 0 quarterstaff,
-1 bojutsu, 2 caster's staff), and `--ez gauntlet true` for endless waves.
+1 bojutsu, 2 caster's staff), and `--ez gauntlet true` for endless waves. For testing moves: `--ez tough true`
+(enemies have 8x health and you take no damage) and `--ez awaken true` (fire magic, its first spell slotted).
 
 | Style | Tap ATK | Hold ATK | Parry |
 | --- | --- | --- | --- |

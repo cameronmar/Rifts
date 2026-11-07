@@ -37,6 +37,7 @@ public:
     // A story name ("Skarn Grey-Hide"); empty for plain wave enemies.
     const std::string& getName() const { return name_; }
     void setName(const std::string& name) { name_ = name; }
+    void debugToughen(float k) { maxHealth_ *= k; currentHealth_ *= k; }   // debug builds' test aid
 
 private:
     std::string name_;

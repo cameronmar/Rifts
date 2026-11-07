@@ -90,6 +90,8 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()   // --ez gauntlet true: horde mode (endless waves)
+            if (i.hasExtra("tough")) debugTough(i.getBooleanExtra("tough", false))   // --ez tough true: enemies 8x health, the player unhurt
+            if (i.getBooleanExtra("awaken", false)) debugAwaken()   // --ez awaken true: fire magic, its first spell slotted
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
@@ -1473,6 +1475,8 @@ class MainActivity : GameActivity() {
     private external fun debugForgeKit()
     private external fun debugSpend()
     private external fun debugGauntlet()
+    private external fun debugAwaken()
+    private external fun debugTough(on: Boolean)
     private external fun debugGfx(off: Int)
     private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean)

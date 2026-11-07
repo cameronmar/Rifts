@@ -225,6 +225,7 @@ void Renderer::render() {
         }
     }
     if (player_ && debugGauntletPending_.exchange(false)) startHordeMode();   // endless waves to test on
+    if (player_ && debugAwakenPending_.exchange(false)) { player_->awakenElement(Element::FIRE); aout << "DEBUG: fire awakened" << std::endl; }
     if (player_ && debugSpendPending_.exchange(false)) {
         const Attribute order[] = {Attribute::ATTACK, Attribute::CONSTITUTION, Attribute::DEXTERITY};
         for (int k = 0; player_->getAttributePoints() > 0 && k < 1000; ++k) player_->investAttributePoint(order[k % 3]);

@@ -144,6 +144,9 @@ public:
     // One-Handed line, as a fighter would.
     static void debugSpend() { debugSpendPending_.store(true); }
     static void debugGauntlet() { debugGauntletPending_.store(true); }
+    static void debugAwaken() { debugAwakenPending_.store(true); }
+    static void debugTough(bool on) { debugTough_.store(on); }
+    inline static std::atomic<bool> debugAwakenPending_{false};
     inline static std::atomic<bool> debugGauntletPending_{false};
     inline static std::atomic<bool> debugSpendPending_{false};
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).

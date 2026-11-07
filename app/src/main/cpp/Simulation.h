@@ -489,6 +489,8 @@ protected:
     bool mhArmed() const;
     bool twoHandedAxMh() const { return (axArmed() && axStyle() == 0) || (mhArmed() && mhStyle() != 0); }
     int throwingAxes_ = 3;
+    // Debug builds' test aid (--ez tough true): enemies take 8x the beating, the player none.
+    inline static std::atomic<bool> debugTough_{false};
     // The katana: 0 iaijutsu (fights from the scabbard), 1 kenjutsu. The chakram: 0 Nihang throws, 1 held.
     int katStyle() const;
     bool katArmed() const;

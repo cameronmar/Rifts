@@ -453,6 +453,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 } else if (dist <= kOrcReach * e.size && facing >= kOrcReachCos) {
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
+                    if (debugTough_.load()) result.damage = 0;
                     bool blocked = false;
                     if (parryWindow_ && result.damage > 0) {
                         // A parry (the short blade, the catching hand) turns a blow from the front aside.
@@ -681,6 +682,7 @@ void Simulation::spawnMonster() {
     if (hasEnemyRig(MonsterRace::FALLEN) && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_);
+    if (debugTough_.load()) currentMonster_->debugToughen(8.0f);
     currentMonsterRace_ = race;
     // The wave gathers a few strides ahead of wherever the player stands.
     enemyPos_ = {playerPos_.x, 0.0f, playerPos_.z - 7.0f};
@@ -707,6 +709,7 @@ void Simulation::spawnMonster() {
                 clampToMapBounds(pos);
                 pos.y = groundHeight(pos.x, pos.z);
                 SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_), squadRace, pos};
+                if (debugTough_.load()) member.monster->debugToughen(8.0f);
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
             }
@@ -1468,7 +1471,10 @@ void Simulation::weaponCast(const std::string& clip) {
     float damage = player_->getStrikePower() * 0.9f;
     auto names = player_->getEquippedSpells();
     const Spell* spell = names.empty() ? nullptr : player_->findSpellByName(names[0]);
+    if (!spell) aout << "COMBAT: no spell slotted - raw force" << std::endl;
+    else if (!player_->canCastSpell(*spell)) aout << "COMBAT: not enough mana for " << spell->name << " - raw force" << std::endl;
     if (spell && !spell->isWard && player_->canCastSpell(*spell) && fighting) {
+        aout << "COMBAT: weapon casts " << spell->name << std::endl;
         player_->castSpell(*spell);
         damage = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell).damage;
         element = spell->element;
@@ -2112,6 +2118,9 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     playerVelocity_ = {0, 0, 0};
     currentMove_ = move;
     strikeDone_ = false;
+    if (skel->clipEvent(clipName, "hit_open") < 0.0f && skel->clipEvent(clipName, "release") < 0.0f &&
+        !skel->clipEvents(clipName).empty())
+        strikeDone_ = true;   // a move with no blow of its own (a clinch, a guard change) chains on at cancel_open
     strikeHits_.clear();
     comboQueued_ = false;
     strikeHeavy_ = move == kHeavyMove && !isGsSet(currentMoveset_);
