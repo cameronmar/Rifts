@@ -111,16 +111,16 @@ Put these as markers in each clip so the combat code can read them. Names must m
 
 | Clip | Description | Events | Meshy base |
 |---|---|---|---|
-| `mt_idle` | Blade held high and angled back over the right shoulder, weight light on the balls of the feet. Slow, ready sway. | — | Keyframe from a library idle |
-| `mt_talho` | Forehand cut: descending diagonal, right shoulder to left hip. Flows straight into a revés. | hit, cancel, trail | Attack / Charged Slash, edited |
-| `mt_reves` | Backhand cut: descending diagonal, left shoulder to right hip. Wrists turn over at the top. | hit, cancel, trail | Keyframe (mirror of talho) |
-| `mt_altibaxo` | Rising cut that turns over at the top and falls straight down on the same line. | hit ×2, cancel | Charged Upward Slash, edited |
-| `mt_cycle` | **Loop.** Continuous figure-eight of forehand and backhand cuts, in place. Area damage on each pass. Loops seamlessly. | hit per pass, footsteps | Keyframe |
-| `mt_cycle_advance` | The cycle while stepping forward. Root motion. | hit per pass, footsteps | Keyframe |
-| `mt_cycle_retreat` | The cycle while stepping back. Root motion. | hit per pass, footsteps | Keyframe |
-| `mt_spin_clear` | Finisher: one full 360° turn with the blade flat and wide, then recovery into idle. | hit, trail | Axe Spin Attack, edited |
+| `gs_mt_idle` | Blade held high and angled back over the right shoulder, weight light on the balls of the feet. Slow, ready sway. | — | Keyframe from a library idle |
+| `gs_mt_talho` | Forehand cut: descending diagonal, right shoulder to left hip. Flows straight into a revés. | hit, cancel, trail | Attack / Charged Slash, edited |
+| `gs_mt_reves` | Backhand cut: descending diagonal, left shoulder to right hip. Wrists turn over at the top. | hit, cancel, trail | Keyframe (mirror of talho) |
+| `gs_mt_altibaxo` | Rising cut that turns over at the top and falls straight down on the same line. | hit ×2, cancel | Charged Upward Slash, edited |
+| `gs_mt_cycle` | **Loop.** Continuous figure-eight of forehand and backhand cuts, in place. Area damage on each pass. Loops seamlessly. | hit per pass, footsteps | Keyframe |
+| `gs_mt_cycle_advance` | The cycle while stepping forward. Root motion. | hit per pass, footsteps | Keyframe |
+| `gs_mt_cycle_retreat` | The cycle while stepping back. Root motion. | hit per pass, footsteps | Keyframe |
+| `gs_mt_spin_clear` | Finisher: one full 360° turn with the blade flat and wide, then recovery into idle. | hit, trail | Axe Spin Attack, edited |
 
-**Code notes:** `mt_cycle` is the core of the style. Let players hold the attack to keep it going, enter it from any cut at `cancel_open`, and leave it into `mt_spin_clear` or idle. It's a natural fit for crowd clearing, chokepoints and escort quests.
+**Code notes:** `gs_mt_cycle` is the core of the style. Let players hold the attack to keep it going, enter it from any cut at `cancel_open`, and leave it into `gs_mt_spin_clear` or idle. It's a natural fit for crowd clearing, chokepoints and escort quests.
 
 ---
 
@@ -132,17 +132,17 @@ Put these as markers in each clip so the combat code can read them. Names must m
 
 | Clip | Description | Events | Meshy base |
 |---|---|---|---|
-| `zw_idle` | High guard: hilt by the right ear, blade angled up and back over the shoulder. Heavy, planted. | — | Keyframe |
-| `zw_overhead` | Big committed diagonal from the high guard down to the opposite knee. Long anticipation, huge drag, the body pulled after the blade. | hit, armor, knockback, trail | Charged Axe Chop / Charged Slash, edited |
-| `zw_sweep` | Wide horizontal wheel cut at waist height that clears a semicircle. Feet pivot with it. | hit, knockback, trail | Reaping Swing, edited |
-| `zw_grip_switch` | Front hand slides up past the guard onto the ricasso; the stance drops low and square, like a spearman. | `grip_switch` | Keyframe |
-| `zw_half_idle` | Half-sword stance: front hand on the ricasso, point forward at chest height. | — | Keyframe |
-| `zw_half_thrust` | Short, strong spear-like thrust from half-sword. Fast, precise, low drag. | hit, cancel | Keyframe |
-| `zw_pommel` | Close range: drive the pommel and hilt into the enemy's face or chest. | hit, knockback | Keyframe |
-| `zw_hook_pull` | Catch an enemy weapon or a polearm shaft with the crossguard and hooks, and rip it aside or out of their hands. | hit (disarm) | Keyframe |
-| `zw_grip_return` | Hand slides back to the long grip and the sword returns to the high guard. | `grip_switch` | Keyframe |
+| `gs_zw_idle` | High guard: hilt by the right ear, blade angled up and back over the shoulder. Heavy, planted. | — | Keyframe |
+| `gs_zw_overhead` | Big committed diagonal from the high guard down to the opposite knee. Long anticipation, huge drag, the body pulled after the blade. | hit, armor, knockback, trail | Charged Axe Chop / Charged Slash, edited |
+| `gs_zw_sweep` | Wide horizontal wheel cut at waist height that clears a semicircle. Feet pivot with it. | hit, knockback, trail | Reaping Swing, edited |
+| `gs_zw_grip_switch` | Front hand slides up past the guard onto the ricasso; the stance drops low and square, like a spearman. | `grip_switch` | Keyframe |
+| `gs_zw_half_idle` | Half-sword stance: front hand on the ricasso, point forward at chest height. | — | Keyframe |
+| `gs_zw_half_thrust` | Short, strong spear-like thrust from half-sword. Fast, precise, low drag. | hit, cancel | Keyframe |
+| `gs_zw_pommel` | Close range: drive the pommel and hilt into the enemy's face or chest. | hit, knockback | Keyframe |
+| `gs_zw_hook_pull` | Catch an enemy weapon or a polearm shaft with the crossguard and hooks, and rip it aside or out of their hands. | hit (disarm) | Keyframe |
+| `gs_zw_grip_return` | Hand slides back to the long grip and the sword returns to the high guard. | `grip_switch` | Keyframe |
 
-**Code notes:** treat long grip and half-sword as two move sets on one weapon, swapped by `zw_grip_switch` and `zw_grip_return`. The left-hand IK target changes at `grip_switch`, and the sword itself doesn't re-parent. `zw_hook_pull` is a disarm or shield-strip.
+**Code notes:** treat long grip and half-sword as two move sets on one weapon, swapped by `gs_zw_grip_switch` and `gs_zw_grip_return`. The left-hand IK target changes at `grip_switch`, and the sword itself doesn't re-parent. `gs_zw_hook_pull` is a disarm or shield-strip.
 
 ---
 
@@ -154,15 +154,15 @@ Put these as markers in each clip so the combat code can read them. Names must m
 
 | Clip | Description | Events | Meshy base |
 |---|---|---|---|
-| `sp_guard_head` | *Guardia di testa*: high guard over the head, taken on meeting an opponent. Default idle. | — | Keyframe |
-| `sp_guard_iron` | *Porta di ferro alta*: the sword extended forward from the shoulder. The character watches the front half of the blade at range. | — | Keyframe |
-| `sp_guard_change` | Clean transition between the two guards, with a small step. | footsteps | Keyframe |
-| `sp_pass_cut` | Passing step forward (rear foot passes the front) with a descending cut, ending in a guard. Root motion. | hit, footsteps, cancel | Attack, edited |
-| `sp_feint` | Start of a cut that stops and redirects to the other side. No damage on the first motion. | hit (second motion only) | Keyframe |
-| `sp_thrust` | Long, precise thrust from *porta di ferro alta*, with the hands sliding along the handle for reach. | hit, cancel | Keyframe |
-| `sp_parry_riposte` | Catch the incoming blow on the blade, then answer at once with a cut or thrust. | parry window, hit | Counterstrike, edited |
+| `gs_sp_guard_head` | *Guardia di testa*: high guard over the head, taken on meeting an opponent. Default idle. | — | Keyframe |
+| `gs_sp_guard_iron` | *Porta di ferro alta*: the sword extended forward from the shoulder. The character watches the front half of the blade at range. | — | Keyframe |
+| `gs_sp_guard_change` | Clean transition between the two guards, with a small step. | footsteps | Keyframe |
+| `gs_sp_pass_cut` | Passing step forward (rear foot passes the front) with a descending cut, ending in a guard. Root motion. | hit, footsteps, cancel | Attack, edited |
+| `gs_sp_feint` | Start of a cut that stops and redirects to the other side. No damage on the first motion. | hit (second motion only) | Keyframe |
+| `gs_sp_thrust` | Long, precise thrust from *porta di ferro alta*, with the hands sliding along the handle for reach. | hit, cancel | Keyframe |
+| `gs_sp_parry_riposte` | Catch the incoming blow on the blade, then answer at once with a cut or thrust. | parry window, hit | Counterstrike, edited |
 
-**Code notes:** this style suits a counter system. `sp_parry_riposte` needs a parry window (add a `parry_open` / `parry_close` event pair) and should be rewarded for timing.
+**Code notes:** this style suits a counter system. `gs_sp_parry_riposte` needs a parry window (add a `parry_open` / `parry_close` event pair) and should be rewarded for timing.
 
 ---
 
@@ -171,7 +171,7 @@ Put these as markers in each clip so the combat code can read them. Names must m
 - [ ] Character auto-rigs cleanly in Meshy; hands and fingers are usable for two-handed grips.
 - [ ] Sword built to section 2 with all five sockets.
 - [ ] Shared clips (section 4) done and in-game.
-- [ ] Pick one style first and finish it end to end before the others. Suggested: the montante, because `mt_cycle` proves out looping attacks, cancel windows and area hits.
+- [ ] Pick one style first and finish it end to end before the others. Suggested: the montante, because `gs_mt_cycle` proves out looping attacks, cancel windows and area hits.
 - [ ] Every clip named exactly as above, 30 fps, with its events.
 - [ ] Order mapping confirmed with Cameron before it's wired to the orders.
 
@@ -194,10 +194,10 @@ What was built, and where it differs from the brief:
   body's sockets file.
 - **The grip switch is baked into the clips.** The left hand's move from grip to ricasso is solved offline, not by
   the engine swapping IK targets. The `grip_switch` event changes the moveset.
-- **The game can't play a clip backwards,** so the spadone has an extra clip, `sp_guard_change_back` (porta di ferro
+- **The game can't play a clip backwards,** so the spadone has an extra clip, `gs_sp_guard_change_back` (porta di ferro
   back to guardia di testa).
 - **Extra events:** `grab` and `release` (the draw and sheathe hand-over), `sword_drop` (the death), `disarm` (the
-  hook) and `feint`. `parry_open`/`parry_close` are on gs_block and sp_parry_riposte.
+  hook) and `feint`. `parry_open`/`parry_close` are on gs_block and gs_sp_parry_riposte.
 - **Armour now means something.** Before, nothing interrupted the player's attacks. Now, with the greatsword, a hit
   of 12% of max health or more cuts a move short, unless the move is in an armour window.
 - **Footstep events are in the clips, but there's no dust or sound for them yet.**

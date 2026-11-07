@@ -60,6 +60,40 @@ enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, COUNT };
 // unarmed/no weapon tag - falls back to Athleticism.
 enum class WeaponType { NONE, ONE_HANDED, TWO_HANDED, RANGED };
 
+// The weapons of docs/weapon_styles/ (one doc each, docs/WEAPON_BUILD_ORDER.md).
+// Each falls under one of the WeaponType categories above, which the skill
+// trees (One-Handed, Two-Handed, Ranged) and older saves use. SHIELD is the
+// off-hand piece of sword and shield (and the other "and shield" styles).
+// (The design docs call this WeaponType; the code already used that name for
+// the categories, so the kinds are WeaponKind.)
+enum class WeaponKind { NONE, SWORD, GREATSWORD, LONGSWORD, SPEAR, KATANA, TWIN_BLADES, DAGGERS, FIST, CHAKRAM,
+                        AXE, MACE, STAFF, BOW, SHIELD, COUNT };
+
+inline WeaponType categoryOf(WeaponKind k) {
+    switch (k) {
+        case WeaponKind::GREATSWORD: case WeaponKind::LONGSWORD: case WeaponKind::SPEAR:
+        case WeaponKind::KATANA: case WeaponKind::STAFF: return WeaponType::TWO_HANDED;
+        case WeaponKind::BOW: case WeaponKind::CHAKRAM: return WeaponType::RANGED;
+        case WeaponKind::NONE: case WeaponKind::SHIELD: case WeaponKind::COUNT: return WeaponType::NONE;
+        default: return WeaponType::ONE_HANDED;
+    }
+}
+// The kind an item of a category is when it doesn't say (older saves).
+inline WeaponKind defaultKindOf(WeaponType t) {
+    switch (t) {
+        case WeaponType::ONE_HANDED: return WeaponKind::SWORD;
+        case WeaponType::TWO_HANDED: return WeaponKind::GREATSWORD;
+        case WeaponType::RANGED: return WeaponKind::BOW;
+        default: return WeaponKind::NONE;
+    }
+}
+// Clip prefix (docs/weapon_styles/00_README.md: <weapon>_<style>_<move>).
+inline const char* weaponCode(WeaponKind k) {
+    static const char* kCodes[] = {"", "ss", "gs", "ls", "spr", "kat", "tb", "dg", "fst", "chk", "ax", "mh", "stf", "bow", "sh"};
+    int i = (int) k;
+    return i >= 0 && i < (int) WeaponKind::COUNT ? kCodes[i] : "";
+}
+
 // Primary character attributes, spent from a separate point pool than skills
 // (see Character::kAttributePointsPerLevel) - these feed recalculateStats()
 // directly, distinct from the Skill tree (Fire, Shield, etc.) which levels

@@ -50,7 +50,7 @@ def wait(path, tid, label):
     for _ in range(100):
         try:
             fd = os.open(lock, os.O_CREAT | os.O_EXCL); break
-        except FileExistsError:
+        except (FileExistsError, PermissionError):   # (Windows reports a lock being deleted as denied)
             time.sleep(0.1)
     else:
         fd = None

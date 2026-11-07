@@ -249,3 +249,16 @@ time,endpoint,task_id,label,status,credits
 2026-11-05 14:45,/v1/image-to-3d,01a1a997-75a0-734d-85fc-fb60942ee5bf,kobold_m,SUCCEEDED,15
 2026-11-05 14:46,/v1/rigging,01a1a999-2234-757b-974f-0529559c39aa,rig 01a1a997,SUCCEEDED,5
 2026-11-05 14:46,/v1/rigging,01a1a999-2231-736d-a521-ccbdb7376955,rig 01a1a997,SUCCEEDED,5
+2026-11-07 15:05,/v1/text-to-image,01a1b3f7-dc20-7255-9d6c-867498117060,sheet_shields.png,SUCCEEDED,9
+2026-11-07 15:06,/v1/text-to-image,01a1b3f7-dc20-7257-a4a3-59f04ee86ae4,sheet_blades.png,SUCCEEDED,9
+2026-11-07 15:06,/v1/text-to-image,01a1b3f7-dc1c-73a1-bdfe-c719a0066f00,sheet_axes.png,SUCCEEDED,9
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-c598-71c4-894d-499527145e02,round_shield,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-d8f1-726d-a70f-a2bb96cf605b,focus_gauntlet,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-dee4-73b8-8904-a73ae0b79692,spear,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-ce54-7197-b193-f45057552723,cestus,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3fa-0fb2-7627-a302-71e0cc553e1b,bearded_axe,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-be9b-73a1-ac73-3805b069e5b4,scutum,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3f9-fd0a-76ad-bfbc-6280fdc2c9d6,dagger,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3fa-054e-77b6-b451-74bbfc7a1a8d,dane_axe,SUCCEEDED,15
+2026-11-07 15:08,/v1/image-to-3d,01a1b3fa-1913-7202-a69e-ad873f4a65d6,mace,SUCCEEDED,15
+2026-11-07 15:09,/v1/image-to-3d,01a1b3f9-f46a-7325-8329-cd536b442803,katana,SUCCEEDED,15

@@ -1,5 +1,7 @@
 """The greatsword's three fighting styles (docs/WEAPON_STYLES_GREATSWORD.md):
 the montante, the zweihander and the spadone, plus the clips all three share.
+Clips follow docs/weapon_styles/00_README.md's scheme: gs_<style>_<move>
+(gs_mt_talho, gs_zw_overhead, gs_sp_thrust) and gs_<move> for the shared ones.
 
 No clip library has a real two-handed sword set, so every clip is authored here,
 the way gs_clips.py began it:
@@ -77,6 +79,11 @@ SHOULDER = ((0.15, -0.22, 0.25), (0.16, 0.55, -0.82))
 # On the back (gs_draw/gs_sheathe; the body's BackSheath socket): the hilt
 # over the right shoulder, the blade down across the back to the left hip.
 BACK = ((0.18, 0.22, -0.13), (-0.36, -0.88, -0.30), (0.0, 0.25, -1.0))
+
+
+def style_of(name):
+    """'mt_', 'zw_' or 'sp_' for a style's clip (gs_mt_talho), else 'gs_' (the shared ones)."""
+    return name[3:6] if name.startswith('gs_') and name[3:6] in ('mt_', 'zw_', 'sp_') else 'gs_'
 
 
 def k(t, pose, gap=None, edge=None):
@@ -172,21 +179,21 @@ clip('gs_death', [('dying_backwards', 0.0, 2.17, 1.0)], 2.17,
      events=[('sword_drop', 0.58)])
 
 # ---- Montante: the circling storm -----------------------------------------
-clip('mt_idle', [('Idle_Life', 0.0, 9.17, 1.0)], 9.17,
+clip('gs_mt_idle', [('Idle_Life', 0.0, 9.17, 1.0)], 9.17,
      [k(0.0, MT_HIGH), k(3.0, ((0.14, -0.03, 0.27), (0.33, 0.78, -0.53))),
       k(6.0, ((0.13, -0.01, 0.25), (0.27, 0.81, -0.52))), k(9.17, MT_HIGH)],
      twist=[(0, 0), (2.3, 3), (4.6, -2), (6.9, 2), (9.17, 0)], loop=True)
-clip('mt_talho', [('Idle_02', 0.0, 1.83, 1.0)], 1.45,
+clip('gs_mt_talho', [('Idle_02', 0.0, 1.83, 1.0)], 1.45,
      [k(0.00, MT_HIGH), k(0.28, MT_COCK_R)] + path(0.40, 0.82, TALHO) +
      [k(0.98, MT_COCK_L), k(1.15, ((0.0, 0.16, 0.22), (0.0, 0.92, -0.40))), k(1.40, MT_HIGH), k(1.45, MT_HIGH)],
      twist=[(0, 0), (0.28, 26), (0.50, 0), (0.70, -24), (0.98, -26), (1.4, 0)],
      events=hits((0.44, 0.60)) + trail(0.36, 0.72) + [('cancel_open', 0.86)])
-clip('mt_reves', [('Idle_02', 0.3, 1.5, 1.0)], 1.05,
+clip('gs_mt_reves', [('Idle_02', 0.3, 1.5, 1.0)], 1.05,
      [k(0.00, MT_COCK_L)] + path(0.10, 0.52, REVES) +
      [k(0.68, MT_COCK_R), k(0.95, MT_HIGH), k(1.05, MT_HIGH)],
      twist=[(0, -26), (0.22, 0), (0.42, 24), (0.68, 26), (1.0, 0)],
      events=hits((0.14, 0.30)) + trail(0.08, 0.42) + [('cancel_open', 0.56)])
-clip('mt_altibaxo', [('Idle_02', 0.0, 1.83, 1.0)], 1.75,
+clip('gs_mt_altibaxo', [('Idle_02', 0.0, 1.83, 1.0)], 1.75,
      [k(0.00, MT_COCK_R),
       k(0.20, ((0.22, -0.36, 0.14), (0.35, -0.55, -0.76))),
       k(0.36, ((0.04, -0.30, 0.46), (0.08, -0.15, 0.99))),
@@ -203,12 +210,12 @@ clip('mt_altibaxo', [('Idle_02', 0.0, 1.83, 1.0)], 1.75,
 CYCLE = [k(0.00, MT_COCK_R)] + path(0.12, 0.62, TALHO) + [k(0.75, MT_COCK_L)] + path(0.87, 1.37, REVES) + [k(1.50, MT_COCK_R)]
 CYCLE_TWIST = [(0, 26), (0.33, 0), (0.60, -24), (0.75, -26), (1.08, 0), (1.35, 24), (1.50, 26)]
 CYCLE_EVENTS = hits((0.24, 0.40), (0.99, 1.15)) + trail(0.0, 1.5) + [('cancel_open', 0.0)]
-clip('mt_cycle', [('Idle_02', 0.0, 1.83, 1.22)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True, events=CYCLE_EVENTS)
-clip('mt_cycle_advance', [('Casual_Walk', 0.0, 1.40, 0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
+clip('gs_mt_cycle', [('Idle_02', 0.0, 1.83, 1.22)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True, events=CYCLE_EVENTS)
+clip('gs_mt_cycle_advance', [('Casual_Walk', 0.0, 1.40, 0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
      travel='walk', root=True, events=CYCLE_EVENTS)
-clip('mt_cycle_retreat', [('Casual_Walk', 1.40, 1.40, -0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
+clip('gs_mt_cycle_retreat', [('Casual_Walk', 1.40, 1.40, -0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
      travel='walk-back', root=True, events=CYCLE_EVENTS)
-clip('mt_spin_clear', [('Axe_Spin_Attack', 0.0, 2.50, 1.0)], 2.45,
+clip('gs_mt_spin_clear', [('Axe_Spin_Attack', 0.0, 2.50, 1.0)], 2.45,
      [k(0.00, MT_COCK_R),
       k(0.30, ((0.26, -0.08, 0.16), (0.90, 0.12, -0.40))),
       k(0.50, ((0.10, -0.20, 0.44), (0.40, -0.04, 0.92))),
@@ -221,10 +228,10 @@ clip('mt_spin_clear', [('Axe_Spin_Attack', 0.0, 2.50, 1.0)], 2.45,
 
 # ---- Zweihander: the formation breaker --------------------------------------
 STANCE = [('Attack', 0.0, 3.0, 0.0)]     # the wide low stance, held
-clip('zw_idle', STANCE, 3.0,
+clip('gs_zw_idle', STANCE, 3.0,
      [k(0, ZW_HIGH), k(1.5, ((0.20, 0.03, 0.15), (0.25, 0.77, -0.59))), k(3.0, ZW_HIGH)],
      lean=[(0, 0), (1.5, 2), (3.0, 0)], twist=[(0, 0), (1.5, -2), (3.0, 0)], loop=True)
-clip('zw_overhead', [('Attack', 0.0, 2.79, 1.0)], 2.79,
+clip('gs_zw_overhead', [('Attack', 0.0, 2.79, 1.0)], 2.79,
      [k(0.00, ZW_HIGH),
       k(0.55, ((0.12, 0.26, 0.00), (0.35, 0.55, -0.76))),
       k(0.84, ((0.08, 0.24, 0.26), (0.20, 0.92, 0.10))),
@@ -236,7 +243,7 @@ clip('zw_overhead', [('Attack', 0.0, 2.79, 1.0)], 2.79,
      twist=[(0, 0), (0.55, 18), (0.9, 10), (1.1, -16), (1.6, -18), (2.4, 0)],
      events=hits((0.94, 1.14)) + trail(0.84, 1.30) + [('armor_open', 0.45), ('armor_close', 1.30),
                                                        ('knockback', 1.04), ('cancel_open', 1.90)])
-clip('zw_sweep', [('Attack', 0.0, 0.05, 0.0), ('Heavy_Hammer_Swing', 0.0, 1.40, 1.0), ('Attack', 0.0, 1.0, 0.0)], 2.35,
+clip('gs_zw_sweep', [('Attack', 0.0, 0.05, 0.0), ('Heavy_Hammer_Swing', 0.0, 1.40, 1.0), ('Attack', 0.0, 1.0, 0.0)], 2.35,
      [k(0.00, ZW_HIGH),
       k(0.45, ((0.30, -0.05, 0.15), (0.85, 0.30, -0.45))),
       k(0.80, ((0.22, -0.15, 0.38), (0.90, 0.00, 0.42))),
@@ -246,16 +253,16 @@ clip('zw_sweep', [('Attack', 0.0, 0.05, 0.0), ('Heavy_Hammer_Swing', 0.0, 1.40, 
       k(1.95, ((0.05, 0.00, 0.30), (0.10, 0.90, 0.20))),
       k(2.30, ZW_HIGH), k(2.35, ZW_HIGH)],
      events=hits((1.12, 1.50)) + trail(0.95, 1.60) + [('knockback', 1.32), ('cancel_open', 1.85)], root=True, xfade=0.35)
-clip('zw_grip_switch', STANCE, 0.95,
+clip('gs_zw_grip_switch', STANCE, 0.95,
      [k(0.00, ZW_HIGH),
       k(0.35, ((0.14, -0.26, 0.26), (0.00, 0.50, 0.86))),
       k(0.70, ZW_HALF), k(0.95, ZW_HALF)],
      gap=[(0, GRIP_OFF), (0.35, GRIP_OFF), (0.62, RICASSO)], wl=[(0, 1), (0.35, 1), (0.48, 0.35), (0.62, 1)],
      lean=[(0, 0), (0.7, 6)], events=[('grip_switch', 0.50)])
-clip('zw_half_idle', STANCE, 3.0,
+clip('gs_zw_half_idle', STANCE, 3.0,
      [k(0, ZW_HALF), k(1.5, ((0.14, -0.37, 0.07), (-0.11, 0.25, 0.96))), k(3.0, ZW_HALF)],
      gap=[(0, RICASSO)], lean=[(0, 6), (1.5, 8), (3.0, 6)], loop=True)
-clip('zw_half_thrust', STANCE, 1.30,
+clip('gs_zw_half_thrust', STANCE, 1.30,
      [k(0.00, ZW_HALF),
       k(0.28, ((0.18, -0.36, -0.06), (-0.12, 0.26, 0.96))),
       k(0.46, ((0.04, -0.30, 0.40), (-0.06, 0.18, 0.98))),
@@ -264,7 +271,7 @@ clip('zw_half_thrust', STANCE, 1.30,
      gap=[(0, RICASSO)], lean=[(0, 6), (0.28, 2), (0.46, 16), (0.62, 15), (1.0, 6)],
      twist=[(0, 0), (0.28, 10), (0.46, -6), (1.0, 0)],
      events=hits((0.40, 0.56)) + [('cancel_open', 0.72)])
-clip('zw_pommel', STANCE, 1.40,
+clip('gs_zw_pommel', STANCE, 1.40,
      [k(0.00, ZW_HALF),
       k(0.22, ((0.08, -0.30, 0.30), (-0.90, 0.05, 0.42))),
       k(0.40, ((0.12, -0.20, 0.24), (-0.80, 0.12, -0.58))),
@@ -275,7 +282,7 @@ clip('zw_pommel', STANCE, 1.40,
      gap=[(0, RICASSO)], lean=[(0, 6), (0.40, 4), (0.56, 14), (1.1, 6)],
      twist=[(0, 0), (0.40, -14), (0.56, 10), (1.0, 0)],
      events=hits((0.48, 0.62)) + [('knockback', 0.55), ('cancel_open', 0.85)])
-clip('zw_hook_pull', [('Stand_Dodge', 0.0, 1.38, 1.0)], 1.38,
+clip('gs_zw_hook_pull', [('Stand_Dodge', 0.0, 1.38, 1.0)], 1.38,
      [k(0.00, ZW_HALF, edge=(0, 1, 0)),
       k(0.25, ((0.04, -0.30, 0.34), (-0.15, 0.25, 0.95)), edge=(0, 1, 0)),
       k(0.42, ((0.03, -0.30, 0.36), (-0.15, 0.25, 0.95)), edge=(1, 0, 0.16)),
@@ -283,7 +290,7 @@ clip('zw_hook_pull', [('Stand_Dodge', 0.0, 1.38, 1.0)], 1.38,
       k(1.10, ZW_HALF, edge=(0, 1, 0)), k(1.38, ZW_HALF, edge=(0, 1, 0))],
      gap=[(0, RICASSO)], edge='keyed0',
      events=hits((0.36, 0.50)) + [('disarm', 0.72), ('cancel_open', 0.95)])
-clip('zw_grip_return', STANCE, 0.95,
+clip('gs_zw_grip_return', STANCE, 0.95,
      [k(0.00, ZW_HALF),
       k(0.30, ((0.14, -0.26, 0.26), (0.00, 0.50, 0.86))),
       k(0.70, ZW_HIGH), k(0.95, ZW_HIGH)],
@@ -292,19 +299,19 @@ clip('zw_grip_return', STANCE, 0.95,
 
 # ---- Spadone: the duellist's greatsword -------------------------------------
 SP_STANCE = [('Right_Hand_Sword_Slash', 0.0, 3.66, 0.0)]    # a fencer's forward stance, held
-clip('sp_guard_head', SP_STANCE, 3.66,
+clip('gs_sp_guard_head', SP_STANCE, 3.66,
      [k(0, SP_HEAD), k(1.83, ((0.10, 0.15, 0.37), (-0.56, 0.47, 0.68))), k(3.66, SP_HEAD)],
      lean=[(0, 0), (1.83, 2), (3.66, 0)], twist=[(0, 0), (1.83, 2), (3.66, 0)], loop=True)
-clip('sp_guard_iron', SP_STANCE, 3.66,
+clip('gs_sp_guard_iron', SP_STANCE, 3.66,
      [k(0, SP_IRON), k(1.83, ((0.12, -0.15, 0.47), (-0.08, 0.13, 0.99))), k(3.66, SP_IRON)],
      lean=[(0, 0), (1.83, 2), (3.66, 0)], loop=True, guard='iron')
-clip('sp_guard_change', [('Sword_Parry_Backward', 0.0, 1.29, 1.0)], 1.00,
+clip('gs_sp_guard_change', [('Sword_Parry_Backward', 0.0, 1.29, 1.0)], 1.00,
      [k(0.00, SP_HEAD), k(0.30, ((0.12, 0.02, 0.42), (-0.35, 0.40, 0.85))), k(0.62, SP_IRON), k(1.00, SP_IRON)],
      guard='iron')
-clip('sp_guard_change_back', [('Sword_Parry_Backward', 0.0, 1.29, 1.0)], 1.00,
+clip('gs_sp_guard_change_back', [('Sword_Parry_Backward', 0.0, 1.29, 1.0)], 1.00,
      [k(0.00, SP_IRON), k(0.32, ((0.12, 0.02, 0.42), (-0.35, 0.40, 0.85))), k(0.62, SP_HEAD), k(1.00, SP_HEAD)],
      guard='head')
-clip('sp_pass_cut', [('Thrust_Slash', 0.2, 2.55, 1.0)], 2.55,
+clip('gs_sp_pass_cut', [('Thrust_Slash', 0.2, 2.55, 1.0)], 2.55,
      [k(0.00, SP_HEAD),
       k(0.18, ((0.12, 0.26, 0.20), (0.30, 0.76, -0.58))),
       k(0.40, ((0.06, 0.06, 0.44), (0.05, 0.80, 0.60))),
@@ -313,7 +320,7 @@ clip('sp_pass_cut', [('Thrust_Slash', 0.2, 2.55, 1.0)], 2.55,
       k(1.40, ((0.02, 0.02, 0.40), (-0.30, 0.62, 0.72))),
       k(2.05, SP_HEAD), k(2.55, SP_HEAD)],
      events=hits((0.44, 0.58)) + trail(0.36, 0.72) + [('cancel_open', 1.20)], root=True, guard='head', follow=0.3)
-clip('sp_feint', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.50,
+clip('gs_sp_feint', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.50,
      [k(0.00, SP_HEAD),
       k(0.24, ((0.15, 0.20, 0.30), (0.40, 0.80, 0.12))),
       k(0.40, ((0.10, 0.00, 0.45), (0.35, 0.50, 0.80))),
@@ -324,7 +331,7 @@ clip('sp_feint', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.50,
       k(1.40, SP_HEAD), k(1.50, SP_HEAD)],
      twist=[(0, 0), (0.3, 10), (0.5, 8), (0.65, -12), (0.85, 10), (1.3, 0)],
      events=hits((0.72, 0.86)) + trail(0.66, 0.92) + [('feint', 0.40), ('cancel_open', 1.05)], guard='head', follow=0.5)
-clip('sp_thrust', [('Right_Hand_Sword_Slash', 0.0, 1.5, 0.8)], 1.875,
+clip('gs_sp_thrust', [('Right_Hand_Sword_Slash', 0.0, 1.5, 0.8)], 1.875,
      [k(0.00, SP_IRON),
       k(0.30, ((0.13, -0.12, 0.20), (-0.05, 0.12, 0.99))),
       k(0.62, ((0.05, -0.08, 0.66), (-0.04, 0.08, 1.00))),
@@ -333,7 +340,7 @@ clip('sp_thrust', [('Right_Hand_Sword_Slash', 0.0, 1.5, 0.8)], 1.875,
      gap=[(0, GRIP_OFF), (0.30, GRIP_OFF), (0.62, 0.20), (0.95, 0.20), (1.50, GRIP_OFF)],
      lean=[(0, 0), (0.30, -4), (0.62, 14), (0.95, 13), (1.5, 0)],
      events=hits((0.52, 0.70)) + [('cancel_open', 1.05)], guard='iron', follow=0.15)
-clip('sp_parry_riposte', [('Sword_Parry_Backward', 0.0, 0.70, 1.0), ('Right_Hand_Sword_Slash', 0.40, 1.10, 1.0)], 1.70,
+clip('gs_sp_parry_riposte', [('Sword_Parry_Backward', 0.0, 0.70, 1.0), ('Right_Hand_Sword_Slash', 0.40, 1.10, 1.0)], 1.70,
      [k(0.00, SP_HEAD),
       k(0.14, ((0.16, 0.05, 0.38), (-0.75, 0.55, 0.36))),
       k(0.40, ((0.15, 0.06, 0.36), (-0.74, 0.56, 0.36))),
@@ -787,8 +794,7 @@ def build(rig, spec, sock, sock_l):
         return math.degrees(math.atan2(r[2], r[0]))
     ref = spec.get('ref')
     if ref is None:
-        style = spec['name'][:3]
-        ref = {'zw_': 'Attack', 'sp_': 'Right_Hand_Sword_Slash'}.get(style, 'Idle_02')
+        ref = {'zw_': 'Attack', 'sp_': 'Right_Hand_Sword_Slash'}.get(style_of(spec['name']), 'Idle_02')
     rig.set_local(rig.local(ref, 0.0))
     r = rig.pos('RightArm') - rig.pos('LeftArm')
     ref_yaw = math.degrees(math.atan2(r[2], r[0]))
@@ -1126,7 +1132,7 @@ def main():
                                                     'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot')}
                 fr.update(t=t, guard=o + y * GUARD_Y, tip=o + y * TIP_Y, pommel=o - y * 0.27)
                 frames.append(fr)
-            style = spec['name'][:2]
+            style = style_of(spec['name']).rstrip('_')
             sheets.setdefault(style, []).append((spec['name'], frames, events))
     compact(g)
     g.save(a.out)

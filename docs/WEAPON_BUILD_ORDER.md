@@ -1,0 +1,55 @@
+# Rifts: Weapon Build Order
+
+> **Linked canon.** Tracked in the [Canon Register](https://claude.ai/artifact/AY2yoxtAwCtyiyuPbMgQkb). **Depends on:** `weapon_styles/` (the specs), `WEAPON_STYLES_GREATSWORD.md`, `BUILD_ORDER.md`. **Feeds:** the Rifts combat code and animation assets. **After any change, run:** *Canon check: I changed [what] in WEAPON_BUILD_ORDER.md. Check every linked doc in the Canon Register for conflicts with the book and the game, list them, and propose the downstream changes.* (or /canon-sync)
+> Coder: if the code has to differ from the design docs, note it here and flag it, so the design docs get updated rather than drifting.
+
+**Updated:** 7 Nov 2026. This is the order for building the weapons and their fighting styles. The specs are in `weapon_styles/00_README.md` (shared pipeline, sockets, events) and one doc per weapon.
+
+## Where it fits in the main build order
+
+Weapons are part of **step 4 (combat systems)** in `BUILD_ORDER.md`, and they lean on the steps around it:
+
+- **Step 2 first.** Animation events (`hit_open`, `cancel_open`, `release` and so on) must feed the new `Simulation`, not `Renderer.cpp`. A server will need to read hit windows without drawing anything.
+- **Step 3 helps.** Area attacks (the montante cycle, spins, slams) only matter with several monsters on screen.
+- **Step 5 overlaps.** Casting weapons (focus gauntlets, the caster's staff) and the style-to-order tags hook into orders and order variants.
+
+## The rule behind the order
+
+**Each weapon adds exactly one new piece of tech, and reuses everything before it.** So the early weapons are the ones that prove the hard systems, and the later ones are mostly animation work on top of systems that already exist.
+
+## The order
+
+| Step | What | New tech it proves | Why it's here |
+|---|---|---|---|
+| W0 | **Groundwork.** `WeaponType` and `FightingStyle` enums; equipping a weapon to `HAND_R` / `HAND_L`; the animation event reader; socket and off-hand IK setup; the clip naming scheme. Rig one character in Meshy and check the hands. | The whole pipeline end to end | Nothing else can be tested without it. Do it with one test clip before animating anything properly |
+| W1 | **Shared clips** (draw, sheathe, idle, walk, run, dodge, hit reactions, death) **and the greatsword**, starting with the montante, then the zweihänder, then the spadone | Combo chaining and cancel windows, held loops (`mt_cycle`), area hits, armor windows, knockback, grip switching (half-sword), parry windows | The greatsword alone covers most of the melee systems. Once it works, most other melee weapons are new animations on the same code |
+| W2 | **Sword and shield** | Blocking, an off-hand item on `shield_arm`, block-while-attacking, the ally-adjacent bonus (shield wall) | Every melee weapon after this assumes blocking works. Also gives Rook's defender kit early |
+| W3 | **Bow** | Projectiles (`release`), hold-to-charge (`draw_full`), aiming while moving, ammo from the `quiver` | The first ranged weapon. Meshy has the most library clips for it, so it's quick, and every thrown weapon after it reuses the projectile code |
+| W4 | **Spear** | Long reach and hand sliding along the shaft, plus throwing (reuses W3) | Nate's weapon. Proves reach and sliding-grip IK, which the staff and pollaxe reuse |
+| W5 | **Longsword** | Grapples and disarms: paired animations between player and enemy (`grab`, `throw`) | Adam's weapon. Reuses grip switch (W1) and parries (W1). Grapples are the hard new part, so they get their own step |
+| W6 | **Twin blades and daggers** | Dual wield: a second weapon on `grip_off_weapon`, both hands attacking | Selena's blades and Hermes's daggers. Daggers also reuse throwing (W3) and grapples (W5) |
+| W7 | **Fist weapons and staff** | Casting from a weapon (`cast`), charge-level glow on gauntlet crystals and staff heads | Ties weapons into magic and the orders (main step 5). Richard's and Selena's gauntlets, and the Adept caster's staff |
+| W8 | **Axes, maces and hammers** | Hooking with a weapon (reuses `grab`), stun on hit, bonus against high-defence enemies | Mostly reuse: heavy swings from W1, shields from W2, hooks from W5. Also what the big enemies (the orc's mace) need |
+| W9 | **Katana and chakram** | The scabbard as its own animated object (iai draw-cut), and a returning projectile (`catch`) | The most specialised mechanics, saved for last. Kusanagi and Selena's Sudarshana Chakra |
+
+## The shape of it
+
+- **W0 to W3 are the core.** After them, the game has heavy melee, blocking and ranged combat, which is enough for a real playtest.
+- **W4 to W6 bring in the canon characters' weapons** (Nate, Adam, Selena, Hermes), which matters once canon characters cross over.
+- **W7 is the bridge to magic.** It can move earlier if the orders work (main step 5) starts before the melee weapons are done.
+- **W8 and W9 are mostly content.** Little new code, lots of animation. They can be shared out to other animators in parallel.
+
+## Allowed swaps
+
+- **W3 and W4 can trade** if Nate's spear is wanted sooner for the story. The spear's throw then waits for W3's projectile code.
+- **Enemies can jump the queue.** If an enemy type needs a weapon early (for example a mace-wielding brute in Act 1), build just its clips from W8 ahead of time. The shared code is already there after W2.
+
+## Done means
+
+For each step, a weapon is done when:
+
+- [ ] Every clip in its doc exists, named exactly, 30 fps, with its events.
+- [ ] The events drive the `Simulation` (hits, cancels, blocks, releases), not just the visuals.
+- [ ] It's playable against several monsters at once at the Stage 1 target (60 fps).
+- [ ] Sprite sheets are rendered, if the game is still using 2D sprites.
+- [ ] Anything that couldn't be built as specced is noted in the weapon's doc.

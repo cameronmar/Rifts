@@ -66,6 +66,9 @@ public:
 
     WeaponType getWeaponType() const { return weaponType_; }
     void setWeaponType(WeaponType t) { weaponType_ = t; }
+    // Which weapon it is (WeaponKind); one without its own says what its category's usual one is.
+    WeaponKind getWeaponKind() const { return weaponKind_ != WeaponKind::NONE ? weaponKind_ : defaultKindOf(weaponType_); }
+    void setWeaponKind(WeaponKind k) { weaponKind_ = k; }
     ArmorClass getArmorClass() const { return armorClass_; }
     void setArmorClass(ArmorClass c) { armorClass_ = c; }
 
@@ -104,7 +107,7 @@ public:
             if (i > 0) ss << ",";
             ss << magicAttributes_[i];
         }
-        ss << "#" << (int)armorClass_;
+        ss << "#" << (int)armorClass_ << "#" << (int)weaponKind_;
         return ss.str();
     }
 
@@ -147,6 +150,11 @@ public:
         }
         // Older saves have no armour class; Character infers it after loading.
         if (fields.size() > 7 && !fields[7].empty()) item->armorClass_ = (ArmorClass)std::stoi(fields[7]);
+        // Older saves have no weapon kind: its category's usual one stands in.
+        if (fields.size() > 8 && !fields[8].empty()) {
+            int k = std::stoi(fields[8]);
+            if (k >= 0 && k < (int) WeaponKind::COUNT) item->weaponKind_ = (WeaponKind) k;
+        }
 
         return item;
     }
@@ -156,6 +164,7 @@ private:
     Slot slot_;
     EquipmentRank rank_;
     WeaponType weaponType_;
+    WeaponKind weaponKind_ = WeaponKind::NONE;
     ArmorClass armorClass_ = ArmorClass::NONE;
     ItemStats stats_;
     int maxSockets_;

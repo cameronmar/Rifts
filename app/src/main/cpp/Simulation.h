@@ -1,0 +1,576 @@
+#ifndef RIFTS_SIMULATION_H
+#define RIFTS_SIMULATION_H
+
+// The game's rules, with no drawing in them (BUILD_ORDER.md step 2): the
+// player's movement and moves, the enemies and their AI, strikes, damage,
+// projectiles, spawning, death and the story's events. A server can run this
+// without a screen; the Renderer derives from it and draws what it holds.
+//
+// What it needs from the drawing side comes through the hooks at the bottom
+// (the skeletons it times moves by, the ground's height, the world's build);
+// what it shows comes out as FxEvents (sparks, impacts, dust, loot) and Sfx
+// ids, which the Renderer plays.
+//
+// Still to move here (the next pass): story pacing (updateStory, the story
+// groups) and the camp, which still pose their people for drawing as they go.
+
+#include <atomic>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "GameEnums.h"
+#include "Monster.h"
+#include "SkeletalModel.h"
+#include "Item.h"
+#include "Character.h"
+#include "Camp.h"
+#include "StoryDirector.h"
+#include "WorldSystem.h"
+
+enum class GameState { BASE, COMBAT };
+
+class Simulation {
+public:
+    Simulation();
+    virtual ~Simulation() = default;
+
+    // One step of the world, deltaTime seconds (0 while paused).
+    void step(float deltaTime);
+
+    void spawnMonster();
+    void handleAttack(bool isHeavy, long long durationMs);
+    // The attack button going down (true) or up: the montante keeps its
+    // figure-eight going while it's held.
+    void handleAttackHold(bool down);
+    // The greatsword's fighting style (GsStyle), from the pause menu.
+    void setGreatswordStyle(int style);
+    int greatswordStyle() const;
+
+    // Autosave: the game asks for a save at good moments (a quest handed in,
+    // a journey, a forging, a level) and every kAutosaveSeconds; the UI
+    // thread polls pollAutosave(), which says yes once it's also safe (no
+    // fight on, no scene playing, alive) and clears the request.
+    static constexpr float kAutosaveSeconds = 180.0f;
+    void requestAutosave() { autosaveWanted_.store(true); }
+    int worldZone() const { return worldZone_; }   // the ground that's built (ambience follows it)
+    // Sound: the render thread queues effects (Sfx ids, Kotlin's Sfx.kt has
+    // the same list); the UI thread drains them and plays them.
+    enum Sfx { SFX_SWING, SFX_SWING_HEAVY, SFX_HIT, SFX_HIT_HEAVY, SFX_ENEMY_DIE, SFX_HURT, SFX_BLOCK, SFX_PARRY,
+               SFX_DODGE, SFX_SPELL, SFX_LEVEL_UP, SFX_QUEST, SFX_COIN };
+    void playSfx(int id) { std::lock_guard<std::mutex> l(sfxMutex_); if (sfxQueue_.size() < 16) sfxQueue_.push_back(id); }
+    std::vector<int> takeSfx() { std::lock_guard<std::mutex> l(sfxMutex_); std::vector<int> o; o.swap(sfxQueue_); return o; }
+    std::mutex sfxMutex_;
+    std::vector<int> sfxQueue_;
+    bool pollAutosave();
+    std::atomic<bool> autosaveWanted_{false};
+    float autosaveTimer_ = 0.0f;
+
+    void enterStage(int stageIndex = 1);
+    void startHordeMode();
+    // Rank trial (see OrderSystem.h): a Quell the Horde run that earns the
+    // next rank once its score reaches the target; dying ends it.
+    bool isRankTrialUnlocked() const;
+    void startRankTrial();
+    void returnToBase();
+
+    void handleMove(float dx, float dy);
+    void handleSpell(int index);
+    void handleDodge();
+    // TGT button (UI thread): the next enemy clockwise becomes the target.
+    void handleSwitchTarget() { switchTargetRequested_.store(true); }
+    void handleRoll();
+    void toggleSpellEquip(const std::string& skillName);
+    bool setSpellSlot(int slot, const std::string& spellName);
+
+    struct Projectile {
+        Vector3 pos;
+        Vector3 target;
+        float speed;
+        float damage;
+        bool active = true;
+        bool isMagic = false;
+        Element element = Element::NONE;
+        std::string specialEffect;
+        // Which skill "threw" this projectile - carried through to processHit()
+        // so the +5 hit / +10 kill usage-XP (see Character::addSkillExperience)
+        // lands on the right skill. Empty for anything not tied to a skill.
+        std::string skillName;
+        // Whether this came from a heavy/strong melee attack - carried through
+        // so processHit()/grantKillRewards() apply the 1.5x weapon-skill
+        // multiplier + bonus Athleticism XP (Character::addCombatSkillExperience).
+        // Always false for spells (only handleAttack() has a heavy variant).
+        bool isHeavy = false;
+        int tier = 0;   // spell tier (SpellTier order) - scales its effect
+    };
+
+    void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
+
+    void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
+
+    struct DamageText {
+        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried")
+        Vector3 pos;
+        float timer;
+        bool active = true;
+        bool onPlayer = false;
+    };
+
+    std::atomic<bool> worldPaused_{false};
+
+    void setWorldPaused(bool paused) { worldPaused_.store(paused); }
+
+    // What the rules want shown: drained by the Renderer each frame.
+    struct FxEvent {
+        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE } kind;
+        Vector3 pos{0, 0, 0}, dir{0, 0, 0};
+        Element element = Element::NONE;
+        int tier = 0;
+        bool heavy = false;
+        float dt = 0.0f;
+    };
+    std::atomic<int> wardFxElement_{-1};   // a ward was raised (UI thread) - its burst plays next frame
+    std::vector<FxEvent> takeFx() { std::vector<FxEvent> o; o.swap(fx_); return o; }
+
+protected:
+    std::vector<FxEvent> fx_;
+    void fx(FxEvent e) { if (fx_.size() < 256) fx_.push_back(e); }
+
+    void applyMonsterAttack();
+    void grantKillRewards(const Monster& monster, const Vector3& pos, const std::string& skillName = "", bool isHeavy = false);
+    void enterSubMap();
+    void exitSubMap();
+    void handlePlayerDeath();
+
+    void handlePlayerFallDeath();
+    bool isPlayerWithinMapBounds(float worldX, float worldZ) const;
+    void clampToMapBounds(Vector3& pos) const;
+
+    Vector3 levelUpOrigin_ = {0, 0, 0};   // where the blast wave started
+    std::vector<const Monster*> levelUpBlastHit_;   // enemies this blast already hit
+
+    // --- Skeletal animation: idle/walk/run locomotion plus attack/hit-react
+    // one-shots, driven off real gameplay state (frame-to-frame player
+    // displacement for locomotion; combat events for one-shots). See
+    // SkeletalModel.h for how the clips themselves are loaded/blended.
+    struct CharacterAnimState {
+        std::string clip = "idle";
+        // The locomotion clips this character uses (a greatsword style
+        // swaps in its own guard and carry).
+        std::string idleClip = "idle", walkClip = "walk", runClip = "run";
+        float time = 0.0f;
+        std::string oneShot;   // "attack"/"hit"/"roll"/... while playing, empty otherwise
+        float oneShotTime = 0.0f;   // clip time
+        float oneShotRate = 1.0f;   // clip seconds per real second (reset by triggerOneShot)
+        // Crossfade source: the pose being blended away from (its clip,
+        // frozen at the time of the switch) and how much of the fade is
+        // left - so clip changes blend over kAnimCrossfadeSeconds instead
+        // of snapping between poses.
+        std::string fadeClip;
+        float fadeTime = 0.0f;
+        float fadeRemaining = 0.0f;
+        // Weapon stance laid over the locomotion clips (a SkeletalModel
+        // stance name, empty = none) and how much of it shows - see easeStance().
+        std::string stance;
+        float stanceWeight = 0.0f;
+    };
+    // Eases st's stance toward `want` (empty = none): out while a one-shot
+    // plays (attacks and rolls move the arms themselves), back in after, and
+    // through zero when the weapon changes.
+    static void easeStance(CharacterAnimState& st, const std::string& want, float deltaTime);
+
+    // The weapon in the player's hand as drawn: the equipped one, or in the
+    // creator the one being drawn or put away (NONE while it's away).
+    WeaponType heldWeaponType() const;
+
+    // Freezes st's currently displayed pose as the crossfade source; call
+    // right before changing st's clip or one-shot.
+    static void beginCrossfade(CharacterAnimState& st);
+    // playbackRate scales how fast the locomotion clip advances (1 = the
+    // clip's authored speed) - see updatePlayerMovement() for how it's
+    // matched to actual ground speed so feet don't slide.
+    void advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,
+                          float playbackRate = 1.0f);
+    // Joystick -> velocity -> position, facing, and dodge/roll bursts, run
+    // once per frame on the render thread (see the movement block in
+    // render()).
+    void updatePlayerMovement(float deltaTime);
+    void triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName);
+
+    StoryDirector story_;
+    const Character* storyBoundTo_ = nullptr;
+    int worldZone_ = -1;        // the zone whose ground is built (syncWorld)
+    float gateTimer_ = 0.0f;    // next refresh of the settlements' story-gated pieces
+    // (Renderer) builds the zone's ground and pieces when the zone changes.
+    virtual void syncWorld() = 0;
+    std::atomic<bool> storyRebind_{false};
+    bool hordeMode_ = false;
+    float fieldPackTimer_ = 0.0f;
+    bool fieldPackActive_ = false;   // the fight on now is a roaming pack, not the story's
+
+    bool inSilo_ = false;
+    float outOfCombat_ = 0.0f;   // seconds since the last fight ended (health comes back)
+
+    // Where the off (left) hand is in the world, for spells to leave from.
+    // Written on the render thread, read by handleSpell() on the UI thread.
+    std::atomic<float> offhandX_{0.0f}, offhandY_{1.0f}, offhandZ_{0.0f};
+    std::atomic<bool> offhandValid_{false};
+
+    struct SwipeSample { Vector3 base, tip; float age; };
+
+    // How well the player handles the weapon of the current swing (0..1,
+    // Character::weaponMastery) - faster, steadier swings and a brighter trail.
+    float swingMastery_ = 0.0f;
+
+    // What an enemy looks like and how big it is, by race and rank.
+    struct EnemyKind {
+        const SkeletalModel* skel = nullptr;
+        const Model* weapon = nullptr;
+        float drawScale = 1.0f;
+        float size = 1.0f; // reach / attack distance / body, relative to an orc foot soldier
+    };
+
+    EnemyKind engagedKind() const;
+    float engagedSize() const { return engagedKind().size; }
+    const Model* engagedWeapon() const { return engagedKind().weapon; }
+
+    GameState state_;
+    int currentWave_;
+    int currentStageIndex_;
+    Zone currentZone_;
+    // refreshGroundColor() does raw GL calls (glGenTextures/glTexImage2D),
+    // which need the render thread's current EGL context - fine from
+    // handlePlayerDeath()/handlePlayerFallDeath() (already run inside
+    // render()), but enterStage() is also reachable directly from a JNI
+    // call on Android's UI thread (onInitializeCharacter/onPortalClicked in
+    // main.cpp), with no EGL context current there. Calling it from that
+    // thread silently produced an invalid (id-0) texture - invisible while
+    // MODEL_GROUND was a rarely-drawn fallback, but glaring now that it's
+    // the always-on open-world floor (rendered solid black instead of the
+    // zone's ground color). Every call site now just sets this flag;
+    // render() does the actual refreshGroundColor() call itself once, on
+    // the correct thread, same idea as the AttachCurrentThread pattern used
+    // for JNI calls elsewhere in this file (see handleNPCTalk()).
+    bool groundColorDirty_ = false;
+
+    std::unique_ptr<Character> player_;
+    std::unique_ptr<Monster> currentMonster_;
+
+    // Every enemy in a fight thinks for itself (updateEnemyBrain()): it
+    // notices the player, closes in, swings - damage lands on the swing's
+    // impact frame - and recovers.
+    enum class EnemyAI { Idle, Notice, Chase, Attack, Recover };
+    struct EnemyBrain {
+        EnemyAI ai = EnemyAI::Idle;
+        float timer = 0.0f;
+        int attackVariant = 0;
+        bool strikeDone = true;
+        float disarmed = 0.0f;   // seconds its weapon is torn aside (zw_hook_pull): half damage
+    };
+
+    // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
+    // rigged orcs total (see spawnMonster()) - and for Horde Mode's
+    // multi-entity stress test. Only currentMonster_ is the locked target,
+    // but all of them fight at once and a sword's arc catches these too
+    // (strikeCaught()) - see spawnMonster() for how a wave is rolled and the
+    // isMonsterDying_ handling in render() for how the next squad member
+    // gets promoted into currentMonster_ once it dies, instead of every
+    // kill triggering a fresh spawnMonster() call.
+    struct SquadMonster {
+        std::unique_ptr<Monster> monster;
+        MonsterRace race;
+        Vector3 pos;
+        // Own idle animation state so 4 concurrent rigged orcs don't all
+        // share one CharacterAnimState and end up perfectly synchronized.
+        CharacterAnimState anim;
+        float yawDeg = 180.0f;
+        float deathTimer = -1.0f;    // >= 0: cut down, falling; removed when it ends
+        float hitFlash = 0.0f;
+        Vector3 knock{0, 0, 0};
+        EnemyBrain brain;
+        bool falling() const { return deathTimer >= 0.0f; }
+    };
+    std::vector<SquadMonster> squadMonsters_;
+    // squadMonsters_ is written from the native render thread (spawnMonster()
+    // and the promotion/erase in render()) but also read from getMapEntities(),
+    // which runs on the Android UI thread (Kotlin's periodic minimap-refresh
+    // Handler calls it directly, not through the render loop) - erase()/
+    // push_back() on one thread while the other iterates crashed with a
+    // SIGSEGV in a live playtest. Guards every squadMonsters_ read/write that
+    // isn't purely within a single call already holding it.
+    std::mutex squadMutex_;
+
+
+    std::vector<Projectile> activeProjectiles_;
+    std::vector<DamageText> activeDamageTexts_;
+    float monsterHitTimer_;
+    float playerHitTimer_ = 0.0f;
+    float playerLevelUpTimer_;
+    int lastKnownPlayerLevel_;
+    float dodgeTimer_;
+    float rollTimer_;
+    float monsterDeathTimer_;
+    bool isMonsterDying_;
+
+    float monsterAttackTimer_;
+    float monsterAttackCooldown_;
+
+    // The engaged enemy (Phase 2). All bodies are circles on the ground that
+    // can't overlap.
+    Vector3 enemyPos_{0.0f, 0.0f, -5.0f};
+    float enemyYawDeg_ = 180.0f;
+    EnemyBrain enemyBrain_;
+    bool squadAlerted_ = false;
+    // Seconds until any enemy may start a swing: the crowd all attack, but
+    // their blows come one after another so each can be read and parried.
+    float swingGap_ = 0.0f;
+    // One enemy in the fight, whichever of the engaged slot or the squad it's in.
+    struct EnemyFighter {
+        Monster& monster;
+        Vector3& pos;
+        float& yawDeg;
+        CharacterAnimState& anim;
+        EnemyBrain& brain;
+        float& hitFlash;
+        const SkeletalModel* skel;
+        float size;
+        bool leader;            // the engaged one: it taunts when the fight starts
+        bool moving = false;
+        bool running = false;
+    };
+    void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
+    void updateEnemies(float deltaTime);
+    // Enemy cards on screen (EnemyCards.h).
+    int movesetInHand() const;
+    float playerBlowOn(float defense, int move) const;
+    float blowOnPlayer(float damage) const;
+
+    // Shove from the last hit taken (world units/s), decaying quickly.
+    Vector3 enemyKnock_{0, 0, 0};
+
+    // The player falls with the death clip before respawning (input and
+    // enemy attacks stop meanwhile).
+    bool playerDying_ = false;
+    float playerDyingTimer_ = 0.0f;
+    void resolveBodyCollisions();
+    // Parry: the render thread opens the window for the last moments of
+    // the engaged enemy's wind-up (in reach); an attack press inside it
+    // (handleAttack(), UI thread) parries that swing - one press per swing,
+    // a press outside it is an ordinary attack.
+    std::atomic<bool> parryWindowOpen_{false};
+    bool rankTrialActive_ = false;
+    int trialScore_ = 0;
+    int trialTarget_ = 0;
+    std::string trialResult_;          // shown on the HUD for a while after a trial ends
+    // A line over the objective for a moment (objectiveText): 1 no magic yet,
+    // 2 the collar drinks a cast, 3 the collar's broken.
+    std::atomic<int> hudFlash_{0};
+    std::atomic<float> hudFlashTimer_{0.0f};
+    float trialResultTimer_ = 0.0f;
+    void addTrialScore(int points);
+    void endRankTrial(bool earned);
+
+    std::atomic<bool> parryPending_{false};
+    // When attack was last pressed (UI thread): mashing doesn't parry.
+    long long lastAttackPressMs_ = 0;
+
+    Vector3 playerPos_;
+    Vector3 subMapPos_;
+    bool subMapActive_;
+    bool inSubMap_;
+    SubMapType currentSubMapType_;
+
+    // The last EnvironmentType the player safely reached BASE in (town/stage
+    // hub) - not the zone they were fighting in. Where handlePlayerDeath()
+    // sends them back to on death, per-quest progress untouched since dying
+    // never resets QuestManager state.
+    EnvironmentType lastSafeZoneEnv_;
+
+    // Latest joystick vector from the UI thread (handleMove()), read by
+    // updatePlayerMovement() on the render thread - atomics so the two
+    // threads never race on a half-written value. Unit-circle clamped, x =
+    // screen right (+world X), y = screen down (+world Z).
+    std::atomic<float> moveInputX_{0.0f};
+    std::atomic<float> moveInputY_{0.0f};
+    // Dodge/roll button presses, queued from the UI thread and started by
+    // updatePlayerMovement() on the next frame.
+    std::atomic<bool> dodgeRequested_{false};
+    std::atomic<bool> switchTargetRequested_{false};
+    // A target picked with the TGT button stays the target (auto lock-on
+    // won't steal it) until it dies or the player leaves lock range.
+    bool targetPinned_ = false;
+    // Camera yaw around the player (radians, 0 = the default view from +z);
+    // it turns to look past the player at the target. The stick turns with it.
+    float camYawRad_ = 0.0f;
+
+    std::atomic<bool> rollRequested_{false};
+    // Attack/parry animations requested by handleAttack() (UI thread) -
+    // started on the render thread, which owns playerAnim_.
+    std::atomic<bool> attackAnimRequested_{false};
+    std::atomic<bool> attackHeavyRequested_{false};
+    std::atomic<bool> parryAnimRequested_{false};
+    // The swing in progress (see kOneHandedMoves in Renderer.cpp): which
+    // move, damage/skill locked in when it started, whether its strike has
+    // landed, and a tap buffered to chain into the next combo hit.
+    int currentMove_ = -1;
+    int currentMoveset_ = 0;   // which weapon's moves currentMove_/lastMove_ index (Moveset)
+    float strikeDamage_ = 0.0f;
+    std::string strikeSkill_;
+    bool strikeHeavy_ = false;
+    bool strikeDone_ = false;
+    bool comboQueued_ = false;
+    // After a combo hit ends, a tap within kComboGrace still continues the
+    // chain (lastMove_ is the hit that ended).
+    int lastMove_ = -1;
+    float comboGraceTimer_ = 0.0f;
+    void startMove(int move, const SkeletalModel* skel, const char* clipOverride = nullptr);
+
+    // --- The greatsword's three styles (docs/WEAPON_STYLES_GREATSWORD.md).
+    // Their clips come from tools/warden/gs_styles.py and carry their own
+    // events (hit windows, cancel points, armour, knockback, grip switches,
+    // the draw's grab...), which drive the moves here. ---
+    enum class GsStyle { MONTANTE = 0, ZWEIHANDER = 1, SPADONE = 2 };
+    GsStyle gsStyle() const;
+    // A greatsword in hand, in play (not the creator), and the body has its clips.
+    bool gsArmed() const;
+    // This style's clip for a role: "idle", "walk", "run", "dodge", "parry",
+    // "hit_light", "hit_heavy", "stagger", "death".
+    std::string gsClip(const char* role) const;
+    void updateGreatsword(const SkeletalModel* skel, float deltaTime, float stick, const Vector3& stickDir, bool canMove);
+    // Handles the current move's events between clip times t0 and t1.
+    void gsEvents(const SkeletalModel* skel, const std::string& clip, float t0, float t1);
+    void gsDisarm(const Monster* who);
+    bool gsTrailOn() const;     // the move's blade trail is showing
+    void gsReset();             // a move ended: its windows close
+    std::atomic<int> gsStyle_{0};
+    bool gsHalf_ = false;       // zweihander: the front hand on the ricasso (half-sword)
+    bool gsIron_ = false;       // spadone: in porta di ferro alta (else guardia di testa)
+    bool gsWindow_ = false;     // a hit window is open
+    bool gsCancel_ = false;     // the move has reached cancel_open
+    bool gsArmor_ = false;      // an armour window: big hits don't interrupt
+    bool gsCycling_ = false;    // montante: the figure-eight, held
+    bool gsPressCycled_ = false;
+    bool gsHeavyQueued_ = false;   // a held press mid-swing: the grip/guard change waits for cancel_open   // this press already went into the cycle (its release isn't a tap)
+    bool gsSheathed_ = true;    // the sword is on the back
+    std::string gsSheath_;      // "gs_draw"/"gs_sheathe" playing over the arms, or empty
+    float gsSheathT_ = 0.0f;
+    bool gsDropped_ = false;    // dying: the sword has left the hands
+    float gsDropT_ = 0.0f;
+    float gsDropM_[16] = {};
+    float gsGripM_[16] = {};    // the sword's matrix last frame (raw skin space)
+    std::atomic<bool> attackHeld_{false};
+    std::atomic<long long> attackDownMs_{0};
+    // Auto lock-on: makes the nearest living enemy (within kLockOnRange) the
+    // engaged one and turns the player to face it. Called on attack/cast.
+    void lockOnNearest();
+    void cycleTarget();
+    void swapEngagedWith(int squadIndex);   // squadMutex_ must be held
+
+    // Spells: handleSpell() (UI thread) validates and pays for a cast, then
+    // queues it here; the render thread plays the off-hand cast and fires
+    // the projectile at the release moment. Projectiles used to be pushed
+    // straight from the UI thread while render() iterated them.
+    struct PendingCast {
+        float damage = 0.0f;
+        std::string effect;
+        Element element = Element::NONE;
+        std::string skill;
+        int tier = 0;
+    };
+    std::mutex castMutex_;
+    std::vector<PendingCast> castQueue_;   // at most one waiting
+    PendingCast activeCast_;
+    bool castReleased_ = true;
+    int castStep_ = 0;   // which cast of the spell combo is playing (see kCastCombo)
+    // Deals one sword strike to whatever is in the strike zone in front of
+    // the player - see kStrikeOffset/kStrikeRadius.
+    void performMeleeStrike();
+    // Lands this swing on every enemy caught(ground position, body radius)
+    // accepts, each once a swing - the locked target and the squad alike.
+    void strikeCaught(const std::function<bool(const Vector3&, float)>& caught);
+    void strikeSquadMember(SquadMonster& m);
+    // The blade's sweep this frame (from the last sample to the newest).
+    void strikeAlongBlade(const SwipeSample& was, const SwipeSample& now);
+    std::vector<const Monster*> strikeHits_;   // who this swing has already hit
+    void looseArrow();
+    // Root-motion action in progress (roll/attack): the clip's travel so far
+    // and the facing it's applied along (see updatePlayerMovement()).
+    Vector3 rootMotionPrev_ = {0, 0, 0};
+    float rootMotionYawDeg_ = 0.0f;
+
+    Vector3 playerVelocity_ = {0, 0, 0};
+    // Facing, in degrees about +Y; 0 = facing +Z (toward the camera), which
+    // is how the Warden rig is authored.
+    float playerYawDeg_ = 0.0f;
+    // Active dodge/roll burst: direction (unit, XZ) and speed while
+    // dodgeTimer_/rollTimer_ count down.
+    Vector3 dashDir_ = {0, 0, 0};
+    float dashSpeed_ = 0.0f;
+
+    Vector3 monsterPos_ = {0, 0, -5};
+    MonsterRace currentMonsterRace_ = MonsterRace::ORC;
+
+    bool creatorMode_ = false;
+
+    WeaponType creatorHeld_ = WeaponType::NONE;
+    float creatorDraw_ = 0.0f;
+
+    bool creatorGsDraw() const;
+    float creatorGrabAt() const;     // where in the draw (0..1) the hand takes the weapon
+
+    CharacterAnimState playerAnim_;
+    CharacterAnimState enemyAnim_;
+
+    // Void-fall physics: once the player wanders past the current stage's
+    // terrain edge (isPlayerWithinMapBounds()), they stop being clamped to
+    // groundHeight() and free-fall under gravity instead. Falling past
+    // kVoidDeathY (see Renderer.cpp) triggers handlePlayerFallDeath().
+    bool playerFalling_ = false;
+    float playerFallVelocityY_ = 0.0f;
+    float playerFallY_ = 0.0f;
+
+    // Smoothed ground Y the player's rendered position eases toward each
+    // frame, so uneven ground reads as a gentle slope instead of
+    // snapping (a no-op on the flat plane; matters again with terrain).
+    float playerGroundedY_ = 0.0f;
+    bool playerGroundedYInitialized_ = false;
+
+    // Where the player stands this step (ground height eased, or falling).
+    Vector3 playerGroundedPos_{0, 0, 0};
+    // The blade, traced from the player's own posed skeleton each step (not
+    // from the drawn sword): its sweep is what a swing hits.
+    SwipeSample bladeWas_{}, bladeNow_{};
+    bool bladeValid_ = false;
+    Vector3 bladeVelocity_{0, 0, 0};
+    void traceBlade(float deltaTime);
+    // The held weapon's grip matrix (raw skin space) for skel posed by
+    // jointMatrices, st's per-clip wrist corrections applied.
+    static bool heldMatrix(const SkeletalModel& skel, const std::vector<float>& jointMatrices,
+                           const CharacterAnimState* st, const char* hand, float* out);
+
+    // --- Hooks the drawing side provides ---
+    virtual const SkeletalModel* currentPlayerSkeletal() const = 0;
+    virtual const SkeletalModel* currentEnemySkeletal() const = 0;
+    virtual EnemyKind kindFor(MonsterRace race, MonsterClass cls) const = 0;
+    virtual float groundHeight(float worldX, float worldZ) const = 0;
+    virtual float playerBodyScale() const = 0;
+    virtual void notifyPlayerDied() = 0;
+    virtual void siloCollide(Vector3& pos, float radius) const = 0;
+    // The held weapon's blade length (its model's reach along +Y), 0 = none.
+    virtual float heldBladeLength() const = 0;
+    // Solid scenery (tree trunks, boulders) pushes bodies out.
+    virtual void solidsCollide(Vector3& pos, float radius) const = 0;
+    // Whether a race's own rig is loaded (spawning falls back to orcs).
+    virtual bool hasEnemyRig(MonsterRace race) const = 0;
+    // Points spent on the character sheet but not yet committed (no autosave then).
+    virtual bool pointsDraftOpen() const { return false; }
+    // The target card's text (the HUD), refreshed as the fight moves.
+    virtual void refreshTargetCard(float deltaTime) {}
+    // After the player has moved (the story and the camp, still drawing-side).
+    virtual void afterPlayerMoved(float deltaTime) {}
+};
+
+#endif // RIFTS_SIMULATION_H

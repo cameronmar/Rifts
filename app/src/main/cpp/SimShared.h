@@ -1,0 +1,346 @@
+#ifndef RIFTS_SIMSHARED_H
+#define RIFTS_SIMSHARED_H
+
+// Tuning and tables shared by the rules (Simulation.cpp) and the drawing
+// (Renderer.cpp): movement, the enemies, the movesets, the casts.
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <string>
+#include <android/asset_manager.h>
+#include "Terrain.h"
+
+namespace {
+    // The world is a single flat green plane for now (ROADMAP.md Phase 0) -
+    // the old forest/tundra/swamp terrain meshes were removed so movement
+    // and combat can be built and tuned on clean, predictable ground before
+    // the procedural terrain (Phase 3) goes back in. Tag pre-reset has the
+    // old world if anything from it is needed again.
+    //
+    // The play area spans [-k, k] on X and Z (each story zone's world sets k:
+    // Settlement::ZoneWorld::playHalfExtent), and clampToMapBounds() keeps
+    // the player inside it.
+    float worldHalfExtent() { return Terrain::world().playHalfExtent; }
+    constexpr float kGroundThickness = 0.1f;
+
+    // Model files come in two tiers: models/game/ for normal play and
+    // models/hero/ for close-ups (the creator, cutscenes) - the same names,
+    // the hero ones more detailed. A hero scene takes the hero file where
+    // there is one, else the game one.
+    std::string modelFile(AAssetManager* assetManager, const std::string& name, bool hero = false) {
+        if (hero) {
+            std::string path = "models/hero/" + name;
+            if (AAsset* a = AAssetManager_open(assetManager, path.c_str(), AASSET_MODE_UNKNOWN)) {
+                AAsset_close(a);
+                return path;
+            }
+        }
+        return "models/game/" + name;
+    }
+    constexpr float kVoidDeathY = -15.0f;
+    constexpr float kVoidGravity = 9.8f;
+    // How long the white hit-flash tint lasts on player/monster after a hit
+    // lands - see playerHitTimer_/monsterHitTimer_ in render().
+    constexpr float kHitFlashDuration = 0.2f;
+
+    // --- Player movement tuning (see Renderer::updatePlayerMovement()) ---
+    // Uniform draw scale for the rigged player.
+    constexpr float kPlayerDrawScale = 0.95f;
+    // Character creator camera: distance in front of the character, and how
+    // far the view is shifted so they stand right of centre.
+    constexpr float kCreatorCameraDistance = 3.9f;
+    constexpr float kCreatorFrameShift = 0.75f;
+    // Close-up on the face: distance, aim height (fraction of body height,
+    // like the 0.9 the whole-figure view aims at), shift (the face in the
+    // gap between the panels) and how long the move takes.
+    constexpr float kCreatorFaceDistance = 0.95f;
+    constexpr float kCreatorFaceHeight = 1.62f;
+    constexpr float kCreatorFaceShift = 0.24f;
+    constexpr float kCreatorZoomSeconds = 0.6f;
+    // Characters are normalized to 2 units tall; the orc foot soldier is
+    // ~8 ft against the Warden's ~6 ft.
+    constexpr float kOrcDrawScale = 1.25f;
+    // Enemy movement and reach (world units; the Warden is ~1.9 tall).
+    constexpr float kOrcWalkSpeed = 1.5f;
+    constexpr float kOrcRunSpeed = 3.6f;
+    constexpr float kOrcTurnRateDegPerSec = 300.0f;
+    constexpr float kOrcNoticeRange = 9.0f;
+    constexpr float kOrcAttackStart = 1.9f;      // starts a swing inside this distance
+    constexpr float kOrcReach = 2.6f;            // the swing connects inside this...
+    constexpr float kOrcReachCos = 0.35f;        // ...and within ~70 deg of its facing
+    constexpr float kOrcImpactFraction = 0.5f;   // impact point in an attack clip
+    constexpr float kParryWindow = 0.35f;        // seconds before an enemy swing lands that a press parries it
+    constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
+    constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
+    constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
+    constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
+    constexpr float kRecoverMin = 0.5f;          // seconds after a swing before the next...
+    constexpr float kRecoverSpread = 2.2f;       // ...plus up to this
+    // Bodies on the ground (radius, world units).
+    constexpr float kPlayerBodyRadius = 0.45f;
+    constexpr float kOrcBodyRadius = 0.65f;
+    // Soft pools of shade underfoot (radius, world units).
+    constexpr float kFootShadowPlayer = 0.75f;
+    constexpr float kFootShadowEnemy = 1.25f;
+    constexpr float kFootShadowStrength = 0.55f;
+    // Speeds the Warden walk/run clips were authored at, in model space
+    // (metres/s) - measured offline from the planted foot's backward slide
+    // in warden.glb's Casual_Walk/Run_03 (both in-place, no root motion).
+    // Moving at exactly these speeds (scaled to world units) is what keeps
+    // the feet from sliding; playback rate stretches the clip to cover
+    // speeds in between.
+    constexpr float kWardenWalkSpeedModel = 0.75f;
+    constexpr float kWardenRunSpeedModel = 4.5f;
+    // Stick input: ignore tiny thumb drift, and split the remaining throw
+    // into a walk zone and a run zone so each gait plays near its natural
+    // rate instead of one clip being stretched across every speed.
+    constexpr float kStickDeadzone = 0.12f;
+    constexpr float kWalkRunSplit = 0.55f;
+    // World units/s^2 - reaching full run speed takes ~0.2s, stopping ~0.15s.
+    constexpr float kMoveAcceleration = 28.0f;
+    constexpr float kMoveDeceleration = 36.0f;
+    constexpr float kTurnRateDegPerSec = 720.0f;
+    // Dodge: short, sharp hop (away from facing, or along the stick if it's
+    // held). Roll: longer burst along the stick, or forward.
+    constexpr float kDodgeDuration = 0.18f;
+    constexpr float kDodgeSpeed = 11.0f;
+    constexpr float kDodgeStaminaCost = 30.0f;
+    constexpr float kRollDuration = 0.45f;
+    constexpr float kRollSpeed = 8.0f;
+    constexpr float kRollStaminaCost = 40.0f;
+
+    // Level-up burst (see drawLevelUpEffect()).
+    constexpr float kLevelUpDuration = 1.6f;
+    // The blast wave is also a weak area attack: an enemy within its reach
+    // takes kLevelUpBlastDamage x the player's attack when the leading ring
+    // reaches it.
+    constexpr float kLevelUpWaveLife = 0.7f;
+    constexpr float kLevelUpBlastDamage = 0.5f;
+    // Leading ring's radius t seconds into the level-up (world units).
+    float levelUpWaveRadius(float t) {
+        float k = std::max(0.0f, std::min(1.0f, t / kLevelUpWaveLife));
+        return 0.4f + 4.2f * (1.0f - (1.0f - k) * (1.0f - k));
+    }
+    constexpr float kLevelUpWaveReach = 4.6f;
+
+    // How long clip changes crossfade (see CharacterAnimState::fadeClip).
+    constexpr float kAnimCrossfadeSeconds = 0.18f;
+    // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
+    constexpr float kStanceBlendSeconds = 0.2f;
+    // The creator's weapon draw: seconds from away to its stance, and the
+    // point (0-1) where the hand closes on the weapon and it appears.
+    constexpr float kDrawSeconds = 1.1f;
+    constexpr float kDrawGrab = 0.4f;
+    float smoothStep(float x) {
+        x = std::clamp(x, 0.0f, 1.0f);
+        return x * x * (3.0f - 2.0f * x);
+    }
+
+    // Hand shapes: each digit's two joint curls in degrees (thumb, index,
+    // middle, ring, pinky).
+    using HandShape = float[HandRig::kDigits][2];
+    const HandShape kHandRelaxed = {{12, 8}, {14, 18}, {20, 24}, {26, 30}, {32, 36}};
+    const HandShape kHandLoose = {{25, 20}, {40, 45}, {45, 50}, {50, 55}, {55, 60}};
+    const HandShape kHandFist = {{45, 40}, {88, 100}, {90, 100}, {92, 100}, {94, 100}};
+    const HandShape kHandGrip = {{40, 25}, {75, 82}, {80, 85}, {84, 85}, {88, 85}};
+    const HandShape kHandOpen = {{0, 0}, {4, 4}, {3, 3}, {4, 4}, {6, 6}};
+    const HandShape kHandBowString = {{40, 30}, {35, 45}, {35, 45}, {70, 80}, {80, 85}};
+    // Fraction of the dodge clip after which stick input can cut it short.
+    constexpr float kDodgeCancelableAt = 0.6f;
+
+    // One-handed sword moveset. Tapping ATK chains combo1 -> combo2 ->
+    // combo3; holding it does heavy. Times are seconds into each clip,
+    // measured offline from the sword hand's speed peak (impact) - a tap
+    // during a hit is buffered and the next hit starts at chainAt; moving
+    // the stick cuts the recovery short after cancelAt.
+    struct AttackMove {
+        const char* clip;
+        float impact;
+        float chainAt;   // < 0: last hit, no chain
+        float cancelAt;
+        float damageMul;
+        float rate = 1.0f;   // playback speed (times above are clip seconds)
+    };
+    constexpr AttackMove kOneHandedMoves[] = {
+        {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
+        {"combo2", 1.08f, 1.30f, 1.40f, 1.1f},   // Attack
+        {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
+        {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
+    };
+    // Two-handed (greatswords, axes): slower, heavier blows, both hands on the
+    // grip - each move starts where the last ended (tools/warden/gs_clips.py).
+    constexpr AttackMove kTwoHandedMoves[] = {
+        {"2h1", 1.06f, 1.25f, 1.35f, 1.75f},   // Overhead cleave
+        {"2h2", 1.11f, 1.22f, 1.30f, 1.9f},    // Flat sweep
+        {"2h3", 0.90f, -1.0f, 1.60f, 2.5f},    // Spinning cut (finisher)
+        {"2hHeavy", 1.14f, -1.0f, 1.60f, 3.75f},   // Charged cut
+    };
+    // Unarmed: quick, light hits.
+    constexpr AttackMove kUnarmedMoves[] = {
+        {"fist1", 0.47f, 0.60f, 0.75f, 0.6f, 1.2f},   // Right Jab
+        {"fist2", 0.31f, 0.45f, 0.60f, 0.7f},         // Left Hook
+        {"fist3", 0.53f, -1.0f, 0.75f, 1.0f},         // Right Uppercut (finisher)
+        {"fistHeavy", 1.49f, -1.0f, 1.90f, 1.6f},     // Roundhouse Kick
+    };
+    // Bow: each move looses an arrow at `impact` (the release).
+    constexpr AttackMove kBowMoves[] = {
+        {"bow1", 0.90f, 0.92f, 0.95f, 0.9f},          // quick shot
+        {"bow2", 4.10f, 4.25f, 4.40f, 1.1f, 2.2f},    // full draw
+        {"bow1", 0.90f, -1.0f, 0.95f, 1.3f},          // quick shot (finisher)
+        {"bowHeavy", 7.00f, -1.0f, 7.30f, 2.4f, 2.5f},   // draw from the back, long aim
+    };
+    // The greatsword's styles (docs/WEAPON_STYLES_GREATSWORD.md). Each clip's
+    // own events (tools/warden/gs_styles.py) time its hit windows and when it
+    // can chain or be cancelled; the times here only stand in for a clip
+    // without them. [0..2] the combo, [3] what a held press does, [4] extra.
+    constexpr AttackMove kMontanteMoves[] = {
+        {"mt_talho", 0.52f, 0.86f, 0.86f, 1.5f},        // forehand
+        {"mt_reves", 0.22f, 0.56f, 0.56f, 1.5f},        // backhand
+        {"mt_altibaxo", 0.95f, -1.0f, 1.20f, 1.3f},     // rising, then falling (two hits)
+        {"mt_spin_clear", 0.90f, -1.0f, 1.75f, 2.4f},   // finisher, out of the cycle
+        {"mt_cycle", 0.32f, -1.0f, 0.0f, 0.9f},         // the held figure-eight (each pass)
+    };
+    constexpr AttackMove kZweiLongMoves[] = {
+        {"zw_overhead", 1.04f, 1.90f, 1.90f, 2.6f},
+        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},
+        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},        // (a two-hit combo)
+        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},  // to the half-sword
+        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},
+    };
+    constexpr AttackMove kZweiHalfMoves[] = {
+        {"zw_half_thrust", 0.48f, 0.72f, 0.72f, 1.4f},
+        {"zw_pommel", 0.55f, 0.85f, 0.85f, 1.3f},
+        {"zw_hook_pull", 0.43f, -1.0f, 0.95f, 1.0f},    // disarms
+        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},  // back to the long grip
+        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},
+    };
+    constexpr AttackMove kSpadoneHeadMoves[] = {
+        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"sp_feint", 0.79f, 1.05f, 1.05f, 2.0f},
+        {"sp_thrust", 0.61f, -1.0f, 1.05f, 2.4f},       // ends in porta di ferro
+        {"sp_guard_change", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},   // after a parry
+    };
+    constexpr AttackMove kSpadoneIronMoves[] = {
+        {"sp_thrust", 0.61f, 1.05f, 1.05f, 2.4f},
+        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"sp_feint", 0.79f, -1.0f, 1.05f, 2.0f},
+        {"sp_guard_change_back", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},
+    };
+    enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
+                   MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET };
+    constexpr int kLastSet = SP_IRON_SET;
+    const AttackMove* movesOf(int set) {
+        switch (set) {
+            case TWO_HANDED_SET: return kTwoHandedMoves;
+            case UNARMED_SET:    return kUnarmedMoves;
+            case BOW_SET:        return kBowMoves;
+            case MONTANTE_SET:   return kMontanteMoves;
+            case ZW_LONG_SET:    return kZweiLongMoves;
+            case ZW_HALF_SET:    return kZweiHalfMoves;
+            case SP_HEAD_SET:    return kSpadoneHeadMoves;
+            case SP_IRON_SET:    return kSpadoneIronMoves;
+            default:             return kOneHandedMoves;
+        }
+    }
+    bool isGsSet(int set) { return set >= MONTANTE_SET; }
+    int movesIn(int set) { return isGsSet(set) ? 5 : 4; }
+    constexpr int kComboLength = 3;
+    int comboLengthOf(int set) { return set == ZW_LONG_SET ? 2 : kComboLength; }
+    constexpr int kExtraMove = 4;
+    // Montante: how long the button is held before the figure-eight starts,
+    // and what each pass of it costs.
+    constexpr float kCycleHoldSeconds = 0.3f;
+    constexpr float kCycleStaminaPerPass = 12.0f;
+    // A big hit (this share of max health) cuts a greatsword move short,
+    // unless the move is in an armour window.
+    constexpr float kGsInterruptShare = 0.12f;
+    constexpr float kGsSheatheAfter = 6.0f;   // seconds out of a fight before the sword goes on the back
+    constexpr float kGsDisarmSeconds = 8.0f;
+    bool isGsHit(const std::string& c) { return c == "gs_hit_light" || c == "gs_hit_heavy" || c == "gs_stagger"; }
+    bool isHitClip(const std::string& c) { return c == "hit" || isGsHit(c); }
+    bool isDodgeClip(const std::string& c) { return c == "dodge" || c == "gs_dodge"; }
+    bool isParryClip(const std::string& c) { return c == "parry" || c == "gs_block"; }
+    bool isDeathClip(const std::string& c) { return c == "death" || c == "gs_death"; }
+    // Weapon mastery (0..1): up to this much faster swings, and this much of
+    // a swing's sideways root motion removed.
+    constexpr float kSwingSpeedAtMastery = 0.4f;
+    constexpr float kSwingSteadyAtMastery = 0.8f;
+    constexpr float kSwipeTrailSeconds = 0.24f;
+    constexpr float kCampDrawDistance = 18.0f;
+    constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
+    constexpr float kComboGrace = 0.5f;
+    constexpr int kHeavyMove = 3;
+    constexpr float kBowRange = 26.0f;
+    constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
+    constexpr float kLockOnStickiness = 1.5f;  // another enemy must be this much nearer to steal the lock
+    constexpr float kCameraTurnRate = 1.6f;    // how fast the camera swings round to the target (1/s)
+
+    // Off-hand spell combo (Meshy casts mirrored to the left hand): each
+    // cast releases its spell at `release` (clip seconds); a cast queued
+    // during it chains into the next step at `chainAt`, and movement
+    // cancels the rest after `cancelAt`. The finisher doesn't chain - the
+    // next cast starts the combo over. Long clips play faster (`rate`).
+    struct CastStep {
+        const char* clip;
+        float release, chainAt, cancelAt;
+        float rate;
+        float damageScale;
+    };
+    constexpr CastStep kCastCombo[] = {
+            {"cast",  0.62f, 0.80f, 0.85f, 1.0f, 1.0f},   // Mage Spell Cast: quick off-hand flick
+            {"cast2", 1.42f, 1.75f, 1.85f, 1.5f, 1.2f},   // lunging two-handed push
+            {"cast3", 1.67f, -1.0f, 2.00f, 1.3f, 1.6f},   // finisher: gathers low, rises, releases
+    };
+    constexpr int kCastComboLength = 3;
+
+    bool isCastClip(const std::string& clip) {
+        return clip == "cast" || clip == "cast2" || clip == "cast3";
+    }
+
+    bool isAttackClip(const std::string& clip) {
+        if (clip.empty()) return false;
+        for (int set = 0; set <= kLastSet; set++)
+            for (int k = 0; k < movesIn(set); k++) if (clip == movesOf(set)[k].clip) return true;
+        return clip.rfind("mt_cycle", 0) == 0;
+    }
+    // A strike lands on an enemy inside the strike zone: a circle of
+    // kStrikeRadius centred kStrikeOffset in front of the player - so it
+    // reaches ~2.3 units ahead, covers the flanks at close range, and never
+    // hits anything behind.
+    constexpr float kStrikeOffset = 0.9f;
+    constexpr float kStrikeRadius = 1.4f;
+    // The blade itself hits whatever it passes through around the impact
+    // (clip seconds, so a wind-up behind the player can't).
+    constexpr float kBladeSweepWindow = 0.4f;
+
+    // The rotation part of a model matrix (column-major 3x3, scale removed),
+    // which turns normals for lighting.
+    void normalMatrixOf(const float* m, float* out) {
+        for (int c = 0; c < 3; c++) {
+            float x = m[c * 4], y = m[c * 4 + 1], z = m[c * 4 + 2];
+            float len = sqrtf(x * x + y * y + z * z);
+            if (len < 1e-6f) len = 1.0f;
+            out[c * 3] = x / len; out[c * 3 + 1] = y / len; out[c * 3 + 2] = z / len;
+        }
+    }
+
+    // Seconds for animated surfaces: from a double, wrapped every 10 minutes,
+    // so a float still has sub-millisecond steps (the raw clock as a float
+    // only changes every few hundredths of a second - the water stuttered).
+    float animClock(std::chrono::steady_clock::time_point t) {
+        return (float) fmod(std::chrono::duration<double>(t.time_since_epoch()).count(), 600.0);
+    }
+    float yawDegFromDirection(float dirX, float dirZ) {
+        return atan2f(dirX, dirZ) * (180.0f / 3.14159265f);
+    }
+    // Turns yaw toward target by at most maxStep degrees.
+    float turnToward(float yaw, float target, float maxStep) {
+        float delta = std::fmod(target - yaw + 540.0f, 360.0f) - 180.0f;
+        yaw += std::max(-maxStep, std::min(delta, maxStep));
+        return std::fmod(yaw + 540.0f, 360.0f) - 180.0f;
+    }
+}
+
+#endif // RIFTS_SIMSHARED_H
