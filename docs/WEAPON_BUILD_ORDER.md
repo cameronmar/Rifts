@@ -53,3 +53,55 @@ For each step, a weapon is done when:
 - [ ] It's playable against several monsters at once at the Stage 1 target (60 fps).
 - [ ] Sprite sheets are rendered, if the game is still using 2D sprites.
 - [ ] Anything that couldn't be built as specced is noted in the weapon's doc.
+
+## Build notes (7 Nov 2026)
+
+What's built, and where the code differs from the docs.
+
+**Main step 2 first.** The rules now run in `Simulation` (`app/src/main/cpp/Simulation.h/.cpp`), with no drawing:
+movement, moves, enemies and their AI, strikes, damage, projectiles, spawning, death and the story's events. Clip
+events (`hit_open`, `cancel_open`, `block_open`, ...) are read there, and the blade's hit trace is posed from the
+skeleton there, not from the drawn sword. **Flag:** story pacing (`updateStory`) and the camp still sit on the
+drawing side, because they pose their people as they go; they move next. For now `Renderer` derives from
+`Simulation` rather than owning one.
+
+**W0 (groundwork): done.**
+- **Weapon kinds.** The weapons are `WeaponKind`, not `WeaponType`. **Flag:** the code already used `WeaponType`
+  for the skill-tree categories (one-handed, two-handed, ranged), and saves store it. Each kind belongs to one of
+  those categories.
+- **Styles.** Each weapon kind has its own fighting style per character, saved as `|wstyle`.
+- **Event reader.** Each clip's events live in the glTF animation's `extras`, and `SkeletalModel::clipEvents`
+  reads them.
+- **Off-hand IK is baked into the clips.** It's solved offline by the clip tools in `tools/warden/`, not at runtime.
+  A grip change in the docs' sense is a different hand target in the clip, not an IK swap in the engine.
+- **Naming.** Every clip follows `<weapon>_<style>_<move>`; the greatsword's were renamed `gs_mt_`, `gs_zw_`,
+  `gs_sp_`.
+
+**W1 (greatsword): done.** See `WEAPON_STYLES_GREATSWORD.md`'s build notes.
+
+**W2 (sword and shield): done.**
+- **Clips.** All 29 clips from `02_SWORD_AND_SHIELD.md` (`tools/warden/ss_styles.py`).
+- **Choosing a style.** The style is the shield carried: buckler, scutum or round shield. New characters get all
+  three.
+- **Blocking.** Holding ATK raises the shield. A blocked blow from the front loses 50% (buckler), 85% (scutum) or
+  70% (round shield) of its damage, and costs stamina. With the scutum, holding the shield up and pushing the
+  stick advances behind it.
+- **Attacks that keep the shield up.** The wall's stab and boss punch carry `block_open`, so the shield stays up
+  through them.
+- **Counters.** A parry is answered with the style's counter: the buckler's bind and strike, the boss punch, or the
+  round shield's combo.
+- **The ally bonus.** The shield wall takes +10% block and deals +15% damage with an ally within 3 m (the story's
+  people for now; co-op players later).
+- **Flag: the shields are held in the hand.** The buckler, scutum and Viking round shield are all centre-gripped,
+  so they're held in the left hand on their grip, not strapped to a `shield_arm` socket.
+- **The defender clips have no button yet.** The "shield alone" clips (raise, bash, cover ally, hold ward) are
+  built, and raise is the block, but nothing triggers bash, cover ally or hold ward. They wait for Rook's
+  defender kit and co-op allies.
+
+**Models.**
+- **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
+  bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).
+- **Scripted (3):** the buckler, chakram and staff are simple shapes, built in Blender by
+  `tools/warden/simple_props.py`.
+- **Flag:** the war hammer came out more like a claw hammer than a war hammer.
+

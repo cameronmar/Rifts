@@ -916,6 +916,13 @@ Java_com_example_rifts_MainActivity_setGraphics(JNIEnv *env, jobject thiz, jbool
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugEquip(JNIEnv *env, jobject thiz, jstring name) {
+    const char* s = env->GetStringUTFChars(name, nullptr);
+    Renderer::debugEquip(s ? s : "");
+    if (s) env->ReleaseStringUTFChars(name, s);
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring quest) {
     const char* s = env->GetStringUTFChars(quest, nullptr);
     Renderer::debugSkip(s ? s : "");

@@ -714,7 +714,7 @@ def choose_edges(rig, spec, frames, vel, keyed_edge, sock, sock_l, mode):
             G = weapon_frame(f['grip'], b, e)
             cost = 0.0
             for side, sk, down, w in (('Right', sock, 0.0, wr), ('Left', sock_l, gap, wl)):
-                if w < 0.5: continue
+                if w < 0.5 or (side == 'Left' and spec.get('left')): continue
                 Gh = G.copy(); Gh[:3, 3] -= G[:3, 1] * down
                 H = Gh @ np.linalg.inv(sk)
                 R = H[:3, :3] / np.linalg.norm(H[:3, :3], axis=0)
@@ -769,6 +769,12 @@ def build(rig, spec, sock, sock_l):
     gk = [(kk[0], kk[1]) for kk in keys]
     bk = [(kk[0], unit(np.array(kk[2], float))) for kk in keys]
     ek = [(kk[0], np.array(kk[3], float)) for kk in keys if kk[3] is not None]
+    # An item of its own in the left hand (a shield, a second blade): its grip,
+    # its grip's axis (+Y) and its face/edge (+Z), keyed like the right's.
+    lkeys = spec.get('left')
+    lgk = [(kk[0], kk[1]) for kk in lkeys] if lkeys else None
+    lbk = [(kk[0], unit(np.array(kk[2], float))) for kk in lkeys] if lkeys else None
+    lfk = [(kk[0], unit(np.array(kk[3], float))) for kk in lkeys] if lkeys else None
     edge_mode = spec.get('edge', 'auto')
     hips = rig.index['Hips']
     srcs = set()
@@ -879,6 +885,10 @@ def build(rig, spec, sock, sock_l):
     for i, t in enumerate(times):
         L, mid, frame, grip, blade, RIGHT, FWD = pose_at(t, None)
         G = weapon_frame(grip, blade, E[i])
+        GLi = None
+        if lkeys:
+            lb = unit(frame @ unit(catmull(lbk, t)))
+            GLi = weapon_frame(mid + frame @ catmull(lgk, t), lb, frame @ unit(catmull(lfk, t)))
         gap = smooth_keys(spec.get('gap'), t, GRIP_OFF)
         wr = smooth_keys(spec.get('wr'), t, 1.0)
         wl = smooth_keys(spec.get('wl'), t, 1.0)
@@ -886,16 +896,26 @@ def build(rig, spec, sock, sock_l):
         # Pull in until both wrists are in reach (a key can ask too much of the arms).
         for _ in range(40):
             ok = True
+            okr = okl = True
             for sd, down, sk, w in (('Right', 0.0, sock, wr), ('Left', gap, sock_l, wl)):
                 if w < 0.5: continue
-                Gh = G.copy(); Gh[:3, 3] = G[:3, 3] - G[:3, 1] * down
+                if sd == 'Left' and GLi is not None:
+                    Gh = GLi
+                else:
+                    Gh = G.copy(); Gh[:3, 3] = G[:3, 3] - G[:3, 1] * down
                 wrist = (Gh @ np.linalg.inv(sk))[:3, 3]
                 reach = np.linalg.norm(rig.pos(sd + 'ForeArm') - rig.pos(sd + 'Arm')) + np.linalg.norm(rig.pos(sd + 'Hand') - rig.pos(sd + 'ForeArm'))
-                ok = ok and np.linalg.norm(wrist - rig.pos(sd + 'Arm')) < reach * 0.97
-            if ok: break
-            G[:3, 3] = mid + (G[:3, 3] - mid) * 0.97
+                inside = np.linalg.norm(wrist - rig.pos(sd + 'Arm')) < reach * 0.97
+                if sd == 'Left' and GLi is not None: okl = inside
+                else: okr = okr and inside
+            if okr and okl: break
+            if not okr: G[:3, 3] = mid + (G[:3, 3] - mid) * 0.97
+            if not okl: GLi[:3, 3] = mid + (GLi[:3, 3] - mid) * 0.97
             report['pulls'] += 1
-        GL = G.copy(); GL[:3, 3] = G[:3, 3] - G[:3, 1] * gap
+        if GLi is not None:
+            GL = GLi
+        else:
+            GL = G.copy(); GL[:3, 3] = G[:3, 3] - G[:3, 1] * gap
         # Elbows: out and down; the left elbow tucks in when the hand is on the ricasso.
         e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
         e2 = rig.arm('Left', GL @ np.linalg.inv(sock_l), rig.pos('LeftArm') - RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
@@ -958,7 +978,7 @@ def clearance(rig, Wg):
     """Closest the blade (guard to tip) comes to the trunk, head and legs (m, minus the part's radius)."""
     y = Wg[:3, 1] / np.linalg.norm(Wg[:3, 1])
     o = Wg[:3, 3]
-    pts = [o + y * (GUARD_Y + (TIP_Y - GUARD_Y) * s) for s in np.linspace(0, 1, 14)]
+    pts = [o + y * (GUARD_Y + (TIP_Y - GUARD_Y) * s) for s in np.linspace(0, 1, 14)]   # (GUARD_Y/TIP_Y: the weapon's, set by its script)
     head = rig.pos('Head') + V(0, 0.09, 0)
     parts = [('trunk', rig.pos('Hips') + V(0, 0.05, 0), rig.pos('Spine02'), 0.14),
              ('head', head, head, 0.11),
@@ -1087,7 +1107,14 @@ def compact(g):
     g.bin = new_bin
 
 
-def main():
+def main(clips=None, prefix=None, sheath=None):
+    """clips/prefix: a weapon's clip list and the prefixes its clips own (a
+    rerun replaces those); sheath: (socket name, joint, the draw clip whose
+    first key's right-hand pose is the weapon at rest there, (grip, dir, edge))."""
+    global CLIPS, PREFIX
+    if clips is not None: CLIPS = clips
+    if prefix is not None: PREFIX = prefix
+    if sheath is None: sheath = ('BackSheath', 'Spine02', 'gs_draw', BACK)
     ap = argparse.ArgumentParser()
     ap.add_argument('body'); ap.add_argument('sockets'); ap.add_argument('out')
     ap.add_argument('--preview'); ap.add_argument('--only')
@@ -1142,8 +1169,9 @@ def main():
         for style, sheet in sheets.items():
             draw(sheet, os.path.join(a.preview, 'gs_%s.jpg' % style))
     if a.sockets_out:
-        # The sword's place on the back (gs_draw's first key), on Spine02.
-        spec = next(s for s in CLIPS if s['name'] == 'gs_draw')
+        # The weapon's place at rest (its draw clip's first key), on its joint.
+        sock_name, sock_joint, draw_clip, rest = sheath
+        spec = next(s for s in CLIPS if s['name'] == draw_clip)
         L = source_pose(rig, spec['src'], 0.0)
         rig.set_local(L)
         ls, rs = rig.pos('LeftArm'), rig.pos('RightArm')
@@ -1151,16 +1179,16 @@ def main():
         FWD = np.cross(UP, RIGHT)
         frame = np.stack([RIGHT, UP, FWD], 1)
         mid = (ls + rs) / 2
-        G = weapon_frame(mid + frame @ V(*BACK[0]), frame @ unit(V(*BACK[1])), frame @ V(*BACK[2]))
-        Wsp = rig.W[rig.index['Spine02']]
+        G = weapon_frame(mid + frame @ V(*rest[0]), frame @ unit(V(*rest[1])), frame @ V(*rest[2]))
+        Wsp = rig.W[rig.index[sock_joint]]
         # The socket keeps the hand socket's scale (the joints' space is the armature's units).
         scale = np.linalg.norm(sock[:3, 0])
         Gs = G.copy(); Gs[:3, :3] *= 1.0
         M = np.linalg.inv(Wsp) @ Gs
         M[:3, :3] = M[:3, :3] / np.linalg.norm(M[:3, :3], axis=0) * scale
-        sj['BackSheath'] = {'joint': 'Spine02', 'matrix': [float(x) for x in M.T.reshape(-1)]}
+        sj[sock_name] = {'joint': sock_joint, 'matrix': [float(x) for x in M.T.reshape(-1)]}
         json.dump(sj, open(a.sockets_out, 'w'), indent=1)
-        print('BackSheath socket written to', a.sockets_out)
+        print(sock_name, 'socket written to', a.sockets_out)
     if a.sword_sockets:
         sword_sockets(a.sword_sockets)
 

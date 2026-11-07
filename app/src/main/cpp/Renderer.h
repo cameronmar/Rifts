@@ -157,6 +157,9 @@ public:
         debugSkipTo_ = quest;
     }
     inline static std::mutex debugSkipMutex_;
+    // Device tests: equip the first pack item with this name (applied next frame).
+    static void debugEquip(const std::string& name) { std::lock_guard<std::mutex> lock(debugSkipMutex_); debugEquip_ = name; }
+    inline static std::string debugEquip_;
     inline static std::string debugSkipTo_;
     inline static std::atomic<bool> debugDumpPending_{false};
 
@@ -538,6 +541,9 @@ private:
     // characters, loot, and the camera get their ground level from.
     float groundHeight(float worldX, float worldZ) const override;
     void syncWorld() override;
+    int alliesNear(const Vector3& pos, float r) const override;
+    std::map<std::string, std::shared_ptr<Model>> shieldModels_;
+    const Model* shieldModel() const;
     void solidsCollide(Vector3& pos, float radius) const override;
     bool hasEnemyRig(MonsterRace race) const override;
     bool pointsDraftOpen() const override;

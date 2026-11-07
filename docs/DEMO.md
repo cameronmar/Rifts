@@ -102,6 +102,19 @@ starts on the montante. Which order teaches which style is still open (docs/WEAP
 - The creator draws it off the back the same way and holds it in the chosen style's guard.
 - Debug: `--ei gstyle N` (0 montante, 1 zweihänder, 2 spadone).
 
+## Fighting styles: sword and shield
+
+With a one-handed sword, the shield in the left hand picks the style. Every new character carries all three shields.
+Debug builds can put one on with `--es equip "Round Shield"`.
+
+| Shield | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Buckler (I.33) | Cut, thrust under the buckler, shield strike (pins the enemy) | Shield up (50% of a blow from the front) | Bind and strike |
+| Scutum (shield wall) | Stab, stab, boss punch (knocks back); the shield stays up through them | Brace (85%); push the stick to advance behind it | Boss punch |
+| Round shield | Overhand cut, rim strike, hook and cut | Shield up (70%) | Three-hit combo |
+
+Each blocked blow costs stamina. With the shield wall, an ally within 3 m adds 10% block and 15% damage.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

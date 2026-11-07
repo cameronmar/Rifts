@@ -262,3 +262,6 @@ time,endpoint,task_id,label,status,credits
 2026-11-07 15:08,/v1/image-to-3d,01a1b3fa-054e-77b6-b451-74bbfc7a1a8d,dane_axe,SUCCEEDED,15
 2026-11-07 15:08,/v1/image-to-3d,01a1b3fa-1913-7202-a69e-ad873f4a65d6,mace,SUCCEEDED,15
 2026-11-07 15:09,/v1/image-to-3d,01a1b3f9-f46a-7325-8329-cd536b442803,katana,SUCCEEDED,15
+2026-11-07 15:09,/v1/image-to-3d,01a1b3f9-e82f-77df-8a74-66075c5f8e99,longsword,SUCCEEDED,15
+2026-11-07 15:09,/v1/image-to-3d,01a1b3fa-228b-7565-a8b6-b82a22abb29e,war_hammer,SUCCEEDED,15
+2026-11-07 15:09,/v1/image-to-3d,01a1b3fa-2b1e-71e1-a1fd-2e12eda56ba9,pollaxe,SUCCEEDED,15

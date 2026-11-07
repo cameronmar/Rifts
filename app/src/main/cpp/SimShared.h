@@ -228,9 +228,38 @@ namespace {
         {"sp_guard_change_back", 0.50f, -1.0f, 0.90f, 0.0f},
         {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},
     };
+    // Sword and shield (docs/weapon_styles/02_SWORD_AND_SHIELD.md): the style
+    // is the shield carried. [0..2] the combo, [3] unused (holding raises the
+    // shield), [4] the counter after a parry.
+    constexpr AttackMove kBucklerMoves[] = {
+        {"ss_buck_cut", 0.42f, 0.70f, 0.70f, 1.3f},
+        {"ss_buck_thrust", 0.39f, 0.62f, 0.62f, 1.3f},
+        {"ss_buck_shield_strike", 0.82f, -1.0f, 1.10f, 1.8f},   // pins, then cuts
+        {"ss_buck_cut", 0.42f, -1.0f, 0.70f, 1.3f},
+        {"ss_buck_shield_strike", 0.82f, -1.0f, 1.10f, 2.2f},
+    };
+    constexpr AttackMove kShieldWallMoves[] = {
+        {"ss_wall_stab", 0.38f, 0.62f, 0.62f, 1.2f},             // the shield stays up
+        {"ss_wall_stab", 0.38f, 0.62f, 0.62f, 1.2f},
+        {"ss_wall_boss_punch", 0.48f, -1.0f, 0.80f, 1.5f},       // knocks back
+        {"ss_wall_stab", 0.38f, -1.0f, 0.62f, 1.2f},
+        {"ss_wall_boss_punch", 0.48f, -1.0f, 0.80f, 1.9f},
+    };
+    constexpr AttackMove kRoundShieldMoves[] = {
+        {"ss_round_cut", 0.52f, 0.80f, 0.80f, 1.4f},
+        {"ss_round_rim_strike", 0.47f, 0.75f, 0.75f, 1.2f},      // knocks back
+        {"ss_round_hook_pull", 0.98f, -1.0f, 1.25f, 1.8f},       // drags the guard aside, then cuts
+        {"ss_round_cut", 0.52f, -1.0f, 0.80f, 1.4f},
+        {"ss_round_combo", 1.60f, -1.0f, 2.00f, 1.3f},           // three hits
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
-                   MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET };
-    constexpr int kLastSet = SP_IRON_SET;
+                   MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
+                   SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET };
+    constexpr int kLastSet = SS_ROUND_SET;
+    // How much of a blow from the front a raised shield takes, and what each blocked blow costs.
+    constexpr float kBlockShare[] = {0.0f, 0.5f, 0.85f, 0.7f};   // (none), buckler, scutum, round shield
+    constexpr float kBlockStamina = 8.0f;
+    constexpr float kBlockHoldSeconds = 0.3f;   // the press held this long raises the shield
     const AttackMove* movesOf(int set) {
         switch (set) {
             case TWO_HANDED_SET: return kTwoHandedMoves;
@@ -241,6 +270,9 @@ namespace {
             case ZW_HALF_SET:    return kZweiHalfMoves;
             case SP_HEAD_SET:    return kSpadoneHeadMoves;
             case SP_IRON_SET:    return kSpadoneIronMoves;
+            case SS_BUCK_SET:    return kBucklerMoves;
+            case SS_WALL_SET:    return kShieldWallMoves;
+            case SS_ROUND_SET:   return kRoundShieldMoves;
             default:             return kOneHandedMoves;
         }
     }

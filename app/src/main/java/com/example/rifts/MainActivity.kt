@@ -86,6 +86,7 @@ class MainActivity : GameActivity() {
                 ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
+            i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
@@ -1339,6 +1340,7 @@ class MainActivity : GameActivity() {
     private external fun debugForgeKit()
     private external fun debugSpend()
     private external fun debugGfx(off: Int)
+    private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int

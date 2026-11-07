@@ -216,6 +216,13 @@ void Renderer::render() {
         std::string skip;
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); skip.swap(debugSkipTo_); }
         if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
+        std::string equip;
+        { std::lock_guard<std::mutex> lock(debugSkipMutex_); equip.swap(debugEquip_); }
+        if (!equip.empty() && player_) {
+            const auto& inv = player_->getInventory();
+            for (int i = 0; i < (int) inv.size(); i++)
+                if (inv[i] && inv[i]->getName() == equip) { equipInventoryItem(i); aout << "DEBUG: equipped " << equip << std::endl; break; }
+        }
     }
     if (player_ && debugSpendPending_.exchange(false)) {
         const Attribute order[] = {Attribute::ATTACK, Attribute::CONSTITUTION, Attribute::DEXTERITY};
@@ -592,6 +599,12 @@ void Renderer::render() {
             }
             Model weapon({}, std::vector<Index>{}, nullptr);
             bool bladeOut = false;
+            if (const Model* shield = shieldModel(); shield && !story_.unarmed() && !creatorMode_) {
+                // The shield on its centre grip in the left hand.
+                Model held({}, std::vector<Index>{}, nullptr);
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *shield, held, nullptr, "LeftHand"))
+                    renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            }
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
                 auto held = player_->getEquippedItem(Slot::HAND_R);
@@ -897,6 +910,8 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     }
     const Model* model = swordModel_.get();
     if (weapon && weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
+    if (ssArmed() && gsSheathed_ && skel.socket("HipSheathL"))
+        return buildHeldModel(skel, skinJointMatrices_, *model, out, nullptr, "HipSheathL");
     return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_, "RightHand", playerBlade_);
 }
 
@@ -966,7 +981,7 @@ void Renderer::buildPlacedModel(const SkeletalModel& skel, const float* m, const
 }
 
 std::string Renderer::playerStanceName() const {
-    if (gsArmed()) return {};
+    if (styled()) return {};
     switch (heldWeaponType()) {
         case WeaponType::ONE_HANDED: return "one_handed";
         case WeaponType::TWO_HANDED: return "two_handed";
@@ -1040,6 +1055,17 @@ void Renderer::updatePlayerHands(float deltaTime) {
             // the grab, the left joins it as the blade comes down to guard.
             float u = creatorDraw_;
             float on = h == 0 ? smoothStep((u - 0.27f) / 0.06f) : smoothStep((u - 0.68f) / 0.15f);
+            mix(kHandGrip, on);
+            drift -= 0.8f * on;
+        } else if (ssArmed()) {
+            // Sword and shield: the left hand always on the shield's grip; the
+            // right on the sword unless it's at the hip.
+            float on = h == 1 ? 1.0f : (gsSheathed_ ? 0.0f : 1.0f);
+            if (h == 0 && !gsSheath_.empty()) {
+                float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.1f);
+                float u = gsSheathT_ / d;
+                on = gsSheath_ == "ss_draw" ? smoothStep((u - 0.25f) / 0.1f) : 1.0f - smoothStep((u - 0.62f) / 0.1f);
+            }
             mix(kHandGrip, on);
             drift -= 0.8f * on;
         } else if (gsArmed()) {
@@ -3137,7 +3163,21 @@ namespace {
              {"gs_sp_guard_head", "gs_sp_guard_head"}, {"gs_sp_guard_iron", "gs_sp_guard_iron"},
              {"gs_sp_guard_change", "gs_sp_guard_change"}, {"gs_sp_guard_change_back", "gs_sp_guard_change_back"},
              {"gs_sp_pass_cut", "gs_sp_pass_cut", true}, {"gs_sp_feint", "gs_sp_feint", true}, {"gs_sp_thrust", "gs_sp_thrust", true},
-             {"gs_sp_parry_riposte", "gs_sp_parry_riposte", true}};
+             {"gs_sp_parry_riposte", "gs_sp_parry_riposte", true},
+             // Sword and shield (tools/warden/ss_styles.py).
+             {"ss_idle_relaxed", "ss_idle_relaxed"}, {"ss_walk", "ss_walk"}, {"ss_run", "ss_run"},
+             {"ss_draw", "ss_draw"}, {"ss_sheathe", "ss_sheathe"}, {"ss_dodge", "ss_dodge"},
+             {"ss_hit_light", "ss_hit_light"}, {"ss_hit_heavy", "ss_hit_heavy"}, {"ss_stagger", "ss_stagger"},
+             {"ss_death", "ss_death"}, {"ss_buck_idle", "ss_buck_idle"}, {"ss_buck_cut", "ss_buck_cut", true},
+             {"ss_buck_bind", "ss_buck_bind"}, {"ss_buck_shield_strike", "ss_buck_shield_strike", true},
+             {"ss_buck_thrust", "ss_buck_thrust", true}, {"ss_wall_idle", "ss_wall_idle"},
+             {"ss_wall_stab", "ss_wall_stab", true}, {"ss_wall_boss_punch", "ss_wall_boss_punch", true},
+             {"ss_wall_brace", "ss_wall_brace"}, {"ss_wall_advance", "ss_wall_advance", true},
+             {"ss_round_idle", "ss_round_idle"}, {"ss_round_cut", "ss_round_cut", true},
+             {"ss_round_rim_strike", "ss_round_rim_strike", true},
+             {"ss_round_hook_pull", "ss_round_hook_pull", true}, {"ss_round_combo", "ss_round_combo", true},
+             {"ss_shield_raise", "ss_shield_raise"}, {"ss_shield_cover_ally", "ss_shield_cover_ally", true},
+             {"ss_shield_bash", "ss_shield_bash", true}, {"ss_shield_hold_ward", "ss_shield_hold_ward", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3332,6 +3372,9 @@ void Renderer::createModels() {
     // un-normalized because they're authored in the hand joint's space.
     swordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sword.glb"), 150, 150, 160, false);
     greatswordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "greatsword.glb"), 160, 160, 170, false);
+    // The shields (docs/weapon_styles/02_SWORD_AND_SHIELD.md; tools/warden/shield_convention.py).
+    for (const char* f : {"buckler.glb", "scutum.glb", "round_shield.glb"})
+        shieldModels_[f] = GLBLoader::load(assetManager, modelFile(assetManager, f), 160, 160, 170, false);
     bowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longbow.glb"), 110, 80, 50, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
@@ -4430,3 +4473,28 @@ bool Renderer::hasEnemyRig(MonsterRace race) const {
 }
 
 bool Renderer::pointsDraftOpen() const { return !draft_.empty() && draftOwner_ == player_.get(); }
+
+// The equipped shield's model, while it's in use (a one-handed weapon or none in the right hand).
+const Model* Renderer::shieldModel() const {
+    int st = shieldStyle();
+    if (!st) return nullptr;
+    WeaponType held = heldWeaponType();
+    if (held == WeaponType::TWO_HANDED || held == WeaponType::RANGED) return nullptr;
+    const char* f = st == 1 ? "buckler.glb" : st == 2 ? "scutum.glb" : "round_shield.glb";
+    auto it = shieldModels_.find(f);
+    return it != shieldModels_.end() ? it->second.get() : nullptr;
+}
+
+// The story's people standing within r of pos fight alongside you.
+int Renderer::alliesNear(const Vector3& pos, float r) const {
+    const StoryZone* z = story_.zoneData();
+    if (!z) return 0;
+    int n = 0;
+    for (int k = 0; k < (int) z->npcs.size(); k++) {
+        if (!story_.npcPresent(k)) continue;
+        Vector3 p = storyNpcPos(k);
+        float dx = p.x - pos.x, dz = p.z - pos.z;
+        if (dx * dx + dz * dz <= r * r) n++;
+    }
+    return n;
+}

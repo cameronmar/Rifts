@@ -33,6 +33,17 @@ def main():
     args = [x for x in sys.argv[1:] if not x.startswith('--')]
     nframes = 8
     if '--frames' in sys.argv: nframes = int(sys.argv[sys.argv.index('--frames') + 1]); args.remove(str(nframes))
+    # --left a.glb: an item in the left hand too (a shield); several as clip-prefix=file,...
+    lefts = {}
+    if '--left' in sys.argv:
+        spec = sys.argv[sys.argv.index('--left') + 1]; args.remove(spec)
+        for part in spec.split(','):
+            pre, _, f = part.rpartition('=')
+            lefts[pre] = f
+    clipset = None
+    if '--clips' in sys.argv:
+        mod = sys.argv[sys.argv.index('--clips') + 1]; args.remove(mod)
+        clipset = __import__(mod).CLIPS
     body, sockets, sword, outdir = args[:4]
     only = args[4].split(',') if len(args) > 4 else None
     os.makedirs(outdir, exist_ok=True)
@@ -59,7 +70,13 @@ def main():
         return Rp @ R
     VIEWS = [view(215, 12), view(270, 5)]
     L = G.unit(np.array([0.4, 0.8, 0.6]))
-    names = [c['name'] for c in G.CLIPS] if not only else only
+    names = [c['name'] for c in (clipset or G.CLIPS)] if not only else only
+    def mesh_item(path):
+        if not path: return None
+        gg = Glb(path); pp = gg.json['meshes'][0]['primitives'][0]
+        return (np.array(gg.read(pp['attributes']['POSITION']), float), np.array(gg.read(pp['indices']), int).reshape(-1, 3))
+    left_items = {pre: mesh_item(f) for pre, f in lefts.items()}
+    F = np.diag([-1.0, 1, 1, 1]); sock_l = F @ sock @ F
     for name in names:
         if name not in anims: print('no', name); continue
         ev = anims[name].get('extras', {}).get('events', [])
@@ -91,6 +108,11 @@ def main():
                 X = (Wg @ np.c_[SP, np.ones(len(SP))].T).T[:, :3]
                 tris.append(X[SI]); live = any(a <= t <= b for a, b in wins)
                 cols.append(np.full(len(SI), 2 if live else 1))
+            li = next((v for pre, v in sorted(left_items.items(), key=lambda x: -len(x[0])) if name.startswith(pre)), None)
+            if li is not None:
+                Wl = rig.W[rig.index['LeftHand']] @ sock_l
+                X = (Wl @ np.c_[li[0], np.ones(len(li[0]))].T).T[:, :3]
+                tris.append(X[li[1]]); cols.append(np.full(len(li[1]), 1))
             T = np.concatenate(tris); C = np.concatenate(cols)
             if hip0 is None: hip0 = rig.pos('Hips').copy()
             n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])

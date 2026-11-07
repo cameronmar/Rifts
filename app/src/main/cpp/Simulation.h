@@ -436,6 +436,19 @@ protected:
     GsStyle gsStyle() const;
     // A greatsword in hand, in play (not the creator), and the body has its clips.
     bool gsArmed() const;
+    // Sword and shield: the shield carried picks the style (0 none, 1 buckler,
+    // 2 scutum: the shield wall, 3 round shield).
+    int shieldStyle() const;
+    bool ssArmed() const;
+    // A weapon with its own styled clips is out (the greatsword, sword and shield):
+    // its code ("gs", "ss"), or empty.
+    std::string styledCode() const;
+    bool styled() const { return !styledCode().empty(); }
+    bool blocking_ = false;          // the shield is raised (ATK held)
+    bool blockWindow_ = false;       // the current move keeps the shield up (block_open..block_close)
+    bool blockActive() const { return blocking_ || blockWindow_; }
+    // Friendly fighters within r of pos (the story's people standing with you).
+    virtual int alliesNear(const Vector3& pos, float r) const { return 0; }
     // This style's clip for a role: "idle", "walk", "run", "dodge", "parry",
     // "hit_light", "hit_heavy", "stagger", "death".
     std::string gsClip(const char* role) const;
