@@ -209,6 +209,31 @@ drawing side, because they pose their people as they go; they move next. For now
 - **Flag: no paired animations for grapples** (as in W5): the clinch pulls the enemy in, the hip throw hurls it.
 - **Debug.** `--ez gauntlet true` starts horde mode (endless waves) to test on.
 
+**W8 (axes, maces and hammers): done.**
+- **Clips.** All 23 axe clips (`09_AXES.md`, `tools/warden/ax_styles.py`) and all 24 mace and hammer clips
+  (`10_MACES_AND_HAMMERS.md`, `tools/warden/mh_styles.py`).
+- **Models.** dane_axe.glb (1.6 m), pollaxe.glb (1.8 m) and great_hammer.glb (1.4 m) via `pole_convention.py`;
+  bearded_axe.glb (0.71 m, turned so its bit faces the edge direction) and mace.glb (0.65 m) via
+  `weapon_convention.py --axe`.
+- **Items.** Dane Axe, Bearded Axe, Flanged Mace, Pollaxe, Great Hammer (older saves get them: gear version 7).
+- **Dane axe.** Taps: two diagonals, the overhead (armour, knockback, the hands sliding to the haft's end), the spin.
+  Holding hooks with the beard and pulls (grab). A parry is answered with the haft jab.
+- **Bearded axe and shield.** Taps: chop, chop-shield punch-chop, hook-and-chop. Holding hooks the shield aside
+  (grab). With a shield equipped it's on the left arm, as in sword and shield.
+- **Thrown axe.** Three on the belt (back after a fight). Taps throw; the third throws on the run.
+- **Mace and shield.** Taps: strike, backhand, the stun blow (stuns for 2 s).
+- **Pollaxe.** Taps: top-spike thrust, hammer (armour, knockback), hook (grab). Holding blocks on the haft (70%).
+  A parry is answered with the butt jab.
+- **Great hammer.** Taps: the huge swing, the slam (a shockwave round the blow), the spin. All with armour.
+- **Blunt weapons** (mace, pollaxe, great hammer): at least 70% of a blow lands through any armour, and each hit
+  staggers the engaged enemy for 0.5 s.
+- **Flag: the weapon picks the style, not the picker.** A Dane Axe always fights as the Dane axe; a Bearded Axe
+  fights with the shield or thrown (the pause menu's choice). Each mace and hammer is its own style.
+- **Flag: the shared clips carry the weapon in the right hand alone** (the two-handed ones on the shoulder), so one
+  set serves the one- and two-handed weapons.
+- **Flag: thrown axes and knives fly as arrows** (the projectile has no model of its own yet).
+- **Flag: the great hammer model is the claw-hammer-like war hammer from Meshy, scaled up.**
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

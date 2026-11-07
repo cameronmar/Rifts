@@ -892,6 +892,12 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
                     return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, nullptr, "LsHipL");
                 return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
             }
+            if ((axArmed() || mhArmed()) && axMhModel()) {
+                const char* back = axArmed() ? "AxBack" : "MhBack";
+                if (gsSheathed_ && skel.socket(back))
+                    return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, nullptr, back);
+                return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+            }
             if (stfArmed() && staffModel_) {
                 if (gsSheathed_ && skel.socket("StaffBack"))
                     return buildHeldModel(skel, skinJointMatrices_, *staffModel_, out, nullptr, "StaffBack");
@@ -954,6 +960,12 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
         default: return false;
     }
     if (fstArmed()) return false;   // worn on the hands (drawPlayerGear)
+    if ((axArmed() || mhArmed()) && axMhModel()) {   // the bearded axe, the mace
+        const char* back = axArmed() ? "AxBack" : "MhBack";
+        if (gsSheathed_ && skel.socket(back))
+            return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, nullptr, back);
+        return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, &playerAnim_, "RightHand", playerBlade_);
+    }
     if (tbArmed()) {   // the right blade (the left is drawn beside it: leftBladeModel)
         if (gsSheathed_ && skel.socket("TbBack"))
             return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, nullptr, "TbBack");
@@ -1130,7 +1142,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             // Fists closed for the caestus and pankration; the focus gauntlets' hands open to shape the spell.
             if (fstStyle() == 2) mix(kHandOpen, 0.7f); else mix(kHandFist, 1.0f);
             drift = 0.3f;
-        } else if (gsArmed() || sprArmed() || lsArmed() || stfArmed()) {
+        } else if (gsArmed() || sprArmed() || lsArmed() || stfArmed() || twoHandedAxMh()) {
             // The greatsword (and the spear, both hands on its shaft): the right hand holds it unless it's on the back
             // (or falling); the left joins it except in the shoulder carry
             // and the draw's first half.
@@ -1139,7 +1151,8 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed" ||
                            clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed" ||
                            clip == "stf_walk" || clip == "stf_run" || clip == "stf_idle_relaxed" || clip == "stf_cast_idle" ||
-                           clip == "stf_cast_bolt")) on = 0.0f;
+                           clip == "stf_cast_bolt" || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
+                           clip == "mh_walk" || clip == "mh_run" || clip == "mh_idle_relaxed" || clip.rfind("ax_throw", 0) == 0)) on = 0.0f;
             if (!gsSheath_.empty()) {
                 float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
                 float u = gsSheathT_ / d;
@@ -1154,6 +1167,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
         } else {
             if (held == WeaponType::RANGED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
             else if (tbArmed() && !gsSheathed_) { mix(kHandGrip, 1.0f); drift = 0.2f; }   // the second blade
+            else if ((axArmed() || mhArmed()) && shieldModel()) { mix(kHandGrip, 1.0f); drift = 0.2f; }   // the shield's grip
             else if (held == WeaponType::TWO_HANDED) {
                 // On the grip while the guard is held: the stance, or in the
                 // creator's draw the last of its three swings (the guard).
@@ -3345,7 +3359,27 @@ namespace {
              {"stf_bo_sweep", "stf_bo_sweep", true}, {"stf_bo_combo", "stf_bo_combo", true},
              {"stf_bo_vault", "stf_bo_vault", true}, {"stf_cast_idle", "stf_cast_idle"},
              {"stf_cast_bolt", "stf_cast_bolt", true}, {"stf_cast_channel", "stf_cast_channel", true},
-             {"stf_cast_ground", "stf_cast_ground", true}, {"stf_cast_push", "stf_cast_push", true}};
+             {"stf_cast_ground", "stf_cast_ground", true}, {"stf_cast_push", "stf_cast_push", true},
+             // Axes, maces and hammers (tools/warden/ax_styles.py, mh_styles.py).
+             {"ax_idle_relaxed", "ax_idle_relaxed"}, {"ax_walk", "ax_walk"}, {"ax_run", "ax_run"}, {"ax_draw", "ax_draw"},
+             {"ax_sheathe", "ax_sheathe"}, {"ax_dodge", "ax_dodge"}, {"ax_hit_light", "ax_hit_light"}, {"ax_hit_heavy", "ax_hit_heavy"},
+             {"ax_stagger", "ax_stagger"}, {"ax_death", "ax_death"}, {"ax_dane_idle", "ax_dane_idle"},
+             {"ax_dane_overhead", "ax_dane_overhead", true}, {"ax_dane_diagonal", "ax_dane_diagonal", true},
+             {"ax_dane_hook_pull", "ax_dane_hook_pull", true}, {"ax_dane_spin", "ax_dane_spin", true},
+             {"ax_dane_haft_jab", "ax_dane_haft_jab", true}, {"ax_beard_idle", "ax_beard_idle"},
+             {"ax_beard_chop", "ax_beard_chop", true}, {"ax_beard_shield_hook", "ax_beard_shield_hook", true},
+             {"ax_beard_hook_chop", "ax_beard_hook_chop", true}, {"ax_beard_combo", "ax_beard_combo", true},
+             {"ax_throw", "ax_throw", true}, {"ax_throw_charge", "ax_throw_charge", true},
+             {"mh_idle_relaxed", "mh_idle_relaxed"}, {"mh_walk", "mh_walk"}, {"mh_run", "mh_run"}, {"mh_draw", "mh_draw"},
+             {"mh_sheathe", "mh_sheathe"}, {"mh_dodge", "mh_dodge"}, {"mh_hit_light", "mh_hit_light"}, {"mh_hit_heavy", "mh_hit_heavy"},
+             {"mh_stagger", "mh_stagger"}, {"mh_death", "mh_death"}, {"mh_mace_idle", "mh_mace_idle"},
+             {"mh_mace_strike", "mh_mace_strike", true}, {"mh_mace_backhand", "mh_mace_backhand", true},
+             {"mh_mace_stun_blow", "mh_mace_stun_blow", true}, {"mh_poll_idle", "mh_poll_idle"},
+             {"mh_poll_hammer", "mh_poll_hammer", true}, {"mh_poll_top_thrust", "mh_poll_top_thrust", true},
+             {"mh_poll_hook", "mh_poll_hook", true}, {"mh_poll_butt_jab", "mh_poll_butt_jab", true},
+             {"mh_poll_haft_block", "mh_poll_haft_block", true}, {"mh_great_idle", "mh_great_idle"},
+             {"mh_great_swing", "mh_great_swing", true}, {"mh_great_slam", "mh_great_slam", true},
+             {"mh_great_spin", "mh_great_spin", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3550,6 +3584,11 @@ void Renderer::createModels() {
     daggerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger.glb"), 160, 160, 170, false);
     daggerRevModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger_rev.glb"), 160, 160, 170, false);
     staffModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "staff.glb"), 150, 120, 90, false);
+    daneAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dane_axe.glb"), 160, 160, 170, false);
+    beardedAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "bearded_axe.glb"), 160, 160, 170, false);
+    maceModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "mace.glb"), 160, 160, 170, false);
+    pollaxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pollaxe.glb"), 160, 160, 170, false);
+    greatHammerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "great_hammer.glb"), 160, 160, 170, false);
     for (int f = 0; f < 2; f++)
         for (int foc = 0; foc < 2; foc++)
             for (int l = 0; l < 2; l++) {
@@ -4618,11 +4657,12 @@ float Renderer::heldBladeLength() const {
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
             model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : heldKind() == WeaponKind::LONGSWORD ? longswordModel_.get()
-                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : greatswordModel_.get();
+                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : (axArmed() || mhArmed()) ? axMhModel() : greatswordModel_.get();
             break;
         case WeaponType::ONE_HANDED: {
             if (dgArmed() && daggerModel_) { model = daggerModel_.get(); break; }
             if (fstArmed()) return 0.0f;   // the fists strike through the strike zone
+            if ((axArmed() || mhArmed()) && axMhModel()) { model = axMhModel(); break; }
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();
             break;
@@ -4637,6 +4677,14 @@ float Renderer::heldBladeLength() const {
     for (const auto& v : model->vertices()) top = std::max(top, v.position.y);
     reach[model] = top;
     return top;
+}
+
+const Model* Renderer::axMhModel() const {
+    auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    if (!w) return nullptr;
+    if (axArmed()) return (w->getWeaponType() == WeaponType::TWO_HANDED ? daneAxeModel_ : beardedAxeModel_).get();
+    if (mhArmed()) return (mhStyle() == 1 ? pollaxeModel_ : mhStyle() == 2 ? greatHammerModel_ : maceModel_).get();
+    return nullptr;
 }
 
 const Model* Renderer::leftBladeModel() const {

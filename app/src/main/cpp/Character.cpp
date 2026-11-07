@@ -838,6 +838,12 @@ void Character::grantMissingWeaponSamples() {
     add("Caestus", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Focus Gauntlets", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Oak Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::STAFF);
+    // Axes, maces and hammers (09, 10).
+    add("Dane Axe", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::AXE);
+    add("Bearded Axe", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::AXE);
+    add("Flanged Mace", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::MACE);
+    add("Pollaxe", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::MACE);
+    add("Great Hammer", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::MACE);
 }
 
 // One weapon of each other moveset, so the two-handed and bow moves can be tried.

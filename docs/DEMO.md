@@ -183,6 +183,22 @@ Characters carry a Caestus, Focus Gauntlets and an Oak Staff. Debug builds: `--e
 
 Casting uses your first equipped spell, or raw force (6 mana) if you have none.
 
+## Fighting styles: axes, maces and hammers
+
+Characters carry a Dane Axe, a Bearded Axe, a Flanged Mace, a Pollaxe and a Great Hammer. The weapon picks the
+style (the Bearded Axe: shield or thrown, from the pause menu). Debug builds: `--ei wkind 10 --ei wstyle 2` (thrown).
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Dane axe | Diagonals, overhead, spin | Hook and pull | Haft jab |
+| Bearded axe and shield | Chop, combo, hook-and-chop | Hook their shield aside | Hook-and-chop |
+| Thrown axe | Throw, throw, throw on the run (3) | Throw on the run | Chop |
+| Mace and shield | Strike, backhand, stun blow | Stun blow | Backhand |
+| Pollaxe | Top thrust, hammer, hook | Block on the haft | Butt jab |
+| Great hammer | Swing, slam (shockwave), spin | Slam | Swing |
+
+Blunt weapons crush through armour (at least 70% lands) and stagger.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

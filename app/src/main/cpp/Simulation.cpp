@@ -102,6 +102,7 @@ void Simulation::step(float deltaTime) {
     else outOfCombat_ += deltaTime;
     if (outOfCombat_ > 2.0f && arrows_ < kQuiverSize && (quiverRefill_ += deltaTime) >= 0.5f) { quiverRefill_ = 0.0f; arrows_++; }
     if (outOfCombat_ > 2.0f && knives_ < kKnives && (knifeRefill_ += deltaTime) >= 0.5f) { knifeRefill_ = 0.0f; knives_++; }   // picked up again
+    if (outOfCombat_ > 2.0f) throwingAxes_ = kThrowingAxes;
     if (storyBoundTo_ && outOfCombat_ > 4.0f) {
         float hx = playerPos_.x - Camp::x(), hz = playerPos_.z - Camp::z();
         bool safe = Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || hx * hx + hz * hz < 8.0f * 8.0f;
@@ -460,7 +461,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         }
                     }
                     bool shieldBlock = shieldUser() && blockActive();
-                    bool weaponBlock = !shieldBlock && blockWindow_ && (fstArmed() || stfArmed());   // a ward, the staff's haft
+                    bool weaponBlock = !shieldBlock && blockWindow_ && (fstArmed() || stfArmed() || mhArmed());   // a ward, the staff's haft
                     if (!blocked && (shieldBlock || weaponBlock) && result.damage > 0) {
                         // The shield faces the blow: within ~70 deg of where the player faces.
                         float py = playerYawDeg_ * (3.14159265f / 180.0f);
@@ -956,7 +957,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || stfArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1291,6 +1292,31 @@ bool Simulation::sprArmed() const {
     return skel && skel->hasClip("spr_qiang_idle") && skel->hasClip("spr_walk");
 }
 
+int Simulation::axStyle() const {
+    auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    if (w && w->getWeaponType() == WeaponType::TWO_HANDED) return 0;   // the Dane axe
+    return player_ && player_->getFightingStyle(WeaponKind::AXE) == 2 ? 2 : 1;
+}
+
+bool Simulation::axArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::AXE) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("ax_dane_idle") && skel->hasClip("ax_walk");
+}
+
+int Simulation::mhStyle() const {
+    auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    if (!w) return 0;
+    if (w->getName().find("Pollaxe") != std::string::npos) return 1;
+    return w->getWeaponType() == WeaponType::TWO_HANDED ? 2 : 0;   // a great hammer, or the mace
+}
+
+bool Simulation::mhArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::MACE) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("mh_mace_idle") && skel->hasClip("mh_walk");
+}
+
 int Simulation::fstStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::FIST), 0, 2) : 0; }
 
 bool Simulation::fstArmed() const {
@@ -1428,6 +1454,17 @@ bool Simulation::gsArmed() const {
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (axArmed()) {
+        if (r == "idle") return axStyle() == 0 ? "ax_dane_idle" : "ax_beard_idle";
+        if (r == "parry") return "ax_dodge";
+        return "ax_" + r;
+    }
+    if (mhArmed()) {
+        int st = mhStyle();
+        if (r == "idle") return st == 1 ? "mh_poll_idle" : st == 2 ? "mh_great_idle" : "mh_mace_idle";
+        if (r == "parry") return "mh_dodge";
+        return "mh_" + r;
+    }
     if (fstArmed()) {
         int st = fstStyle();
         if (r == "idle") return st == 1 ? "fst_pank_idle" : st == 2 ? "fst_foc_idle" : "fst_cae_idle";
@@ -1513,7 +1550,7 @@ int Simulation::shieldStyle() const {
 
 bool Simulation::ssArmed() const {
     if (creatorMode_ || !player_ || story_.unarmed() || heldWeaponType() != WeaponType::ONE_HANDED || !shieldStyle()) return false;
-    if (heldKind() == WeaponKind::TWIN_BLADES || heldKind() == WeaponKind::DAGGERS || heldKind() == WeaponKind::FIST) return false;
+    if (heldKind() != WeaponKind::SWORD) return false;   // (the axe and the mace have shield styles of their own)
     const SkeletalModel* skel = currentPlayerSkeletal();
     return skel && skel->hasClip("ss_walk") && skel->hasClip("ss_round_idle");
 }
@@ -1528,6 +1565,8 @@ std::string Simulation::styledCode() const {
     if (dgArmed()) return "dg";
     if (fstArmed()) return "fst";
     if (stfArmed()) return "stf";
+    if (axArmed()) return "ax";
+    if (mhArmed()) return "mh";
     return {};
 }
 
@@ -1620,6 +1659,29 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
             for (size_t j = 0; j < k; j++) if (ev[j].first == "release") n++;
             throwKnife(clip == "dg_throw_fan" ? (n - 1) * 12.0f : 0.0f);
             strikeDone_ = true;
+        } else if (name == "release" && clip.rfind("ax_", 0) == 0) {
+            // A thrown axe, tumbling end over end.
+            if (throwingAxes_ <= 0) { aout << "COMBAT: no axes left to throw" << std::endl; }
+            else {
+                throwingAxes_--;
+                if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+                    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                    Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.8f, playerPos_.z + cosf(yaw) * 0.6f};
+                    spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_, false, "", Element::NONE, strikeSkill_, true);
+                    activeProjectiles_.back().speed = 15.0f;
+                }
+                aout << "COMBAT: axe thrown (" << throwingAxes_ << " left)" << std::endl;
+            }
+            strikeDone_ = true;
+        } else if (name == "stun") {
+            // A blow to the helm: whoever it struck is stunned.
+            if (currentMonster_ && !isMonsterDying_ &&
+                std::find(strikeHits_.begin(), strikeHits_.end(), currentMonster_.get()) != strikeHits_.end()) {
+                enemyBrain_.strikeDone = true;
+                enemyBrain_.ai = EnemyAI::Recover;
+                enemyBrain_.timer = std::max(enemyBrain_.timer, kStunSeconds);
+                aout << "COMBAT: stunned" << std::endl;
+            }
         } else if (name == "cast") {
             weaponCast(clip);
         } else if (name == "area") {
@@ -1743,7 +1805,7 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
             startMove(kHeavyMove, skel);
         }
     }
-    if ((tbArmed() || dgArmed() || fstArmed() || stfArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+    if ((tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
         bool loop = (tbArmed() && tbStyle() == 0) || (stfArmed() && stfStyle() == 1);   // the weave, the bo's spin
@@ -1831,6 +1893,8 @@ int Simulation::movesetInHand() const {
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
+    if (axArmed()) return axStyle() == 0 ? AX_DANE_SET : axStyle() == 2 ? AX_THROW_SET : AX_BEARD_SET;
+    if (mhArmed()) return mhStyle() == 1 ? MH_POLL_SET : mhStyle() == 2 ? MH_GREAT_SET : MH_MACE_SET;
     if (fstArmed()) return fstStyle() == 1 ? FST_PANK_SET : fstStyle() == 2 ? FST_FOC_SET : FST_CAE_SET;
     if (stfArmed()) return stfStyle() == 1 ? STF_BO_SET : stfStyle() == 2 ? STF_CAST_SET : STF_QS_SET;
     if (tbArmed()) return tbStyle() == 1 ? TB_LS_SET : TB_WEAVE_SET;
@@ -2038,11 +2102,16 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         return Vector3{kx / kd * shove, 0.0f, kz / kd * shove};
     };
     bool gaps = currentMoveset_ == LS_HALF_SET;   // the half-sword finds the gaps in armour
+    bool blunt = currentMoveset_ >= MH_MACE_SET && currentMoveset_ <= MH_GREAT_SET;   // crushes through armour, staggers
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
         enemyKnock_ = shoveFrom(enemyPos_);
-        processHit(gaps ? std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * 0.8f)
-                        : currentMonster_->afterDefense(strikeDamage_), "", strikeSkill_, strikeHeavy_);
+        float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
+        processHit(std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
+        if (blunt && !isMonsterDying_) {
+            enemyBrain_.strikeDone = true;
+            if (enemyBrain_.ai != EnemyAI::Recover) { enemyBrain_.ai = EnemyAI::Recover; enemyBrain_.timer = 0.5f; }
+        }
     }
     std::lock_guard<std::mutex> lock(squadMutex_);
     for (auto& m : squadMonsters_) {

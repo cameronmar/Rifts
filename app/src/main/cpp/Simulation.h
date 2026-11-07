@@ -474,6 +474,15 @@ protected:
     float castCharge_ = 1.0f;       // a held cast's charge (fst_foc_cast_charged, stf_cast_channel)
     void weaponCast(const std::string& clip);   // a `cast` event: the first spell, or raw force
     void areaBlow();                // an `area` event: everyone round the blow
+    // Axes: 0 Dane axe (a Dane Axe in hand), 1 bearded axe and shield, 2 thrown
+    // (the bearded axe's two). Maces: the weapon decides - 0 mace and shield,
+    // 1 pollaxe, 2 great hammer.
+    int axStyle() const;
+    bool axArmed() const;
+    int mhStyle() const;
+    bool mhArmed() const;
+    bool twoHandedAxMh() const { return (axArmed() && axStyle() == 0) || (mhArmed() && mhStyle() != 0); }
+    int throwingAxes_ = 3;
     int knives_ = 8;                // thrown knives on the belt
     float knifeRefill_ = 0.0f;
     bool parryWindow_ = false;      // parry_open..parry_close: a blow from the front is turned aside

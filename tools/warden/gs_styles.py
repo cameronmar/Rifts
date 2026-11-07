@@ -919,8 +919,8 @@ def build(rig, spec, sock, sock_l):
         # Elbows: out and down; the left elbow tucks in when the hand is on the ricasso.
         e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
         e2 = rig.arm('Left', GL @ np.linalg.inv(sock_l), rig.pos('LeftArm') - RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
-        if wr > 0.5: report['miss'] = max(report['miss'], e1)
-        if wl > 0.5: report['miss'] = max(report['miss'], e2)
+        for side, w_, e_ in (('R', wr, e1), ('L', wl, e2)):
+            if w_ > 0.5 and e_ > report['miss']: report['miss'], report['miss_at'] = e_, '%s@%.2f' % (side, t)
         # Ease each arm back toward the source clip where its weight drops.
         for side, w in (('Right', wr), ('Left', wl)):
             if w >= 0.999: continue
@@ -1140,7 +1140,7 @@ def main(clips=None, prefix=None, sheath=None):
         flag = ''
         if rep['bend'] > 80: flag += ' BENT'
         if rep['twist'] > 100: flag += ' WRUNG'
-        if rep['miss'] > 0.02: flag += ' REACH'
+        if rep['miss'] > 0.02: flag += ' REACH(%s)' % rep.get('miss_at', '')
         if rep['clear'] < -0.02: flag += ' THROUGH(%s)' % rep['clear_part']
         bad += bool(flag)
         print('%-22s %5.2f %7.1f %5d %4.0f @%.2f %4.0f @%.2f %6.2f @%.2f %-6s %s%s' % (

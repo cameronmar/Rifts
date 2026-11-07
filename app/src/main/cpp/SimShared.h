@@ -410,13 +410,60 @@ namespace {
         {"stf_cast_channel", 1.30f, -1.0f, 1.50f, 1.0f},          // held: charges at draw_full
         {"stf_cast_ground", 0.62f, -1.0f, 1.05f, 1.2f},           // an area spell
     };
+    // Axes (09_AXES.md) and maces and hammers (10_MACES_AND_HAMMERS.md).
+    constexpr AttackMove kDaneAxeMoves[] = {
+        {"ax_dane_diagonal", 0.70f, 1.50f, 1.50f, 0.9f},          // two diagonals
+        {"ax_dane_overhead", 1.00f, 1.40f, 1.40f, 1.8f},          // armour, knocks back
+        {"ax_dane_spin", 0.90f, -1.0f, 1.70f, 1.4f},              // clears a circle
+        {"ax_dane_hook_pull", 0.55f, -1.0f, 1.25f, 1.2f},         // held: the beard hooks and pulls
+        {"ax_dane_haft_jab", 0.40f, -1.0f, 0.62f, 0.8f},          // knocks back
+    };
+    constexpr AttackMove kBeardedAxeMoves[] = {
+        {"ax_beard_chop", 0.48f, 0.70f, 0.70f, 1.2f},
+        {"ax_beard_combo", 0.42f, 1.80f, 1.80f, 0.8f},            // chop, shield punch, chop
+        {"ax_beard_hook_chop", 1.08f, -1.0f, 1.30f, 1.5f},        // hooks, then chops
+        {"ax_beard_shield_hook", 0.42f, -1.0f, 0.80f, 0.0f},      // held: the shield yanked aside
+        {"ax_beard_hook_chop", 1.08f, -1.0f, 1.30f, 1.6f},
+    };
+    constexpr AttackMove kThrownAxeMoves[] = {
+        {"ax_throw", 0.56f, 0.80f, 0.80f, 1.4f},
+        {"ax_throw", 0.56f, 0.80f, 0.80f, 1.4f},
+        {"ax_throw_charge", 0.56f, -1.0f, 1.15f, 1.5f},           // thrown on the run
+        {"ax_throw_charge", 0.56f, -1.0f, 1.15f, 1.5f},
+        {"ax_beard_chop", 0.48f, -1.0f, 0.70f, 1.2f},
+    };
+    constexpr AttackMove kMaceMoves[] = {
+        {"mh_mace_strike", 0.44f, 0.64f, 0.64f, 1.1f},
+        {"mh_mace_backhand", 0.46f, 0.66f, 0.66f, 1.1f},
+        {"mh_mace_stun_blow", 0.78f, -1.0f, 1.10f, 1.5f},         // stuns
+        {"mh_mace_stun_blow", 0.78f, -1.0f, 1.10f, 1.5f},
+        {"mh_mace_backhand", 0.46f, -1.0f, 0.66f, 1.3f},
+    };
+    constexpr AttackMove kPollaxeMoves[] = {
+        {"mh_poll_top_thrust", 0.40f, 0.66f, 0.66f, 1.2f},
+        {"mh_poll_hammer", 0.85f, 1.30f, 1.30f, 1.7f},            // armour, knocks back
+        {"mh_poll_hook", 0.55f, -1.0f, 1.20f, 1.2f},              // grabs
+        {"mh_poll_haft_block", 0.18f, -1.0f, 0.80f, 0.0f},        // held: the haft takes the blow
+        {"mh_poll_butt_jab", 0.40f, -1.0f, 0.62f, 1.1f},
+    };
+    constexpr AttackMove kGreatHammerMoves[] = {
+        {"mh_great_swing", 1.10f, 1.90f, 1.90f, 1.9f},            // armour, knocks back
+        {"mh_great_slam", 1.05f, -1.0f, 1.70f, 2.2f},             // a shockwave
+        {"mh_great_spin", 0.95f, -1.0f, 1.95f, 1.6f},
+        {"mh_great_slam", 1.05f, -1.0f, 1.70f, 2.2f},
+        {"mh_great_swing", 1.10f, -1.0f, 1.90f, 1.9f},
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
                    SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
                    SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET,
                    TB_WEAVE_SET, TB_LS_SET, DG_REV_SET, DG_LOCK_SET, DG_THROW_SET,
-                   FST_CAE_SET, FST_PANK_SET, FST_FOC_SET, STF_QS_SET, STF_BO_SET, STF_CAST_SET };
-    constexpr int kLastSet = STF_CAST_SET;
+                   FST_CAE_SET, FST_PANK_SET, FST_FOC_SET, STF_QS_SET, STF_BO_SET, STF_CAST_SET,
+                   AX_DANE_SET, AX_BEARD_SET, AX_THROW_SET, MH_MACE_SET, MH_POLL_SET, MH_GREAT_SET };
+    constexpr int kLastSet = MH_GREAT_SET;
+    constexpr int kThrowingAxes = 3;            // thrown axes on the belt
+    constexpr float kBluntLands = 0.7f;         // a blunt blow lands at least this much through armour
+    constexpr float kStunSeconds = 2.0f;
     constexpr float kForceMana = 6.0f;          // a weapon's cast with no spell to hand: raw force
     constexpr float kWeaponBlockShare = 0.7f;   // a staff's haft or a ward takes this much of a blow
     constexpr int kKnives = 8;                   // thrown knives on the belt
@@ -466,6 +513,12 @@ namespace {
             case STF_QS_SET:     return kQuarterstaffMoves;
             case STF_BO_SET:     return kBojutsuMoves;
             case STF_CAST_SET:   return kCasterStaffMoves;
+            case AX_DANE_SET:    return kDaneAxeMoves;
+            case AX_BEARD_SET:   return kBeardedAxeMoves;
+            case AX_THROW_SET:   return kThrownAxeMoves;
+            case MH_MACE_SET:    return kMaceMoves;
+            case MH_POLL_SET:    return kPollaxeMoves;
+            case MH_GREAT_SET:   return kGreatHammerMoves;
             default:             return kOneHandedMoves;
         }
     }

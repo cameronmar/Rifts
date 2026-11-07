@@ -911,6 +911,23 @@ class MainActivity : GameActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (kind == 10) {
+            val ax = arrayOf(
+                "Bearded axe and shield: hook their shield away, then strike. Tap to chop, combo and hook-chop; hold to yank their shield aside. (A Dane Axe always fights as the Dane axe: huge arcs, hold to hook and pull.)",
+                "Thrown axe: tap to throw (three on the belt, picked up after the fight); the third throws on the run.")
+            var pickA = if (getFightingStyle(10) == 2) 1 else 0
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: axe")
+                .setSingleChoiceItems(ax, pickA) { _, which -> pickA = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(10, if (pickA == 1) 2 else 1) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
+        if (kind == 11) {
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: mace and hammer")
+                .setMessage("The weapon is the style: a Flanged Mace fights with a shield (the third blow stuns), a Pollaxe with hammer, spike, hook and haft (hold to block on the haft), a Great Hammer with huge swings and a ground slam. Blunt blows crush through armour and stagger.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
         if (kind == 8) {
             val fst = arrayOf(
                 "Caestus boxing: heavy straight blows. Tap to jab, cross and come over the top; hold to slam the ground.",
