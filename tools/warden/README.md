@@ -220,3 +220,17 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    Bigger specks: `head_clean.py specks <hero head> 0 2.5e-4 <regions>` - always pass the regions at this size: without
    them it erases eyes. Shirt marks: `head_clean.py specks <hero shirt> 0.1 8e-4` (off the centre line, so the laces stay).
 30. Greatsword moves (2026-11-03): `gs_clips.py <game body.glb> <sockets.json> <out.glb> [preview.png]` (both game bodies; the hero tier never attacks) writes GS_Cleave, GS_Sweep, GS_Spin and GS_Heavy from the keyed blade paths at its top, on the source clips' legs and trunk, both hands solved to the grip every frame. Safe to rerun. Change a key, look at the stick-figure preview, then keep the engine's impact times in kTwoHandedMoves in step.
+31. Greatsword styles (2026-11-07, docs/WEAPON_STYLES_GREATSWORD.md): `gs_styles.py <body.glb> <sockets.json> <out.glb>
+   [--preview dir] [--only clip,...] [--sockets-out sockets.json] [--sword-sockets out.json] [--detail]` writes the 35
+   clips of the montante (mt_), zweihander (zw_), spadone (sp_) and the shared ones (gs_), each with its events in the
+   animation's extras (hit_open/close, cancel_open, armor, knockback, grip_switch, grab/release, sword_drop, disarm,
+   parry_open/close, footsteps). Like gs_clips.py it lays a keyed blade path over source clips' legs and trunk, and
+   adds: several sources crossfaded, keyed trunk twist and lean, the left hand's place on the sword (grip or ricasso),
+   per-hand IK weights (draw, carry, death), the blade's roll chosen for the least wrist bend (dynamic programming over
+   the clip), elbows placed per frame, the forearm taking half the roll, each move starting and ending on its style's
+   guard, and keys that face where the character faces (`follow` sets how much of the source chest's turn they take).
+   Its audit flags bent wrists, short reach and the blade through the body. Run on both game bodies with
+   --sockets-out (the BackSheath socket the sword rides on) and on both hero bodies with --only for the creator's
+   clips (gs_draw, gs_sheathe and the five guards). It compacts the file, so reruns don't grow it.
+   `gs_render.py <body.glb> <sockets.json> <greatsword.glb> <out dir> [clips] [--frames N]` renders the clips on the
+   real mesh with the sword (front three-quarter and side), hit windows in red.

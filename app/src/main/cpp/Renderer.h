@@ -97,6 +97,12 @@ public:
 
     void spawnMonster();
     void handleAttack(bool isHeavy, long long durationMs);
+    // The attack button going down (true) or up: the montante keeps its
+    // figure-eight going while it's held.
+    void handleAttackHold(bool down);
+    // The greatsword's fighting style (GsStyle), from the pause menu.
+    void setGreatswordStyle(int style);
+    int greatswordStyle() const;
     bool handleForgeRequest();
     void handleChoiceRequest(int choice);
     void handleNPCTalk(int npcIndex);
@@ -370,6 +376,9 @@ private:
     // SkeletalModel.h for how the clips themselves are loaded/blended.
     struct CharacterAnimState {
         std::string clip = "idle";
+        // The locomotion clips this character uses (a greatsword style
+        // swaps in its own guard and carry).
+        std::string idleClip = "idle", walkClip = "walk", runClip = "run";
         float time = 0.0f;
         std::string oneShot;   // "attack"/"hit"/"roll"/... while playing, empty otherwise
         float oneShotTime = 0.0f;   // clip time
@@ -629,7 +638,9 @@ private:
     // st: the wielder's animation, for the socket's per-clip wrist corrections.
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
                         Model& out, const CharacterAnimState* st = nullptr, const char* hand = "RightHand",
-                        Vector3* blade = nullptr) const;
+                        Vector3* blade = nullptr, float* placed = nullptr) const;
+    // A weapon at an explicit raw-skin-space matrix (the dropped greatsword).
+    void buildPlacedModel(const SkeletalModel& skel, const float* m, const Model& weapon, Model& out, Vector3* blade) const;
     // The player's blade this frame (base, tip) in the body's model space,
     // from buildWeaponModel(); and the swipe trail drawn behind it in swings.
     Vector3 playerBlade_[2] = {};
@@ -725,6 +736,7 @@ private:
         float timer = 0.0f;
         int attackVariant = 0;
         bool strikeDone = true;
+        float disarmed = 0.0f;   // seconds its weapon is torn aside (zw_hook_pull): half damage
     };
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -926,7 +938,43 @@ private:
     // chain (lastMove_ is the hit that ended).
     int lastMove_ = -1;
     float comboGraceTimer_ = 0.0f;
-    void startMove(int move, const SkeletalModel* skel);
+    void startMove(int move, const SkeletalModel* skel, const char* clipOverride = nullptr);
+
+    // --- The greatsword's three styles (docs/WEAPON_STYLES_GREATSWORD.md).
+    // Their clips come from tools/warden/gs_styles.py and carry their own
+    // events (hit windows, cancel points, armour, knockback, grip switches,
+    // the draw's grab...), which drive the moves here. ---
+    enum class GsStyle { MONTANTE = 0, ZWEIHANDER = 1, SPADONE = 2 };
+    GsStyle gsStyle() const;
+    // A greatsword in hand, in play (not the creator), and the body has its clips.
+    bool gsArmed() const;
+    // This style's clip for a role: "idle", "walk", "run", "dodge", "parry",
+    // "hit_light", "hit_heavy", "stagger", "death".
+    std::string gsClip(const char* role) const;
+    void updateGreatsword(const SkeletalModel* skel, float deltaTime, float stick, const Vector3& stickDir, bool canMove);
+    // Handles the current move's events between clip times t0 and t1.
+    void gsEvents(const SkeletalModel* skel, const std::string& clip, float t0, float t1);
+    void gsDisarm(const Monster* who);
+    bool gsTrailOn() const;     // the move's blade trail is showing
+    void gsReset();             // a move ended: its windows close
+    std::atomic<int> gsStyle_{0};
+    bool gsHalf_ = false;       // zweihander: the front hand on the ricasso (half-sword)
+    bool gsIron_ = false;       // spadone: in porta di ferro alta (else guardia di testa)
+    bool gsWindow_ = false;     // a hit window is open
+    bool gsCancel_ = false;     // the move has reached cancel_open
+    bool gsArmor_ = false;      // an armour window: big hits don't interrupt
+    bool gsCycling_ = false;    // montante: the figure-eight, held
+    bool gsPressCycled_ = false;
+    bool gsHeavyQueued_ = false;   // a held press mid-swing: the grip/guard change waits for cancel_open   // this press already went into the cycle (its release isn't a tap)
+    bool gsSheathed_ = true;    // the sword is on the back
+    std::string gsSheath_;      // "gs_draw"/"gs_sheathe" playing over the arms, or empty
+    float gsSheathT_ = 0.0f;
+    bool gsDropped_ = false;    // dying: the sword has left the hands
+    float gsDropT_ = 0.0f;
+    float gsDropM_[16] = {};
+    float gsGripM_[16] = {};    // the sword's matrix last frame (raw skin space)
+    std::atomic<bool> attackHeld_{false};
+    std::atomic<long long> attackDownMs_{0};
     // Auto lock-on: makes the nearest living enemy (within kLockOnRange) the
     // engaged one and turns the player to face it. Called on attack/cast.
     void lockOnNearest();
@@ -1052,6 +1100,11 @@ private:
     bool creatorArmed_ = false;
     WeaponType creatorHeld_ = WeaponType::NONE;
     float creatorDraw_ = 0.0f;
+    // The greatsword in the creator: drawn off the back with the game's own
+    // draw (gs_draw), then held in the style's guard (gs_styles.py's idles).
+    bool creatorGsDraw() const;
+    float creatorGrabAt() const;     // where in the draw (0..1) the hand takes the weapon
+    float creatorGsHold_ = 0.0f;     // 0 the draw's last pose .. 1 the style's guard
     void updateCreatorDraw(float deltaTime);
     void applyCreatorRequests();
     std::shared_ptr<SkeletalModel> orcSkeletalModel_;

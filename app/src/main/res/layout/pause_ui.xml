@@ -58,14 +58,32 @@
                 android:textColor="@color/rifts_text" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btn_pause_settings"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_marginTop="12dp"
-            android:background="@drawable/pause_row_button"
-            android:text="SETTINGS"
-            android:textColor="@color/rifts_text" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_pause_settings"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/pause_row_button"
+                android:text="SETTINGS"
+                android:textColor="@color/rifts_text" />
+
+            <Button
+                android:id="@+id/btn_pause_style"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/pause_row_button"
+                android:text="FIGHTING STYLE"
+                android:textColor="@color/rifts_text" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/btn_pause_save"

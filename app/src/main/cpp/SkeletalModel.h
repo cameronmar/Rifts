@@ -75,6 +75,12 @@ struct AnimationClip {
     // XZ, so the clip plays in place and the game moves the character by
     // this curve instead (see SkeletalModel::rootMotion()).
     std::vector<Vec3Key> rootMotion;
+    // Markers the clip's author put on it (glTF animation extras: {"events":
+    // [{"name": "hit_open", "t": 0.42}, ...], "guard": "iron"}), in clip
+    // seconds, in time order - the greatsword's clips carry hit windows,
+    // cancel points, footsteps and the like (tools/warden/gs_styles.py).
+    std::vector<std::pair<std::string, float>> events;
+    std::string guard;   // the guard the clip ends in, if it says
 };
 
 // A clip stored inside the mesh file itself, selected by its glTF animation
@@ -240,6 +246,15 @@ public:
     bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
+    // A clip's markers (empty if none), and the time of the nth one named
+    // `event` (-1 if there's no such marker).
+    const std::vector<std::pair<std::string, float>>& clipEvents(const std::string &clipName) const;
+    // Joint `joint`'s local rotation in a clip at a time (looping; the bind
+    // rotation where the clip doesn't key it) - for laying one clip's arms
+    // over another's (the greatsword's draw while walking).
+    Quaternion clipRotation(const std::string &clipName, int joint, float timeSeconds) const;
+    float clipEvent(const std::string &clipName, const std::string &event, int nth = 0) const;
+    std::string clipGuard(const std::string &clipName) const;
     float clipDuration(const std::string &clipName) const;
     // Model-space -> normalized-space scale buildSkinnedModel() applies
     // (fits the character to 2 units tall). Multiply an authored

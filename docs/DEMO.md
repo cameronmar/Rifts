@@ -86,6 +86,22 @@ Fresh characters only. The title screen's CONTINUE loads the real save, so don't
 Quest ids, in order: `p_harvest`, `p_six_rounds`, `p_silo_seven`, `p_left`, `a1_wake`, `a1_raid`,
 `a1_deliberation`, `a1_tribute`, `a1_smith`, `a1_break`, `a1_pens`.
 
+## Fighting styles: the greatsword
+
+PAUSE then FIGHTING STYLE picks how the character fights with a greatsword. It's saved with the character, and
+starts on the montante. Which order teaches which style is still open (docs/WEAPON_STYLES_GREATSWORD.md).
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Montante | Forehand, backhand, rising-falling cut | The blade keeps circling (each pass costs stamina; push the stick to step in or back); let go to spin | Block |
+| Zweihänder | Overhead, then a wheel cut (both knock back; the overhead can't be interrupted) | Half-sword: thrust, pommel, hook (disarms: half damage for 8 s). Hold again for the long grip | Block |
+| Spadone | Pass-cut, feint, thrust (the thrust ends in porta di ferro) | Change guard | Parry and riposte at once |
+
+- Out of a fight the sword goes on the back; it's drawn when one starts (over the arms, so you can keep moving).
+- With the greatsword, a big hit (12% of your health or more) cuts a move short, except in an armour window.
+- The creator draws it off the back the same way and holds it in the chosen style's guard.
+- Debug: `--ei gstyle N` (0 montante, 1 zweihänder, 2 spadone).
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

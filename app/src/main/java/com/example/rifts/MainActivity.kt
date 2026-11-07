@@ -90,6 +90,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
+            if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
         }
     }
 
@@ -867,6 +868,7 @@ class MainActivity : GameActivity() {
             switchUI(UIState.INVENTORY)
         }
         pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener { showSettings() }
+        pauseView.findViewById<Button>(R.id.btn_pause_style).setOnClickListener { showFightingStyle() }
         pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
         pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
     }
@@ -889,6 +891,23 @@ class MainActivity : GameActivity() {
                 p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).apply()
                 applySettings()
             }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    // How the character fights with a greatsword (docs/WEAPON_STYLES_GREATSWORD.md).
+    // Kept on the character (it saves with them); which order teaches which
+    // style is still open, so for now it's the player's choice.
+    private fun showFightingStyle() {
+        val names = arrayOf(
+            "Montante: flowing, never stops. Tap to cut; hold to keep the blade circling (step with the stick), let go to spin.",
+            "Zweihänder: brutal and committed. Tap to cut; hold to take the blade in half-sword (thrust, pommel, hook), hold again to go back.",
+            "Spadone: measured, guard to guard. Tap to cut; hold to change guard. Parry to answer at once.")
+        var pick = getGreatswordStyle()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Fighting style: greatsword")
+            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
+            .setPositiveButton("Done") { _, _ -> setGreatswordStyle(pick) }
             .setNegativeButton("Back", null)
             .show()
     }
@@ -1150,12 +1169,15 @@ class MainActivity : GameActivity() {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     attackPressStartTime = System.currentTimeMillis()
+                    onAttackHold(true)   // the montante's figure-eight runs while it's held
                 }
                 MotionEvent.ACTION_UP -> {
                     val duration = System.currentTimeMillis() - attackPressStartTime
                     val isHeavy = duration > 500
+                    onAttackHold(false)
                     onAttack(isHeavy, duration)
                 }
+                MotionEvent.ACTION_CANCEL -> onAttackHold(false)
             }
             true
         }
@@ -1326,6 +1348,9 @@ class MainActivity : GameActivity() {
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
+    private external fun onAttackHold(down: Boolean)
+    private external fun setGreatswordStyle(style: Int)
+    private external fun getGreatswordStyle(): Int
     private external fun onSpellClicked(index: Int)
     private external fun onDodgeClicked()
     private external fun onSwitchTargetClicked()

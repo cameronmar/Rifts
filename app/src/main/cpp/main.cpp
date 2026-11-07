@@ -190,6 +190,23 @@ Java_com_example_rifts_MainActivity_onAttack(JNIEnv *env, jobject thiz, jboolean
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onAttackHold(JNIEnv *env, jobject thiz, jboolean down) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->handleAttackHold(down);
+}
+
+// The greatsword's fighting style (0 montante, 1 zweihander, 2 spadone).
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setGreatswordStyle(JNIEnv *env, jobject thiz, jint style) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->setGreatswordStyle(style);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getGreatswordStyle(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) return reinterpret_cast<Renderer *>(g_pApp->userData)->greatswordStyle();
+    return 0;
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onSpellClicked(JNIEnv *env, jobject thiz, jint index) {
     if (g_pApp && g_pApp->userData) {
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);

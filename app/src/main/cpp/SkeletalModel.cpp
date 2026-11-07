@@ -573,6 +573,26 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
             for (auto& t : clip.jointTracks) { trimV(t.translations); trimQ(t.rotations); trimV(t.scales); }
             clip.duration = e - s;
         }
+        // Markers (gs_styles.py writes them in the animation's extras),
+        // moved with any trim.
+        {
+            const tinygltf::Value& ex = model.animations[animIndex].extras;
+            float s = embedded.start;
+            if (ex.IsObject() && ex.Has("events") && ex.Get("events").IsArray()) {
+                const tinygltf::Value& list = ex.Get("events");
+                for (size_t k = 0; k < list.ArrayLen(); k++) {
+                    const tinygltf::Value& e = list.Get((int) k);
+                    if (!e.IsObject() || !e.Has("name") || !e.Has("t")) continue;
+                    const tinygltf::Value& tv = e.Get("t");
+                    float t = (float) (tv.IsNumber() ? tv.GetNumberAsDouble() : 0.0) - s;
+                    if (t < 0.0f || t > clip.duration + 1e-3f) continue;
+                    clip.events.emplace_back(e.Get("name").Get<std::string>(), t);
+                }
+                std::stable_sort(clip.events.begin(), clip.events.end(),
+                                 [](const auto& a, const auto& b) { return a.second < b.second; });
+            }
+            if (ex.IsObject() && ex.Has("guard") && ex.Get("guard").IsString()) clip.guard = ex.Get("guard").Get<std::string>();
+        }
         // Root motion: the skeleton root (joints_[0]) carries the clip's
         // travel in its horizontal translation. Record that travel from the
         // first frame (through the armature transform, so it's in skinned
@@ -614,6 +634,33 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 float SkeletalModel::clipDuration(const std::string &clipName) const {
     auto it = clips_.find(clipName);
     return it != clips_.end() ? it->second.duration : 0.0f;
+}
+
+const std::vector<std::pair<std::string, float>>& SkeletalModel::clipEvents(const std::string &clipName) const {
+    static const std::vector<std::pair<std::string, float>> kNone;
+    auto it = clips_.find(clipName);
+    return it != clips_.end() ? it->second.events : kNone;
+}
+
+float SkeletalModel::clipEvent(const std::string &clipName, const std::string &event, int nth) const {
+    for (const auto& e : clipEvents(clipName))
+        if (e.first == event && nth-- == 0) return e.second;
+    return -1.0f;
+}
+
+Quaternion SkeletalModel::clipRotation(const std::string &clipName, int joint, float timeSeconds) const {
+    if (joint < 0 || joint >= (int) joints_.size()) return Quaternion{};
+    Quaternion r = joints_[joint].bindRotation;
+    auto it = clips_.find(clipName);
+    if (it == clips_.end() || joint >= (int) it->second.jointTracks.size()) return r;
+    const AnimationClip &c = it->second;
+    float t = c.duration > 0.0001f ? std::fmod(std::max(0.0f, timeSeconds), c.duration) : 0.0f;
+    return sampleQuatTrack(c.jointTracks[joint].rotations, r, t);
+}
+
+std::string SkeletalModel::clipGuard(const std::string &clipName) const {
+    auto it = clips_.find(clipName);
+    return it != clips_.end() ? it->second.guard : std::string();
 }
 
 Vector3 SkeletalModel::rootMotion(const std::string &clipName, float timeSeconds) const {

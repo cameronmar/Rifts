@@ -213,16 +213,80 @@ namespace {
         {"bow1", 0.90f, -1.0f, 0.95f, 1.3f},          // quick shot (finisher)
         {"bowHeavy", 7.00f, -1.0f, 7.30f, 2.4f, 2.5f},   // draw from the back, long aim
     };
-    enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET };
+    // The greatsword's styles (docs/WEAPON_STYLES_GREATSWORD.md). Each clip's
+    // own events (tools/warden/gs_styles.py) time its hit windows and when it
+    // can chain or be cancelled; the times here only stand in for a clip
+    // without them. [0..2] the combo, [3] what a held press does, [4] extra.
+    constexpr AttackMove kMontanteMoves[] = {
+        {"mt_talho", 0.52f, 0.86f, 0.86f, 1.5f},        // forehand
+        {"mt_reves", 0.22f, 0.56f, 0.56f, 1.5f},        // backhand
+        {"mt_altibaxo", 0.95f, -1.0f, 1.20f, 1.3f},     // rising, then falling (two hits)
+        {"mt_spin_clear", 0.90f, -1.0f, 1.75f, 2.4f},   // finisher, out of the cycle
+        {"mt_cycle", 0.32f, -1.0f, 0.0f, 0.9f},         // the held figure-eight (each pass)
+    };
+    constexpr AttackMove kZweiLongMoves[] = {
+        {"zw_overhead", 1.04f, 1.90f, 1.90f, 2.6f},
+        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},
+        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},        // (a two-hit combo)
+        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},  // to the half-sword
+        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},
+    };
+    constexpr AttackMove kZweiHalfMoves[] = {
+        {"zw_half_thrust", 0.48f, 0.72f, 0.72f, 1.4f},
+        {"zw_pommel", 0.55f, 0.85f, 0.85f, 1.3f},
+        {"zw_hook_pull", 0.43f, -1.0f, 0.95f, 1.0f},    // disarms
+        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},  // back to the long grip
+        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},
+    };
+    constexpr AttackMove kSpadoneHeadMoves[] = {
+        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"sp_feint", 0.79f, 1.05f, 1.05f, 2.0f},
+        {"sp_thrust", 0.61f, -1.0f, 1.05f, 2.4f},       // ends in porta di ferro
+        {"sp_guard_change", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},   // after a parry
+    };
+    constexpr AttackMove kSpadoneIronMoves[] = {
+        {"sp_thrust", 0.61f, 1.05f, 1.05f, 2.4f},
+        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"sp_feint", 0.79f, -1.0f, 1.05f, 2.0f},
+        {"sp_guard_change_back", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},
+    };
+    enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
+                   MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET };
+    constexpr int kLastSet = SP_IRON_SET;
     const AttackMove* movesOf(int set) {
         switch (set) {
             case TWO_HANDED_SET: return kTwoHandedMoves;
             case UNARMED_SET:    return kUnarmedMoves;
             case BOW_SET:        return kBowMoves;
+            case MONTANTE_SET:   return kMontanteMoves;
+            case ZW_LONG_SET:    return kZweiLongMoves;
+            case ZW_HALF_SET:    return kZweiHalfMoves;
+            case SP_HEAD_SET:    return kSpadoneHeadMoves;
+            case SP_IRON_SET:    return kSpadoneIronMoves;
             default:             return kOneHandedMoves;
         }
     }
+    bool isGsSet(int set) { return set >= MONTANTE_SET; }
+    int movesIn(int set) { return isGsSet(set) ? 5 : 4; }
     constexpr int kComboLength = 3;
+    int comboLengthOf(int set) { return set == ZW_LONG_SET ? 2 : kComboLength; }
+    constexpr int kExtraMove = 4;
+    // Montante: how long the button is held before the figure-eight starts,
+    // and what each pass of it costs.
+    constexpr float kCycleHoldSeconds = 0.3f;
+    constexpr float kCycleStaminaPerPass = 12.0f;
+    // A big hit (this share of max health) cuts a greatsword move short,
+    // unless the move is in an armour window.
+    constexpr float kGsInterruptShare = 0.12f;
+    constexpr float kGsSheatheAfter = 6.0f;   // seconds out of a fight before the sword goes on the back
+    constexpr float kGsDisarmSeconds = 8.0f;
+    bool isGsHit(const std::string& c) { return c == "gs_hit_light" || c == "gs_hit_heavy" || c == "gs_stagger"; }
+    bool isHitClip(const std::string& c) { return c == "hit" || isGsHit(c); }
+    bool isDodgeClip(const std::string& c) { return c == "dodge" || c == "gs_dodge"; }
+    bool isParryClip(const std::string& c) { return c == "parry" || c == "gs_block"; }
+    bool isDeathClip(const std::string& c) { return c == "death" || c == "gs_death"; }
     // Weapon mastery (0..1): up to this much faster swings, and this much of
     // a swing's sideways root motion removed.
     constexpr float kSwingSpeedAtMastery = 0.4f;
@@ -260,9 +324,10 @@ namespace {
     }
 
     bool isAttackClip(const std::string& clip) {
-        for (int set = 0; set <= BOW_SET; set++)
-            for (int k = 0; k <= kHeavyMove; k++) if (clip == movesOf(set)[k].clip) return true;
-        return false;
+        if (clip.empty()) return false;
+        for (int set = 0; set <= kLastSet; set++)
+            for (int k = 0; k < movesIn(set); k++) if (clip == movesOf(set)[k].clip) return true;
+        return clip.rfind("mt_cycle", 0) == 0;
     }
     // A strike lands on an enemy inside the strike zone: a circle of
     // kStrikeRadius centred kStrikeOffset in front of the player - so it
@@ -651,8 +716,10 @@ void Renderer::render() {
         const SkeletalModel* skel = currentPlayerSkeletal();
         if (!playerDying_ && skel && skel->hasClip("death")) {
             playerDying_ = true;
-            playerDyingTimer_ = skel->clipDuration("death") + 0.8f;
-            triggerOneShot(playerAnim_, skel, "death");
+            std::string fall = gsArmed() && !gsSheathed_ ? gsClip("death") : "death";
+            playerDyingTimer_ = skel->clipDuration(fall) + 0.8f;
+            triggerOneShot(playerAnim_, skel, fall);
+            gsReset(); currentMove_ = -1; gsCycling_ = false;
             playerVelocity_ = {0, 0, 0};
         } else if (!playerDying_ || (playerDyingTimer_ -= deltaTime) <= 0.0f) {
             playerDying_ = false;
@@ -1128,7 +1195,7 @@ void Renderer::render() {
             for (auto& sm : swipeTrail_) sm.age += frameDeltaTime_;
             swipeTrail_.erase(std::remove_if(swipeTrail_.begin(), swipeTrail_.end(),
                               [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), swipeTrail_.end());
-            if (bladeOut && currentMove_ >= 0 && !playerAnim_.oneShot.empty()) {
+            if (bladeOut && currentMove_ >= 0 && !playerAnim_.oneShot.empty() && gsTrailOn()) {
                 float mm[16];
                 Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
                 auto world = [&](const Vector3& p) {
@@ -1366,11 +1433,57 @@ void Renderer::render() {
 bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    // The creator's greatsword waits on the back until the hand takes it.
+    if (creatorGsDraw() && creatorDraw_ < creatorGrabAt() && (creatorArmed_ || creatorDraw_ > 0.0f) &&
+        greatswordModel_ && skel.socket("BackSheath"))
+        return buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, nullptr, "BackSheath");
     // The model follows the held weapon's type (placeholder until items carry a model id).
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
-            return greatswordModel_ && buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_,
-                                                      "RightHand", playerBlade_);
+            if (!greatswordModel_) return false;
+            if (gsArmed()) {
+                if (gsDropped_ && playerDying_) {
+                    // Out of the hands as the body falls: down to the ground,
+                    // turning flat as it lands.
+                    float m[16];
+                    std::copy(gsDropM_, gsDropM_ + 16, m);
+                    Vector3 o = skel.normOrigin();
+                    float k = std::min(1.0f, gsDropT_ / 0.45f);
+                    float fall = k * k;
+                    Vector3 y = {m[4], m[5], m[6]};
+                    float len = sqrtf(y.x * y.x + y.y * y.y + y.z * y.z);
+                    Vector3 yu = {y.x / len, y.y / len, y.z / len};
+                    Vector3 flat = {yu.x, 0.0f, yu.z};
+                    float fl = sqrtf(flat.x * flat.x + flat.z * flat.z);
+                    flat = fl > 1e-3f ? Vector3{flat.x / fl, 0.0f, flat.z / fl} : Vector3{1, 0, 0};
+                    // Turn the blade toward the flat direction by `fall` of the angle between.
+                    Vector3 ax = {yu.y * flat.z - yu.z * flat.y, yu.z * flat.x - yu.x * flat.z, yu.x * flat.y - yu.y * flat.x};
+                    float sa = sqrtf(ax.x * ax.x + ax.y * ax.y + ax.z * ax.z), ca = yu.x * flat.x + yu.y * flat.y + yu.z * flat.z;
+                    float ang = atan2f(sa, ca) * fall;
+                    if (sa > 1e-4f) {
+                        ax = {ax.x / sa, ax.y / sa, ax.z / sa};
+                        float c = cosf(ang), sn = sinf(ang), t = 1.0f - c;
+                        float R[9] = {t * ax.x * ax.x + c, t * ax.x * ax.y + sn * ax.z, t * ax.x * ax.z - sn * ax.y,
+                                      t * ax.x * ax.y - sn * ax.z, t * ax.y * ax.y + c, t * ax.y * ax.z + sn * ax.x,
+                                      t * ax.x * ax.z + sn * ax.y, t * ax.y * ax.z - sn * ax.x, t * ax.z * ax.z + c};
+                        for (int col = 0; col < 3; col++) {
+                            float x = m[col * 4], yv = m[col * 4 + 1], z = m[col * 4 + 2];
+                            m[col * 4] = R[0] * x + R[3] * yv + R[6] * z;
+                            m[col * 4 + 1] = R[1] * x + R[4] * yv + R[7] * z;
+                            m[col * 4 + 2] = R[2] * x + R[5] * yv + R[8] * z;
+                        }
+                    }
+                    // The grip comes down to just above the ground (raw y = the body's floor).
+                    float ground = o.y + 0.04f / std::max(1e-4f, skel.normScale());
+                    m[13] = m[13] + (ground - m[13]) * fall;
+                    buildPlacedModel(skel, m, *greatswordModel_, out, nullptr);
+                    return true;
+                }
+                if (gsSheathed_ && skel.socket("BackSheath"))
+                    return buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, nullptr, "BackSheath");
+            }
+            return buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_,
+                                  "RightHand", playerBlade_, gsGripM_);
         case WeaponType::RANGED:   // the bow sits in the left hand
             return bowModel_ && buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, &playerAnim_, "LeftHand");
         case WeaponType::ONE_HANDED: break;
@@ -1382,7 +1495,7 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                              Model& out, const CharacterAnimState* st, const char* hand, Vector3* blade) const {
+                              Model& out, const CharacterAnimState* st, const char* hand, Vector3* blade, float* placed) const {
     // The weapon is in the shared weapon convention and sits at
     // jointWorld * socket (see SkeletalModel::Socket).
     const Socket* grip = skel.socket(hand);
@@ -1409,6 +1522,12 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
             Utility::multiplyMatrices(m, base, rot);
         }
     }
+    if (placed) std::copy(m, m + 16, placed);
+    buildPlacedModel(skel, m, weapon, out, blade);
+    return true;
+}
+
+void Renderer::buildPlacedModel(const SkeletalModel& skel, const float* m, const Model& weapon, Model& out, Vector3* blade) const {
     Vector3 o = skel.normOrigin();
     float s = skel.normScale();
     const auto& src = weapon.vertices();
@@ -1438,7 +1557,6 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
             blade[k] = {(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s};
         }
     }
-    return true;
 }
 
 void Renderer::easeStance(CharacterAnimState& st, const std::string& want, float deltaTime) {
@@ -1450,6 +1568,7 @@ void Renderer::easeStance(CharacterAnimState& st, const std::string& want, float
 }
 
 std::string Renderer::playerStanceName() const {
+    if (gsArmed()) return {};
     switch (heldWeaponType()) {
         case WeaponType::ONE_HANDED: return "one_handed";
         case WeaponType::TWO_HANDED: return "two_handed";
@@ -1457,8 +1576,24 @@ std::string Renderer::playerStanceName() const {
     }
 }
 
+bool Renderer::creatorGsDraw() const {
+    if (!creatorMode_ || creatorHeld_ != WeaponType::TWO_HANDED) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("gs_draw") && skel->hasClip("mt_idle");
+}
+
+float Renderer::creatorGrabAt() const {
+    if (creatorGsDraw()) {
+        const SkeletalModel* skel = currentPlayerSkeletal();
+        float grab = skel->clipEvent("gs_draw", "grab");
+        float d = skel->clipDuration("gs_draw");
+        if (grab > 0.0f && d > 0.0f) return grab / d;
+    }
+    return kDrawGrab;
+}
+
 WeaponType Renderer::heldWeaponType() const {
-    if (creatorMode_) return creatorDraw_ >= kDrawGrab ? creatorHeld_ : WeaponType::NONE;
+    if (creatorMode_) return creatorDraw_ >= creatorGrabAt() ? creatorHeld_ : WeaponType::NONE;
     auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
     return weapon ? weapon->getWeaponType() : WeaponType::NONE;
 }
@@ -1469,9 +1604,15 @@ void Renderer::updateCreatorDraw(float deltaTime) {
     // A different weapon is only taken up once the last one is put away.
     if (creatorHeld_ != kit && creatorDraw_ <= 0.0f) creatorHeld_ = kit;
     float target = creatorArmed_ && creatorHeld_ == kit && kit != WeaponType::NONE ? 1.0f : 0.0f;
-    // The greatsword comes up and over the shoulder: a longer draw.
-    float step = deltaTime / (creatorHeld_ == WeaponType::TWO_HANDED ? kDrawSeconds * 1.4f : kDrawSeconds);
+    // The greatsword comes up and over the shoulder: a longer draw (the
+    // game's own, gs_draw, where the body has it).
+    float drawSeconds = creatorHeld_ == WeaponType::TWO_HANDED ? kDrawSeconds * 1.4f : kDrawSeconds;
+    if (creatorGsDraw()) drawSeconds = currentPlayerSkeletal()->clipDuration("gs_draw");
+    float step = deltaTime / drawSeconds;
     creatorDraw_ = target > creatorDraw_ ? std::min(target, creatorDraw_ + step) : std::max(target, creatorDraw_ - step);
+    // Drawn, the arms settle from the draw's last pose into the style's guard.
+    creatorGsHold_ = creatorDraw_ >= 1.0f ? std::min(1.0f, creatorGsHold_ + deltaTime / 0.5f)
+                                          : std::max(0.0f, creatorGsHold_ - deltaTime / 0.25f);
 }
 
 void Renderer::addHands(PoseOverlay& pose, const SkeletalModel& skel, const HandPose* hands) {
@@ -1518,7 +1659,29 @@ void Renderer::updatePlayerHands(float deltaTime) {
         // How much of the drift a hand keeps: one holding something barely moves.
         float drift = 1.0f;
         if (fists) { mix(kHandFist, 1.0f); drift = 0.3f; }
-        if (h == 0) {
+        if (creatorGsDraw()) {
+            // The creator's greatsword draw: the right hand takes the hilt at
+            // the grab, the left joins it as the blade comes down to guard.
+            float u = creatorDraw_;
+            float on = h == 0 ? smoothStep((u - 0.27f) / 0.06f) : smoothStep((u - 0.68f) / 0.15f);
+            mix(kHandGrip, on);
+            drift -= 0.8f * on;
+        } else if (gsArmed()) {
+            // The greatsword: the right hand holds it unless it's on the back
+            // (or falling); the left joins it except in the shoulder carry
+            // and the draw's first half.
+            float on = 1.0f;
+            if (gsSheathed_ || gsDropped_) on = 0.0f;
+            if (h == 1 && (clip == "gs_walk" || clip == "gs_run")) on = 0.0f;
+            if (!gsSheath_.empty()) {
+                float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
+                float u = gsSheathT_ / d;
+                on = h == 0 ? (gsSheath_ == "gs_draw" ? smoothStep((u - 0.25f) / 0.1f) : 1.0f - smoothStep((u - 0.65f) / 0.1f))
+                            : (gsSheath_ == "gs_draw" ? smoothStep((u - 0.68f) / 0.15f) : 1.0f - smoothStep((u - 0.1f) / 0.15f));
+            }
+            mix(kHandGrip, on);
+            drift -= 0.8f * on;
+        } else if (h == 0) {
             if (held == WeaponType::ONE_HANDED || held == WeaponType::TWO_HANDED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
             else if (held == WeaponType::RANGED && bowShot) mix(kHandBowString, 1.0f);
         } else {
@@ -1560,7 +1723,25 @@ void Renderer::buildPlayerPose(const SkeletalModel& skel) {
         for (size_t k = 0; k < n && k < p->weight.size(); k++)
             if (p->weight[k] > 0.0f) { playerPose_.rotation[k] = p->rotation[k]; playerPose_.weight[k] = p->weight[k] * w; }
     };
-    if (creatorMode_) {
+    if (creatorGsDraw()) {
+        // The greatsword: the game's draw off the back (gs_draw) over the arms,
+        // then the chosen style's guard (its idle's arms), as in play.
+        float d = skel.clipDuration("gs_draw");
+        float w = smoothStep(creatorDraw_ / 0.08f);
+        std::string guard = gsClip("idle");
+        if (!skel.hasClip(guard)) guard = "mt_idle";
+        float gt = fmodf(handClock_, std::max(0.1f, skel.clipDuration(guard)));
+        static const char* kArms[] = {"RightShoulder", "RightArm", "RightForeArm", "RightHand",
+                                      "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand"};
+        for (const char* name : kArms) {
+            int j = skel.jointIndex(name);
+            if (j < 0 || j >= (int) n || w <= 0.0f) continue;
+            Quaternion r = skel.clipRotation("gs_draw", j, std::min(creatorDraw_, 0.999f) * d);
+            if (creatorGsHold_ > 0.0f) r = quatNlerp(r, skel.clipRotation(guard, j, gt), smoothStep(creatorGsHold_));
+            playerPose_.rotation[j] = r;
+            playerPose_.weight[j] = w;
+        }
+    } else if (creatorMode_) {
         // The draw: the reach to where the weapon is carried eases in while
         // it's away; once the hand has it, the arm runs through the chain of
         // poses into the weapon's stance (or, with no stance, back into the
@@ -1594,6 +1775,22 @@ void Renderer::buildPlayerPose(const SkeletalModel& skel) {
         }
     } else if (!playerAnim_.stance.empty()) {
         lay(skel.stance(playerAnim_.stance), playerAnim_.stanceWeight);
+    }
+    if (!gsSheath_.empty() && skel.hasClip(gsSheath_)) {
+        // The greatsword's draw or sheathe, over whatever the legs are doing:
+        // its arms and shoulders, eased in and out.
+        float d = skel.clipDuration(gsSheath_);
+        float w = std::min({1.0f, gsSheathT_ / 0.15f, (d - gsSheathT_) / 0.15f});
+        if (w > 0.0f) {
+            static const char* kArms[] = {"RightShoulder", "RightArm", "RightForeArm", "RightHand",
+                                          "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand"};
+            for (const char* name : kArms) {
+                int j = skel.jointIndex(name);
+                if (j < 0 || j >= (int) n) continue;
+                playerPose_.rotation[j] = skel.clipRotation(gsSheath_, j, gsSheathT_);
+                playerPose_.weight[j] = w;
+            }
+        }
     }
     addHands(playerPose_, skel, playerHands_);
 }
@@ -1646,6 +1843,7 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
     float toPlayerYaw = yawDegFromDirection(dx, dz);
     float reach = kOrcAttackStart * e.size;
     bool reacting = e.anim.oneShot == "hit";
+    brain.disarmed = std::max(0.0f, brain.disarmed - deltaTime);
     if (reacting && brain.ai == EnemyAI::Attack) {
         // A hit interrupts the swing: no damage from it.
         brain.strikeDone = true;
@@ -1718,7 +1916,7 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
                 float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
                 // Rolling or side-stepping through the swing avoids it.
                 const SkeletalModel* pSkel = currentPlayerSkeletal();
-                float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : playerAnim_.oneShot == "dodge" ? 0.6f : 0.0f;
+                float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : isDodgeClip(playerAnim_.oneShot) ? 0.6f : 0.0f;
                 bool evaded = evadeFor > 0.0f && pSkel &&
                               playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
                 if (evaded && dist <= kOrcReach * e.size) {
@@ -1729,6 +1927,7 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
                     addTrialScore(OrderSystem::kScoreDodge);
                 } else if (dist <= kOrcReach * e.size && facing >= kOrcReachCos) {
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
+                    if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
                     playSfx(result.damage > 0 ? SFX_HURT : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
@@ -1738,7 +1937,21 @@ void Renderer::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpe
                             playerVelocity_.x += dx / dist * 2.5f;
                             playerVelocity_.z += dz / dist * 2.5f;
                         }
-                        if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
+                        float share = result.damage / std::max(1.0f, player_->getMaxHealth());
+                        if (gsArmed() && !gsSheathed_) {
+                            // The greatsword: a big hit cuts a move short unless
+                            // it's in an armour window; the reaction's weight
+                            // follows the blow's.
+                            bool inMove = currentMove_ >= 0 && isGsSet(currentMoveset_);
+                            if (inMove && share >= kGsInterruptShare && !gsArmor_) {
+                                triggerOneShot(playerAnim_, currentPlayerSkeletal(), gsClip("hit_heavy"));
+                                currentMove_ = -1; gsCycling_ = false; gsReset();
+                                aout << "COMBAT: greatsword move interrupted" << std::endl;
+                            } else if (!inMove && (playerAnim_.oneShot.empty() || isHitClip(playerAnim_.oneShot))) {
+                                triggerOneShot(playerAnim_, currentPlayerSkeletal(),
+                                               gsClip(share >= 0.18f ? "stagger" : share >= 0.08f ? "hit_heavy" : "hit_light"));
+                            }
+                        } else if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
                             triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
                         aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
                              << player_->getHealthPercent() << "% !!!" << std::endl;
@@ -2508,8 +2721,17 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     float runSpeed = kWardenRunSpeedModel * worldPerModelUnit;
     if (playerDying_) {
         // Hold the last frame of the fall instead of standing back up.
-        if (skel && playerAnim_.oneShot == "death" &&
-            playerAnim_.oneShotTime + deltaTime >= skel->clipDuration("death") - 0.05f) return;
+        if (skel && isDeathClip(playerAnim_.oneShot)) {
+            // The greatsword leaves the hands partway through the fall.
+            float drop = skel->clipEvent(playerAnim_.oneShot, "sword_drop");
+            if (drop >= 0.0f && !gsDropped_ && playerAnim_.oneShotTime >= drop) {
+                gsDropped_ = true;
+                gsDropT_ = 0.0f;
+                std::copy(gsGripM_, gsGripM_ + 16, gsDropM_);
+            }
+            if (gsDropped_) gsDropT_ += deltaTime;
+            if (playerAnim_.oneShotTime + deltaTime >= skel->clipDuration(playerAnim_.oneShot) - 0.05f) return;
+        }
         advanceAnimState(playerAnim_, skel, false, false, deltaTime);
         return;
     }
@@ -2543,11 +2765,12 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     // give way as soon as the stick moves.
     const std::string& action = playerAnim_.oneShot;
     float actionDuration = (skel && !action.empty()) ? std::max(0.001f, skel->clipDuration(action)) : 1.0f;
-    bool dodgeLocked = action == "dodge" && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
+    bool dodgeLocked = isDodgeClip(action) && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
     bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f; // fallback bursts when a rig lacks the clip
     bool attacking = isAttackClip(action);
     bool casting = isCastClip(action);
-    bool busy = action == "roll" || attacking || casting || dodgeLocked || dashing;
+    bool busy = action == "roll" || attacking || casting || dodgeLocked || dashing ||
+                action == "zw_grip_switch" || action == "zw_grip_return";
 
     float yawRad = playerYawDeg_ * (3.14159265f / 180.0f);
     Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
@@ -2577,8 +2800,10 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             } else {
                 // The dodge clip is an in-place evasive lean, so the player
                 // holds position for it rather than sliding.
-                if (skel && skel->hasClip("dodge")) {
-                    triggerOneShot(playerAnim_, skel, "dodge");
+                std::string side = gsArmed() && !gsSheathed_ ? gsClip("dodge") : "dodge";
+                if (skel && skel->hasClip(side)) {
+                    if (gsCycling_) { gsCycling_ = false; currentMove_ = -1; gsReset(); }
+                    triggerOneShot(playerAnim_, skel, side);
                     playerVelocity_ = {0, 0, 0};
                 } else {
                     dashDir_ = (stick > 0.0f) ? stickDir : Vector3{-facing.x, 0, -facing.z};
@@ -2592,19 +2817,40 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         } else {
             aout << "INPUT: Not enough stamina to " << (wantRoll ? "roll" : "dodge") << "!" << std::endl;
         }
-    } else if (canMove && wantAttack && skel && (!busy || attacking)) {
+    } else if (canMove && wantAttack && skel && (!busy || attacking) && !(gsArmed() && gsPressCycled_)) {
         bool heavy = attackHeavyRequested_.load();
+        int set = movesetInHand();
+        if (isGsSet(set)) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }   // a swing pulls it straight off the back
+            if (set == MONTANTE_SET) heavy = false;   // the montante's hold is the cycle, not a heavy
+        }
+        int len = comboLengthOf(set);
         if (!attacking) {
-            bool continueCombo = !heavy && comboGraceTimer_ > 0.0f && lastMove_ >= 0 && lastMove_ < kComboLength - 1;
+            bool continueCombo = !heavy && comboGraceTimer_ > 0.0f && lastMove_ >= 0 && lastMove_ < len - 1;
             startMove(heavy ? kHeavyMove : (continueCombo ? lastMove_ + 1 : 0), skel);
-        } else if (!heavy && currentMove_ >= 0 && currentMove_ < kComboLength - 1) {
+        } else if (heavy && isGsSet(currentMoveset_) && currentMoveset_ != MONTANTE_SET) {
+            // A grip or guard change out of a swing: now if it's finished, else when it is.
+            if (gsCancel_) startMove(kHeavyMove, skel); else gsHeavyQueued_ = true;
+        } else if (!heavy && currentMove_ >= 0 && currentMove_ < comboLengthOf(currentMoveset_) - 1) {
             comboQueued_ = true;   // chained when this hit reaches its chainAt
         }
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
-        // A parry cuts a swing short.
-        triggerOneShot(playerAnim_, skel, "parry");
+        // A parry cuts a swing short. The spadone answers it at once.
+        if (gsArmed() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+        if (gsArmed() && gsStyle() == GsStyle::SPADONE) {
+            gsCycling_ = false;
+            startMove(kExtraMove, skel);
+        } else {
+            std::string clip = gsArmed() ? gsClip("parry") : "parry";
+            gsCycling_ = false;
+            triggerOneShot(playerAnim_, skel, clip);
+            currentMove_ = -1;
+            gsReset();
+        }
         comboQueued_ = false;
     }
+    // The release that ended a cycle isn't a tap.
+    if (wantAttack && gsPressCycled_ && !attackHeld_.load()) gsPressCycled_ = false;
 
     // Off-hand cast: start a queued one when free (or chain it once the
     // current cast has released its spell).
@@ -2645,10 +2891,50 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         }
     }
 
-    if (currentMove_ >= 0 && isAttackClip(playerAnim_.oneShot)) {
+    if (currentMove_ >= 0 && isAttackClip(playerAnim_.oneShot) && skel && !skel->clipEvents(playerAnim_.oneShot).empty()) {
+        // A greatsword move: its own events say when it hits and when it can
+        // chain or be cancelled.
+        const std::string clip = playerAnim_.oneShot;
+        float t0 = playerAnim_.oneShotTime, t1 = t0 + deltaTime * playerAnim_.oneShotRate;
+        float dur = skel->clipDuration(clip);
+        gsEvents(skel, clip, t0, std::min(t1, dur));
+        if (gsCycling_ && t1 >= dur - 1e-4f) {
+            // The figure-eight goes round again while the button is held (and
+            // the stamina lasts), stepping in or back with the stick.
+            if (attackHeld_.load() && player_->consumeStamina(kCycleStaminaPerPass)) {
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                float along = stick > 0.0f ? (stickDir.x * sinf(yaw) + stickDir.z * cosf(yaw)) * stick : 0.0f;
+                const char* next = along > 0.4f ? "mt_cycle_advance" : along < -0.4f ? "mt_cycle_retreat" : "mt_cycle";
+                if (!skel->hasClip(next)) next = "mt_cycle";
+                if (clip != next) { beginCrossfade(playerAnim_); playerAnim_.oneShot = next; }
+                playerAnim_.oneShotTime = t0 - dur;   // advanceAnimState() adds this frame's step
+                rootMotionPrev_ = {0, 0, 0};
+                lockOnNearest();
+                strikeHits_.clear();
+                gsEvents(skel, next, 0.0f, std::max(0.0f, t1 - dur));
+            } else {
+                gsCycling_ = false;
+                startMove(kHeavyMove, skel);   // out of breath or let go: the spin clears the ground
+            }
+        } else if (gsHeavyQueued_ && gsCancel_ && currentMove_ < kHeavyMove) {
+            startMove(kHeavyMove, skel);
+        } else if (comboQueued_ && strikeDone_ && gsCancel_ && currentMove_ < comboLengthOf(currentMoveset_) - 1) {
+            startMove(currentMove_ + 1, skel);
+        } else if (stick > 0.0f && gsCancel_ && !gsCycling_) {
+            beginCrossfade(playerAnim_);   // the swing is done - let the player move off
+            std::string guard = skel->clipGuard(clip);
+            if (!guard.empty()) gsIron_ = guard == "iron";
+            playerAnim_.oneShot.clear();
+            playerAnim_.oneShotTime = 0.0f;
+            lastMove_ = currentMove_;
+            comboGraceTimer_ = kComboGrace;
+            currentMove_ = -1;
+            gsReset();
+        }
+    } else if (currentMove_ >= 0 && isAttackClip(playerAnim_.oneShot)) {
         const AttackMove& move = movesOf(currentMoveset_)[currentMove_];
         float nextTime = playerAnim_.oneShotTime + deltaTime * move.rate;
-        if (!strikeDone_ && nextTime >= move.impact) {
+        if (!strikeDone_ && nextTime >= move.impact && move.damageMul > 0.0f) {   // (a guard change strikes nothing)
             if (currentMoveset_ == BOW_SET) looseArrow(); else performMeleeStrike();
             strikeDone_ = true;
         }
@@ -2666,6 +2952,8 @@ void Renderer::updatePlayerMovement(float deltaTime) {
         if (currentMove_ >= 0) {   // clip just finished (or was interrupted)
             lastMove_ = currentMove_;
             comboGraceTimer_ = kComboGrace;
+            gsReset();
+            gsCycling_ = false;
         }
         currentMove_ = -1;
         comboQueued_ = false;
@@ -2701,9 +2989,10 @@ void Renderer::updatePlayerMovement(float deltaTime) {
             playerVelocity_ = {dashDir_.x * exitSpeed, 0, dashDir_.z * exitSpeed};
         }
     } else {
-        bool holdStill = current == "dodge" && playerAnim_.oneShotTime /
+        bool holdStill = isDodgeClip(current) && playerAnim_.oneShotTime /
                 std::max(0.001f, skel ? skel->clipDuration(current) : 1.0f) < kDodgeCancelableAt;
-        if (stick > 0.0f && !holdStill && (current == "hit" || current == "parry" || current == "dodge")) {
+        if (stick > 0.0f && !holdStill && (isHitClip(current) || isParryClip(current) || isDodgeClip(current) ||
+                                           current == "sp_guard_change" || current == "sp_guard_change_back")) {
             // Moving cuts a reaction short (crossfading into locomotion).
             beginCrossfade(playerAnim_);
             playerAnim_.oneShot.clear();
@@ -2761,6 +3050,11 @@ void Renderer::updatePlayerMovement(float deltaTime) {
     bool running = speed > gaitSwitchSpeed;
     float playbackRate = running ? speed / runSpeed : speed / walkSpeed;
     playbackRate = std::max(0.5f, std::min(playbackRate, 1.6f));
+    updateGreatsword(skel, deltaTime, stick, stickDir, canMove);
+    bool gsOut = gsArmed() && !gsSheathed_;
+    playerAnim_.idleClip = gsOut ? gsClip("idle") : "idle";
+    playerAnim_.walkClip = gsOut ? gsClip("walk") : "walk";
+    playerAnim_.runClip = gsOut ? gsClip("run") : "run";
     advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
 }
 
@@ -2792,26 +3086,211 @@ void Renderer::handleAttack(bool isHeavy, long long durationMs) {
     attackAnimRequested_.store(true);
 }
 
+// --- The greatsword's styles ---
+
+void Renderer::handleAttackHold(bool down) {
+    if (down) {
+        attackDownMs_.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+        gsPressCycled_ = false;
+    }
+    attackHeld_.store(down);
+}
+
+void Renderer::setGreatswordStyle(int style) {
+    style = std::clamp(style, 0, 2);
+    gsStyle_.store(style);
+    if (player_) player_->setGreatswordStyle(style);
+    gsHalf_ = gsIron_ = false;   // each style starts in its first guard
+    aout << "STYLE: greatsword style " << style << std::endl;
+}
+
+int Renderer::greatswordStyle() const { return player_ ? player_->getGreatswordStyle() : gsStyle_.load(); }
+
+Renderer::GsStyle Renderer::gsStyle() const {
+    return (GsStyle) std::clamp(player_ ? player_->getGreatswordStyle() : gsStyle_.load(), 0, 2);
+}
+
+bool Renderer::gsArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldWeaponType() != WeaponType::TWO_HANDED) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("gs_walk") && skel->hasClip("mt_idle");
+}
+
+std::string Renderer::gsClip(const char* role) const {
+    std::string r = role;
+    GsStyle st = gsStyle();
+    if (r == "idle") {
+        if (st == GsStyle::ZWEIHANDER) return gsHalf_ ? "zw_half_idle" : "zw_idle";
+        if (st == GsStyle::SPADONE) return gsIron_ ? "sp_guard_iron" : "sp_guard_head";
+        return "mt_idle";
+    }
+    if (r == "walk" || r == "run" || r == "dodge" || r == "hit_light" || r == "hit_heavy" || r == "death") return "gs_" + r;
+    if (r == "stagger") return "gs_stagger";
+    if (r == "parry") return st == GsStyle::SPADONE ? "sp_parry_riposte" : "gs_block";
+    return r;
+}
+
+void Renderer::gsReset() {
+    gsWindow_ = gsCancel_ = gsArmor_ = false;
+}
+
+bool Renderer::gsTrailOn() const {
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    if (!skel || playerAnim_.oneShot.empty()) return true;
+    const auto& ev = skel->clipEvents(playerAnim_.oneShot);
+    if (ev.empty()) return true;
+    bool on = false;
+    for (const auto& e : ev) {
+        if (e.second > playerAnim_.oneShotTime) break;
+        if (e.first == "trail_on") on = true;
+        else if (e.first == "trail_off") on = false;
+    }
+    return on;
+}
+
+void Renderer::gsDisarm(const Monster* who) {
+    auto tear = [&](EnemyBrain& b) {
+        b.disarmed = kGsDisarmSeconds;
+        b.strikeDone = true;
+        b.ai = EnemyAI::Recover;
+        b.timer = 1.6f;
+    };
+    if (currentMonster_ && who == currentMonster_.get()) { tear(enemyBrain_); return; }
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& m : squadMonsters_)
+        if (m.monster.get() == who) { tear(m.brain); triggerOneShot(m.anim, kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel, "hit"); }
+}
+
+void Renderer::gsEvents(const SkeletalModel* skel, const std::string& clip, float t0, float t1) {
+    const auto& ev = skel->clipEvents(clip);
+    for (size_t k = 0; k < ev.size(); k++) {
+        const auto& [name, t] = ev[k];
+        if (!(t > t0 || (t0 <= 0.0f && t <= 0.0f)) || t > t1) continue;
+        if (name == "hit_open") {
+            // Each window may strike everyone again (the montante's passes).
+            gsWindow_ = true;
+            strikeHits_.clear();
+            strikeHeavy_ = false;
+            for (size_t j = k + 1; j < ev.size() && ev[j].first != "hit_close"; j++)
+                if (ev[j].first == "knockback") strikeHeavy_ = true;
+        } else if (name == "hit_close") {
+            performMeleeStrike();   // whoever stands in the strike zone and the blade missed
+            gsWindow_ = false;
+            strikeDone_ = true;
+        } else if (name == "cancel_open") {
+            gsCancel_ = true;
+        } else if (name == "armor_open") {
+            gsArmor_ = true;
+        } else if (name == "armor_close") {
+            gsArmor_ = false;
+        } else if (name == "grip_switch") {
+            gsHalf_ = clip == "zw_grip_switch";
+        } else if (name == "disarm") {
+            for (const Monster* who : strikeHits_) gsDisarm(who);
+            if (!strikeHits_.empty()) aout << "COMBAT: disarmed " << strikeHits_.size() << std::endl;
+        }
+        // footstep_l/_r, trail_on/_off (gsTrailOn), parry_open/_close and
+        // feint are read where they matter, or are for later (dust, sound).
+    }
+}
+
+void Renderer::updateGreatsword(const SkeletalModel* skel, float deltaTime, float stick, const Vector3& stickDir, bool canMove) {
+    if (!gsArmed() || !skel) {
+        gsSheath_.clear();
+        gsCycling_ = false;
+        return;
+    }
+    if (!playerDying_) gsDropped_ = false;
+    // A guard the last clip ended in (the spadone's thrust ends in porta di ferro).
+    if (!playerAnim_.oneShot.empty()) {
+        float d = skel->clipDuration(playerAnim_.oneShot);
+        if (playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= d) {
+            std::string guard = skel->clipGuard(playerAnim_.oneShot);
+            if (!guard.empty()) gsIron_ = guard == "iron";
+        }
+    }
+    // The montante: a held press keeps the blade going round.
+    if (gsStyle() == GsStyle::MONTANTE && attackHeld_.load() && !gsCycling_ && !gsPressCycled_ && canMove && !playerDying_) {
+        long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        bool free = playerAnim_.oneShot.empty() ||
+                    (currentMove_ >= 0 && currentMoveset_ == MONTANTE_SET && gsCancel_);
+        if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000) && free &&
+            player_->consumeStamina(kCycleStaminaPerPass)) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+            float along = stick > 0.0f ? (stickDir.x * sinf(yaw) + stickDir.z * cosf(yaw)) * stick : 0.0f;
+            const char* variant = along > 0.4f ? "mt_cycle_advance" : along < -0.4f ? "mt_cycle_retreat" : "mt_cycle";
+            startMove(kExtraMove, skel, skel->hasClip(variant) ? variant : "mt_cycle");
+            gsCycling_ = true;
+            gsPressCycled_ = true;
+            aout << "COMBAT: montante cycle" << std::endl;
+        }
+    }
+    if (gsCycling_ && !attackHeld_.load() && playerAnim_.oneShot.rfind("mt_cycle", 0) == 0) {
+        gsCycling_ = false;
+        startMove(kHeavyMove, skel);   // let go: the spin clears the ground
+    }
+    // Drawn when a fight starts, on the back again a while after it ends -
+    // over the arms only, so it can happen on the move.
+    if (gsSheath_.empty()) {
+        bool fighting = outOfCombat_ < 0.5f;
+        bool quiet = playerAnim_.oneShot.empty() && currentMove_ < 0 && !playerDying_;
+        if (gsSheathed_ && fighting && quiet && skel->hasClip("gs_draw")) {
+            gsSheath_ = "gs_draw"; gsSheathT_ = 0.0f;
+        } else if (!gsSheathed_ && outOfCombat_ > kGsSheatheAfter && quiet && skel->hasClip("gs_sheathe")) {
+            gsSheath_ = "gs_sheathe"; gsSheathT_ = 0.0f;
+            gsHalf_ = false; gsIron_ = false;
+        }
+    }
+    if (!gsSheath_.empty()) {
+        float t0 = gsSheathT_;
+        gsSheathT_ += deltaTime;
+        float grab = skel->clipEvent(gsSheath_, gsSheath_ == "gs_draw" ? "grab" : "release");
+        if (grab >= 0.0f && t0 < grab && gsSheathT_ >= grab) gsSheathed_ = gsSheath_ == "gs_sheathe";
+        if (gsSheathT_ >= skel->clipDuration(gsSheath_)) gsSheath_.clear();
+        if (!playerAnim_.oneShot.empty() && !isHitClip(playerAnim_.oneShot)) {
+            // Something else took the arms: finish at once.
+            gsSheathed_ = gsSheath_ == "gs_sheathe" && gsSheathT_ >= grab ? true : gsSheath_ == "gs_draw" ? false : gsSheathed_;
+            gsSheath_.clear();
+        }
+    }
+}
+
 // Starts one move from the one-handed moveset: plays its clip (moving the
 // player by its root motion) and locks in this swing's damage and skill.
 int Renderer::movesetInHand() const {
     if (story_.unarmed()) return UNARMED_SET;   // collared, with nothing but your hands
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+    if (type == WeaponType::TWO_HANDED && gsArmed()) {
+        switch (gsStyle()) {
+            case GsStyle::ZWEIHANDER: return gsHalf_ ? ZW_HALF_SET : ZW_LONG_SET;
+            case GsStyle::SPADONE: return gsIron_ ? SP_IRON_SET : SP_HEAD_SET;
+            default: return MONTANTE_SET;
+        }
+    }
     return type == WeaponType::TWO_HANDED ? TWO_HANDED_SET
          : type == WeaponType::RANGED ? BOW_SET
          : type == WeaponType::ONE_HANDED ? ONE_HANDED_SET : UNARMED_SET;
 }
 
-void Renderer::startMove(int move, const SkeletalModel* skel) {
+void Renderer::startMove(int move, const SkeletalModel* skel, const char* clipOverride) {
     // The moveset follows what's in hand; a combo keeps the set it began with.
-    if (move == 0 || move == kHeavyMove || currentMove_ < 0) {
+    if (move == 0 || move >= kHeavyMove || currentMove_ < 0) {
         currentMoveset_ = movesetInHand();
     }
+    if (move >= movesIn(currentMoveset_)) return;
     const AttackMove& m = movesOf(currentMoveset_)[move];
-    if (!skel || !skel->hasClip(m.clip)) return;
-    triggerOneShot(playerAnim_, skel, m.clip);
-    playSfx(move == kHeavyMove ? SFX_SWING_HEAVY : SFX_SWING);
+    const char* clipName = clipOverride ? clipOverride : m.clip;
+    if (!skel || !skel->hasClip(clipName)) return;
+    triggerOneShot(playerAnim_, skel, clipName);
+    gsReset();
+    gsHeavyQueued_ = false;
+    // A grip or guard change isn't a swing.
+    bool swing = m.damageMul > 0.0f;
+    if (swing) playSfx(move == kHeavyMove ? SFX_SWING_HEAVY : SFX_SWING);
     // Mastery of the weapon in hand quickens the swing (looser and slower
     // while learning, crisp at mastery).
     {
@@ -2831,8 +3310,9 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
     strikeDone_ = false;
     strikeHits_.clear();
     comboQueued_ = false;
-    strikeHeavy_ = move == kHeavyMove;
+    strikeHeavy_ = move == kHeavyMove && !isGsSet(currentMoveset_);
     strikeDamage_ = player_->getStrikePower() * m.damageMul;
+    if (!swing) { aout << "COMBAT: " << clipName << std::endl; return; }
     // Which skill the swing feeds comes from the equipped weapon's type
     // (see Item::getWeaponType); unarmed/untyped falls back to Athleticism.
     strikeSkill_ = "Athleticism";
@@ -2844,8 +3324,8 @@ void Renderer::startMove(int move, const SkeletalModel* skel) {
             default: break;
         }
     }
-    player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_);
-    aout << "COMBAT: " << m.clip << " - damage " << strikeDamage_ << ", speed x" << playerAnim_.oneShotRate
+    player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_ || (isGsSet(currentMoveset_) && move >= kHeavyMove));
+    aout << "COMBAT: " << clipName << " - damage " << strikeDamage_ << ", speed x" << playerAnim_.oneShotRate
          << ", arc x" << (1.0f + player_->arcBonus()) << std::endl;
 }
 
@@ -2932,7 +3412,10 @@ void Renderer::performMeleeStrike() {
 void Renderer::strikeAlongBlade(const SwipeSample& was, const SwipeSample& now) {
     if (state_ != GameState::COMBAT || currentMove_ < 0 || was.age > 0.1f) return;
     const AttackMove& move = movesOf(currentMoveset_)[currentMove_];
-    if (fabsf(playerAnim_.oneShotTime - move.impact) > kBladeSweepWindow) return;
+    const SkeletalModel* pSkel = currentPlayerSkeletal();
+    if (pSkel && !pSkel->clipEvents(playerAnim_.oneShot).empty()) {
+        if (!gsWindow_) return;   // a greatsword move cuts only in its hit windows
+    } else if (fabsf(playerAnim_.oneShotTime - move.impact) > kBladeSweepWindow) return;
     // On the ground: the blade's reach matters, not how high the arm is. A
     // few blades across the frame's sweep, or a fast swing would skip bodies.
     constexpr int kSteps = 4;
@@ -4750,7 +5233,23 @@ namespace {
              {"cast3", "Mage_Cast3_Left"},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
-             {"death", "dying_backwards"}};
+             {"death", "dying_backwards"},
+             // The greatsword's styles (tools/warden/gs_styles.py), under their own names.
+             {"gs_walk", "gs_walk"}, {"gs_run", "gs_run"}, {"gs_draw", "gs_draw"}, {"gs_sheathe", "gs_sheathe"},
+             {"gs_dodge", "gs_dodge"}, {"gs_block", "gs_block"}, {"gs_hit_light", "gs_hit_light"},
+             {"gs_hit_heavy", "gs_hit_heavy"}, {"gs_stagger", "gs_stagger"}, {"gs_death", "gs_death"},
+             {"mt_idle", "mt_idle"}, {"mt_talho", "mt_talho", true}, {"mt_reves", "mt_reves", true},
+             {"mt_altibaxo", "mt_altibaxo", true}, {"mt_cycle", "mt_cycle"},
+             {"mt_cycle_advance", "mt_cycle_advance", true}, {"mt_cycle_retreat", "mt_cycle_retreat", true},
+             {"mt_spin_clear", "mt_spin_clear", true},
+             {"zw_idle", "zw_idle"}, {"zw_overhead", "zw_overhead", true}, {"zw_sweep", "zw_sweep", true},
+             {"zw_grip_switch", "zw_grip_switch"}, {"zw_half_idle", "zw_half_idle"},
+             {"zw_half_thrust", "zw_half_thrust", true}, {"zw_pommel", "zw_pommel", true},
+             {"zw_hook_pull", "zw_hook_pull", true}, {"zw_grip_return", "zw_grip_return"},
+             {"sp_guard_head", "sp_guard_head"}, {"sp_guard_iron", "sp_guard_iron"},
+             {"sp_guard_change", "sp_guard_change"}, {"sp_guard_change_back", "sp_guard_change_back"},
+             {"sp_pass_cut", "sp_pass_cut", true}, {"sp_feint", "sp_feint", true}, {"sp_thrust", "sp_thrust", true},
+             {"sp_parry_riposte", "sp_parry_riposte", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -5149,13 +5648,15 @@ void Renderer::advanceAnimState(CharacterAnimState& st, const SkeletalModel* ske
         return; // let attack/hit-react play to completion before resuming locomotion
     }
 
-    std::string desired = moving ? (running ? "run" : "walk") : "idle";
+    std::string desired = moving ? (running ? st.runClip : st.walkClip) : st.idleClip;
+    if (!skel->hasClip(desired)) desired = moving ? (running ? "run" : "walk") : "idle";
     if (!skel->hasClip(desired)) desired = "idle";
     if (desired != st.clip) {
         // Walk<->run carries the stride phase across (same point in the
         // step cycle, scaled to the new clip's length) so switching gait
         // doesn't restart the step and hitch the feet.
-        bool gaitSwap = (st.clip == "walk" || st.clip == "run") && (desired == "walk" || desired == "run");
+        auto gait = [&](const std::string& c) { return c == "walk" || c == "run" || c == st.walkClip || c == st.runClip; };
+        bool gaitSwap = gait(st.clip) && gait(desired);
         float phase = 0.0f;
         float oldDuration = skel->clipDuration(st.clip);
         if (gaitSwap && oldDuration > 0.0001f) phase = std::fmod(st.time, oldDuration) / oldDuration;

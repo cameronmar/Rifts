@@ -281,6 +281,10 @@ public:
 
 private:
     float freeXp_ = 0.0f;
+    // How this character fights with a greatsword (Renderer::GsStyle: 0 the
+    // montante, 1 the zweihander, 2 the spadone) - their own choice for now;
+    // which order teaches which is still open (docs/WEAPON_STYLES_GREATSWORD.md).
+    int greatswordStyle_ = 0;
     // Feeds one skill; levels it as its bar fills (+ attribute points per
     // level). Returns what a mastered skill couldn't take.
     float feedSkill(const std::string& name, float xp) {
@@ -716,6 +720,8 @@ public:
     StatusEffectManager& getEffects() { return effects_; }
     int getLevel() const { return level_; }
     float getMaxHealth() const { return maxHealth_; }
+    int getGreatswordStyle() const { return greatswordStyle_; }
+    void setGreatswordStyle(int s) { greatswordStyle_ = std::clamp(s, 0, 2); }
     int getHealthPercent() const { return (int)((currentHealth_ / maxHealth_) * 100.0f); }
     int getManaPercent() const { return (int)((currentMana_ / maxMana_) * 100.0f); }
     int getStaminaPercent() const { return (int)((currentStamina_ / maxStamina_) * 100.0f); }
@@ -868,6 +874,7 @@ public:
             if (!sxp.empty()) ss << "|sxp" << sxp;
         }
         if (freeXp_ >= 1.0f) ss << "|freexp" << (int) freeXp_;
+        if (greatswordStyle_ != 0) ss << "|gsword" << greatswordStyle_;
         return ss.str();
     }
 
@@ -985,6 +992,7 @@ public:
             else if (item.rfind("track", 0) == 0) savedTracked_ = item.substr(5);
             else if (item.rfind("fog", 0) == 0) map_.deserialize(item.substr(3));
             else if (item.rfind("freexp", 0) == 0) freeXp_ = std::max(0, num(6));
+            else if (item.rfind("gsword", 0) == 0) greatswordStyle_ = std::clamp(num(6), 0, 2);
             else if (item.rfind("sxp", 0) == 0) {
                 std::stringstream xs(item.substr(3));
                 std::string pair;
