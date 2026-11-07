@@ -194,39 +194,39 @@ namespace {
     // can chain or be cancelled; the times here only stand in for a clip
     // without them. [0..2] the combo, [3] what a held press does, [4] extra.
     constexpr AttackMove kMontanteMoves[] = {
-        {"mt_talho", 0.52f, 0.86f, 0.86f, 1.5f},        // forehand
-        {"mt_reves", 0.22f, 0.56f, 0.56f, 1.5f},        // backhand
-        {"mt_altibaxo", 0.95f, -1.0f, 1.20f, 1.3f},     // rising, then falling (two hits)
-        {"mt_spin_clear", 0.90f, -1.0f, 1.75f, 2.4f},   // finisher, out of the cycle
-        {"mt_cycle", 0.32f, -1.0f, 0.0f, 0.9f},         // the held figure-eight (each pass)
+        {"gs_mt_talho", 0.52f, 0.86f, 0.86f, 1.5f},        // forehand
+        {"gs_mt_reves", 0.22f, 0.56f, 0.56f, 1.5f},        // backhand
+        {"gs_mt_altibaxo", 0.95f, -1.0f, 1.20f, 1.3f},     // rising, then falling (two hits)
+        {"gs_mt_spin_clear", 0.90f, -1.0f, 1.75f, 2.4f},   // finisher, out of the cycle
+        {"gs_mt_cycle", 0.32f, -1.0f, 0.0f, 0.9f},         // the held figure-eight (each pass)
     };
     constexpr AttackMove kZweiLongMoves[] = {
-        {"zw_overhead", 1.04f, 1.90f, 1.90f, 2.6f},
-        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},
-        {"zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},        // (a two-hit combo)
-        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},  // to the half-sword
-        {"zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"gs_zw_overhead", 1.04f, 1.90f, 1.90f, 2.6f},
+        {"gs_zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},
+        {"gs_zw_sweep", 1.32f, -1.0f, 1.85f, 2.3f},        // (a two-hit combo)
+        {"gs_zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},  // to the half-sword
+        {"gs_zw_grip_switch", 0.50f, -1.0f, 0.90f, 0.0f},
     };
     constexpr AttackMove kZweiHalfMoves[] = {
-        {"zw_half_thrust", 0.48f, 0.72f, 0.72f, 1.4f},
-        {"zw_pommel", 0.55f, 0.85f, 0.85f, 1.3f},
-        {"zw_hook_pull", 0.43f, -1.0f, 0.95f, 1.0f},    // disarms
-        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},  // back to the long grip
-        {"zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},
+        {"gs_zw_half_thrust", 0.48f, 0.72f, 0.72f, 1.4f},
+        {"gs_zw_pommel", 0.55f, 0.85f, 0.85f, 1.3f},
+        {"gs_zw_hook_pull", 0.43f, -1.0f, 0.95f, 1.0f},    // disarms
+        {"gs_zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},  // back to the long grip
+        {"gs_zw_grip_return", 0.32f, -1.0f, 0.90f, 0.0f},
     };
     constexpr AttackMove kSpadoneHeadMoves[] = {
-        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
-        {"sp_feint", 0.79f, 1.05f, 1.05f, 2.0f},
-        {"sp_thrust", 0.61f, -1.0f, 1.05f, 2.4f},       // ends in porta di ferro
-        {"sp_guard_change", 0.50f, -1.0f, 0.90f, 0.0f},
-        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},   // after a parry
+        {"gs_sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"gs_sp_feint", 0.79f, 1.05f, 1.05f, 2.0f},
+        {"gs_sp_thrust", 0.61f, -1.0f, 1.05f, 2.4f},       // ends in porta di ferro
+        {"gs_sp_guard_change", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"gs_sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},   // after a parry
     };
     constexpr AttackMove kSpadoneIronMoves[] = {
-        {"sp_thrust", 0.61f, 1.05f, 1.05f, 2.4f},
-        {"sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
-        {"sp_feint", 0.79f, -1.0f, 1.05f, 2.0f},
-        {"sp_guard_change_back", 0.50f, -1.0f, 0.90f, 0.0f},
-        {"sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},
+        {"gs_sp_thrust", 0.61f, 1.05f, 1.05f, 2.4f},
+        {"gs_sp_pass_cut", 0.51f, 1.20f, 1.20f, 1.8f},
+        {"gs_sp_feint", 0.79f, -1.0f, 1.05f, 2.0f},
+        {"gs_sp_guard_change_back", 0.50f, -1.0f, 0.90f, 0.0f},
+        {"gs_sp_parry_riposte", 0.75f, -1.0f, 1.10f, 2.8f},
     };
     // Sword and shield (docs/weapon_styles/02_SWORD_AND_SHIELD.md): the style
     // is the shield carried. [0..2] the combo, [3] unused (holding raises the
@@ -252,10 +252,37 @@ namespace {
         {"ss_round_cut", 0.52f, -1.0f, 0.80f, 1.4f},
         {"ss_round_combo", 1.60f, -1.0f, 2.00f, 1.3f},           // three hits
     };
+    // The bow (docs/weapon_styles/12_BOW.md): each shot's `release` event
+    // looses its arrow. [0..2] a tap, [3] a held press (the draw, or the
+    // horse-archer's rapid three), [4] what the held draw becomes on letting go.
+    constexpr AttackMove kHorseBowMoves[] = {
+        {"bow_horse_quick_shot", 0.40f, 0.55f, 0.55f, 0.9f},
+        {"bow_horse_quick_shot", 0.40f, 0.55f, 0.55f, 0.9f},
+        {"bow_horse_quick_shot", 0.40f, 0.55f, 0.55f, 1.0f},
+        {"bow_horse_rapid", 0.27f, -1.0f, 1.50f, 0.8f},           // three arrows
+        {"bow_melee_bash", 0.45f, -1.0f, 0.75f, 0.8f},
+    };
+    constexpr AttackMove kLongBowMoves[] = {
+        {"bow_long_volley", 1.10f, -1.0f, 1.35f, 1.0f},           // a high arc onto an area
+        {"bow_long_volley", 1.10f, -1.0f, 1.35f, 1.0f},
+        {"bow_long_volley", 1.10f, -1.0f, 1.35f, 1.0f},
+        {"bow_long_draw_hold", 1.10f, -1.0f, 1.50f, 0.0f},        // the heavy draw, held
+        {"bow_long_release", 0.04f, -1.0f, 0.40f, 2.0f},
+    };
+    constexpr AttackMove kKyudoMoves[] = {
+        {"bow_kyu_aimed_shot", 2.60f, -1.0f, 3.00f, 1.6f},
+        {"bow_kyu_aimed_shot", 2.60f, -1.0f, 3.00f, 1.6f},
+        {"bow_kyu_aimed_shot", 2.60f, -1.0f, 3.00f, 1.6f},
+        {"bow_kyu_raise_draw", 1.90f, -1.0f, 2.20f, 0.0f},        // raise, draw down, held
+        {"bow_kyu_release", 0.04f, -1.0f, 0.95f, 2.0f},
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
-                   SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET };
-    constexpr int kLastSet = SS_ROUND_SET;
+                   SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET };
+    constexpr int kLastSet = BOW_KYU_SET;
+    constexpr int kQuiverSize = 24;              // arrows; out of a fight it fills one every half second
+    constexpr float kVolleyRadius = 2.5f;        // a longbow volley lands on everyone this close to the target
+    constexpr float kBashRange = 1.3f;           // closer than this (a foe right on you), a tap strikes with the bow
     // How much of a blow from the front a raised shield takes, and what each blocked blow costs.
     constexpr float kBlockShare[] = {0.0f, 0.5f, 0.85f, 0.7f};   // (none), buckler, scutum, round shield
     constexpr float kBlockStamina = 8.0f;
@@ -273,6 +300,9 @@ namespace {
             case SS_BUCK_SET:    return kBucklerMoves;
             case SS_WALL_SET:    return kShieldWallMoves;
             case SS_ROUND_SET:   return kRoundShieldMoves;
+            case BOW_HORSE_SET:  return kHorseBowMoves;
+            case BOW_LONG_SET:   return kLongBowMoves;
+            case BOW_KYU_SET:    return kKyudoMoves;
             default:             return kOneHandedMoves;
         }
     }
@@ -335,7 +365,7 @@ namespace {
         if (clip.empty()) return false;
         for (int set = 0; set <= kLastSet; set++)
             for (int k = 0; k < movesIn(set); k++) if (clip == movesOf(set)[k].clip) return true;
-        return clip.rfind("mt_cycle", 0) == 0;
+        return clip.rfind("gs_mt_cycle", 0) == 0 || clip == "bow_aim_walk";
     }
     // A strike lands on an enemy inside the strike zone: a circle of
     // kStrikeRadius centred kStrikeOffset in front of the player - so it

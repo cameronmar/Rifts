@@ -100,6 +100,7 @@ void Simulation::step(float deltaTime) {
     // ground - the den (the beasts keep it) and the hub's fire (the levy post).
     if (currentMonster_ || isMonsterDying_) outOfCombat_ = 0.0f;
     else outOfCombat_ += deltaTime;
+    if (outOfCombat_ > 2.0f && arrows_ < kQuiverSize && (quiverRefill_ += deltaTime) >= 0.5f) { quiverRefill_ = 0.0f; arrows_++; }
     if (storyBoundTo_ && outOfCombat_ > 4.0f) {
         float hx = playerPos_.x - Camp::x(), hz = playerPos_.z - Camp::z();
         bool safe = Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || hx * hx + hz * hz < 8.0f * 8.0f;
@@ -293,6 +294,19 @@ void Simulation::step(float deltaTime) {
             if (p.isMagic) fx({FxEvent::SPELL_IMPACT, p.pos, {0, 0, 0}, p.element, p.tier});
             if (p.isMagic && player_ && currentMonster_ && !isMonsterDying_)
                 player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
+            if (p.area > 0.0f) {
+                // A volley comes down on everyone near where it lands.
+                auto near = [&](const Vector3& q) { float dx = q.x - p.pos.x, dz = q.z - p.pos.z; return dx * dx + dz * dz <= p.area * p.area; };
+                if (currentMonster_ && !isMonsterDying_ && near(enemyPos_)) processHit(currentMonster_->afterDefense(p.damage), "", p.skillName, false);
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                for (auto& m : squadMonsters_) {
+                    if (!m.monster || m.falling() || !near(m.pos)) continue;
+                    strikeDamage_ = p.damage;
+                    strikeSquadMember(m);
+                }
+                aout << "COMBAT: volley lands" << std::endl;
+                continue;
+            }
             float landed = p.damage;
             if (!p.isMagic && currentMonster_) landed = currentMonster_->afterDefense(landed);
             processHit(landed, p.specialEffect, p.skillName, p.isHeavy);
@@ -835,7 +849,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     float actionDuration = (skel && !action.empty()) ? std::max(0.001f, skel->clipDuration(action)) : 1.0f;
     bool dodgeLocked = isDodgeClip(action) && playerAnim_.oneShotTime / actionDuration < kDodgeCancelableAt;
     bool dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f; // fallback bursts when a rig lacks the clip
-    bool attacking = isAttackClip(action);
+    bool attacking = isAttackClip(action) && !(action == "bow_aim_walk" ||
+                     (bowAtFull_ && (action == "bow_long_draw_hold" || action == "bow_kyu_raise_draw")));
     bool casting = isCastClip(action);
     bool busy = action == "roll" || attacking || casting || dodgeLocked || dashing ||
                 action == "gs_zw_grip_switch" || action == "gs_zw_grip_return";
@@ -893,7 +908,21 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             if (set == MONTANTE_SET) heavy = false;   // the montante's hold is the cycle, not a heavy
         }
         int len = comboLengthOf(set);
-        if (!attacking) {
+        const char* bowClip = nullptr;
+        if (set >= BOW_HORSE_SET && !attacking && !heavy) {
+            float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+            if (currentMonster_ && dx * dx + dz * dz < kBashRange * kBashRange) bowClip = "bow_melee_bash";
+            else if (set == BOW_HORSE_SET && stick > 0.3f) {
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                float len2 = sqrtf(dx * dx + dz * dz);
+                float toward = len2 > 0.01f ? (stickDir.x * dx + stickDir.z * dz) / len2 : 1.0f;
+                bowClip = toward < -0.3f ? "bow_horse_back_shot" : "bow_horse_run_shot";   // moving away: shoot behind
+                (void) yaw;
+            }
+        }
+        if (bowClip) {
+            startMove(0, skel, bowClip);
+        } else if (!attacking) {
             bool continueCombo = !heavy && comboGraceTimer_ > 0.0f && lastMove_ >= 0 && lastMove_ < len - 1;
             startMove(heavy ? kHeavyMove : (continueCombo ? lastMove_ + 1 : 0), skel);
         } else if (heavy && isGsSet(currentMoveset_) && currentMoveset_ != MONTANTE_SET) {
@@ -966,7 +995,30 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         float t0 = playerAnim_.oneShotTime, t1 = t0 + deltaTime * playerAnim_.oneShotRate;
         float dur = skel->clipDuration(clip);
         gsEvents(skel, clip, t0, std::min(t1, dur));
-        if (gsCycling_ && t1 >= dur - 1e-4f) {
+        bool drawHold = (clip == "bow_long_draw_hold" || clip == "bow_kyu_raise_draw" || clip == "bow_aim_walk");
+        if (drawHold && currentMove_ == kHeavyMove) {
+            if (!attackHeld_.load()) {
+                // Let go: the arrow leaves, harder the longer it was held at full draw.
+                bool kyu = currentMoveset_ == BOW_KYU_SET;
+                float charge = bowAtFull_ ? 1.0f + std::min(1.0f, bowCharge_) * (kyu ? 1.2f : 0.8f) : 0.5f;
+                startMove(kExtraMove, skel);
+                strikeDamage_ *= charge;
+                if (kyu && charge > 1.9f) aout << "COMBAT: a perfect shot" << std::endl;
+            } else if (bowAtFull_) {
+                bowCharge_ += deltaTime;
+                const std::string hold = currentMoveset_ == BOW_KYU_SET ? "bow_kyu_raise_draw" : "bow_long_draw_hold";
+                if (stick > 0.0f && skel->hasClip("bow_aim_walk")) {
+                    if (clip != "bow_aim_walk") { beginCrossfade(playerAnim_); playerAnim_.oneShot = "bow_aim_walk"; playerAnim_.oneShotTime = 0.0f; }
+                    playerAnim_.oneShotRate = 1.0f;
+                    if (playerAnim_.oneShotTime + deltaTime >= skel->clipDuration("bow_aim_walk")) playerAnim_.oneShotTime = 0.0f;
+                } else {
+                    if (clip != hold) { beginCrossfade(playerAnim_); playerAnim_.oneShot = hold; }
+                    playerAnim_.oneShotTime = std::max(0.0f, skel->clipEvent(hold, "draw_full"));
+                    playerAnim_.oneShotRate = 0.0f;   // held at full draw
+                }
+                lockOnNearest();   // the aim stays on the target
+            }
+        } else if (gsCycling_ && t1 >= dur - 1e-4f) {
             // The figure-eight goes round again while the button is held (and
             // the stamina lasts), stepping in or back with the stick.
             if (attackHeld_.load() && player_->consumeStamina(kCycleStaminaPerPass)) {
@@ -1078,6 +1130,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             }
         }
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
+        if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
         float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
         float rate = (targetSpeed > currentSpeed) ? kMoveAcceleration : kMoveDeceleration;
@@ -1186,6 +1239,12 @@ bool Simulation::gsArmed() const {
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (bowArmed()) {
+        int st = bowStyle();
+        if (r == "idle") return st == 1 ? "bow_long_idle" : st == 2 ? "bow_kyu_idle" : "bow_horse_idle";
+        if (r == "parry") return "bow_dodge";
+        return "bow_" + r;   // walk, run, dodge, hit_light, hit_heavy, stagger, death
+    }
     if (ssArmed()) {
         int st = shieldStyle();
         if (r == "idle") {
@@ -1213,6 +1272,8 @@ std::string Simulation::gsClip(const char* role) const {
 
 void Simulation::gsReset() {
     gsWindow_ = gsCancel_ = gsArmor_ = blockWindow_ = false;
+    bowAtFull_ = false;
+    bowCharge_ = 0.0f;
 }
 
 int Simulation::shieldStyle() const {
@@ -1233,7 +1294,32 @@ bool Simulation::ssArmed() const {
 std::string Simulation::styledCode() const {
     if (gsArmed()) return "gs";
     if (ssArmed()) return "ss";
+    if (bowArmed()) return "bow";
     return {};
+}
+
+int Simulation::bowStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::BOW), 0, 2) : 0; }
+
+bool Simulation::bowArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldWeaponType() != WeaponType::RANGED) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("bow_horse_idle") && skel->hasClip("bow_walk");
+}
+
+// A shot's release: the arrow leaves (a volley's comes down on an area).
+void Simulation::bowRelease(const std::string& clip) {
+    if (arrows_ <= 0) { aout << "COMBAT: the quiver is empty" << std::endl; return; }
+    arrows_--;
+    if (clip == "bow_long_volley") {
+        if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) return;
+        float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+        Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.9f, playerPos_.z + cosf(yaw) * 0.6f};
+        spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 0.3f, enemyPos_.z}, strikeDamage_, false, "", Element::NONE, strikeSkill_, false);
+        activeProjectiles_.back().area = kVolleyRadius;
+        activeProjectiles_.back().speed = 14.0f;
+        return;
+    }
+    looseArrow();
 }
 
 bool Simulation::gsTrailOn() const {
@@ -1285,6 +1371,11 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
             gsArmor_ = true;
         } else if (name == "armor_close") {
             gsArmor_ = false;
+        } else if (name == "release" && clip.rfind("bow_", 0) == 0) {
+            bowRelease(clip);
+            strikeDone_ = true;
+        } else if (name == "draw_full") {
+            bowAtFull_ = true;
         } else if (name == "block_open") {
             blockWindow_ = true;
         } else if (name == "block_close") {
@@ -1345,6 +1436,16 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
         }
     }
     // The montante: a held press keeps the blade going round.
+    if (bowArmed() && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+        long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000)) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            gsPressCycled_ = true;
+            startMove(kHeavyMove, skel);
+            aout << "COMBAT: draw" << std::endl;
+        }
+    }
     if (gsArmed() && gsStyle() == GsStyle::MONTANTE && attackHeld_.load() && !gsCycling_ && !gsPressCycled_ && canMove && !playerDying_) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1400,6 +1501,7 @@ int Simulation::movesetInHand() const {
     if (story_.unarmed()) return UNARMED_SET;   // collared, with nothing but your hands
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+    if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
     if (ssArmed()) {
         switch (shieldStyle()) {
             case 1: return SS_BUCK_SET;

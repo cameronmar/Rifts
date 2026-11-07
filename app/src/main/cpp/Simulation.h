@@ -48,6 +48,17 @@ public:
     void handleAttackHold(bool down);
     // The greatsword's fighting style (GsStyle), from the pause menu.
     void setGreatswordStyle(int style);
+    // Any weapon's style (UI thread): the kind in hand, and its style.
+    int heldWeaponKind() const {
+        auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+        return w ? (int) w->getWeaponKind() : 0;
+    }
+    void setFightingStyle(int kind, int style) {
+        if (!player_) return;
+        if (kind == (int) WeaponKind::GREATSWORD) { setGreatswordStyle(style); return; }
+        player_->setFightingStyle((WeaponKind) kind, style);
+    }
+    int fightingStyle(int kind) const { return player_ ? player_->getFightingStyle((WeaponKind) kind) : 0; }
     int greatswordStyle() const;
 
     // Autosave: the game asks for a save at good moments (a quest handed in,
@@ -105,6 +116,7 @@ public:
         // Always false for spells (only handleAttack() has a heavy variant).
         bool isHeavy = false;
         int tier = 0;   // spell tier (SpellTier order) - scales its effect
+        float area = 0.0f;   // > 0: lands on everyone within this of where it comes down (a volley)
     };
 
     void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
@@ -440,6 +452,14 @@ protected:
     // 2 scutum: the shield wall, 3 round shield).
     int shieldStyle() const;
     bool ssArmed() const;
+    // The bow: its style (0 horse-archer, 1 longbow, 2 kyudo) and its state.
+    int bowStyle() const;
+    bool bowArmed() const;
+    int arrows_ = 24;               // in the quiver
+    bool bowAtFull_ = false;        // the held draw reached draw_full
+    float bowCharge_ = 0.0f;        // seconds held at full draw
+    float quiverRefill_ = 0.0f;
+    void bowRelease(const std::string& clip);
     // A weapon with its own styled clips is out (the greatsword, sword and shield):
     // its code ("gs", "ss"), or empty.
     std::string styledCode() const;

@@ -605,6 +605,7 @@ void Renderer::render() {
                 if (buildHeldModel(*pSkel, skinJointMatrices_, *shield, held, nullptr, "LeftHand"))
                     renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             }
+            if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
                 auto held = player_->getEquippedItem(Slot::HAND_R);
@@ -903,7 +904,9 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
             }
             return buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, &playerAnim_,
                                   "RightHand", playerBlade_, gsGripM_);
-        case WeaponType::RANGED:   // the bow sits in the left hand
+        case WeaponType::RANGED:   // the bow sits in the left hand (across the back while put away)
+            if (bowArmed() && gsSheathed_ && skel.socket("BowBack") && bowModel_)
+                return buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, nullptr, "BowBack");
             return bowModel_ && buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, &playerAnim_, "LeftHand");
         case WeaponType::ONE_HANDED: break;
         default: return false;
@@ -3177,7 +3180,21 @@ namespace {
              {"ss_round_rim_strike", "ss_round_rim_strike", true},
              {"ss_round_hook_pull", "ss_round_hook_pull", true}, {"ss_round_combo", "ss_round_combo", true},
              {"ss_shield_raise", "ss_shield_raise"}, {"ss_shield_cover_ally", "ss_shield_cover_ally", true},
-             {"ss_shield_bash", "ss_shield_bash", true}, {"ss_shield_hold_ward", "ss_shield_hold_ward", true}};
+             {"ss_shield_bash", "ss_shield_bash", true}, {"ss_shield_hold_ward", "ss_shield_hold_ward", true},
+             // The bow (tools/warden/bow_styles.py).
+             {"bow_idle_relaxed", "bow_idle_relaxed"}, {"bow_walk", "bow_walk"}, {"bow_run", "bow_run"},
+             {"bow_draw", "bow_draw"}, {"bow_sheathe", "bow_sheathe"}, {"bow_dodge", "bow_dodge"},
+             {"bow_hit_light", "bow_hit_light"}, {"bow_hit_heavy", "bow_hit_heavy"}, {"bow_stagger", "bow_stagger"},
+             {"bow_death", "bow_death"}, {"bow_draw_arrow", "bow_draw_arrow"}, {"bow_aim_walk", "bow_aim_walk"},
+             {"bow_melee_bash", "bow_melee_bash", true}, {"bow_horse_idle", "bow_horse_idle"},
+             {"bow_horse_quick_shot", "bow_horse_quick_shot", true},
+             {"bow_horse_run_shot", "bow_horse_run_shot", true},
+             {"bow_horse_back_shot", "bow_horse_back_shot", true}, {"bow_horse_rapid", "bow_horse_rapid", true},
+             {"bow_long_idle", "bow_long_idle"}, {"bow_long_draw_hold", "bow_long_draw_hold"},
+             {"bow_long_release", "bow_long_release", true}, {"bow_long_volley", "bow_long_volley", true},
+             {"bow_long_stake", "bow_long_stake", true}, {"bow_kyu_idle", "bow_kyu_idle"},
+             {"bow_kyu_raise_draw", "bow_kyu_raise_draw"}, {"bow_kyu_release", "bow_kyu_release", true},
+             {"bow_kyu_aimed_shot", "bow_kyu_aimed_shot", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3376,6 +3393,7 @@ void Renderer::createModels() {
     for (const char* f : {"buckler.glb", "scutum.glb", "round_shield.glb"})
         shieldModels_[f] = GLBLoader::load(assetManager, modelFile(assetManager, f), 160, 160, 170, false);
     bowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longbow.glb"), 110, 80, 50, false);
+    arrowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "arrow.glb"), 150, 130, 100, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -4497,4 +4515,78 @@ int Renderer::alliesNear(const Vector3& pos, float r) const {
         if (dx * dx + dz * dz <= r * r) n++;
     }
     return n;
+}
+
+// The bow's string, drawn live (longbow.glb has none of its own): from each tip
+// to the drawing hand while an arrow is on the string, else straight between
+// them; and the nocked arrow in the drawing hand.
+void Renderer::drawBowString(const SkeletalModel& skel, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    float bm[16], hm[16];
+    if (!heldMatrix(skel, skinJointMatrices_, nullptr, "LeftHand", bm)) return;
+    // Tips in the bow's space (tools: longbow_sockets.json).
+    const float top[3] = {0.145f, 0.725f, 0.0f}, bot[3] = {0.148f, -0.725f, 0.0f};
+    auto xf = [](const float* m, const float* p) {
+        return Vector3{m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                       m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]};
+    };
+    Vector3 a = xf(bm, top), b = xf(bm, bot);
+    // Nocked: a shot's clip before its release (or its held draw), the longbow's and kyudo's ready stance.
+    const std::string& c = playerAnim_.oneShot.empty() ? playerAnim_.clip : playerAnim_.oneShot;
+    const SkeletalModel* sk = &skel;
+    float rel = sk->clipEvent(c, "release");
+    bool shot = c.rfind("bow_", 0) == 0 && c != "bow_walk" && c != "bow_run" && c != "bow_idle_relaxed" && c != "bow_dodge" &&
+                c != "bow_draw" && c != "bow_sheathe" && c != "bow_melee_bash" && c.find("hit") == std::string::npos &&
+                c != "bow_stagger" && c != "bow_death" && c != "bow_horse_idle";
+    bool nocked = shot && (rel < 0.0f || playerAnim_.oneShotTime < rel || playerAnim_.oneShot.empty());
+    bool drawn = nocked && heldMatrix(skel, skinJointMatrices_, nullptr, "RightHand", hm);
+    Vector3 o = skel.normOrigin();
+    float s = skel.normScale();
+    auto norm = [&](Vector3 v) { return Vector3{(v.x - o.x) * s, (v.y - o.y) * s, (v.z - o.z) * s}; };
+    Vector3 mid = drawn ? Vector3{hm[12], hm[13], hm[14]} : Vector3{(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2};
+    // Two thin strands (a narrow quad each, both faces), in the body's model space.
+    std::vector<Vertex> verts;
+    std::vector<Index> idx;
+    auto strand = [&](Vector3 p, Vector3 q) {
+        p = norm(p); q = norm(q);
+        Vector3 d = {q.x - p.x, q.y - p.y, q.z - p.z};
+        Vector3 side = {d.z, 0.0f, -d.x};
+        float l = sqrtf(side.x * side.x + side.z * side.z);
+        float w = 0.006f;
+        side = l > 1e-6f ? Vector3{side.x / l * w, 0.0f, side.z / l * w} : Vector3{w, 0, 0};
+        Index base = (Index) verts.size();
+        Vector3 n = {0, 0, 1};
+        verts.emplace_back(Vector3{p.x - side.x, p.y, p.z - side.z}, Vector2{0.02f, 0.02f}, n);
+        verts.emplace_back(Vector3{p.x + side.x, p.y, p.z + side.z}, Vector2{0.02f, 0.02f}, n);
+        verts.emplace_back(Vector3{q.x + side.x, q.y, q.z + side.z}, Vector2{0.02f, 0.02f}, n);
+        verts.emplace_back(Vector3{q.x - side.x, q.y, q.z - side.z}, Vector2{0.02f, 0.02f}, n);
+        for (Index k : {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}) idx.push_back(base + k);
+    };
+    strand(a, mid);
+    strand(mid, b);
+    if (bowModel_) {
+        Model string(std::move(verts), std::make_shared<std::vector<Index>>(std::move(idx)), bowModel_->sharedTexture());
+        renderModel(string, viewProj, pos, rot, scale, {0.35f, 0.32f, 0.28f, 1.0f});
+    }
+    if (drawn && arrowModel_) {
+        Model arrow({}, std::vector<Index>{}, nullptr);
+        // The arrow from the hand to the bow: its nock in the hand, its head past the grip.
+        float m[16];
+        Vector3 g = {bm[12], bm[13], bm[14]};
+        Vector3 y = {g.x - hm[12], g.y - hm[13], g.z - hm[14]};
+        float yl = sqrtf(y.x * y.x + y.y * y.y + y.z * y.z);
+        if (yl < 1e-5f) return;
+        float k = 1.0f / yl;
+        // Keep the hand matrix's scale (the joints' units): match its column length.
+        float sc = sqrtf(hm[0] * hm[0] + hm[1] * hm[1] + hm[2] * hm[2]);
+        Vector3 yy = {y.x * k, y.y * k, y.z * k};
+        Vector3 xx = {0.0f, -yy.z, yy.y};
+        float xl = sqrtf(xx.y * xx.y + xx.z * xx.z);
+        if (xl < 1e-5f) xx = {1, 0, 0}; else xx = {0, xx.y / xl, xx.z / xl};
+        Vector3 zz = {xx.y * yy.z - xx.z * yy.y, xx.z * yy.x - xx.x * yy.z, xx.x * yy.y - xx.y * yy.x};
+        float cols[3][3] = {{xx.x, xx.y, xx.z}, {yy.x, yy.y, yy.z}, {zz.x, zz.y, zz.z}};
+        for (int cc = 0; cc < 3; cc++) { m[cc * 4] = cols[cc][0] * sc; m[cc * 4 + 1] = cols[cc][1] * sc; m[cc * 4 + 2] = cols[cc][2] * sc; m[cc * 4 + 3] = 0; }
+        m[12] = hm[12]; m[13] = hm[13]; m[14] = hm[14]; m[15] = 1;
+        buildPlacedModel(skel, m, *arrowModel_, arrow, nullptr);
+        renderModel(arrow, viewProj, pos, rot, scale, tint);
+    }
 }

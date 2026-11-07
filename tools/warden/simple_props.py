@@ -123,3 +123,30 @@ bpy.context.view_layer.update()
 bpy.context.view_layer.objects.active = s
 bpy.ops.object.transform_apply(location=True)
 export(s, os.path.join(out, 'staff.glb'))
+
+# --- Arrow: 76 cm, ash shaft, iron bodkin head, grey fletching; the nock at the origin, +Y (glTF) toward the head.
+reset()
+L = 0.76
+prof = [(0.0, 0.0), (0.0045, 0.004), (0.0045, L - 0.06), (0.006, L - 0.06), (0.0055, L - 0.04), (0.0, L)]
+a = lathe(prof, 8)
+for k in range(3):   # three vanes near the nock
+    bm = bmesh.new()
+    ang = 2 * math.pi * k / 3
+    dx, dy = math.cos(ang), math.sin(ang)
+    v = [bm.verts.new((dx * 0.004, dy * 0.004, 0.02)), bm.verts.new((dx * 0.016, dy * 0.016, 0.04)),
+         bm.verts.new((dx * 0.016, dy * 0.016, 0.13)), bm.verts.new((dx * 0.004, dy * 0.004, 0.14))]
+    bm.faces.new(v)
+    me = bpy.data.meshes.new('vane'); bm.to_mesh(me)
+    o = bpy.data.objects.new('vane', me); bpy.context.scene.collection.objects.link(o)
+bpy.ops.object.select_all(action='SELECT')
+bpy.context.view_layer.objects.active = a
+bpy.ops.object.join()
+me = a.data
+uv = me.uv_layers.new(name='UVMap')
+for loop in me.loops:
+    p = me.vertices[loop.vertex_index].co
+    uv.data[loop.index].uv = (0.15 + 0.7 * min(1.0, p.z / L), 0.5)
+a.data.materials.append(material('arrow', os.path.join(crops, 'spear.png'), rough=0.6))
+a.rotation_euler = (math.radians(-90), 0, 0)   # Blender +Z -> glTF +Y stays: export_yup turns Z up into +Y
+a.rotation_euler = (0, 0, 0)
+export(a, os.path.join(out, 'arrow.glb'))

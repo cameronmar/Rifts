@@ -98,6 +98,26 @@ drawing side, because they pose their people as they go; they move next. For now
   built, and raise is the block, but nothing triggers bash, cover ally or hold ward. They wait for Rook's
   defender kit and co-op allies.
 
+**W3 (bow): done.**
+- **Clips.** All 27 clips from `12_BOW.md` (`tools/warden/bow_styles.py`). The bow is held in the left hand, and the
+  drawing hand is solved onto the string.
+- **Styles, from the pause menu:**
+  - **Horse-archer.** A tap is a quick shot; while running it becomes a shot on the run, and while moving away from
+    the target a shot behind. Holding fires three rapid arrows.
+  - **Longbow.** A tap is a volley that lands on everyone within 2.5 m of the target. Holding draws, freezes at
+    `draw_full`, and charges up to 1.8× while held. Letting go looses the arrow.
+  - **Kyudo.** A tap is the full eight-stage shot. Holding raises and draws, and a full charge is a 2.2× critical.
+- **Aiming while moving.** At full draw you can walk (at half speed, `bow_aim_walk`) and stay aimed at the target.
+- **Close range.** An enemy inside 1.3 m gets a bow bash.
+- **The quiver** holds 24 arrows and refills out of a fight.
+- **The string.** longbow.glb's modelled string was removed. The game draws the string itself, from the tips to the
+  drawing hand while an arrow is nocked (`Renderer::drawBowString`), and draws the nocked arrow (arrow.glb).
+- **Flag: no Meshy archery clips were added.** Its "Run and Shoot", "Walk Backward While Shooting" and the rest
+  would need a new rig (5 credits) and paid animations. The bow clips were authored instead, over the legs of clips
+  the body already had.
+- **The stake has no effect yet.** `bow_long_stake` is built and marks a `stake` event, but planting a stake does
+  nothing in game: there are no charge attacks to stop.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

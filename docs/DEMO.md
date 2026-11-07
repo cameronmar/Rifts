@@ -115,6 +115,19 @@ Debug builds can put one on with `--es equip "Round Shield"`.
 
 Each blocked blow costs stamina. With the shield wall, an ally within 3 m adds 10% block and 15% damage.
 
+## Fighting styles: bow
+
+PAUSE then FIGHTING STYLE with a bow picks among three. Debug builds: `--ei bstyle N` (0 horse-archer, 1 longbow,
+2 kyudo).
+
+| Style | Tap ATK | Hold ATK |
+| --- | --- | --- |
+| Horse-archer | Quick shot (on the run while running, behind you while moving away) | Three fast arrows |
+| Longbow | A volley onto the target and everyone near it | Draw; keep holding to charge (walk while aiming); let go to loose |
+| Kyudo | The full eight-stage shot | Raise and draw; a full charge is a critical |
+
+An enemy right on you (inside 1.3 m) gets a bow bash. The quiver holds 24 arrows and refills out of a fight.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

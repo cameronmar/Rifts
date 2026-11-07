@@ -92,6 +92,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
+            if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
         }
     }
 
@@ -900,6 +901,26 @@ class MainActivity : GameActivity() {
     // Kept on the character (it saves with them); which order teaches which
     // style is still open, so for now it's the player's choice.
     private fun showFightingStyle() {
+        // The weapon in hand decides the list (WeaponKind: 1 sword, 2 greatsword, 13 bow).
+        val kind = getHeldWeaponKind()
+        if (kind == 1) {
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: sword")
+                .setMessage("With a sword, the shield you carry is the style: a buckler (sword and buckler), a scutum (the shield wall) or a round shield. Put one on from the inventory.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        if (kind == 13) {
+            val bow = arrayOf(
+                "Horse-archer: quick and on the move. Tap to shoot (on the run, or behind you as you move away); hold for three fast arrows.",
+                "Longbow: heavy. Tap for a volley that lands on a crowd; hold to draw, keep holding to charge, let go to loose.",
+                "Kyudo: still and precise. Tap for the full eight-stage shot; hold to raise and draw, let go for a critical.")
+            var pickB = getFightingStyle(13)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: bow")
+                .setSingleChoiceItems(bow, pickB) { _, which -> pickB = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(13, pickB) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
         val names = arrayOf(
             "Montante: flowing, never stops. Tap to cut; hold to keep the blade circling (step with the stick), let go to spin.",
             "Zweihänder: brutal and committed. Tap to cut; hold to take the blade in half-sword (thrust, pommel, hook), hold again to go back.",
@@ -1353,6 +1374,9 @@ class MainActivity : GameActivity() {
     private external fun onAttackHold(down: Boolean)
     private external fun setGreatswordStyle(style: Int)
     private external fun getGreatswordStyle(): Int
+    private external fun getHeldWeaponKind(): Int
+    private external fun setFightingStyle(kind: Int, style: Int)
+    private external fun getFightingStyle(kind: Int): Int
     private external fun onSpellClicked(index: Int)
     private external fun onDodgeClicked()
     private external fun onSwitchTargetClicked()

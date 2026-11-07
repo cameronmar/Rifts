@@ -200,6 +200,24 @@ Java_com_example_rifts_MainActivity_setGreatswordStyle(JNIEnv *env, jobject thiz
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->setGreatswordStyle(style);
 }
 
+// The weapon in hand (WeaponKind) and its fighting style.
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getHeldWeaponKind(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) return reinterpret_cast<Renderer *>(g_pApp->userData)->heldWeaponKind();
+    return 0;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setFightingStyle(JNIEnv *env, jobject thiz, jint kind, jint style) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->setFightingStyle(kind, style);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getFightingStyle(JNIEnv *env, jobject thiz, jint kind) {
+    if (g_pApp && g_pApp->userData) return reinterpret_cast<Renderer *>(g_pApp->userData)->fightingStyle(kind);
+    return 0;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_getGreatswordStyle(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) return reinterpret_cast<Renderer *>(g_pApp->userData)->greatswordStyle();
