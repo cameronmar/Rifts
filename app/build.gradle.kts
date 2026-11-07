@@ -2,17 +2,10 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// This project lives under OneDrive (Desktop is synced via Known Folder
-// Move), and OneDrive's real-time sync grabs a lock on files while CMake's
-// configure step is rapidly creating/deleting them - that intermittently
-// fails the build with "Unable to delete directory"/AccessDeniedException
-// under app/build/intermediates/cxx and app/.cxx. Redirecting both the
-// module's build output and CMake's own staging directory to %LOCALAPPDATA%
-// (which OneDrive does not sync) avoids the lock entirely. Source stays in
-// place under OneDrive for backup/sync as normal - only ephemeral build
-// output moves.
-val nativeBuildRoot = File(System.getenv("LOCALAPPDATA") ?: "${System.getProperty("user.home")}/AppData/Local", "RiftsNativeBuild")
-layout.buildDirectory.set(File(nativeBuildRoot, "app-build"))
+// Build output stays in the project's own app/build and app/.cxx (git-ignored).
+// (While the project lived under OneDrive it was redirected to %LOCALAPPDATA%
+// to dodge OneDrive's file locks; out of OneDrive that isn't needed, and a
+// shared folder there would build whichever copy configured it first.)
 
 android {
     namespace = "com.example.rifts"
@@ -53,7 +46,6 @@ android {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
-            buildStagingDirectory = File(nativeBuildRoot, ".cxx")
         }
     }
 }
