@@ -860,6 +860,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     // The model follows the held weapon's type (placeholder until items carry a model id).
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
+            if (lsArmed() && longswordModel_) {
+                if (gsSheathed_ && skel.socket("LsHipL"))
+                    return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, nullptr, "LsHipL");
+                return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+            }
             if (sprArmed() && spearModel_) {
                 if (gsSheathed_ && skel.socket("SpearBack"))
                     return buildHeldModel(skel, skinJointMatrices_, *spearModel_, out, nullptr, "SpearBack");
@@ -1076,13 +1081,14 @@ void Renderer::updatePlayerHands(float deltaTime) {
             }
             mix(kHandGrip, on);
             drift -= 0.8f * on;
-        } else if (gsArmed() || sprArmed()) {
+        } else if (gsArmed() || sprArmed() || lsArmed()) {
             // The greatsword (and the spear, both hands on its shaft): the right hand holds it unless it's on the back
             // (or falling); the left joins it except in the shoulder carry
             // and the draw's first half.
             float on = 1.0f;
             if (gsSheathed_ || gsDropped_) on = 0.0f;
-            if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed")) on = 0.0f;
+            if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed" ||
+                           clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed")) on = 0.0f;
             if (!gsSheath_.empty()) {
                 float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
                 float u = gsSheathT_ / d;
@@ -3212,7 +3218,22 @@ namespace {
              {"spr_fior_overhead_thrust", "spr_fior_overhead_thrust", true},
              {"spr_fior_butt_strike", "spr_fior_butt_strike", true}, {"spr_shld_idle", "spr_shld_idle"},
              {"spr_shld_overhand_stab", "spr_shld_overhand_stab", true},
-             {"spr_shld_hook_stab", "spr_shld_hook_stab", true}, {"spr_shld_brace", "spr_shld_brace"}};
+             {"spr_shld_hook_stab", "spr_shld_hook_stab", true}, {"spr_shld_brace", "spr_shld_brace"},
+             // The longsword (tools/warden/ls_styles.py).
+             {"ls_idle_relaxed", "ls_idle_relaxed"}, {"ls_walk", "ls_walk"}, {"ls_run", "ls_run"},
+             {"ls_draw", "ls_draw"}, {"ls_sheathe", "ls_sheathe"}, {"ls_dodge", "ls_dodge"},
+             {"ls_hit_light", "ls_hit_light"}, {"ls_hit_heavy", "ls_hit_heavy"}, {"ls_stagger", "ls_stagger"},
+             {"ls_death", "ls_death"}, {"ls_lich_idle", "ls_lich_idle"},
+             {"ls_lich_zornhau", "ls_lich_zornhau", true}, {"ls_lich_zwerchhau", "ls_lich_zwerchhau", true},
+             {"ls_lich_krumphau", "ls_lich_krumphau", true}, {"ls_lich_schielhau", "ls_lich_schielhau", true},
+             {"ls_lich_scheitelhau", "ls_lich_scheitelhau", true}, {"ls_lich_combo", "ls_lich_combo", true},
+             {"ls_fior_idle", "ls_fior_idle"}, {"ls_fior_guard_window", "ls_fior_guard_window"},
+             {"ls_fior_fendente", "ls_fior_fendente", true}, {"ls_fior_boar_thrust", "ls_fior_boar_thrust", true},
+             {"ls_fior_cross_disarm", "ls_fior_cross_disarm", true},
+             {"ls_fior_pommel_throw", "ls_fior_pommel_throw", true}, {"ls_harn_grip_switch", "ls_harn_grip_switch"},
+             {"ls_harn_idle", "ls_harn_idle"}, {"ls_harn_thrust", "ls_harn_thrust", true},
+             {"ls_harn_mordhau", "ls_harn_mordhau", true}, {"ls_harn_bind_throw", "ls_harn_bind_throw", true},
+             {"ls_harn_grip_return", "ls_harn_grip_return"}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3413,6 +3434,7 @@ void Renderer::createModels() {
     bowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longbow.glb"), 110, 80, 50, false);
     arrowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "arrow.glb"), 150, 130, 100, false);
     spearModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "spear.glb"), 150, 130, 100, false);
+    longswordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longsword.glb"), 160, 160, 170, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -4473,7 +4495,10 @@ void Renderer::handleInput() {
 float Renderer::heldBladeLength() const {
     const Model* model = nullptr;
     switch (heldWeaponType()) {
-        case WeaponType::TWO_HANDED: model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : greatswordModel_.get(); break;
+        case WeaponType::TWO_HANDED:
+            model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : heldKind() == WeaponKind::LONGSWORD ? longswordModel_.get()
+                                                                         : greatswordModel_.get();
+            break;
         case WeaponType::ONE_HANDED: {
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();

@@ -141,6 +141,17 @@ spear and shield. Debug builds: `--ei wkind 4 --ei wstyle N`.
 
 A tap at a target more than 5 m away throws the spear. ROL vaults.
 
+## Fighting styles: longsword
+
+New characters carry an Arming Longsword. Debug builds: `--ei wkind 3 --ei wstyle N` (0 Liechtenauer, 1 Fiore,
+2 armoured half-sword).
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Liechtenauer | Zornhau, Zwerchhau, Scheitelhau (each chained hit adds 10%) | The three-hit combo | Krumphau (disarms) |
+| Fiore | Fendente, boar's-tooth thrust, pommel strike and throw | Posta di finestra | The cross and disarm |
+| Armoured half-sword | Master cuts; on the half-sword: thrusts, the Mordhau | Change grip | (half-sword) a lever throw |
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

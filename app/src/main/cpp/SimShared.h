@@ -299,11 +299,43 @@ namespace {
         {"spr_shld_overhand_stab", 0.36f, -1.0f, 0.58f, 1.2f},
         {"spr_shld_hook_stab", 0.70f, -1.0f, 0.95f, 1.9f},
     };
+    // The longsword (docs/weapon_styles/01_LONGSWORD.md). [3] a held press,
+    // [4] the counter after a parry.
+    constexpr AttackMove kLiechtenauerMoves[] = {
+        {"ls_lich_zornhau", 0.43f, 0.60f, 0.60f, 1.3f},
+        {"ls_lich_zwerchhau", 0.36f, 0.56f, 0.56f, 1.3f},
+        {"ls_lich_scheitelhau", 0.50f, -1.0f, 0.72f, 1.5f},
+        {"ls_lich_combo", 1.50f, -1.0f, 1.70f, 1.2f},             // three hits, held
+        {"ls_lich_krumphau", 0.37f, -1.0f, 0.58f, 1.6f},          // may disarm
+    };
+    constexpr AttackMove kFioreSwordMoves[] = {
+        {"ls_fior_fendente", 0.41f, 0.70f, 0.70f, 1.3f},
+        {"ls_fior_boar_thrust", 0.57f, 0.90f, 0.90f, 1.4f},
+        {"ls_fior_pommel_throw", 0.51f, -1.0f, 1.30f, 1.5f},      // grabs, then throws
+        {"ls_fior_guard_window", 0.30f, -1.0f, 0.50f, 0.0f},      // posta di finestra
+        {"ls_fior_cross_disarm", 0.93f, -1.0f, 1.15f, 1.8f},
+    };
+    constexpr AttackMove kHarnischLongMoves[] = {
+        {"ls_lich_zornhau", 0.43f, 0.60f, 0.60f, 1.3f},
+        {"ls_lich_zwerchhau", 0.36f, 0.56f, 0.56f, 1.3f},
+        {"ls_lich_scheitelhau", 0.50f, -1.0f, 0.72f, 1.5f},
+        {"ls_harn_grip_switch", 0.46f, -1.0f, 0.80f, 0.0f},       // to the half-sword
+        {"ls_lich_krumphau", 0.37f, -1.0f, 0.58f, 1.6f},
+    };
+    constexpr AttackMove kHarnischHalfMoves[] = {
+        {"ls_harn_thrust", 0.42f, 0.62f, 0.62f, 1.3f},
+        {"ls_harn_thrust", 0.42f, 0.62f, 0.62f, 1.3f},
+        {"ls_harn_mordhau", 1.03f, -1.0f, 1.60f, 2.0f},           // the crossguard as a hammer
+        {"ls_harn_grip_return", 0.30f, -1.0f, 0.80f, 0.0f},
+        {"ls_harn_bind_throw", 0.95f, -1.0f, 1.20f, 1.4f},        // a lever throw
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
                    SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
-                   SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET };
-    constexpr int kLastSet = SPR_SHLD_SET;
+                   SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET };
+    constexpr int kLastSet = LS_HALF_SET;
+    constexpr float kChainBonus = 0.1f;          // Liechtenauer: each hit chained without a gap adds this (up to 3)
+    constexpr float kThrowDistance = 3.0f;       // a thrown enemy lands this far away
     constexpr float kSpearReach = 1.8f;          // a spear's strike zone reaches this much further
     constexpr float kThrowRange = 5.0f;          // a tap at a target further than this throws the spear
     constexpr int kQuiverSize = 24;              // arrows; out of a fight it fills one every half second
@@ -332,6 +364,10 @@ namespace {
             case SPR_QIANG_SET:  return kQiangMoves;
             case SPR_FIOR_SET:   return kFioreSpearMoves;
             case SPR_SHLD_SET:   return kSpearShieldMoves;
+            case LS_LICH_SET:    return kLiechtenauerMoves;
+            case LS_FIOR_SET:    return kFioreSwordMoves;
+            case LS_HARN_SET:    return kHarnischLongMoves;
+            case LS_HALF_SET:    return kHarnischHalfMoves;
             default:             return kOneHandedMoves;
         }
     }

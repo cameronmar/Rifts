@@ -941,7 +941,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1046,7 +1046,12 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         } else if (gsHeavyQueued_ && gsCancel_ && currentMove_ < kHeavyMove) {
             startMove(kHeavyMove, skel);
         } else if (comboQueued_ && strikeDone_ && gsCancel_ && currentMove_ < comboLengthOf(currentMoveset_) - 1) {
+            if (currentMoveset_ == LS_LICH_SET) chain_ = std::min(3, chain_ + 1);
             startMove(currentMove_ + 1, skel);
+            if (currentMoveset_ == LS_LICH_SET && chain_ > 0) {
+                strikeDamage_ *= 1.0f + kChainBonus * chain_;
+                aout << "COMBAT: chained x" << chain_ << std::endl;
+            }
         } else if (stick > 0.0f && gsCancel_ && !gsCycling_) {
             beginCrossfade(playerAnim_);   // the swing is done - let the player move off
             std::string guard = skel->clipGuard(clip);
@@ -1081,6 +1086,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             comboGraceTimer_ = kComboGrace;
             gsReset();
             gsCycling_ = false;
+            chain_ = 0;
+            grabbed_ = false;
         }
         currentMove_ = -1;
         comboQueued_ = false;
@@ -1251,6 +1258,14 @@ bool Simulation::sprArmed() const {
     return skel && skel->hasClip("spr_qiang_idle") && skel->hasClip("spr_walk");
 }
 
+int Simulation::lsStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::LONGSWORD), 0, 2) : 0; }
+
+bool Simulation::lsArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::LONGSWORD) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("ls_lich_idle") && skel->hasClip("ls_walk");
+}
+
 bool Simulation::shieldUser() const {
     return ssArmed() || (sprArmed() && sprStyle() == 2 && shieldStyle() != 0);
 }
@@ -1264,6 +1279,12 @@ bool Simulation::gsArmed() const {
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (lsArmed()) {
+        int st = lsStyle();
+        if (r == "idle") return st == 1 ? "ls_fior_idle" : st == 2 ? (gsHalf_ ? "ls_harn_idle" : "ls_lich_idle") : "ls_lich_idle";
+        if (r == "parry") return "ls_dodge";
+        return "ls_" + r;
+    }
     if (sprArmed()) {
         int st = sprStyle() == 2 && !shieldStyle() ? 0 : sprStyle();
         if (r == "idle") {
@@ -1330,6 +1351,7 @@ std::string Simulation::styledCode() const {
     if (ssArmed()) return "ss";
     if (bowArmed()) return "bow";
     if (sprArmed()) return "spr";
+    if (lsArmed()) return "ls";
     return {};
 }
 
@@ -1423,6 +1445,34 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
             blockWindow_ = true;
         } else if (name == "block_close") {
             blockWindow_ = false;
+        } else if (name == "grab" && clip.rfind("ls_", 0) == 0) {
+            if (currentMonster_ && !isMonsterDying_) {
+                float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+                if (dx * dx + dz * dz < 3.0f * 3.0f) {
+                    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                    enemyPos_ = {playerPos_.x + sinf(yaw) * 0.9f, enemyPos_.y, playerPos_.z + cosf(yaw) * 0.9f};   // drawn in
+                    enemyYawDeg_ = playerYawDeg_ + 180.0f;
+                    enemyBrain_.strikeDone = true;
+                    enemyBrain_.ai = EnemyAI::Recover;
+                    enemyBrain_.timer = std::max(enemyBrain_.timer, 1.5f);
+                    triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
+                    grabbed_ = true;
+                    aout << "COMBAT: grappled" << std::endl;
+                }
+            }
+        } else if (name == "throw") {
+            if (grabbed_ && currentMonster_ && !isMonsterDying_) {
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                enemyKnock_ = {sinf(yaw) * kThrowDistance * 3.0f, 0.0f, cosf(yaw) * kThrowDistance * 3.0f};
+                enemyBrain_.ai = EnemyAI::Recover;
+                enemyBrain_.timer = 2.0f;   // down, getting up
+                triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
+                processHit(currentMonster_->afterDefense(strikeDamage_ * 0.6f), "", strikeSkill_, true);
+                aout << "COMBAT: thrown" << std::endl;
+            }
+            grabbed_ = false;
+        } else if (name == "disarm" && clip.rfind("ls_", 0) == 0) {
+            if (currentMonster_ && !isMonsterDying_) gsDisarm(currentMonster_.get());
         } else if (name == "grab" && clip.rfind("ss_", 0) == 0) {
             // The shield pins or drags aside the engaged enemy's guard: it reels.
             if (currentMonster_ && !isMonsterDying_) {
@@ -1436,7 +1486,7 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
                 }
             }
         } else if (name == "grip_switch") {
-            gsHalf_ = clip == "gs_zw_grip_switch";
+            gsHalf_ = clip.size() > 11 && clip.compare(clip.size() - 11, 11, "grip_switch") == 0;
         } else if (name == "disarm") {
             for (const Monster* who : strikeHits_) gsDisarm(who);
             if (!strikeHits_.empty()) aout << "COMBAT: disarmed " << strikeHits_.size() << std::endl;
@@ -1480,6 +1530,15 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
         }
     }
     // The montante: a held press keeps the blade going round.
+    if (lsArmed() && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+        long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000)) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            gsPressCycled_ = true;
+            startMove(kHeavyMove, skel);
+        }
+    }
     if (sprArmed() && sprStyle() != 2 && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1556,6 +1615,7 @@ int Simulation::movesetInHand() const {
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
+    if (lsArmed()) return lsStyle() == 1 ? LS_FIOR_SET : lsStyle() == 2 ? (gsHalf_ ? LS_HALF_SET : LS_HARN_SET) : LS_LICH_SET;
     if (sprArmed()) return sprStyle() == 1 ? SPR_FIOR_SET : (sprStyle() == 2 && shieldStyle()) ? SPR_SHLD_SET : SPR_QIANG_SET;
     if (ssArmed()) {
         switch (shieldStyle()) {
@@ -1756,10 +1816,12 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         float shove = strikeHeavy_ ? 4.5f : 2.0f;
         return Vector3{kx / kd * shove, 0.0f, kz / kd * shove};
     };
+    bool gaps = currentMoveset_ == LS_HALF_SET;   // the half-sword finds the gaps in armour
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
         enemyKnock_ = shoveFrom(enemyPos_);
-        processHit(currentMonster_->afterDefense(strikeDamage_), "", strikeSkill_, strikeHeavy_);
+        processHit(gaps ? std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * 0.8f)
+                        : currentMonster_->afterDefense(strikeDamage_), "", strikeSkill_, strikeHeavy_);
     }
     std::lock_guard<std::mutex> lock(squadMutex_);
     for (auto& m : squadMonsters_) {

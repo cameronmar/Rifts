@@ -910,6 +910,18 @@ class MainActivity : GameActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (kind == 3) {
+            val ls = arrayOf(
+                "Liechtenauer: strike first and keep it. Tap for the master cuts (chaining them pays); hold for Zornhau, Zwerchhau and a thrust.",
+                "Fiore: guards and counters. Tap to cut and thrust, the third a grapple and throw; parry for the cross and the disarm.",
+                "Armoured half-sword: hold to take the blade in the off hand; then short thrusts that find the gaps in armour, and the murder-stroke.")
+            var pickL = getFightingStyle(3)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: longsword")
+                .setSingleChoiceItems(ls, pickL) { _, which -> pickL = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(3, pickL) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
         if (kind == 4) {
             val spear = arrayOf(
                 "Qiang: low and fast, the tip circling. Tap to thrust, circle and sweep; hold to spin and clear the ground.",

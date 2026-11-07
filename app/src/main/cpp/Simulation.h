@@ -456,6 +456,11 @@ protected:
     int bowStyle() const;
     // The spear: its style (0 qiang, 1 Fiore, 2 spear and shield).
     int sprStyle() const;
+    // The longsword: 0 Liechtenauer, 1 Fiore, 2 armoured half-sword.
+    int lsStyle() const;
+    bool lsArmed() const;
+    int chain_ = 0;                 // Liechtenauer: hits chained without a gap
+    bool grabbed_ = false;          // a grapple holds the engaged enemy
     bool sprArmed() const;
     WeaponKind heldKind() const;
     // A shield is in use with what's in the right hand (sword, or the spear's shield style).

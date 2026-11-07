@@ -822,6 +822,11 @@ void Character::grantWeaponSamples() {
         spear->setWeaponKind(WeaponKind::SPEAR);
         inventory_.push_back(spear);
     }
+    {
+        auto ls = SmithingSystem::createGear("Arming Longsword", Slot::HAND_R, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::TWO_HANDED);
+        ls->setWeaponKind(WeaponKind::LONGSWORD);
+        inventory_.push_back(ls);
+    }
     // The three shields of sword and shield (docs/weapon_styles/02_SWORD_AND_SHIELD.md):
     // the one carried decides the style.
     for (const char* shield : {"Round Shield", "Buckler", "Scutum"}) {

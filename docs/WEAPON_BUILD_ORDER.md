@@ -135,6 +135,22 @@ drawing side, because they pose their people as they go; they move next. For now
 - **Flag: a thrown spear isn't lost.** It's back in hand after the throw clip; there's nothing to fetch.
 - **Flag: the vault is a forward leap.** It's built on the roll's travel, so it doesn't clear a set gap.
 
+**W5 (longsword): done.**
+- **Clips.** All 29 clips from `01_LONGSWORD.md` (`tools/warden/ls_styles.py`).
+- **The model.** longsword.glb is 1.2 m (`weapon_convention.py` then `shrink_tex.py`).
+- **Liechtenauer.** Taps chain the master cuts, and each hit chained without a gap adds 10% damage, up to 30%.
+  Holding plays the Zornhau-Zwerchhau-thrust combo. A parry is answered with the Krumphau, which disarms.
+- **Fiore.** Taps are the fendente, the boar's-tooth thrust, then the pommel strike that grabs and throws. Holding
+  shifts to posta di finestra. A parry is answered with the cross and disarm.
+- **Armoured half-sword.** It's a grip mode, like the zweihänder's: holding switches grip. On the half-sword, a
+  thrust, the Mordhau (the crossguard as a hammer, knocking back) and the lever throw. Its blows find the gaps in
+  armour, so at least 80% lands, whatever the defence.
+- **Flag: grapples aren't truly paired animations.** The enemies' rigs have no matching clips. At `grab` the engaged
+  enemy is pulled in front of you and held reeling; at `throw` it's hurled away and stunned for 2 s. On the phone,
+  the throw played but no grab was logged, because the enemy wasn't within 3 m at the grab moment.
+- **Flag: posta di finestra is only a transition.** It's played as a short clip and has no idle of its own; the
+  doc lists no finestra idle.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).
