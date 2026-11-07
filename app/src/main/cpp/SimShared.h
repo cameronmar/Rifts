@@ -367,12 +367,58 @@ namespace {
         {"dg_throw_draw", 0.30f, -1.0f, 0.60f, 0.0f},             // knives from the belt
         {"dg_lock_catch_disarm", 0.62f, -1.0f, 0.95f, 1.0f},
     };
+    // Fist weapons (07_FIST_WEAPONS.md) and the staff (11_STAFF.md).
+    constexpr AttackMove kCaestusMoves[] = {
+        {"fst_cae_jab", 0.18f, 0.40f, 0.40f, 0.8f},
+        {"fst_cae_cross", 0.32f, 0.62f, 0.62f, 1.3f},             // knocks back
+        {"fst_cae_overhand", 0.56f, -1.0f, 0.85f, 1.6f},          // armour, knocks back
+        {"fst_cae_ground_slam", 0.78f, -1.0f, 1.25f, 1.4f},       // held: a shockwave round you
+        {"fst_cae_cross", 0.32f, -1.0f, 0.62f, 1.6f},
+    };
+    constexpr AttackMove kPankrationMoves[] = {
+        {"fst_pank_strike_combo", 0.30f, 1.75f, 1.75f, 0.7f},     // punch, punch, kick
+        {"fst_pank_clinch", 0.34f, 0.70f, 0.70f, 0.0f},           // grabs
+        {"fst_pank_hip_throw", 0.88f, -1.0f, 1.15f, 1.2f},        // throws who you hold
+        {"fst_pank_knee", 0.30f, -1.0f, 1.00f, 1.0f},             // held: knees, twice
+        {"fst_pank_ground_pound", 0.28f, -1.0f, 1.30f, 0.8f},     // three blows
+    };
+    constexpr AttackMove kFocusMoves[] = {
+        {"fst_foc_cast_bolt", 0.34f, 0.58f, 0.58f, 1.0f},         // casts (cast event)
+        {"fst_foc_cast_bolt", 0.34f, 0.58f, 0.58f, 1.0f},
+        {"fst_foc_palm_strike", 0.28f, -1.0f, 0.60f, 1.0f},       // a blow and a burst
+        {"fst_foc_cast_charged", 0.98f, -1.0f, 1.25f, 1.0f},      // held: charges at draw_full
+        {"fst_foc_ward", 0.22f, -1.0f, 0.85f, 0.0f},              // the ward: a block
+    };
+    constexpr AttackMove kQuarterstaffMoves[] = {
+        {"stf_qs_overhead", 0.52f, 0.78f, 0.78f, 1.3f},
+        {"stf_qs_back_end", 0.52f, 0.80f, 0.80f, 1.3f},
+        {"stf_qs_thrust", 0.40f, -1.0f, 0.66f, 1.4f},             // knocks back
+        {"stf_qs_block", 0.18f, -1.0f, 0.80f, 0.0f},              // held: the haft across
+        {"stf_qs_thrust", 0.40f, -1.0f, 0.66f, 1.6f},
+    };
+    constexpr AttackMove kBojutsuMoves[] = {
+        {"stf_bo_combo", 0.40f, -1.0f, 1.55f, 0.8f},              // three hits
+        {"stf_bo_sweep", 0.85f, -1.0f, 1.30f, 1.3f},              // knocks back
+        {"stf_bo_vault", 0.70f, -1.0f, 0.95f, 1.4f},
+        {"stf_bo_spin", 0.30f, -1.0f, 0.0f, 0.6f},                // held: the loop
+        {"stf_bo_sweep", 0.85f, -1.0f, 1.30f, 1.3f},
+    };
+    constexpr AttackMove kCasterStaffMoves[] = {
+        {"stf_cast_bolt", 0.40f, 0.66f, 0.66f, 1.0f},
+        {"stf_cast_bolt", 0.40f, 0.66f, 0.66f, 1.0f},
+        {"stf_cast_push", 0.55f, -1.0f, 1.00f, 1.0f},             // knocks back
+        {"stf_cast_channel", 1.30f, -1.0f, 1.50f, 1.0f},          // held: charges at draw_full
+        {"stf_cast_ground", 0.62f, -1.0f, 1.05f, 1.2f},           // an area spell
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
                    SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
                    SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET,
-                   TB_WEAVE_SET, TB_LS_SET, DG_REV_SET, DG_LOCK_SET, DG_THROW_SET };
-    constexpr int kLastSet = DG_THROW_SET;
+                   TB_WEAVE_SET, TB_LS_SET, DG_REV_SET, DG_LOCK_SET, DG_THROW_SET,
+                   FST_CAE_SET, FST_PANK_SET, FST_FOC_SET, STF_QS_SET, STF_BO_SET, STF_CAST_SET };
+    constexpr int kLastSet = STF_CAST_SET;
+    constexpr float kForceMana = 6.0f;          // a weapon's cast with no spell to hand: raw force
+    constexpr float kWeaponBlockShare = 0.7f;   // a staff's haft or a ward takes this much of a blow
     constexpr int kKnives = 8;                   // thrown knives on the belt
     constexpr float kBackstabBonus = 2.0f;       // a stab from behind
     constexpr float kChainBonus = 0.1f;          // Liechtenauer: each hit chained without a gap adds this (up to 3)
@@ -414,6 +460,12 @@ namespace {
             case DG_REV_SET:     return kReverseGripMoves;
             case DG_LOCK_SET:    return kDaggerLockMoves;
             case DG_THROW_SET:   return kThrownKnifeMoves;
+            case FST_CAE_SET:    return kCaestusMoves;
+            case FST_PANK_SET:   return kPankrationMoves;
+            case FST_FOC_SET:    return kFocusMoves;
+            case STF_QS_SET:     return kQuarterstaffMoves;
+            case STF_BO_SET:     return kBojutsuMoves;
+            case STF_CAST_SET:   return kCasterStaffMoves;
             default:             return kOneHandedMoves;
         }
     }

@@ -89,6 +89,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
+            if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()   // --ez gauntlet true: horde mode (endless waves)
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
@@ -910,6 +911,30 @@ class MainActivity : GameActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (kind == 8) {
+            val fst = arrayOf(
+                "Caestus boxing: heavy straight blows. Tap to jab, cross and come over the top; hold to slam the ground.",
+                "Pankration: anything goes. Tap to strike, clinch and throw them over your hip; hold for knees; parry to pound them on the ground.",
+                "Focus gauntlets: the hands shape the magic (your first spell, or raw force from mana). Tap to cast, then a palm strike; hold to charge a cast; parry to raise a ward.")
+            var pickF = getFightingStyle(8)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: fist weapons")
+                .setSingleChoiceItems(fst, pickF) { _, which -> pickF = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(8, pickF) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
+        if (kind == 12) {
+            val stf = arrayOf(
+                "Quarterstaff: strong and simple. Tap for the overhead, the back end and the thrust; hold to take a blow on the haft.",
+                "Bojutsu: spinning, both ends. Tap for the combo, the sweep and the vault; hold to keep the staff spinning.",
+                "Caster's staff: magic from its head (your first spell, or raw force from mana). Tap to cast, then push them back; hold to channel; parry to strike the ground.")
+            var pickT = getFightingStyle(12)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: staff")
+                .setSingleChoiceItems(stf, pickT) { _, which -> pickT = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(12, pickT) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
         if (kind == 6) {
             val tb = arrayOf(
                 "Double weave: both blades always moving. Tap for the scissor cut and the lunge; hold to keep the weave going (let go to spin).",
@@ -1408,6 +1433,7 @@ class MainActivity : GameActivity() {
     private external fun debugDump()
     private external fun debugForgeKit()
     private external fun debugSpend()
+    private external fun debugGauntlet()
     private external fun debugGfx(off: Int)
     private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean)

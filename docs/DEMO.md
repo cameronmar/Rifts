@@ -166,6 +166,23 @@ Characters carry Twin Blades and a Fighting Knife. Debug builds: `--ei wkind 6 -
 | Dagger locks | Arm break, catch and disarm, throw | Throw | Catch and disarm |
 | Thrown knives | Throw, throw, a fan of three (8 on the belt) | Draw three more | Catch and disarm |
 
+## Fighting styles: fist weapons and staff
+
+Characters carry a Caestus, Focus Gauntlets and an Oak Staff. Debug builds: `--ei wkind 8 --ei wstyle N` (fists:
+0 caestus boxing, 1 pankration, 2 focus gauntlets), `--ei wkind 12 --ei wstyle N` (staff: 0 quarterstaff,
+1 bojutsu, 2 caster's staff), and `--ez gauntlet true` for endless waves.
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Caestus boxing | Jab, cross, overhand | Ground slam (shockwave) | Cross |
+| Pankration | Punch-punch-kick, clinch, hip throw | Knees | Ground pound |
+| Focus gauntlets | Cast, cast, palm strike | Charge a cast | Ward |
+| Quarterstaff | Overhead, back end, thrust | Block on the haft | Thrust |
+| Bojutsu | Combo, sweep, vault | Keep spinning; let go to sweep | Sweep |
+| Caster's staff | Cast, cast, push | Channel a charged cast | Strike the ground (area) |
+
+Casting uses your first equipped spell, or raw force (6 mana) if you have none.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

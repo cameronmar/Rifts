@@ -178,6 +178,37 @@ drawing side, because they pose their people as they go; they move next. For now
 - **Saves.** Saves from before this get the twin blades, the knife, and any of the W2-W5 samples they missed
   (gear version 5).
 
+**W7 (fist weapons and staff): done.**
+- **Clips.** All 24 fist clips (`07_FIST_WEAPONS.md`, `tools/warden/fst_styles.py`) and all 25 staff clips
+  (`11_STAFF.md`, `tools/warden/stf_styles.py`). Each fist is keyed like a held item (the grip in the middle of the
+  fist, the thumb's axis, the way the knuckles face).
+- **The gauntlets.** The Meshy cestus and focus gauntlet are fitted onto the bare hands and skinned like gloves
+  (`tools/warden/glove_fit.py`: each vertex copies the nearest hand vertex's weights). The focus gauntlet's fingers
+  follow the hand's finger joints; the cestus is rigid on the hand, sized to the closed fist. One right-hand model
+  serves both hands (the fit mirrors it), for both bodies: `fst_cestus_*.glb`, `fst_focus_*.glb`.
+- **The `cast` event.** A weapon casts your first equipped spell if you can (its mana, its element), or raw force
+  for 6 mana with no spell. The focus gauntlets' crystals and the caster's staff head glow with the mana you hold
+  (brighter above 40% and 80%).
+- **Held casts.** The focus gauntlets' charged cast and the staff's channel stop at `draw_full` while ATK is held,
+  and the charge grows to double at 1.5 s; let go and the cast goes on.
+- **Caestus boxing.** Taps: jab, cross, overhand (armour, knockback). Holding slams the ground: a shockwave on
+  everyone within 2.8 m. A parry is answered with the cross.
+- **Pankration.** Taps: punch-punch-kick, the clinch (grab), the hip throw. Holding knees from the clinch. A parry
+  is answered with the ground pound.
+- **Focus gauntlets.** Taps: cast, cast, a palm strike with a burst of magic on whoever it hits. Holding charges a
+  cast. A parry raises the ward, which takes 70% of a blow from the front.
+- **Quarterstaff.** Taps: overhead, the back end, the thrust (knockback). Holding takes a blow on the haft (70%).
+- **Bojutsu.** Taps: the three-hit combo, the sweep (knockback), the vault. Holding keeps the staff spinning
+  (stamina each pass); letting go ends in the sweep.
+- **Caster's staff.** Taps: cast, cast, the push (knockback). Holding channels a charged cast. A parry strikes the
+  butt on the ground: an area spell 3 m across.
+- **Flag: the hands sit closer on the staff than the doc's "a third apart".** A third of the 1.85 m staff is 0.6 m,
+  out of the arms' reach in most poses; the quarterstaff uses 0.42 m and the bo 0.25-0.35 m.
+- **Flag: the bo spin's parry is a full parry window** (it turns aside melee blows too); projectiles aren't
+  deflected yet.
+- **Flag: no paired animations for grapples** (as in W5): the clinch pulls the enemy in, the hip throw hurls it.
+- **Debug.** `--ez gauntlet true` starts horde mode (endless waves) to test on.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

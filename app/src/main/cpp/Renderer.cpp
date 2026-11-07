@@ -224,6 +224,7 @@ void Renderer::render() {
                 if (inv[i] && inv[i]->getName() == equip) { equipInventoryItem(i); aout << "DEBUG: equipped " << equip << std::endl; break; }
         }
     }
+    if (player_ && debugGauntletPending_.exchange(false)) startHordeMode();   // endless waves to test on
     if (player_ && debugSpendPending_.exchange(false)) {
         const Attribute order[] = {Attribute::ATTACK, Attribute::CONSTITUTION, Attribute::DEXTERITY};
         for (int k = 0; player_->getAttributePoints() > 0 && k < 1000; ++k) player_->investAttributePoint(order[k % 3]);
@@ -665,6 +666,25 @@ void Renderer::render() {
                 offhandY_.store(playerRenderPos.y + ly);
                 offhandZ_.store(playerRenderPos.z - sn * lx + c * lz);
                 offhandValid_.store(true);
+                // The focus gauntlets' crystals and the caster's staff head glow with the mana held.
+                bool focus = fstArmed() && fstStyle() == 2, casterStaff = stfArmed() && stfStyle() == 2 && !gsSheathed_;
+                if ((focus || casterStaff) && player_->getMaxMana() > 0.0f) {
+                    int pct = player_->getManaPercent();
+                    int tier = pct > 80 ? 2 : pct > 40 ? 1 : 0;
+                    Element el = Element::NONE;
+                    auto names = player_->getEquippedSpells();
+                    if (const Spell* sp = names.empty() ? nullptr : player_->findSpellByName(names[0])) el = sp->element;
+                    if (pct > 5 && focus) {
+                        spellFx_.castGlow(el, tier, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerRenderPos, frameDeltaTime_);
+                        if (playerRightHandJoint_ >= 0 && playerRightHandJoint_ < (int) skinJoints_.size()) {
+                            Vector3 rr = skinJoints_[playerRightHandJoint_];
+                            float rx = (rr.x - o.x) * s * look.build, ry = (rr.y - o.y) * s * look.height, rz = (rr.z - o.z) * s * look.build;
+                            spellFx_.castGlow(el, tier, {playerRenderPos.x + c * rx + sn * rz, playerRenderPos.y + ry, playerRenderPos.z - sn * rx + c * rz},
+                                              playerRenderPos, frameDeltaTime_);
+                        }
+                    }
+                    if (pct > 5 && casterStaff && bladeValid_) spellFx_.castGlow(el, tier, bladeNow_.tip, playerRenderPos, frameDeltaTime_);
+                }
             }
         } else {
             const Model* pMesh = currentPlayerModel();
@@ -872,6 +892,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
                     return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, nullptr, "LsHipL");
                 return buildHeldModel(skel, skinJointMatrices_, *longswordModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
             }
+            if (stfArmed() && staffModel_) {
+                if (gsSheathed_ && skel.socket("StaffBack"))
+                    return buildHeldModel(skel, skinJointMatrices_, *staffModel_, out, nullptr, "StaffBack");
+                return buildHeldModel(skel, skinJointMatrices_, *staffModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+            }
             if (sprArmed() && spearModel_) {
                 if (gsSheathed_ && skel.socket("SpearBack"))
                     return buildHeldModel(skel, skinJointMatrices_, *spearModel_, out, nullptr, "SpearBack");
@@ -928,6 +953,7 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
         case WeaponType::ONE_HANDED: break;
         default: return false;
     }
+    if (fstArmed()) return false;   // worn on the hands (drawPlayerGear)
     if (tbArmed()) {   // the right blade (the left is drawn beside it: leftBladeModel)
         if (gsSheathed_ && skel.socket("TbBack"))
             return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, nullptr, "TbBack");
@@ -1100,14 +1126,20 @@ void Renderer::updatePlayerHands(float deltaTime) {
             }
             mix(kHandGrip, on);
             drift -= 0.8f * on;
-        } else if (gsArmed() || sprArmed() || lsArmed()) {
+        } else if (fstArmed()) {
+            // Fists closed for the caestus and pankration; the focus gauntlets' hands open to shape the spell.
+            if (fstStyle() == 2) mix(kHandOpen, 0.7f); else mix(kHandFist, 1.0f);
+            drift = 0.3f;
+        } else if (gsArmed() || sprArmed() || lsArmed() || stfArmed()) {
             // The greatsword (and the spear, both hands on its shaft): the right hand holds it unless it's on the back
             // (or falling); the left joins it except in the shoulder carry
             // and the draw's first half.
             float on = 1.0f;
             if (gsSheathed_ || gsDropped_) on = 0.0f;
             if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed" ||
-                           clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed")) on = 0.0f;
+                           clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed" ||
+                           clip == "stf_walk" || clip == "stf_run" || clip == "stf_idle_relaxed" || clip == "stf_cast_idle" ||
+                           clip == "stf_cast_bolt")) on = 0.0f;
             if (!gsSheath_.empty()) {
                 float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
                 float u = gsSheathT_ / d;
@@ -1121,6 +1153,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             else if (held == WeaponType::RANGED && bowShot) mix(kHandBowString, 1.0f);
         } else {
             if (held == WeaponType::RANGED) { mix(kHandGrip, 1.0f); drift = 0.2f; }
+            else if (tbArmed() && !gsSheathed_) { mix(kHandGrip, 1.0f); drift = 0.2f; }   // the second blade
             else if (held == WeaponType::TWO_HANDED) {
                 // On the grip while the guard is held: the stance, or in the
                 // creator's draw the last of its three swings (the guard).
@@ -1370,6 +1403,26 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
     float modelMatrix[16], mvp[16];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    if (fstArmed()) {
+        // The fist weapons: gloves on the hands (glove_fit.py), finger joints and all.
+        auto w = player_->getEquippedItem(Slot::HAND_R);
+        int focus = w && w->getName().find("Focus") != std::string::npos ? 1 : 0;
+        for (int l = 0; l < 2; l++) {
+            const auto& m = fistModels_[playerIsFemale() ? 1 : 0][focus][l];
+            if (!m) continue;
+            const std::vector<float>* bones = &gpuBones_;
+            if (body.hands().firstJoint >= 0 && m->jointCount() == body.jointCount()) {
+                gearBones_ = gpuBones_;
+                m->reposeFrom(body.hands().firstJoint, skinJointMatrices_, &playerPose_, gearBones_);
+                bones = &gearBones_;
+            }
+            if (!gpuSkinner_.draw(*m, *bones, mvp, body.normOrigin(), body.normScale(), tint)) {
+                m->skinWith(*bones, gearPositions_, gearNormals_);
+                renderModel(m->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
+                            viewProj, pos, rot, scale, tint);
+            }
+        }
+    }
     for (const auto& g : playerGear_) {
         if (!g.model || wornPiece(g.slot) != &g) continue;
         if (g.cloth && g.cloth->ready()) {
@@ -3270,7 +3323,29 @@ namespace {
              {"dg_rev_backstab", "dg_rev_backstab", true}, {"dg_lock_idle", "dg_lock_idle"},
              {"dg_lock_catch_disarm", "dg_lock_catch_disarm", true}, {"dg_lock_arm_break", "dg_lock_arm_break", true},
              {"dg_lock_throw", "dg_lock_throw", true}, {"dg_throw_single", "dg_throw_single", true},
-             {"dg_throw_fan", "dg_throw_fan", true}, {"dg_throw_draw", "dg_throw_draw", true}};
+             {"dg_throw_fan", "dg_throw_fan", true}, {"dg_throw_draw", "dg_throw_draw", true},
+             // Fist weapons and the staff (tools/warden/fst_styles.py, stf_styles.py).
+             {"fst_idle_relaxed", "fst_idle_relaxed"}, {"fst_walk", "fst_walk"}, {"fst_run", "fst_run"},
+             {"fst_dodge", "fst_dodge"}, {"fst_hit_light", "fst_hit_light"}, {"fst_hit_heavy", "fst_hit_heavy"},
+             {"fst_stagger", "fst_stagger"}, {"fst_death", "fst_death"}, {"fst_cae_idle", "fst_cae_idle"},
+             {"fst_cae_jab", "fst_cae_jab", true}, {"fst_cae_cross", "fst_cae_cross", true},
+             {"fst_cae_overhand", "fst_cae_overhand", true}, {"fst_cae_ground_slam", "fst_cae_ground_slam", true},
+             {"fst_pank_idle", "fst_pank_idle"}, {"fst_pank_strike_combo", "fst_pank_strike_combo", true},
+             {"fst_pank_clinch", "fst_pank_clinch", true}, {"fst_pank_knee", "fst_pank_knee", true},
+             {"fst_pank_hip_throw", "fst_pank_hip_throw", true}, {"fst_pank_ground_pound", "fst_pank_ground_pound", true},
+             {"fst_foc_idle", "fst_foc_idle"}, {"fst_foc_cast_bolt", "fst_foc_cast_bolt", true},
+             {"fst_foc_cast_charged", "fst_foc_cast_charged", true}, {"fst_foc_ward", "fst_foc_ward", true},
+             {"fst_foc_palm_strike", "fst_foc_palm_strike", true},
+             {"stf_idle_relaxed", "stf_idle_relaxed"}, {"stf_walk", "stf_walk"}, {"stf_run", "stf_run"},
+             {"stf_draw", "stf_draw"}, {"stf_sheathe", "stf_sheathe"}, {"stf_dodge", "stf_dodge"},
+             {"stf_hit_light", "stf_hit_light"}, {"stf_hit_heavy", "stf_hit_heavy"}, {"stf_stagger", "stf_stagger"},
+             {"stf_death", "stf_death"}, {"stf_qs_idle", "stf_qs_idle"}, {"stf_qs_overhead", "stf_qs_overhead", true},
+             {"stf_qs_thrust", "stf_qs_thrust", true}, {"stf_qs_back_end", "stf_qs_back_end", true},
+             {"stf_qs_block", "stf_qs_block", true}, {"stf_bo_idle", "stf_bo_idle"}, {"stf_bo_spin", "stf_bo_spin"},
+             {"stf_bo_sweep", "stf_bo_sweep", true}, {"stf_bo_combo", "stf_bo_combo", true},
+             {"stf_bo_vault", "stf_bo_vault", true}, {"stf_cast_idle", "stf_cast_idle"},
+             {"stf_cast_bolt", "stf_cast_bolt", true}, {"stf_cast_channel", "stf_cast_channel", true},
+             {"stf_cast_ground", "stf_cast_ground", true}, {"stf_cast_push", "stf_cast_push", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3474,6 +3549,13 @@ void Renderer::createModels() {
     longswordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longsword.glb"), 160, 160, 170, false);
     daggerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger.glb"), 160, 160, 170, false);
     daggerRevModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger_rev.glb"), 160, 160, 170, false);
+    staffModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "staff.glb"), 150, 120, 90, false);
+    for (int f = 0; f < 2; f++)
+        for (int foc = 0; foc < 2; foc++)
+            for (int l = 0; l < 2; l++) {
+                std::string file = std::string(foc ? "fst_focus_" : "fst_cestus_") + (l ? "l" : "r") + (f ? "_f" : "") + ".glb";
+                fistModels_[f][foc][l] = SkeletalModel::load(assetManager, modelFile(assetManager, file), "", {});
+            }
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -4536,10 +4618,11 @@ float Renderer::heldBladeLength() const {
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
             model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : heldKind() == WeaponKind::LONGSWORD ? longswordModel_.get()
-                                                                         : greatswordModel_.get();
+                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : greatswordModel_.get();
             break;
         case WeaponType::ONE_HANDED: {
             if (dgArmed() && daggerModel_) { model = daggerModel_.get(); break; }
+            if (fstArmed()) return 0.0f;   // the fists strike through the strike zone
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();
             break;
@@ -4592,7 +4675,7 @@ bool Renderer::pointsDraftOpen() const { return !draft_.empty() && draftOwner_ =
 // The equipped shield's model, while it's in use (a one-handed weapon or none in the right hand).
 const Model* Renderer::shieldModel() const {
     int st = shieldStyle();
-    if (!st || tbArmed() || dgArmed()) return nullptr;
+    if (!st || tbArmed() || dgArmed() || fstArmed()) return nullptr;
     WeaponType held = heldWeaponType();
     bool spearShield = sprArmed() && sprStyle() == 2;
     if ((held == WeaponType::TWO_HANDED && !spearShield) || held == WeaponType::RANGED) return nullptr;

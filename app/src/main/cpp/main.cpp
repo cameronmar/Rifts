@@ -925,6 +925,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Renderer::debugSpend(); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugGauntlet(JNIEnv *env, jobject thiz) { Renderer::debugGauntlet(); }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugGfx(JNIEnv *env, jobject thiz, jint off) { Renderer::debugGfxOff_.store(off); }
 
 JNIEXPORT void JNICALL

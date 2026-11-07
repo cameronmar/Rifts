@@ -465,6 +465,15 @@ protected:
     bool tbArmed() const;
     int dgStyle() const;
     bool dgArmed() const;
+    // Fist weapons: 0 caestus boxing, 1 pankration, 2 focus gauntlets.
+    // The staff: 0 quarterstaff, 1 bojutsu, 2 the caster's staff.
+    int fstStyle() const;
+    bool fstArmed() const;
+    int stfStyle() const;
+    bool stfArmed() const;
+    float castCharge_ = 1.0f;       // a held cast's charge (fst_foc_cast_charged, stf_cast_channel)
+    void weaponCast(const std::string& clip);   // a `cast` event: the first spell, or raw force
+    void areaBlow();                // an `area` event: everyone round the blow
     int knives_ = 8;                // thrown knives on the belt
     float knifeRefill_ = 0.0f;
     bool parryWindow_ = false;      // parry_open..parry_close: a blow from the front is turned aside

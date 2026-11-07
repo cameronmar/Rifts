@@ -41,6 +41,15 @@ def main():
             pre, _, f = part.rpartition('=')
             lefts[pre] = f
     clipset = None
+    # --extra a.glb,b.glb: skinned pieces on the same skin (gloves), drawn in their own colour.
+    extras = []
+    if '--extra' in sys.argv:
+        spec = sys.argv[sys.argv.index('--extra') + 1]; args.remove(spec)
+        extras = spec.split(',')
+    # --zoom Joint: frame that joint close up instead of the whole body.
+    zoom = None
+    if '--zoom' in sys.argv:
+        zoom = sys.argv[sys.argv.index('--zoom') + 1]; args.remove(zoom)
     if '--clips' in sys.argv:
         mod = sys.argv[sys.argv.index('--clips') + 1]; args.remove(mod)
         clipset = __import__(mod).CLIPS
@@ -52,7 +61,8 @@ def main():
     skin = g.json['skins'][0]
     joints = skin['joints']
     ibm = np.array(g.read(skin['inverseBindMatrices']), float).reshape(-1, 4, 4).transpose(0, 2, 1)
-    prims = mesh_of(g)
+    prims = [p + (0,) for p in mesh_of(g)]
+    for e in extras: prims += [p + (3,) for p in mesh_of(Glb(e))]
     sj = json.load(open(sockets))
     sock = np.array(sj['RightHand']['matrix'], float).reshape(4, 4).T
     back = np.array(sj['BackSheath']['matrix'], float).reshape(4, 4).T if 'BackSheath' in sj else None
@@ -88,17 +98,18 @@ def main():
         d = ImageDraw.Draw(im)
         hip0 = None
         for k in range(nframes):
-            t = dur * k / (nframes - 1)
+            t = dur * k / max(1, nframes - 1)
+            fr = Image.new('RGB', (S, (S + 20) * len(VIEWS)), (30, 32, 38)); dd = ImageDraw.Draw(fr)
             rig.set_local(rig.local(name, t))
             Wj = np.array([rig.W[j] for j in joints]) @ ibm
             tris, cols = [], []
-            for P, Jt, Wt, I in prims:
+            for P, Jt, Wt, I, colour in prims:
                 Ph = np.c_[P, np.ones(len(P))]
                 X = np.zeros((len(P), 3))
                 for c in range(4):
                     M = Wj[Jt[:, c]]
                     X += Wt[:, c:c + 1] * np.einsum('nij,nj->ni', M, Ph)[:, :3]
-                tris.append(X[I]); cols.append(np.full(len(I), 0))
+                tris.append(X[I]); cols.append(np.full(len(I), colour))
             onback = name in ('gs_draw',) and grab is not None and t < grab or name == 'gs_sheathe' and grab is not None and t >= grab
             if name == 'gs_death':
                 drop = next((e['t'] for e in ev if e['name'] == 'sword_drop'), 99)
@@ -114,22 +125,24 @@ def main():
                 X = (Wl @ np.c_[li[0], np.ones(len(li[0]))].T).T[:, :3]
                 tris.append(X[li[1]]); cols.append(np.full(len(li[1]), 1))
             T = np.concatenate(tris); C = np.concatenate(cols)
-            if hip0 is None: hip0 = rig.pos('Hips').copy()
+            if zoom: hip0 = rig.pos(zoom).copy() - [0, 0.15 / 6, 0]
+            elif hip0 is None: hip0 = rig.pos('Hips').copy()
             n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
             nl = np.linalg.norm(n, axis=1, keepdims=True); n = n / np.maximum(nl, 1e-9)
             shade = np.abs(n @ L) * 0.75 + 0.25
-            sc = S / 2.6
+            sc = S / 2.6 * (6 if zoom else 1)
             for vi, V in enumerate(VIEWS):
-                Tv = (T - hip0 * [1, 0, 1]) @ V.T
+                Tv = (T - hip0 * ([1, 1, 1] if zoom else [1, 0, 1])) @ V.T
                 order = np.argsort(-Tv[:, :, 2].mean(1))
                 oy = vi * (S + 20)
                 for i in order:
                     q = Tv[i]
-                    pts = [(k * S + S / 2 + p[0] * sc, oy + S - 10 - p[1] * sc) for p in q]
-                    base = ((176, 160, 140), (215, 215, 225), (255, 90, 80))[C[i]]
+                    pts = [(S / 2 + p[0] * sc, oy + (S / 2 if zoom else S - 10) - p[1] * sc) for p in q]
+                    base = ((176, 160, 140), (215, 215, 225), (255, 90, 80), (90, 140, 220))[C[i]]
                     col = tuple(int(c * shade[i]) for c in base)
-                    d.polygon(pts, fill=col)
-                d.text((k * S + 4, oy + S + 4), '%.2f' % t, fill=(200, 200, 200))
+                    dd.polygon(pts, fill=col)
+                dd.text((4, oy + S + 4), '%.2f' % t, fill=(200, 200, 200))
+            im.paste(fr, (k * S, 0))
         d.text((4, 4), name, fill=(255, 255, 255))
         im.save(os.path.join(outdir, name + '.jpg'), quality=85)
         print('rendered', name)

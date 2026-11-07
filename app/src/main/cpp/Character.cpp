@@ -834,6 +834,10 @@ void Character::grantMissingWeaponSamples() {
     // Twin blades and the fighting knife (docs/weapon_styles/05, 06).
     add("Twin Blades", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::TWIN_BLADES);
     add("Fighting Knife", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::DAGGERS);
+    // Fist weapons and the staff (07, 11): the caestus and the focus gauntlets are both fist weapons.
+    add("Caestus", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::FIST);
+    add("Focus Gauntlets", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::FIST);
+    add("Oak Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::STAFF);
 }
 
 // One weapon of each other moveset, so the two-handed and bow moves can be tried.
