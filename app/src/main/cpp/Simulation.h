@@ -118,6 +118,9 @@ public:
         int tier = 0;   // spell tier (SpellTier order) - scales its effect
         float area = 0.0f;   // > 0: lands on everyone within this of where it comes down (a volley)
         // A thrown chakram: curves, strikes up to kRingBounces more in turn, then comes back to the hand.
+        // A thrown weapon, drawn as itself: 1 knife, 2 axe (both tumbling end over end), 3 spear.
+        int thrown = 0;
+        float spin = 0.0f;   // radians turned so far
         bool chakram = false;
         bool returning = false;
         int bounces = 0;

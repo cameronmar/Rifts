@@ -586,6 +586,7 @@ namespace {
     constexpr float kCampDrawDistance = 18.0f;
     constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
     constexpr float kComboGrace = 0.5f;
+    constexpr float kNotoVulnerable = 1.5f;   // blows taken while the katana goes back in its saya
     constexpr int kHeavyMove = 3;
     constexpr float kBowRange = 26.0f;
     constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
@@ -618,7 +619,10 @@ namespace {
         if (clip.empty()) return false;
         for (int set = 0; set <= kLastSet; set++)
             for (int k = 0; k < movesIn(set); k++) if (clip == movesOf(set)[k].clip) return true;
-        return clip.rfind("gs_mt_cycle", 0) == 0 || clip == "bow_aim_walk";
+        // Clips a tap plays in place of the moveset's own (Simulation::startMove's override):
+        // the spear's throw at range, the horse archer's shots on the move.
+        return clip.rfind("gs_mt_cycle", 0) == 0 || clip == "bow_aim_walk" || clip == "spr_throw" ||
+               clip == "bow_horse_run_shot" || clip == "bow_horse_back_shot";
     }
     // A strike lands on an enemy inside the strike zone: a circle of
     // kStrikeRadius centred kStrikeOffset in front of the player - so it

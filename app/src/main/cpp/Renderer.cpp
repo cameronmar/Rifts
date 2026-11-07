@@ -384,6 +384,12 @@ void Renderer::render() {
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
                        cameraFocus_.y + kCameraFollowOffset.y,
                        cameraFocus_.z - kCameraFollowOffset.x * sy + kCameraFollowOffset.z * cy};
+    if (float z = debugCamZoom_.load(); z < 0.999f && !creatorMode_) {
+        // Debug close-up: the eye drawn in toward a point at chest height.
+        Vector3 at = {cameraFocus_.x, cameraFocus_.y + 1.2f, cameraFocus_.z};
+        camEye = {at.x + (camEye.x - at.x) * z, at.y + (camEye.y - at.y) * z, at.z + (camEye.z - at.z) * z};
+        camera_->setTarget(at);
+    }
     // Never inside a hill behind the player (the mountains at the edges).
     camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
     if (creatorMode_) {
@@ -810,7 +816,8 @@ void Renderer::render() {
         gpuSkinner_.setRecording(false);
 
         // 4. Draw Projectiles
-        // Arrows (the only physical projectiles) are drawn by SpellFx below.
+        drawThrownWeapons(viewProjection);
+        // Arrows are drawn by SpellFx below.
         // Spell effects: camera-facing, so they need the screen-plane axes.
         {
             Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
@@ -1757,6 +1764,44 @@ void Renderer::trimMeshCache() {
             glDeleteBuffers(1, &it->second.ibo);
             it = meshCache_.erase(it);
         } else ++it;
+    }
+}
+
+// A thrown knife or axe tumbles end over end along its flight; a thrown
+// spear flies point first. Each is its own model, placed in the world.
+void Renderer::drawThrownWeapons(const float* viewProj) {
+    for (const auto& p : activeProjectiles_) {
+        if (!p.active || !p.thrown) continue;
+        const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : spearModel_.get();
+        if (!m || m->vertices().empty()) continue;
+        float lo = 1e9f, hi = -1e9f;   // the weapon files are in metres, like the world
+        for (const auto& v : m->vertices()) { lo = std::min(lo, v.position.y); hi = std::max(hi, v.position.y); }
+        const float k = 1.0f;
+        float mid = (lo + hi) * 0.5f;
+        Vector3 f = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
+        float fl = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+        if (fl < 1e-4f) continue;
+        f = {f.x / fl, f.y / fl, f.z / fl};
+        Vector3 s = {f.z, 0.0f, -f.x};   // up x forward: the side, the axis it tumbles round
+        float sl = sqrtf(s.x * s.x + s.z * s.z);
+        s = sl > 1e-5f ? Vector3{s.x / sl, 0.0f, s.z / sl} : Vector3{1, 0, 0};
+        Vector3 u = {f.y * s.z - f.z * s.y, f.z * s.x - f.x * s.z, f.x * s.y - f.y * s.x};
+        // The blade's axis (+Y in the file): up and over for a tumbler, forward for a spear.
+        float a = p.thrown == 3 ? 1.5707963f : p.spin;
+        Vector3 y = {u.x * cosf(a) + f.x * sinf(a), u.y * cosf(a) + f.y * sinf(a), u.z * cosf(a) + f.z * sinf(a)};
+        Vector3 z = {s.y * y.z - s.z * y.y, s.z * y.x - s.x * y.z, s.x * y.y - s.y * y.x};   // x cross y
+        std::vector<Vertex> verts;
+        verts.reserve(m->vertices().size());
+        for (const auto& v : m->vertices()) {
+            Vector3 q = {v.position.x * k, (v.position.y - mid) * k, v.position.z * k};
+            Vector3 w = {p.pos.x + s.x * q.x + y.x * q.y + z.x * q.z, p.pos.y + s.y * q.x + y.y * q.y + z.y * q.z,
+                         p.pos.z + s.z * q.x + y.z * q.y + z.z * q.z};
+            const Vector3& n = v.normal;
+            Vector3 wn = {s.x * n.x + y.x * n.y + z.x * n.z, s.y * n.x + y.y * n.y + z.y * n.z, s.z * n.x + y.z * n.y + z.z * n.z};
+            verts.emplace_back(w, v.uv, wn);
+        }
+        Model placed(std::move(verts), m->sharedIndices(), m->sharedTexture());
+        renderModel(placed, viewProj, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
     }
 }
 

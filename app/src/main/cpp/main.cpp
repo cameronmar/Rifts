@@ -927,6 +927,46 @@ Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Rend
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugAwaken(JNIEnv *env, jobject thiz) { Renderer::debugAwaken(); }
 
+// --ez savecheck true: each save slot run through the real load (old saves'
+// upgrades included) into a throwaway character, never written back. Logs
+// the save's gear version and whether every weapon sample is there after.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugSaveCheck(JNIEnv *env, jobject thiz, jint slot, jstring data) {
+    const char *raw = env->GetStringUTFChars(data, 0);
+    std::string s = raw;
+    env->ReleaseStringUTFChars(data, raw);
+    int before = -1;
+    if (size_t g = s.find("|gear"); g != std::string::npos) before = atoi(s.c_str() + g + 5);
+    Character c;
+    c.loadData(s);
+    std::string kinds;
+    int weapons = 0;
+    auto note = [&](const std::shared_ptr<Item>& it) {
+        if (!it || (it->getWeaponType() == WeaponType::NONE && it->getWeaponKind() != WeaponKind::SHIELD)) return;
+        weapons++;
+        kinds += " " + it->getName() + "=" + std::to_string((int) it->getWeaponKind());
+    };
+    for (const auto& [slotId, it] : c.getEquipment()) note(it);
+    for (const auto& it : c.getInventory()) note(it);
+    static const char* kNew[] = {"Ash Spear", "Arming Longsword", "Round Shield", "Buckler", "Scutum", "Twin Blades",
+                                 "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Dane Axe", "Bearded Axe",
+                                 "Flanged Mace", "Pollaxe", "Great Hammer", "Katana", "Chakram"};
+    std::string missing;
+    for (const char* n : kNew) {
+        bool has = false;
+        for (const auto& it : c.getInventory()) if (it && it->getName() == n) has = true;
+        for (const auto& [slotId, it] : c.getEquipment()) if (it && it->getName() == n) has = true;
+        if (!has) missing += std::string(" ") + n;
+    }
+    std::string again = c.saveData();
+    aout << "DEBUG: savecheck slot " << slot << " gear " << before << " -> " << (again.find("|gear8") != std::string::npos ? 8 : -1)
+         << ", level " << c.getLevel() << ", " << weapons << " weapons, missing:" << (missing.empty() ? " none" : missing) << std::endl;
+    aout << "DEBUG: savecheck kinds" << kinds << std::endl;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugCamZoom(JNIEnv *env, jobject thiz, jfloat z) { Renderer::debugCamZoom_.store(std::clamp((float) z, 0.1f, 1.0f)); }
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTough(JNIEnv *env, jobject thiz, jboolean on) { Renderer::debugTough(on); }
 

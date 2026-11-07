@@ -172,6 +172,9 @@ Characters carry a Caestus, Focus Gauntlets and an Oak Staff. Debug builds: `--e
 0 caestus boxing, 1 pankration, 2 focus gauntlets), `--ei wkind 12 --ei wstyle N` (staff: 0 quarterstaff,
 1 bojutsu, 2 caster's staff), and `--ez gauntlet true` for endless waves. For testing moves: `--ez tough true`
 (enemies have 8x health and you take no damage) and `--ez awaken true` (fire magic, its first spell slotted).
+Also `--ez savecheck true` (each save slot loaded read-only into a throwaway character, logging its weapons),
+`--ef camzoom 0.3` (the camera drawn in for a close look; 1 is normal) and `--es stick "0,-1"` (the stick held
+that way; `"0,0"` lets go).
 
 | Style | Tap ATK | Hold ATK | Parry |
 | --- | --- | --- | --- |

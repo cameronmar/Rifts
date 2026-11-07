@@ -231,8 +231,10 @@ drawing side, because they pose their people as they go; they move next. For now
   fights with the shield or thrown (the pause menu's choice). Each mace and hammer is its own style.
 - **Flag: the shared clips carry the weapon in the right hand alone** (the two-handed ones on the shoulder), so one
   set serves the one- and two-handed weapons.
-- **Flag: thrown axes and knives fly as arrows** (the projectile has no model of its own yet).
-- **Flag: the great hammer model is the claw-hammer-like war hammer from Meshy, scaled up.**
+- **Thrown axes and knives fly as themselves** (fixed 8 Nov): the bearded axe and the knife tumble end over end, and a
+  thrown spear flies point first (`Renderer::drawThrownWeapons`).
+- **The great hammer is a maul** (fixed 8 Nov): `tools/warden/maul.py` cuts the claw off Meshy's war hammer, mirrors
+  the striking face across the haft and enlarges the head (x1.5 thick and tall, x1.3 long).
 
 **W9 (katana and chakram): done.** All 21 katana clips (`04_KATANA.md`, `tools/warden/kat_styles.py`) and all 19
 chakram clips (`08_CHAKRAM.md`, `tools/warden/chk_styles.py`).
@@ -253,8 +255,8 @@ chakram clips (`08_CHAKRAM.md`, `tools/warden/chk_styles.py`).
   returns. The double throws both, curving opposite ways. Holding spins a ring up on the finger, charging it.
   Rings out of a fight come home. In flight a ring is a spinning steel ring of particles.
 - **Chakram (held).** Taps: three spinning slashes, a close throw. Holding catches a blade in the ring (a parry).
-- **Flag: the iai's "vulnerable" sheathe** has no extra penalty yet: the return is simply a long move that can't
-  strike.
+- **The iai's sheathe is vulnerable** (fixed 8 Nov): a blow that lands during `kat_iai_noto` deals 1.5x
+  (`kNotoVulnerable`), logged as "caught sheathing".
 - **Flag: jodan is only a transition** (as Fiore's finestra): the doc has no jodan idle, so the stance returns to
   chudan.
 - **Flag: the chakram is a one-handed weapon** (its skill is One-Handed), so the held style uses the blade trace
@@ -268,10 +270,21 @@ prologue, and every style of every weapon on both bodies, with no crashes. Fixes
 - Debug builds: `--ez tough true` (enemies 8x health, the player unhurt) and `--ez awaken true` (fire magic), to
   reach moves in a test before the enemy dies.
 
+**Fixes after the merge (8 Nov 2026).**
+- **The spear throw had never fired.** Clips a tap plays in place of the moveset's own (`spr_throw`, the horse
+  archer's `bow_horse_run_shot` and `bow_horse_back_shot`) weren't counted as attack clips, so their `release`
+  never ran. They are now (`isAttackClip`); the spear throw is tested on the phone.
+- **Every weapon after the bow could bash with it and throw like a spear.** The checks were `set >= BOW_HORSE_SET`
+  and `set >= SPR_QIANG_SET`, written when those were the last movesets. Each is now bounded to its own weapon.
+- **Out of throwing axes, taps chop** with the axe in hand, rather than miming a throw.
+- **Old saves:** both of the phone's saves (gear version 4) were run through the real load (`--ez savecheck true`,
+  read-only): every weapon added since arrives with the right kind.
+- Debug aids: `--ez savecheck true`, `--ef camzoom 0.3` (camera drawn in), `--es stick "0,-1"` (the stick held).
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).
 - **Scripted (3):** the buckler, chakram and staff are simple shapes, built in Blender by
   `tools/warden/simple_props.py`.
-- **Flag:** the war hammer came out more like a claw hammer than a war hammer.
+- The war hammer came out as a claw hammer; `maul.py` reshapes it (see W8).
 

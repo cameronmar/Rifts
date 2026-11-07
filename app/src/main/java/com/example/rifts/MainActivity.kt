@@ -92,7 +92,12 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()   // --ez gauntlet true: horde mode (endless waves)
             if (i.hasExtra("tough")) debugTough(i.getBooleanExtra("tough", false))   // --ez tough true: enemies 8x health, the player unhurt
             if (i.getBooleanExtra("awaken", false)) debugAwaken()   // --ez awaken true: fire magic, its first spell slotted
+            if (i.getBooleanExtra("savecheck", false)) SaveSlots.used(this@MainActivity).forEach { slot ->   // --ez savecheck true: read-only load test of each slot
+                SaveSlots.data(this@MainActivity, slot)?.let { debugSaveCheck(slot, it) } }
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
+            i.getStringExtra("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }   // --es stick "0,-1": the stick held there ("0,0" lets go)
+                ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
+            if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
             if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
@@ -1477,6 +1482,8 @@ class MainActivity : GameActivity() {
     private external fun debugGauntlet()
     private external fun debugAwaken()
     private external fun debugTough(on: Boolean)
+    private external fun debugCamZoom(z: Float)
+    private external fun debugSaveCheck(slot: Int, data: String)
     private external fun debugGfx(off: Int)
     private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean)

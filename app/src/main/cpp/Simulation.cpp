@@ -324,6 +324,7 @@ void Simulation::step(float deltaTime) {
             p.pos.z += (dir.z / dist) * p.speed * deltaTime;
             Vector3 heading = {dir.x / dist, dir.y / dist, dir.z / dist};
             if (p.isMagic) fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime});
+            else if (p.thrown) p.spin += deltaTime * (p.thrown == 1 ? 17.0f : p.thrown == 2 ? 13.0f : 0.0f);
             else fx({FxEvent::ARROW, p.pos, heading});
         }
     }
@@ -453,7 +454,6 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 } else if (dist <= kOrcReach * e.size && facing >= kOrcReachCos) {
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
-                    if (debugTough_.load()) result.damage = 0;
                     bool blocked = false;
                     if (parryWindow_ && result.damage > 0) {
                         // A parry (the short blade, the catching hand) turns a blow from the front aside.
@@ -483,6 +483,13 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             aout << "COMBAT: blocked (" << (int) (share * 100) << "%)" << std::endl;
                         }
                     }
+                    if (!blocked && result.damage > 0 && playerAnim_.oneShot == "kat_iai_noto" && !gsSheathed_) {
+                        // The slow return to the scabbard (04_KATANA.md: "a vulnerable window"):
+                        // both hands busy on blade and saya, nothing to turn the blow with.
+                        result.damage *= kNotoVulnerable;
+                        aout << "COMBAT: caught sheathing" << std::endl;
+                    }
+                    if (debugTough_.load()) result.damage = 0;   // (last, so blocks and parries still log)
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
@@ -936,7 +943,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         }
         int len = comboLengthOf(set);
         const char* bowClip = nullptr;
-        if (set >= BOW_HORSE_SET && !attacking && !heavy) {
+        if (set >= BOW_HORSE_SET && set <= BOW_KYU_SET && !attacking && !heavy) {
             float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
             if (currentMonster_ && dx * dx + dz * dz < kBashRange * kBashRange) bowClip = "bow_melee_bash";
             else if (set == BOW_HORSE_SET && stick > 0.3f) {
@@ -947,7 +954,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 (void) yaw;
             }
         }
-        if (set >= SPR_QIANG_SET && !attacking && !heavy && currentMonster_ && !isMonsterDying_) {
+        if (set >= SPR_QIANG_SET && set <= SPR_SHLD_SET && !attacking && !heavy && currentMonster_ && !isMonsterDying_) {
             float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
             float d2 = dx * dx + dz * dz;
             if (d2 > kThrowRange * kThrowRange && d2 < kLockOnRange * kLockOnRange) bowClip = "spr_throw";
@@ -1558,6 +1565,7 @@ void Simulation::throwKnife(float spreadDeg) {
     }
     spawnProjectile(from, to, strikeDamage_, false, "", Element::NONE, strikeSkill_, false);
     activeProjectiles_.back().speed = 18.0f;
+    activeProjectiles_.back().thrown = 1;
     aout << "COMBAT: knife thrown (" << knives_ << " left)" << std::endl;
 }
 
@@ -1788,6 +1796,7 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
                 float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
                 Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.7f, playerPos_.z + cosf(yaw) * 0.6f};
                 spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_ * 1.4f, false, "", Element::NONE, strikeSkill_, true);
+                activeProjectiles_.back().thrown = 3;
                 aout << "COMBAT: spear thrown" << std::endl;
             }
             strikeDone_ = true;
@@ -1809,6 +1818,7 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
                     Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.8f, playerPos_.z + cosf(yaw) * 0.6f};
                     spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_, false, "", Element::NONE, strikeSkill_, true);
                     activeProjectiles_.back().speed = 15.0f;
+                    activeProjectiles_.back().thrown = 2;
                 }
                 aout << "COMBAT: axe thrown (" << throwingAxes_ << " left)" << std::endl;
             }
@@ -2092,6 +2102,8 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         else if (!gsSheathed_ && move == 0) move = 1;
         else if (!gsSheathed_ && move == kHeavyMove) move = 2;   // drawn: hold to flick and sheathe
     }
+    // Out of throwing axes: the axe in hand chops (the set's last move) until they're picked up.
+    if (currentMoveset_ == AX_THROW_SET && throwingAxes_ <= 0 && !clipOverride) move = kExtraMove;
     const AttackMove& m = movesOf(currentMoveset_)[move];
     const char* clipName = clipOverride ? clipOverride : m.clip;
     if (!skel || !skel->hasClip(clipName)) return;
@@ -2140,7 +2152,7 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         }
     }
     player_->addCombatSkillExperience(strikeSkill_, 1.0f, strikeHeavy_ || (isGsSet(currentMoveset_) && move >= kHeavyMove));
-    aout << "COMBAT: " << clipName << " - damage " << strikeDamage_ << ", speed x" << playerAnim_.oneShotRate
+    aout << "COMBAT: " << clipName << " [" << move << "] - damage " << strikeDamage_ << ", speed x" << playerAnim_.oneShotRate
          << ", arc x" << (1.0f + player_->arcBonus()) << std::endl;
 }
 

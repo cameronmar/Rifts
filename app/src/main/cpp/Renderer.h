@@ -151,6 +151,7 @@ public:
     inline static std::atomic<bool> debugSpendPending_{false};
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
+    inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
     // The player's graphics settings (MainActivity's Graphics dialog).
     inline static std::atomic<bool> settingShadows_{true};
     inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
@@ -289,6 +290,7 @@ private:
     void notifyPlayerDied();
     // tint multiplies onto the model's sampled texture color (see uTintColor
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
+    void drawThrownWeapons(const float* viewProj);   // knives, axes and spears in flight
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
