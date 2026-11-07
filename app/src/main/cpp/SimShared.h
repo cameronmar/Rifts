@@ -276,10 +276,36 @@ namespace {
         {"bow_kyu_raise_draw", 1.90f, -1.0f, 2.20f, 0.0f},        // raise, draw down, held
         {"bow_kyu_release", 0.04f, -1.0f, 0.95f, 2.0f},
     };
+    // The spear (docs/weapon_styles/03_SPEAR.md). [3] a held press (the
+    // qiang's spin; Fiore's guard change and the shield's block need no move), [4] the counter.
+    constexpr AttackMove kQiangMoves[] = {
+        {"spr_qiang_thrust", 0.40f, 0.62f, 0.62f, 1.3f},
+        {"spr_qiang_lan_na_zha", 0.60f, 0.85f, 0.85f, 1.4f},
+        {"spr_qiang_sweep", 1.05f, -1.0f, 1.55f, 1.6f},           // knocks back
+        {"spr_qiang_spin", 0.90f, -1.0f, 1.70f, 1.6f},            // clears the ground round you
+        {"spr_qiang_lan_na_zha", 0.60f, -1.0f, 0.85f, 1.9f},
+    };
+    constexpr AttackMove kFioreSpearMoves[] = {
+        {"spr_fior_overhead_thrust", 0.42f, 0.68f, 0.68f, 1.4f},
+        {"spr_fior_cover_thrust", 0.70f, 1.0f, 1.0f, 1.5f},
+        {"spr_fior_butt_strike", 0.45f, -1.0f, 0.80f, 1.3f},      // knocks back
+        {"spr_fior_overhead_thrust", 0.42f, -1.0f, 0.68f, 1.4f},
+        {"spr_fior_cover_thrust", 0.70f, -1.0f, 1.0f, 1.9f},
+    };
+    constexpr AttackMove kSpearShieldMoves[] = {
+        {"spr_shld_overhand_stab", 0.36f, 0.58f, 0.58f, 1.2f},
+        {"spr_shld_overhand_stab", 0.36f, 0.58f, 0.58f, 1.2f},
+        {"spr_shld_hook_stab", 0.70f, -1.0f, 0.95f, 1.6f},
+        {"spr_shld_overhand_stab", 0.36f, -1.0f, 0.58f, 1.2f},
+        {"spr_shld_hook_stab", 0.70f, -1.0f, 0.95f, 1.9f},
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
-                   SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET };
-    constexpr int kLastSet = BOW_KYU_SET;
+                   SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
+                   SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET };
+    constexpr int kLastSet = SPR_SHLD_SET;
+    constexpr float kSpearReach = 1.8f;          // a spear's strike zone reaches this much further
+    constexpr float kThrowRange = 5.0f;          // a tap at a target further than this throws the spear
     constexpr int kQuiverSize = 24;              // arrows; out of a fight it fills one every half second
     constexpr float kVolleyRadius = 2.5f;        // a longbow volley lands on everyone this close to the target
     constexpr float kBashRange = 1.3f;           // closer than this (a foe right on you), a tap strikes with the bow
@@ -303,6 +329,9 @@ namespace {
             case BOW_HORSE_SET:  return kHorseBowMoves;
             case BOW_LONG_SET:   return kLongBowMoves;
             case BOW_KYU_SET:    return kKyudoMoves;
+            case SPR_QIANG_SET:  return kQiangMoves;
+            case SPR_FIOR_SET:   return kFioreSpearMoves;
+            case SPR_SHLD_SET:   return kSpearShieldMoves;
             default:             return kOneHandedMoves;
         }
     }

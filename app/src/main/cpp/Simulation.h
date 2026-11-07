@@ -454,6 +454,12 @@ protected:
     bool ssArmed() const;
     // The bow: its style (0 horse-archer, 1 longbow, 2 kyudo) and its state.
     int bowStyle() const;
+    // The spear: its style (0 qiang, 1 Fiore, 2 spear and shield).
+    int sprStyle() const;
+    bool sprArmed() const;
+    WeaponKind heldKind() const;
+    // A shield is in use with what's in the right hand (sword, or the spear's shield style).
+    bool shieldUser() const;
     bool bowArmed() const;
     int arrows_ = 24;               // in the quiver
     bool bowAtFull_ = false;        // the held draw reached draw_full

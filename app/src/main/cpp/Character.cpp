@@ -817,6 +817,11 @@ void Character::grantVanguardSet() {
 
 // One weapon of each other moveset, so the two-handed and bow moves can be tried.
 void Character::grantWeaponSamples() {
+    {
+        auto spear = SmithingSystem::createGear("Ash Spear", Slot::HAND_R, MetalType::IRON, 0, ManaStoneRank::COMMON, WeaponType::TWO_HANDED);
+        spear->setWeaponKind(WeaponKind::SPEAR);
+        inventory_.push_back(spear);
+    }
     // The three shields of sword and shield (docs/weapon_styles/02_SWORD_AND_SHIELD.md):
     // the one carried decides the style.
     for (const char* shield : {"Round Shield", "Buckler", "Scutum"}) {

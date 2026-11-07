@@ -118,6 +118,23 @@ drawing side, because they pose their people as they go; they move next. For now
 - **The stake has no effect yet.** `bow_long_stake` is built and marks a `stake` event, but planting a stake does
   nothing in game: there are no charge attacks to stop.
 
+**W4 (spear): done.**
+- **Clips.** All 26 clips from `03_SPEAR.md` (`tools/warden/spr_styles.py`).
+- **The model.** spear.glb is converted by `pole_convention.py`: 2.2 m long, with the rear grip 35 cm from the butt.
+- **The sliding grip.** The front hand's place on the shaft is keyed, so on a thrust the shaft slides through it.
+- **Styles, from the pause menu:**
+  - **Qiang:** thrust, lan-na-zha (with a parry window), then a sweep that knocks back. Holding spins to clear the
+    ground.
+  - **Fiore:** holding changes between the high and low guard. Taps are the overhead thrust, cover-and-thrust,
+    then the butt strike.
+  - **Spear and shield:** this style needs a shield on. Taps stab over the shield and hook-and-stab, and holding
+    raises the shield (W2's block).
+- **Reach.** The traced blade reaches with the shaft on its own. The fallback strike zone reaches 1.8× further.
+- **Throwing.** A tap at a target more than 5 m away throws the spear (a projectile at 1.4× damage).
+- **The vault.** ROL vaults (`spr_vault`).
+- **Flag: a thrown spear isn't lost.** It's back in hand after the throw clip; there's nothing to fetch.
+- **Flag: the vault is a forward leap.** It's built on the roll's travel, so it doesn't clear a set gap.
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

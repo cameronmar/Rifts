@@ -860,6 +860,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     // The model follows the held weapon's type (placeholder until items carry a model id).
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
+            if (sprArmed() && spearModel_) {
+                if (gsSheathed_ && skel.socket("SpearBack"))
+                    return buildHeldModel(skel, skinJointMatrices_, *spearModel_, out, nullptr, "SpearBack");
+                return buildHeldModel(skel, skinJointMatrices_, *spearModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+            }
             if (!greatswordModel_) return false;
             if (gsArmed()) {
                 if (gsDropped_ && playerDying_) {
@@ -1071,13 +1076,13 @@ void Renderer::updatePlayerHands(float deltaTime) {
             }
             mix(kHandGrip, on);
             drift -= 0.8f * on;
-        } else if (gsArmed()) {
-            // The greatsword: the right hand holds it unless it's on the back
+        } else if (gsArmed() || sprArmed()) {
+            // The greatsword (and the spear, both hands on its shaft): the right hand holds it unless it's on the back
             // (or falling); the left joins it except in the shoulder carry
             // and the draw's first half.
             float on = 1.0f;
             if (gsSheathed_ || gsDropped_) on = 0.0f;
-            if (h == 1 && (clip == "gs_walk" || clip == "gs_run")) on = 0.0f;
+            if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed")) on = 0.0f;
             if (!gsSheath_.empty()) {
                 float d = std::max(0.001f, currentPlayerSkeletal() ? currentPlayerSkeletal()->clipDuration(gsSheath_) : 1.3f);
                 float u = gsSheathT_ / d;
@@ -3194,7 +3199,20 @@ namespace {
              {"bow_long_release", "bow_long_release", true}, {"bow_long_volley", "bow_long_volley", true},
              {"bow_long_stake", "bow_long_stake", true}, {"bow_kyu_idle", "bow_kyu_idle"},
              {"bow_kyu_raise_draw", "bow_kyu_raise_draw"}, {"bow_kyu_release", "bow_kyu_release", true},
-             {"bow_kyu_aimed_shot", "bow_kyu_aimed_shot", true}};
+             {"bow_kyu_aimed_shot", "bow_kyu_aimed_shot", true},
+             // The spear (tools/warden/spr_styles.py).
+             {"spr_idle_relaxed", "spr_idle_relaxed"}, {"spr_walk", "spr_walk"}, {"spr_run", "spr_run"},
+             {"spr_draw", "spr_draw"}, {"spr_sheathe", "spr_sheathe"}, {"spr_dodge", "spr_dodge"},
+             {"spr_hit_light", "spr_hit_light"}, {"spr_hit_heavy", "spr_hit_heavy"}, {"spr_stagger", "spr_stagger"},
+             {"spr_death", "spr_death"}, {"spr_throw", "spr_throw", true}, {"spr_vault", "spr_vault", true},
+             {"spr_qiang_idle", "spr_qiang_idle"}, {"spr_qiang_thrust", "spr_qiang_thrust", true},
+             {"spr_qiang_lan_na_zha", "spr_qiang_lan_na_zha", true}, {"spr_qiang_sweep", "spr_qiang_sweep", true},
+             {"spr_qiang_spin", "spr_qiang_spin", true}, {"spr_fior_idle_high", "spr_fior_idle_high"},
+             {"spr_fior_idle_low", "spr_fior_idle_low"}, {"spr_fior_cover_thrust", "spr_fior_cover_thrust", true},
+             {"spr_fior_overhead_thrust", "spr_fior_overhead_thrust", true},
+             {"spr_fior_butt_strike", "spr_fior_butt_strike", true}, {"spr_shld_idle", "spr_shld_idle"},
+             {"spr_shld_overhand_stab", "spr_shld_overhand_stab", true},
+             {"spr_shld_hook_stab", "spr_shld_hook_stab", true}, {"spr_shld_brace", "spr_shld_brace"}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3394,6 +3412,7 @@ void Renderer::createModels() {
         shieldModels_[f] = GLBLoader::load(assetManager, modelFile(assetManager, f), 160, 160, 170, false);
     bowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longbow.glb"), 110, 80, 50, false);
     arrowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "arrow.glb"), 150, 130, 100, false);
+    spearModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "spear.glb"), 150, 130, 100, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -4454,7 +4473,7 @@ void Renderer::handleInput() {
 float Renderer::heldBladeLength() const {
     const Model* model = nullptr;
     switch (heldWeaponType()) {
-        case WeaponType::TWO_HANDED: model = greatswordModel_.get(); break;
+        case WeaponType::TWO_HANDED: model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : greatswordModel_.get(); break;
         case WeaponType::ONE_HANDED: {
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();
@@ -4497,7 +4516,8 @@ const Model* Renderer::shieldModel() const {
     int st = shieldStyle();
     if (!st) return nullptr;
     WeaponType held = heldWeaponType();
-    if (held == WeaponType::TWO_HANDED || held == WeaponType::RANGED) return nullptr;
+    bool spearShield = sprArmed() && sprStyle() == 2;
+    if ((held == WeaponType::TWO_HANDED && !spearShield) || held == WeaponType::RANGED) return nullptr;
     const char* f = st == 1 ? "buckler.glb" : st == 2 ? "scutum.glb" : "round_shield.glb";
     auto it = shieldModels_.find(f);
     return it != shieldModels_.end() ? it->second.get() : nullptr;

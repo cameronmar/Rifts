@@ -446,7 +446,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
                     bool blocked = false;
-                    if (ssArmed() && blockActive() && result.damage > 0) {
+                    if (shieldUser() && blockActive() && result.damage > 0) {
                         // The shield faces the blow: within ~70 deg of where the player faces.
                         float py = playerYawDeg_ * (3.14159265f / 180.0f);
                         float toE = dist > 0.001f ? (sinf(py) * (e.pos.x - playerPos_.x) + cosf(py) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
@@ -871,7 +871,9 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             if (wantRoll) {
                 Vector3 dir = (stick > 0.0f) ? stickDir : facing;
                 playerYawDeg_ = yawDegFromDirection(dir.x, dir.z);
-                if (skel && skel->hasRootMotion("roll")) {
+                if (sprArmed() && skel && skel->hasRootMotion("spr_vault")) {
+                    startRootMotionAction("spr_vault");
+                } else if (skel && skel->hasRootMotion("roll")) {
                     startRootMotionAction("roll");
                 } else {
                     dashDir_ = dir;
@@ -920,6 +922,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 (void) yaw;
             }
         }
+        if (set >= SPR_QIANG_SET && !attacking && !heavy && currentMonster_ && !isMonsterDying_) {
+            float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+            float d2 = dx * dx + dz * dz;
+            if (d2 > kThrowRange * kThrowRange && d2 < kLockOnRange * kLockOnRange) bowClip = "spr_throw";
+        }
         if (bowClip) {
             startMove(0, skel, bowClip);
         } else if (!attacking) {
@@ -934,7 +941,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1043,7 +1050,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         } else if (stick > 0.0f && gsCancel_ && !gsCycling_) {
             beginCrossfade(playerAnim_);   // the swing is done - let the player move off
             std::string guard = skel->clipGuard(clip);
-            if (!guard.empty()) gsIron_ = guard == "iron";
+            if (!guard.empty()) gsIron_ = guard == "iron" || guard == "low";
             playerAnim_.oneShot.clear();
             playerAnim_.oneShotTime = 0.0f;
             lastMove_ = currentMove_;
@@ -1231,14 +1238,41 @@ Simulation::GsStyle Simulation::gsStyle() const {
     return (GsStyle) std::clamp(player_ ? player_->getGreatswordStyle() : gsStyle_.load(), 0, 2);
 }
 
+WeaponKind Simulation::heldKind() const {
+    auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    return w ? w->getWeaponKind() : WeaponKind::NONE;
+}
+
+int Simulation::sprStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::SPEAR), 0, 2) : 0; }
+
+bool Simulation::sprArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::SPEAR) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("spr_qiang_idle") && skel->hasClip("spr_walk");
+}
+
+bool Simulation::shieldUser() const {
+    return ssArmed() || (sprArmed() && sprStyle() == 2 && shieldStyle() != 0);
+}
+
 bool Simulation::gsArmed() const {
     if (creatorMode_ || !player_ || story_.unarmed() || heldWeaponType() != WeaponType::TWO_HANDED) return false;
+    if (heldKind() != WeaponKind::GREATSWORD) return false;
     const SkeletalModel* skel = currentPlayerSkeletal();
     return skel && skel->hasClip("gs_walk") && skel->hasClip("gs_mt_idle");
 }
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (sprArmed()) {
+        int st = sprStyle() == 2 && !shieldStyle() ? 0 : sprStyle();
+        if (r == "idle") {
+            if (st == 2) return blocking_ ? "spr_shld_brace" : "spr_shld_idle";
+            return st == 1 ? (gsIron_ ? "spr_fior_idle_low" : "spr_fior_idle_high") : "spr_qiang_idle";
+        }
+        if (r == "parry") return "spr_dodge";
+        return "spr_" + r;   // walk, run, dodge, hit_light, hit_heavy, stagger, death
+    }
     if (bowArmed()) {
         int st = bowStyle();
         if (r == "idle") return st == 1 ? "bow_long_idle" : st == 2 ? "bow_kyu_idle" : "bow_horse_idle";
@@ -1295,6 +1329,7 @@ std::string Simulation::styledCode() const {
     if (gsArmed()) return "gs";
     if (ssArmed()) return "ss";
     if (bowArmed()) return "bow";
+    if (sprArmed()) return "spr";
     return {};
 }
 
@@ -1371,6 +1406,14 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
             gsArmor_ = true;
         } else if (name == "armor_close") {
             gsArmor_ = false;
+        } else if (name == "release" && clip == "spr_throw") {
+            if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.7f, playerPos_.z + cosf(yaw) * 0.6f};
+                spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_ * 1.4f, false, "", Element::NONE, strikeSkill_, true);
+                aout << "COMBAT: spear thrown" << std::endl;
+            }
+            strikeDone_ = true;
         } else if (name == "release" && clip.rfind("bow_", 0) == 0) {
             bowRelease(clip);
             strikeDone_ = true;
@@ -1410,8 +1453,9 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
         blocking_ = false;
         return;
     }
-    // Sword and shield: a held press raises the shield; letting go lowers it.
-    if (ssArmed()) {
+    // A shield (sword and shield, the spear's shield style): a held press
+    // raises it; letting go lowers it.
+    if (shieldUser()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
         bool want = attackHeld_.load() && now - attackDownMs_.load() >= (long long) (kBlockHoldSeconds * 1000) &&
@@ -1432,10 +1476,20 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
         float d = skel->clipDuration(playerAnim_.oneShot);
         if (playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= d) {
             std::string guard = skel->clipGuard(playerAnim_.oneShot);
-            if (!guard.empty()) gsIron_ = guard == "iron";
+            if (!guard.empty()) gsIron_ = guard == "iron" || guard == "low";
         }
     }
     // The montante: a held press keeps the blade going round.
+    if (sprArmed() && sprStyle() != 2 && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+        long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000)) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            gsPressCycled_ = true;
+            if (sprStyle() == 1) { gsIron_ = !gsIron_; aout << "COMBAT: spear guard " << (gsIron_ ? "low" : "high") << std::endl; }
+            else startMove(kHeavyMove, skel);
+        }
+    }
     if (bowArmed() && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1502,6 +1556,7 @@ int Simulation::movesetInHand() const {
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
+    if (sprArmed()) return sprStyle() == 1 ? SPR_FIOR_SET : (sprStyle() == 2 && shieldStyle()) ? SPR_SHLD_SET : SPR_QIANG_SET;
     if (ssArmed()) {
         switch (shieldStyle()) {
             case 1: return SS_BUCK_SET;
@@ -1648,6 +1703,7 @@ void Simulation::performMeleeStrike() {
     // Whatever the blade didn't touch on its way here but stands in the
     // strike zone (a blow shouldn't pass someone by a hair).
     float reach = kStrikeRadius * (1.0f + player_->arcBonus());
+    if (sprArmed()) { zoneX = playerPos_.x + sinf(yawRad) * kStrikeOffset * kSpearReach; zoneZ = playerPos_.z + cosf(yawRad) * kStrikeOffset * kSpearReach; reach *= 1.1f; }
     strikeCaught([&](const Vector3& pos, float) {
         float dx = pos.x - zoneX, dz = pos.z - zoneZ;
         return dx * dx + dz * dz <= reach * reach;

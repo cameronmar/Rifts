@@ -128,6 +128,19 @@ PAUSE then FIGHTING STYLE with a bow picks among three. Debug builds: `--ei bsty
 
 An enemy right on you (inside 1.3 m) gets a bow bash. The quiver holds 24 arrows and refills out of a fight.
 
+## Fighting styles: spear
+
+New characters carry an Ash Spear (equip it from the inventory). PAUSE then FIGHTING STYLE picks qiang, Fiore or
+spear and shield. Debug builds: `--ei wkind 4 --ei wstyle N`.
+
+| Style | Tap ATK | Hold ATK |
+| --- | --- | --- |
+| Qiang | Thrust, circle-and-thrust, low sweep (knocks back) | Spin, clearing the ground round you |
+| Fiore | Overhead thrust, cover-and-thrust, butt strike | Change guard (high/low) |
+| Spear and shield (with a shield on) | Stab over the shield, hook-and-stab | Shield up |
+
+A tap at a target more than 5 m away throws the spear. ROL vaults.
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

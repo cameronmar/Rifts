@@ -93,6 +93,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
             if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
+            if (i.hasExtra("wstyle")) setFightingStyle(i.getIntExtra("wkind", 0), i.getIntExtra("wstyle", 0))   // --ei wkind K --ei wstyle N: any weapon's style
         }
     }
 
@@ -907,6 +908,18 @@ class MainActivity : GameActivity() {
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: sword")
                 .setMessage("With a sword, the shield you carry is the style: a buckler (sword and buckler), a scutum (the shield wall) or a round shield. Put one on from the inventory.")
                 .setPositiveButton("OK", null).show()
+            return
+        }
+        if (kind == 4) {
+            val spear = arrayOf(
+                "Qiang: low and fast, the tip circling. Tap to thrust, circle and sweep; hold to spin and clear the ground.",
+                "Fiore: clean guards. Tap to thrust from the guard; hold to change between the high and low guard.",
+                "Spear and shield: close, behind a shield (put one on). Tap to stab over it; hold to raise it.")
+            var pickS = getFightingStyle(4)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: spear")
+                .setSingleChoiceItems(spear, pickS) { _, which -> pickS = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(4, pickS) }
+                .setNegativeButton("Back", null).show()
             return
         }
         if (kind == 13) {

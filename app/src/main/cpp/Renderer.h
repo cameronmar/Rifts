@@ -489,7 +489,7 @@ private:
     // Weapon attachments: meshes authored in a joint's local space, drawn
     // following that joint every frame. sword.glb = one-handed weapons.
     std::shared_ptr<Model> swordModel_;
-    std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_;
+    std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_;
     void drawBowString(const SkeletalModel& skel, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);   // two-handed (right hand), bow (left hand)
     int playerRightHandJoint_ = -1;
     int playerLeftHandJoint_ = -1;
