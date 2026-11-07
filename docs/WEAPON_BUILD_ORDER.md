@@ -151,6 +151,33 @@ drawing side, because they pose their people as they go; they move next. For now
 - **Flag: posta di finestra is only a transition.** It's played as a short clip and has no idle of its own; the
   doc lists no finestra idle.
 
+**W6 (twin blades and daggers): done.**
+- **Clips.** All 20 twin-blade clips (`05_TWIN_BLADES.md`) and all 22 dagger clips (`06_DAGGERS.md`), from
+  `tools/warden/tb_dg_styles.py`. The left hand's weapon is keyed on its own, like the shield.
+- **Dual wield.** The second blade is drawn at the left hand (on its own socket, crossed on the back while put
+  away: `TbBack` and `TbBackL`). It has its own hit trace, so both blades strike what they pass through. The double
+  weave uses the sword model in both hands; long and short uses a sword and a dagger.
+- **The model.** dagger.glb (0.38 m) comes from Meshy. dagger_rev.glb is the same knife turned round for the
+  reverse grip, so the blade leaves the fist on the little finger's side.
+- **Double weave.** Taps: the scissor, twice, then the lunge. Holding keeps the weave going (it costs stamina each
+  pass); letting go ends it with the spinning cut. A parry is answered with the spin.
+- **Long and short.** Taps: the thrust, the close stab with the dagger, then the trap (grab and disarm). Holding
+  traps. A parry is answered with the parry-strike: the dagger opens a parry window (`parry_open`..`parry_close`)
+  that turns aside a blow from the front, and the sword strikes in the same beat.
+- **Reverse grip.** Taps: the four-slash combo, the hook (grabs), the downward stab. Holding is the backstab: you
+  come round behind the engaged enemy and the stab does double damage.
+- **Dagger locks.** Taps: the arm break, the catch-and-disarm, the throw. Each opens with a parry window and a
+  grab. A parry is answered with the catch-and-disarm.
+- **Thrown knives.** 8 knives on the belt. Taps throw one, the third a fan of three (12 degrees apart). Holding
+  draws three more from the belt. Out of a fight they're picked up again, one each half second.
+- **Flag: one dagger, not a pair.** `06_DAGGERS.md` lists a `grip_off_weapon` socket for a second dagger, but all
+  its clips describe the off hand as free (checking, catching). The item is a single Fighting Knife, and the off
+  hand is empty.
+- **Flag: Selena's fire through the blades** (the damage-over-time add-on) waits for the orders' magic (W7, main
+  step 5).
+- **Saves.** Saves from before this get the twin blades, the knife, and any of the W2-W5 samples they missed
+  (gear version 5).
+
 **Models.**
 - **From Meshy (13):** scutum, round shield, cestus, focus gauntlet, spear, longsword, katana, dagger, Dane axe,
   bearded axe, mace, war hammer and pollaxe, made from three concept sheets (222 credits).

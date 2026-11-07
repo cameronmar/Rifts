@@ -459,6 +459,16 @@ protected:
     // The longsword: 0 Liechtenauer, 1 Fiore, 2 armoured half-sword.
     int lsStyle() const;
     bool lsArmed() const;
+    // Twin blades: 0 double weave, 1 long and short. Daggers: 0 reverse grip,
+    // 1 Fiore's dagger locks, 2 thrown knives.
+    int tbStyle() const;
+    bool tbArmed() const;
+    int dgStyle() const;
+    bool dgArmed() const;
+    int knives_ = 8;                // thrown knives on the belt
+    float knifeRefill_ = 0.0f;
+    bool parryWindow_ = false;      // parry_open..parry_close: a blow from the front is turned aside
+    void throwKnife(float spreadDeg);
     int chain_ = 0;                 // Liechtenauer: hits chained without a gap
     bool grabbed_ = false;          // a grapple holds the engaged enemy
     bool sprArmed() const;
@@ -588,8 +598,11 @@ protected:
     // from the drawn sword): its sweep is what a swing hits.
     SwipeSample bladeWas_{}, bladeNow_{};
     bool bladeValid_ = false;
+    SwipeSample bladeWasL_{}, bladeNowL_{};   // the left hand's blade (twin blades)
+    bool bladeValidL_ = false;
     Vector3 bladeVelocity_{0, 0, 0};
     void traceBlade(float deltaTime);
+    void traceBladeLeft(float deltaTime);
     // The held weapon's grip matrix (raw skin space) for skel posed by
     // jointMatrices, st's per-clip wrist corrections applied.
     static bool heldMatrix(const SkeletalModel& skel, const std::vector<float>& jointMatrices,
@@ -605,6 +618,7 @@ protected:
     virtual void siloCollide(Vector3& pos, float radius) const = 0;
     // The held weapon's blade length (its model's reach along +Y), 0 = none.
     virtual float heldBladeLength() const = 0;
+    virtual float leftBladeLength() const { return 0.0f; }   // a blade in the left hand too (twin blades)
     // Solid scenery (tree trunks, boulders) pushes bodies out.
     virtual void solidsCollide(Vector3& pos, float radius) const = 0;
     // Whether a race's own rig is loaded (spawning falls back to orcs).

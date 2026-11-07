@@ -101,6 +101,7 @@ void Simulation::step(float deltaTime) {
     if (currentMonster_ || isMonsterDying_) outOfCombat_ = 0.0f;
     else outOfCombat_ += deltaTime;
     if (outOfCombat_ > 2.0f && arrows_ < kQuiverSize && (quiverRefill_ += deltaTime) >= 0.5f) { quiverRefill_ = 0.0f; arrows_++; }
+    if (outOfCombat_ > 2.0f && knives_ < kKnives && (knifeRefill_ += deltaTime) >= 0.5f) { knifeRefill_ = 0.0f; knives_++; }   // picked up again
     if (storyBoundTo_ && outOfCombat_ > 4.0f) {
         float hx = playerPos_.x - Camp::x(), hz = playerPos_.z - Camp::z();
         bool safe = Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || hx * hx + hz * hz < 8.0f * 8.0f;
@@ -446,7 +447,19 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
                     bool blocked = false;
-                    if (shieldUser() && blockActive() && result.damage > 0) {
+                    if (parryWindow_ && result.damage > 0) {
+                        // A parry (the short blade, the catching hand) turns a blow from the front aside.
+                        float py = playerYawDeg_ * (3.14159265f / 180.0f);
+                        float toE = dist > 0.001f ? (sinf(py) * (e.pos.x - playerPos_.x) + cosf(py) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
+                        if (toE > 0.35f) {
+                            result.damage = 0;
+                            blocked = true;
+                            brain.ai = EnemyAI::Recover;
+                            brain.timer = std::max(brain.timer, 0.8f);
+                            aout << "COMBAT: parried" << std::endl;
+                        }
+                    }
+                    if (!blocked && shieldUser() && blockActive() && result.damage > 0) {
                         // The shield faces the blow: within ~70 deg of where the player faces.
                         float py = playerYawDeg_ * (3.14159265f / 180.0f);
                         float toE = dist > 0.001f ? (sinf(py) * (e.pos.x - playerPos_.x) + cosf(py) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
@@ -941,7 +954,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1032,7 +1045,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
                 float along = stick > 0.0f ? (stickDir.x * sinf(yaw) + stickDir.z * cosf(yaw)) * stick : 0.0f;
                 const char* next = along > 0.4f ? "gs_mt_cycle_advance" : along < -0.4f ? "gs_mt_cycle_retreat" : "gs_mt_cycle";
-                if (!skel->hasClip(next)) next = "gs_mt_cycle";
+                if (clip.rfind("tb_", 0) == 0 || !skel->hasClip(next)) next = clip.rfind("tb_", 0) == 0 ? "tb_weave_cycle" : "gs_mt_cycle";
                 if (clip != next) { beginCrossfade(playerAnim_); playerAnim_.oneShot = next; }
                 playerAnim_.oneShotTime = t0 - dur;   // advanceAnimState() adds this frame's step
                 rootMotionPrev_ = {0, 0, 0};
@@ -1041,7 +1054,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 gsEvents(skel, next, 0.0f, std::max(0.0f, t1 - dur));
             } else {
                 gsCycling_ = false;
-                startMove(kHeavyMove, skel);   // out of breath or let go: the spin clears the ground
+                if (clip.rfind("tb_", 0) == 0) startMove(kExtraMove, skel);   // the weave ends in the spinning cut
+                else startMove(kHeavyMove, skel);   // out of breath or let go: the spin clears the ground
             }
         } else if (gsHeavyQueued_ && gsCancel_ && currentMove_ < kHeavyMove) {
             startMove(kHeavyMove, skel);
@@ -1088,6 +1102,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             gsCycling_ = false;
             chain_ = 0;
             grabbed_ = false;
+            parryWindow_ = false;
         }
         currentMove_ = -1;
         comboQueued_ = false;
@@ -1258,6 +1273,44 @@ bool Simulation::sprArmed() const {
     return skel && skel->hasClip("spr_qiang_idle") && skel->hasClip("spr_walk");
 }
 
+int Simulation::tbStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::TWIN_BLADES), 0, 1) : 0; }
+
+bool Simulation::tbArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::TWIN_BLADES) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("tb_weave_idle") && skel->hasClip("tb_walk");
+}
+
+int Simulation::dgStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::DAGGERS), 0, 2) : 0; }
+
+bool Simulation::dgArmed() const {
+    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::DAGGERS) return false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    return skel && skel->hasClip("dg_rev_idle") && skel->hasClip("dg_walk");
+}
+
+// A thrown knife (dg_throw_*): off the belt at the engaged enemy, turned
+// spreadDeg aside (the fan).
+void Simulation::throwKnife(float spreadDeg) {
+    if (knives_ <= 0) { aout << "COMBAT: no knives left" << std::endl; return; }
+    knives_--;
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_) {
+        aout << "COMBAT: knife thrown at nothing (" << knives_ << " left)" << std::endl;
+        return;
+    }
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 from = {playerPos_.x + sinf(yaw) * 0.5f, playerGroundedY_ + 1.5f, playerPos_.z + cosf(yaw) * 0.5f};
+    Vector3 to = {enemyPos_.x, enemyPos_.y + 1.1f, enemyPos_.z};
+    if (spreadDeg != 0.0f) {
+        float a = spreadDeg * (3.14159265f / 180.0f), dx = to.x - from.x, dz = to.z - from.z;
+        to.x = from.x + dx * cosf(a) + dz * sinf(a);
+        to.z = from.z - dx * sinf(a) + dz * cosf(a);
+    }
+    spawnProjectile(from, to, strikeDamage_, false, "", Element::NONE, strikeSkill_, false);
+    activeProjectiles_.back().speed = 18.0f;
+    aout << "COMBAT: knife thrown (" << knives_ << " left)" << std::endl;
+}
+
 int Simulation::lsStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::LONGSWORD), 0, 2) : 0; }
 
 bool Simulation::lsArmed() const {
@@ -1279,6 +1332,16 @@ bool Simulation::gsArmed() const {
 
 std::string Simulation::gsClip(const char* role) const {
     std::string r = role;
+    if (tbArmed()) {
+        if (r == "idle") return tbStyle() == 1 ? "tb_ls_idle" : "tb_weave_idle";
+        if (r == "parry") return "tb_dodge";
+        return "tb_" + r;
+    }
+    if (dgArmed()) {
+        if (r == "idle") return dgStyle() == 0 ? "dg_rev_idle" : "dg_lock_idle";
+        if (r == "parry") return "dg_dodge";
+        return "dg_" + r;
+    }
     if (lsArmed()) {
         int st = lsStyle();
         if (r == "idle") return st == 1 ? "ls_fior_idle" : st == 2 ? (gsHalf_ ? "ls_harn_idle" : "ls_lich_idle") : "ls_lich_idle";
@@ -1326,7 +1389,7 @@ std::string Simulation::gsClip(const char* role) const {
 }
 
 void Simulation::gsReset() {
-    gsWindow_ = gsCancel_ = gsArmor_ = blockWindow_ = false;
+    gsWindow_ = gsCancel_ = gsArmor_ = blockWindow_ = parryWindow_ = false;
     bowAtFull_ = false;
     bowCharge_ = 0.0f;
 }
@@ -1342,6 +1405,7 @@ int Simulation::shieldStyle() const {
 
 bool Simulation::ssArmed() const {
     if (creatorMode_ || !player_ || story_.unarmed() || heldWeaponType() != WeaponType::ONE_HANDED || !shieldStyle()) return false;
+    if (heldKind() == WeaponKind::TWIN_BLADES || heldKind() == WeaponKind::DAGGERS) return false;
     const SkeletalModel* skel = currentPlayerSkeletal();
     return skel && skel->hasClip("ss_walk") && skel->hasClip("ss_round_idle");
 }
@@ -1352,6 +1416,8 @@ std::string Simulation::styledCode() const {
     if (bowArmed()) return "bow";
     if (sprArmed()) return "spr";
     if (lsArmed()) return "ls";
+    if (tbArmed()) return "tb";
+    if (dgArmed()) return "dg";
     return {};
 }
 
@@ -1439,13 +1505,37 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
         } else if (name == "release" && clip.rfind("bow_", 0) == 0) {
             bowRelease(clip);
             strikeDone_ = true;
+        } else if (name == "release" && clip.rfind("dg_", 0) == 0) {
+            int n = 0;   // which knife of the fan this is
+            for (size_t j = 0; j < k; j++) if (ev[j].first == "release") n++;
+            throwKnife(clip == "dg_throw_fan" ? (n - 1) * 12.0f : 0.0f);
+            strikeDone_ = true;
+        } else if (name == "unsheathe") {
+            knives_ = std::min(kKnives, knives_ + 3);
+            aout << "COMBAT: knives drawn (" << knives_ << ")" << std::endl;
+        } else if (name == "parry_open") {
+            parryWindow_ = true;
+        } else if (name == "parry_close") {
+            parryWindow_ = false;
+        } else if (name == "backstab") {
+            // Round behind the engaged enemy, and the stab lands double.
+            if (currentMonster_ && !isMonsterDying_) {
+                float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+                if (dx * dx + dz * dz < 4.0f * 4.0f) {
+                    float ey = enemyYawDeg_ * (3.14159265f / 180.0f);
+                    playerPos_ = {enemyPos_.x - sinf(ey) * 1.0f, playerPos_.y, enemyPos_.z - cosf(ey) * 1.0f};
+                    playerYawDeg_ = rootMotionYawDeg_ = enemyYawDeg_;
+                    strikeDamage_ *= kBackstabBonus;
+                    aout << "COMBAT: backstab" << std::endl;
+                }
+            }
         } else if (name == "draw_full") {
             bowAtFull_ = true;
         } else if (name == "block_open") {
             blockWindow_ = true;
         } else if (name == "block_close") {
             blockWindow_ = false;
-        } else if (name == "grab" && clip.rfind("ls_", 0) == 0) {
+        } else if (name == "grab" && clip.rfind("ss_", 0) != 0) {   // ls_, tb_, dg_: the enemy is drawn in and held
             if (currentMonster_ && !isMonsterDying_) {
                 float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
                 if (dx * dx + dz * dz < 3.0f * 3.0f) {
@@ -1471,7 +1561,7 @@ void Simulation::gsEvents(const SkeletalModel* skel, const std::string& clip, fl
                 aout << "COMBAT: thrown" << std::endl;
             }
             grabbed_ = false;
-        } else if (name == "disarm" && clip.rfind("ls_", 0) == 0) {
+        } else if (name == "disarm" && (clip.rfind("ls_", 0) == 0 || clip.rfind("tb_", 0) == 0 || clip.rfind("dg_", 0) == 0)) {
             if (currentMonster_ && !isMonsterDying_) gsDisarm(currentMonster_.get());
         } else if (name == "grab" && clip.rfind("ss_", 0) == 0) {
             // The shield pins or drags aside the engaged enemy's guard: it reels.
@@ -1537,6 +1627,17 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
             if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
             gsPressCycled_ = true;
             startMove(kHeavyMove, skel);
+        }
+    }
+    if ((tbArmed() || dgArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+        long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now - attackDownMs_.load() >= (long long) (kCycleHoldSeconds * 1000) &&
+            (!tbArmed() || tbStyle() != 0 || player_->consumeStamina(kCycleStaminaPerPass * 0.6f))) {
+            if (gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
+            gsPressCycled_ = true;
+            startMove(kHeavyMove, skel);
+            if (tbArmed() && tbStyle() == 0) { gsCycling_ = true; aout << "COMBAT: the weave" << std::endl; }
         }
     }
     if (sprArmed() && sprStyle() != 2 && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
@@ -1615,6 +1716,8 @@ int Simulation::movesetInHand() const {
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
+    if (tbArmed()) return tbStyle() == 1 ? TB_LS_SET : TB_WEAVE_SET;
+    if (dgArmed()) return dgStyle() == 1 ? DG_LOCK_SET : dgStyle() == 2 ? DG_THROW_SET : DG_REV_SET;
     if (lsArmed()) return lsStyle() == 1 ? LS_FIOR_SET : lsStyle() == 2 ? (gsHalf_ ? LS_HALF_SET : LS_HARN_SET) : LS_LICH_SET;
     if (sprArmed()) return sprStyle() == 1 ? SPR_FIOR_SET : (sprStyle() == 2 && shieldStyle()) ? SPR_SHLD_SET : SPR_QIANG_SET;
     if (ssArmed()) {
@@ -2244,6 +2347,7 @@ bool Simulation::heldMatrix(const SkeletalModel& skel, const std::vector<float>&
 // world on the player's transform. A fast sweep of it inside a swing strikes
 // whatever it passes through (strikeAlongBlade).
 void Simulation::traceBlade(float deltaTime) {
+    traceBladeLeft(deltaTime);
     bladeWas_ = bladeNow_;
     bool had = bladeValid_;
     bladeValid_ = false;
@@ -2293,4 +2397,56 @@ void Simulation::traceBlade(float deltaTime) {
     // Only the fast part of a swing, not the wind-up.
     if (currentMove_ >= 0 && !st.oneShot.empty() && gsTrailOn() && vel.x * vel.x + vel.y * vel.y + vel.z * vel.z > 16.0f)
         strikeAlongBlade(bladeWas_, bladeNow_);
+}
+
+// The left hand's blade (twin blades): the same trace from LeftHand.
+void Simulation::traceBladeLeft(float deltaTime) {
+    bladeWasL_ = bladeNowL_;
+    bool had = bladeValidL_;
+    bladeValidL_ = false;
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    WeaponType held = heldWeaponType();
+    float reach = leftBladeLength();
+    if (!skel || !player_ || creatorMode_ || story_.unarmed() || reach <= 0.0f ||
+        (held != WeaponType::ONE_HANDED && held != WeaponType::TWO_HANDED)) return;
+    if (styled() && (gsSheathed_ || gsDropped_)) return;
+    const CharacterAnimState& st = playerAnim_;
+    const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
+    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    static thread_local std::vector<float> skin, joints;
+    skel->poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skin, nullptr, &joints);
+    float m[16];
+    if (!heldMatrix(*skel, joints, &st, "LeftHand", m)) return;
+    const Appearance& look = player_->getAppearance();
+    float bodyScale = playerBodyScale();
+    float mm[16];
+    Utility::buildModelMatrix(mm, playerGroundedPos_, {0, playerYawDeg_, 0},
+                              {bodyScale * look.build, bodyScale * look.height, bodyScale * look.build});
+    Vector3 o = skel->normOrigin();
+    float s = skel->normScale();
+    Vector3 pts[2];
+    for (int k = 0; k < 2; k++) {
+        float y = reach * (k ? 1.0f : 0.25f);
+        Vector3 raw = {m[4] * y + m[12], m[5] * y + m[13], m[6] * y + m[14]};
+        Vector3 p = {(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s};
+        pts[k] = {mm[0] * p.x + mm[4] * p.y + mm[8] * p.z + mm[12],
+                  mm[1] * p.x + mm[5] * p.y + mm[9] * p.z + mm[13],
+                  mm[2] * p.x + mm[6] * p.y + mm[10] * p.z + mm[14]};
+    }
+    // The arc reaches further than the blade with Strength and Dexterity.
+    float arc = 1.0f + player_->arcBonus();
+    pts[1] = {pts[0].x + (pts[1].x - pts[0].x) * arc, pts[0].y + (pts[1].y - pts[0].y) * arc,
+              pts[0].z + (pts[1].z - pts[0].z) * arc};
+    bladeNowL_ = {pts[0], pts[1], 0.0f};
+    bladeValidL_ = true;
+    if (!had || deltaTime <= 0.0f) return;
+    Vector3 vel = {(bladeNowL_.tip.x - bladeWasL_.tip.x) / deltaTime, (bladeNowL_.tip.y - bladeWasL_.tip.y) / deltaTime,
+                   (bladeNowL_.tip.z - bladeWasL_.tip.z) / deltaTime};
+    float jump = (bladeNowL_.base.x - bladeWasL_.base.x) * (bladeNowL_.base.x - bladeWasL_.base.x) +
+                 (bladeNowL_.base.z - bladeWasL_.base.z) * (bladeNowL_.base.z - bladeWasL_.base.z);
+    if (jump > 25.0f) return;   // a teleport, not a sweep
+        // Only the fast part of a swing, not the wind-up.
+    if (currentMove_ >= 0 && !st.oneShot.empty() && gsTrailOn() && vel.x * vel.x + vel.y * vel.y + vel.z * vel.z > 16.0f)
+        strikeAlongBlade(bladeWasL_, bladeNowL_);
 }

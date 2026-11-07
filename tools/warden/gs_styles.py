@@ -1170,25 +1170,25 @@ def main(clips=None, prefix=None, sheath=None):
             draw(sheet, os.path.join(a.preview, 'gs_%s.jpg' % style))
     if a.sockets_out:
         # The weapon's place at rest (its draw clip's first key), on its joint.
-        sock_name, sock_joint, draw_clip, rest = sheath
-        spec = next(s for s in CLIPS if s['name'] == draw_clip)
-        L = source_pose(rig, spec['src'], 0.0)
-        rig.set_local(L)
-        ls, rs = rig.pos('LeftArm'), rig.pos('RightArm')
-        RIGHT = rs - ls; RIGHT[1] = 0; RIGHT = unit(RIGHT)
-        FWD = np.cross(UP, RIGHT)
-        frame = np.stack([RIGHT, UP, FWD], 1)
-        mid = (ls + rs) / 2
-        G = weapon_frame(mid + frame @ V(*rest[0]), frame @ unit(V(*rest[1])), frame @ V(*rest[2]))
-        Wsp = rig.W[rig.index[sock_joint]]
-        # The socket keeps the hand socket's scale (the joints' space is the armature's units).
-        scale = np.linalg.norm(sock[:3, 0])
-        Gs = G.copy(); Gs[:3, :3] *= 1.0
-        M = np.linalg.inv(Wsp) @ Gs
-        M[:3, :3] = M[:3, :3] / np.linalg.norm(M[:3, :3], axis=0) * scale
-        sj[sock_name] = {'joint': sock_joint, 'matrix': [float(x) for x in M.T.reshape(-1)]}
+        for sock_name, sock_joint, draw_clip, rest in (sheath if isinstance(sheath, list) else [sheath]):
+            spec = next(s for s in CLIPS if s['name'] == draw_clip)
+            L = source_pose(rig, spec['src'], 0.0)
+            rig.set_local(L)
+            ls, rs = rig.pos('LeftArm'), rig.pos('RightArm')
+            RIGHT = rs - ls; RIGHT[1] = 0; RIGHT = unit(RIGHT)
+            FWD = np.cross(UP, RIGHT)
+            frame = np.stack([RIGHT, UP, FWD], 1)
+            mid = (ls + rs) / 2
+            G = weapon_frame(mid + frame @ V(*rest[0]), frame @ unit(V(*rest[1])), frame @ V(*rest[2]))
+            Wsp = rig.W[rig.index[sock_joint]]
+            # The socket keeps the hand socket's scale (the joints' space is the armature's units).
+            scale = np.linalg.norm(sock[:3, 0])
+            Gs = G.copy(); Gs[:3, :3] *= 1.0
+            M = np.linalg.inv(Wsp) @ Gs
+            M[:3, :3] = M[:3, :3] / np.linalg.norm(M[:3, :3], axis=0) * scale
+            sj[sock_name] = {'joint': sock_joint, 'matrix': [float(x) for x in M.T.reshape(-1)]}
+            print(sock_name, 'socket written to', a.sockets_out)
         json.dump(sj, open(a.sockets_out, 'w'), indent=1)
-        print(sock_name, 'socket written to', a.sockets_out)
     if a.sword_sockets:
         sword_sockets(a.sword_sockets)
 

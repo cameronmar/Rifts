@@ -489,7 +489,8 @@ private:
     // Weapon attachments: meshes authored in a joint's local space, drawn
     // following that joint every frame. sword.glb = one-handed weapons.
     std::shared_ptr<Model> swordModel_;
-    std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_, longswordModel_;
+    std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_, longswordModel_, daggerModel_, daggerRevModel_;
+    const Model* leftBladeModel() const;   // the left hand's blade (twin blades), or null
     void drawBowString(const SkeletalModel& skel, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);   // two-handed (right hand), bow (left hand)
     int playerRightHandJoint_ = -1;
     int playerLeftHandJoint_ = -1;
@@ -549,6 +550,7 @@ private:
     bool hasEnemyRig(MonsterRace race) const override;
     bool pointsDraftOpen() const override;
     float heldBladeLength() const override;
+    float leftBladeLength() const override;
     void afterPlayerMoved(float deltaTime) override;
     JNIEnv* env_;
 

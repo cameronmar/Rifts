@@ -815,6 +815,27 @@ void Character::grantVanguardSet() {
     }
 }
 
+// Saves from before gear 5 get the samples added since (the spear, longsword
+// and shields were added to gear 4 after saves had it), each once.
+void Character::grantMissingWeaponSamples() {
+    auto has = [&](const char* n) {
+        for (const auto& it : inventory_) if (it && it->getName() == n) return true;
+        return false;
+    };
+    auto add = [&](const char* n, Slot slot, MetalType metal, WeaponType type, WeaponKind kind) {
+        if (has(n)) return;
+        auto w = SmithingSystem::createGear(n, slot, metal, 0, ManaStoneRank::COMMON, type);
+        w->setWeaponKind(kind);
+        inventory_.push_back(w);
+    };
+    add("Ash Spear", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::SPEAR);
+    add("Arming Longsword", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::LONGSWORD);
+    for (const char* shield : {"Round Shield", "Buckler", "Scutum"}) add(shield, Slot::HAND_L, MetalType::IRON, WeaponType::NONE, WeaponKind::SHIELD);
+    // Twin blades and the fighting knife (docs/weapon_styles/05, 06).
+    add("Twin Blades", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::TWIN_BLADES);
+    add("Fighting Knife", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::DAGGERS);
+}
+
 // One weapon of each other moveset, so the two-handed and bow moves can be tried.
 void Character::grantWeaponSamples() {
     {
@@ -838,6 +859,7 @@ void Character::grantWeaponSamples() {
                                                     ManaStoneRank::COMMON, WeaponType::TWO_HANDED));
     inventory_.push_back(SmithingSystem::createGear("Hunter's Longbow", Slot::HAND_R, MetalType::STEEL, 0,
                                                     ManaStoneRank::COMMON, WeaponType::RANGED));
+    grantMissingWeaponSamples();   // the twin blades and the knife
 }
 
 void Character::grantPlaceholderItems() {

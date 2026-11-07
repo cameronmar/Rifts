@@ -152,6 +152,20 @@ New characters carry an Arming Longsword. Debug builds: `--ei wkind 3 --ei wstyl
 | Fiore | Fendente, boar's-tooth thrust, pommel strike and throw | Posta di finestra | The cross and disarm |
 | Armoured half-sword | Master cuts; on the half-sword: thrusts, the Mordhau | Change grip | (half-sword) a lever throw |
 
+## Fighting styles: twin blades and daggers
+
+Characters carry Twin Blades and a Fighting Knife. Debug builds: `--ei wkind 6 --ei wstyle N` (twin blades:
+0 double weave, 1 long and short) and `--ei wkind 7 --ei wstyle N` (daggers: 0 reverse grip, 1 dagger locks,
+2 thrown knives).
+
+| Style | Tap ATK | Hold ATK | Parry |
+| --- | --- | --- | --- |
+| Double weave | Scissor, scissor, lunge | Keep the weave going; let go to spin | The spinning cut |
+| Long and short | Thrust, close stab, trap (disarms) | Trap | Dagger parry, sword strike |
+| Reverse grip | Four slashes, hook, downward stab | Backstab (double damage) | Hook |
+| Dagger locks | Arm break, catch and disarm, throw | Throw | Catch and disarm |
+| Thrown knives | Throw, throw, a fan of three (8 on the belt) | Draw three more | Catch and disarm |
+
 ## Graphics
 
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:

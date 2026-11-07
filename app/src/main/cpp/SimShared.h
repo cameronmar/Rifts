@@ -329,11 +329,52 @@ namespace {
         {"ls_harn_grip_return", 0.30f, -1.0f, 0.80f, 0.0f},
         {"ls_harn_bind_throw", 0.95f, -1.0f, 1.20f, 1.4f},        // a lever throw
     };
+    // Twin blades (docs/weapon_styles/05_TWIN_BLADES.md): [3] held (the weave's
+    // loop; long and short's trap), [4] the counter.
+    constexpr AttackMove kWeaveMoves[] = {
+        {"tb_weave_scissor", 0.40f, 0.68f, 0.68f, 1.0f},          // both blades: two hits
+        {"tb_weave_scissor", 0.40f, 0.68f, 0.68f, 1.0f},
+        {"tb_weave_lunge", 0.60f, -1.0f, 1.10f, 1.3f},
+        {"tb_weave_cycle", 0.30f, -1.0f, 0.0f, 0.7f},             // the loop, held
+        {"tb_weave_spin", 1.00f, -1.0f, 1.70f, 1.4f},
+    };
+    constexpr AttackMove kLongShortMoves[] = {
+        {"tb_ls_thrust", 0.42f, 0.62f, 0.62f, 1.2f},
+        {"tb_ls_close_stab", 0.37f, 0.62f, 0.62f, 1.1f},
+        {"tb_ls_trap", 0.60f, -1.0f, 0.90f, 1.3f},                // grabs, disarms
+        {"tb_ls_trap", 0.60f, -1.0f, 0.90f, 1.3f},
+        {"tb_ls_parry_strike", 0.40f, -1.0f, 0.70f, 1.6f},        // the dagger parries, the sword answers
+    };
+    // Daggers (06_DAGGERS.md).
+    constexpr AttackMove kReverseGripMoves[] = {
+        {"dg_rev_slash_combo", 0.25f, -1.0f, 1.10f, 0.55f},       // four hits
+        {"dg_rev_hook", 0.35f, 0.80f, 0.80f, 1.0f},
+        {"dg_rev_down_stab", 0.42f, -1.0f, 0.65f, 1.4f},
+        {"dg_rev_backstab", 0.58f, -1.0f, 0.85f, 1.6f},           // held: behind them (x2 from behind)
+        {"dg_rev_hook", 0.35f, -1.0f, 0.80f, 1.2f},
+    };
+    constexpr AttackMove kDaggerLockMoves[] = {
+        {"dg_lock_arm_break", 0.56f, 0.95f, 0.95f, 1.3f},
+        {"dg_lock_catch_disarm", 0.62f, 0.95f, 0.95f, 1.0f},
+        {"dg_lock_throw", 0.85f, -1.0f, 1.20f, 0.8f},
+        {"dg_lock_throw", 0.85f, -1.0f, 1.20f, 0.8f},
+        {"dg_lock_catch_disarm", 0.62f, -1.0f, 0.95f, 1.3f},
+    };
+    constexpr AttackMove kThrownKnifeMoves[] = {
+        {"dg_throw_single", 0.30f, 0.50f, 0.50f, 0.8f},
+        {"dg_throw_single", 0.30f, 0.50f, 0.50f, 0.8f},
+        {"dg_throw_fan", 0.45f, -1.0f, 0.80f, 0.7f},              // three knives
+        {"dg_throw_draw", 0.30f, -1.0f, 0.60f, 0.0f},             // knives from the belt
+        {"dg_lock_catch_disarm", 0.62f, -1.0f, 0.95f, 1.0f},
+    };
     enum Moveset { ONE_HANDED_SET, TWO_HANDED_SET, UNARMED_SET, BOW_SET,
                    MONTANTE_SET, ZW_LONG_SET, ZW_HALF_SET, SP_HEAD_SET, SP_IRON_SET,
                    SS_BUCK_SET, SS_WALL_SET, SS_ROUND_SET, BOW_HORSE_SET, BOW_LONG_SET, BOW_KYU_SET,
-                   SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET };
-    constexpr int kLastSet = LS_HALF_SET;
+                   SPR_QIANG_SET, SPR_FIOR_SET, SPR_SHLD_SET, LS_LICH_SET, LS_FIOR_SET, LS_HARN_SET, LS_HALF_SET,
+                   TB_WEAVE_SET, TB_LS_SET, DG_REV_SET, DG_LOCK_SET, DG_THROW_SET };
+    constexpr int kLastSet = DG_THROW_SET;
+    constexpr int kKnives = 8;                   // thrown knives on the belt
+    constexpr float kBackstabBonus = 2.0f;       // a stab from behind
     constexpr float kChainBonus = 0.1f;          // Liechtenauer: each hit chained without a gap adds this (up to 3)
     constexpr float kThrowDistance = 3.0f;       // a thrown enemy lands this far away
     constexpr float kSpearReach = 1.8f;          // a spear's strike zone reaches this much further
@@ -368,6 +409,11 @@ namespace {
             case LS_FIOR_SET:    return kFioreSwordMoves;
             case LS_HARN_SET:    return kHarnischLongMoves;
             case LS_HALF_SET:    return kHarnischHalfMoves;
+            case TB_WEAVE_SET:   return kWeaveMoves;
+            case TB_LS_SET:      return kLongShortMoves;
+            case DG_REV_SET:     return kReverseGripMoves;
+            case DG_LOCK_SET:    return kDaggerLockMoves;
+            case DG_THROW_SET:   return kThrownKnifeMoves;
             default:             return kOneHandedMoves;
         }
     }

@@ -910,6 +910,29 @@ class MainActivity : GameActivity() {
                 .setPositiveButton("OK", null).show()
             return
         }
+        if (kind == 6) {
+            val tb = arrayOf(
+                "Double weave: both blades always moving. Tap for the scissor cut and the lunge; hold to keep the weave going (let go to spin).",
+                "Long and short: sword and dagger. Tap to thrust and stab; hold to trap their weapon; parry with the dagger and strike in the same beat.")
+            var pickT = getFightingStyle(6)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: twin blades")
+                .setSingleChoiceItems(tb, pickT) { _, which -> pickT = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(6, pickT) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
+        if (kind == 7) {
+            val dg = arrayOf(
+                "Reverse grip: close and relentless. Tap for slashes, the hook and the downward stab; hold to get behind them and stab.",
+                "Dagger locks: catch the arm. Tap to break, disarm and throw; parry to catch and take their weapon.",
+                "Thrown knives: tap to throw, the third a fan of three; hold to draw more from the belt.")
+            var pickD = getFightingStyle(7)
+            android.app.AlertDialog.Builder(this).setTitle("Fighting style: daggers")
+                .setSingleChoiceItems(dg, pickD) { _, which -> pickD = which }
+                .setPositiveButton("Done") { _, _ -> setFightingStyle(7, pickD) }
+                .setNegativeButton("Back", null).show()
+            return
+        }
         if (kind == 3) {
             val ls = arrayOf(
                 "Liechtenauer: strike first and keep it. Tap for the master cuts (chaining them pays); hold for Zornhau, Zwerchhau and a thrust.",

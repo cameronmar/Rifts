@@ -605,6 +605,13 @@ void Renderer::render() {
                 if (buildHeldModel(*pSkel, skinJointMatrices_, *shield, held, nullptr, "LeftHand"))
                     renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             }
+            if (const Model* lb = leftBladeModel(); lb && !story_.unarmed()) {
+                // Twin blades: the second blade in the left hand (crossed on the back while put away).
+                Model held({}, std::vector<Index>{}, nullptr);
+                bool sheathed = gsSheathed_ && pSkel->socket("TbBackL");
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *lb, held, sheathed ? nullptr : &playerAnim_, sheathed ? "TbBackL" : "LeftHand"))
+                    renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            }
             if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
@@ -920,6 +927,18 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
             return bowModel_ && buildHeldModel(skel, skinJointMatrices_, *bowModel_, out, &playerAnim_, "LeftHand");
         case WeaponType::ONE_HANDED: break;
         default: return false;
+    }
+    if (tbArmed()) {   // the right blade (the left is drawn beside it: leftBladeModel)
+        if (gsSheathed_ && skel.socket("TbBack"))
+            return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, nullptr, "TbBack");
+        return buildHeldModel(skel, skinJointMatrices_, *swordModel_, out, &playerAnim_, "RightHand", playerBlade_);
+    }
+    if (dgArmed() && daggerModel_) {
+        if (gsSheathed_ && skel.socket("DgHipR"))
+            return buildHeldModel(skel, skinJointMatrices_, *daggerModel_, out, nullptr, "DgHipR");
+        // Reverse grip: the blade leaves the fist on the little finger's side.
+        const Model& d = dgStyle() == 0 && daggerRevModel_ ? *daggerRevModel_ : *daggerModel_;
+        return buildHeldModel(skel, skinJointMatrices_, d, out, &playerAnim_, "RightHand", playerBlade_);
     }
     const Model* model = swordModel_.get();
     if (weapon && weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
@@ -3233,7 +3252,25 @@ namespace {
              {"ls_fior_pommel_throw", "ls_fior_pommel_throw", true}, {"ls_harn_grip_switch", "ls_harn_grip_switch"},
              {"ls_harn_idle", "ls_harn_idle"}, {"ls_harn_thrust", "ls_harn_thrust", true},
              {"ls_harn_mordhau", "ls_harn_mordhau", true}, {"ls_harn_bind_throw", "ls_harn_bind_throw", true},
-             {"ls_harn_grip_return", "ls_harn_grip_return"}};
+             {"ls_harn_grip_return", "ls_harn_grip_return"},
+             // Twin blades and daggers (tools/warden/tb_dg_styles.py).
+             {"tb_idle_relaxed", "tb_idle_relaxed"}, {"tb_walk", "tb_walk"}, {"tb_run", "tb_run"},
+             {"tb_draw", "tb_draw"}, {"tb_sheathe", "tb_sheathe"}, {"tb_dodge", "tb_dodge"},
+             {"tb_hit_light", "tb_hit_light"}, {"tb_hit_heavy", "tb_hit_heavy"}, {"tb_stagger", "tb_stagger"},
+             {"tb_death", "tb_death"}, {"tb_weave_idle", "tb_weave_idle"}, {"tb_weave_cycle", "tb_weave_cycle"},
+             {"tb_weave_scissor", "tb_weave_scissor", true}, {"tb_weave_spin", "tb_weave_spin", true},
+             {"tb_weave_lunge", "tb_weave_lunge", true}, {"tb_ls_idle", "tb_ls_idle"},
+             {"tb_ls_parry_strike", "tb_ls_parry_strike", true}, {"tb_ls_thrust", "tb_ls_thrust", true},
+             {"tb_ls_trap", "tb_ls_trap", true}, {"tb_ls_close_stab", "tb_ls_close_stab", true},
+             {"dg_idle_relaxed", "dg_idle_relaxed"}, {"dg_walk", "dg_walk"}, {"dg_run", "dg_run"},
+             {"dg_draw", "dg_draw"}, {"dg_sheathe", "dg_sheathe"}, {"dg_dodge", "dg_dodge"},
+             {"dg_hit_light", "dg_hit_light"}, {"dg_hit_heavy", "dg_hit_heavy"}, {"dg_stagger", "dg_stagger"},
+             {"dg_death", "dg_death"}, {"dg_rev_idle", "dg_rev_idle"}, {"dg_rev_slash_combo", "dg_rev_slash_combo", true},
+             {"dg_rev_hook", "dg_rev_hook", true}, {"dg_rev_down_stab", "dg_rev_down_stab", true},
+             {"dg_rev_backstab", "dg_rev_backstab", true}, {"dg_lock_idle", "dg_lock_idle"},
+             {"dg_lock_catch_disarm", "dg_lock_catch_disarm", true}, {"dg_lock_arm_break", "dg_lock_arm_break", true},
+             {"dg_lock_throw", "dg_lock_throw", true}, {"dg_throw_single", "dg_throw_single", true},
+             {"dg_throw_fan", "dg_throw_fan", true}, {"dg_throw_draw", "dg_throw_draw", true}};
 }
 
 std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetManager, const std::string& name, bool hero) {
@@ -3435,6 +3472,8 @@ void Renderer::createModels() {
     arrowModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "arrow.glb"), 150, 130, 100, false);
     spearModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "spear.glb"), 150, 130, 100, false);
     longswordModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "longsword.glb"), 160, 160, 170, false);
+    daggerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger.glb"), 160, 160, 170, false);
+    daggerRevModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger_rev.glb"), 160, 160, 170, false);
     // Orc foot soldier (reforged): clean A-pose rig, every clip in one file
     // by name, empty hands - the cleaver is held through its grip socket.
     const std::vector<EmbeddedClip> orcClips = {
@@ -4500,6 +4539,7 @@ float Renderer::heldBladeLength() const {
                                                                          : greatswordModel_.get();
             break;
         case WeaponType::ONE_HANDED: {
+            if (dgArmed() && daggerModel_) { model = daggerModel_.get(); break; }
             auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
             model = (w && w->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) ? orcWeaponModel_.get() : swordModel_.get();
             break;
@@ -4513,6 +4553,19 @@ float Renderer::heldBladeLength() const {
     float top = 0.0f;
     for (const auto& v : model->vertices()) top = std::max(top, v.position.y);
     reach[model] = top;
+    return top;
+}
+
+const Model* Renderer::leftBladeModel() const {
+    if (!tbArmed()) return nullptr;
+    return tbStyle() == 1 && daggerModel_ ? daggerModel_.get() : swordModel_.get();   // long and short: a dagger
+}
+
+float Renderer::leftBladeLength() const {
+    const Model* model = leftBladeModel();
+    if (!model) return 0.0f;
+    float top = 0.0f;
+    for (const auto& v : model->vertices()) top = std::max(top, v.position.y);
     return top;
 }
 
@@ -4539,7 +4592,7 @@ bool Renderer::pointsDraftOpen() const { return !draft_.empty() && draftOwner_ =
 // The equipped shield's model, while it's in use (a one-handed weapon or none in the right hand).
 const Model* Renderer::shieldModel() const {
     int st = shieldStyle();
-    if (!st) return nullptr;
+    if (!st || tbArmed() || dgArmed()) return nullptr;
     WeaponType held = heldWeaponType();
     bool spearShield = sprArmed() && sprStyle() == 2;
     if ((held == WeaponType::TWO_HANDED && !spearShield) || held == WeaponType::RANGED) return nullptr;
