@@ -219,6 +219,8 @@ void Renderer::render() {
         std::string equip;
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); equip.swap(debugEquip_); }
         if (!equip.empty() && player_) {
+            auto has = [&] { for (const auto& it : player_->getInventory()) if (it && it->getName() == equip) return true; return false; };
+            if (!has()) player_->grantWeaponSamples();   // new characters only carry their kit's weapon
             const auto& inv = player_->getInventory();
             for (int i = 0; i < (int) inv.size(); i++)
                 if (inv[i] && inv[i]->getName() == equip) { equipInventoryItem(i); aout << "DEBUG: equipped " << equip << std::endl; break; }
@@ -1362,7 +1364,11 @@ void Renderer::refreshTargetCard(float deltaTime) {
     if (targetCardTimer_ > 0.0f) return;
     targetCardTimer_ = 0.15f;
     std::string card;
-    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_) {
+    // Only a target that's about: a roaming pack's leader across the steppe
+    // stayed on the card after a fight (in the den, behind the end dialog).
+    float tdx = enemyPos_.x - playerPos_.x, tdz = enemyPos_.z - playerPos_.z;
+    bool near = tdx * tdx + tdz * tdz < 25.0f * 25.0f;
+    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_ && near) {
         const Monster& m = *currentMonster_;
         char line[200];
         // Story enemies go by their own names; the rest by race and class.
@@ -1869,6 +1875,9 @@ void Renderer::handleNPCTalk(int npcIndex) {
 
 std::vector<std::string> Renderer::getEquippedSpells() {
     if (!player_) return {};
+    // No magic of your own until the collar breaks: the HUD's slots stay
+    // empty (a tap still says why - Simulation::handleSpell).
+    if (storyBoundTo_ && story_.collared()) return {};
     return player_->getEquippedSpells();
 }
 
@@ -2543,7 +2552,7 @@ std::vector<std::string> Renderer::forgeOptions() {
                       "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
-    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0"));
+    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0") + "|" + bs[i].group);
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
     for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
         MetalType m = (MetalType) i;

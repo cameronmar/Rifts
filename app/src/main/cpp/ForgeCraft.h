@@ -64,6 +64,8 @@ struct Blueprint {
     float damage;       // base damage per point of the metal's damage
     float block;        // base block chance (shields)
     float defence = 0;  // armour: base Defence per point of the metal's defence
+    WeaponKind kind = WeaponKind::NONE;   // the moveset it fights with (NONE: from the type)
+    const char* group = "";               // the forge screen's row
     bool armour() const { return defence > 0; }
 };
 
@@ -74,16 +76,38 @@ inline float weightDefence(int w) { static const float k[] = {0.6f, 1.0f, 1.6f};
 inline int weightBars(int w) { static const int k[] = {-1, 0, 2}; return k[std::clamp(w, 0, 2)]; }
 
 inline const std::vector<Blueprint>& blueprints() {
+    // Appended, never reordered (the screen picks by index). Every weapon a
+    // fighting style is built for can be forged: mine the ore, learn the style.
+    // Names carry the word a style reads ("Pollaxe", "Buckler", "Focus"...).
+    using K = WeaponKind;
     static const std::vector<Blueprint> k = {
-        {"Sword", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 1.00f, 0.0f},
-        {"Greatsword", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.50f, 0.0f},
-        {"Crossbow", Slot::HAND_R, WeaponType::RANGED, 4, 1.15f, 0.0f},
-        {"Shield", Slot::HAND_L, WeaponType::NONE, 4, 0.0f, 0.06f},
-        {"Helm", Slot::HEAD, WeaponType::NONE, 3, 0.0f, 0.0f, 0.8f},
-        {"Cuirass", Slot::TORSO, WeaponType::NONE, 6, 0.0f, 0.0f, 1.6f},
-        {"Bracers", Slot::FOREARM_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f},
-        {"Greaves", Slot::LEG_L, WeaponType::NONE, 4, 0.0f, 0.0f, 1.0f},
-        {"Boots", Slot::FOOT_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f},
+        {"Sword", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 1.00f, 0.0f, 0, K::SWORD, "Blades"},
+        {"Greatsword", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.50f, 0.0f, 0, K::GREATSWORD, "Blades"},
+        {"Crossbow", Slot::HAND_R, WeaponType::RANGED, 4, 1.15f, 0.0f, 0, K::BOW, "Ranged and fist"},
+        {"Shield", Slot::HAND_L, WeaponType::NONE, 4, 0.0f, 0.06f, 0, K::SHIELD, "Shields"},
+        {"Helm", Slot::HEAD, WeaponType::NONE, 3, 0.0f, 0.0f, 0.8f, K::NONE, "Armour"},
+        {"Cuirass", Slot::TORSO, WeaponType::NONE, 6, 0.0f, 0.0f, 1.6f, K::NONE, "Armour"},
+        {"Bracers", Slot::FOREARM_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f, K::NONE, "Armour"},
+        {"Greaves", Slot::LEG_L, WeaponType::NONE, 4, 0.0f, 0.0f, 1.0f, K::NONE, "Armour"},
+        {"Boots", Slot::FOOT_R, WeaponType::NONE, 3, 0.0f, 0.0f, 0.6f, K::NONE, "Armour"},
+        // The other movesets (docs/weapon_styles/).
+        {"Longsword", Slot::HAND_R, WeaponType::TWO_HANDED, 4, 1.35f, 0.0f, 0, K::LONGSWORD, "Blades"},
+        {"Katana", Slot::HAND_R, WeaponType::TWO_HANDED, 4, 1.35f, 0.0f, 0, K::KATANA, "Blades"},
+        {"Twin Blades", Slot::HAND_R, WeaponType::ONE_HANDED, 4, 1.10f, 0.0f, 0, K::TWIN_BLADES, "Blades"},
+        {"Fighting Knife", Slot::HAND_R, WeaponType::ONE_HANDED, 1, 0.75f, 0.0f, 0, K::DAGGERS, "Blades"},
+        {"Spear", Slot::HAND_R, WeaponType::TWO_HANDED, 3, 1.25f, 0.0f, 0, K::SPEAR, "Hafted"},
+        {"Shod Staff", Slot::HAND_R, WeaponType::TWO_HANDED, 2, 1.10f, 0.0f, 0, K::STAFF, "Hafted"},
+        {"Dane Axe", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.50f, 0.0f, 0, K::AXE, "Hafted"},
+        {"Bearded Axe", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 1.05f, 0.0f, 0, K::AXE, "Hafted"},
+        {"Flanged Mace", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 1.05f, 0.0f, 0, K::MACE, "Hafted"},
+        {"Pollaxe", Slot::HAND_R, WeaponType::TWO_HANDED, 5, 1.40f, 0.0f, 0, K::MACE, "Hafted"},
+        {"Great Hammer", Slot::HAND_R, WeaponType::TWO_HANDED, 6, 1.60f, 0.0f, 0, K::MACE, "Hafted"},
+        {"Longbow", Slot::HAND_R, WeaponType::RANGED, 3, 1.15f, 0.0f, 0, K::BOW, "Ranged and fist"},
+        {"Chakram", Slot::HAND_R, WeaponType::ONE_HANDED, 2, 0.90f, 0.0f, 0, K::CHAKRAM, "Ranged and fist"},
+        {"Caestus", Slot::HAND_R, WeaponType::ONE_HANDED, 2, 0.80f, 0.0f, 0, K::FIST, "Ranged and fist"},
+        {"Focus Gauntlets", Slot::HAND_R, WeaponType::ONE_HANDED, 3, 0.70f, 0.0f, 0, K::FIST, "Ranged and fist"},
+        {"Buckler", Slot::HAND_L, WeaponType::NONE, 2, 0.0f, 0.04f, 0, K::SHIELD, "Shields"},
+        {"Scutum", Slot::HAND_L, WeaponType::NONE, 6, 0.0f, 0.09f, 0, K::SHIELD, "Shields"},
     };
     return k;
 }
@@ -220,6 +244,7 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     name += m.name + " " + b.name;
     auto item = std::make_shared<Item>(name, b.slot, (EquipmentRank) rank);
     item->setWeaponType(b.type);
+    if (b.kind != WeaponKind::NONE) item->setWeaponKind(b.kind);
     if (b.armour()) item->setArmorClass((ArmorClass) (1 + std::clamp(p.weight, 0, 2)));   // LIGHT, MEDIUM, HEAVY
     auto& st = item->getStats();
     st.uniqueness = std::min(1.0f, m.uniquenessBonus + 0.05f * p.technique + (played ? 0.1f * acc : 0.0f));

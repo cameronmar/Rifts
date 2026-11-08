@@ -131,10 +131,15 @@ class ForgeScreen(
             card(t[2], if (ok) "${t[6]} strikes" else "Needs " + t[5].replace(" Blacksmith level ", " Lv "), i == technique, ok, 160) { technique = i; refresh() }
         })
         section("2  WHAT TO MAKE")
-        strip(rows.filter { it[0] == "I" }.map { b ->
-            val i = b[1].toInt()
-            card(b[2], if (b.getOrNull(4) == "1") "armour" else "${b[3]} bars", i == blueprint, true, 100) { blueprint = i; refresh() }
-        })
+        // One row per group (Blades, Hafted, Ranged and fist, Shields, Armour), in the engine's order.
+        val items = rows.filter { it[0] == "I" }
+        for (group in items.map { it.getOrElse(5) { "" } }.distinct()) {
+            if (group.isNotEmpty()) leftPane.addView(text(group.uppercase(), 9f, R.color.rifts_text_dim).apply { setPadding(0, px(4), 0, px(2)) })
+            strip(items.filter { it.getOrElse(5) { "" } == group }.map { b ->
+                val i = b[1].toInt()
+                card(b[2], if (b.getOrNull(4) == "1") "armour" else "${b[3]} bars", i == blueprint, true, 100) { blueprint = i; refresh() }
+            })
+        }
         if (rows.any { it[0] == "I" && it[1] == "$blueprint" && it.getOrNull(4) == "1" }) {
             // Armour: how heavy. Heavier takes more metal and gives more Defence.
             val about = listOf("Light: less Defence, more mana", "Medium: a bit of everything", "Heavy: most Defence, needs Constitution")

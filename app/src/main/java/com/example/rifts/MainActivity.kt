@@ -1348,7 +1348,8 @@ class MainActivity : GameActivity() {
 
     private fun onSpellSlotClicked(index: Int) {
         val equipped = getEquippedSpells() ?: emptyArray()
-        if (index < equipped.size) {
+        // No slots at all: the collar (the engine says "not yet" / "the collar drinks it").
+        if (index < equipped.size || equipped.isEmpty()) {
             onSpellClicked(index)
         } else {
             // An empty slot means there's nothing new to equip until a skill
