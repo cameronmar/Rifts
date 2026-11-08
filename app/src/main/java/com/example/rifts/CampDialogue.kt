@@ -21,12 +21,15 @@ class CampDialogue(
     private val openForge: () -> Unit,
     private val sceneWaiting: () -> Boolean,
     private val panelClosed: () -> Unit,
+    private val nearbyVein: () -> Int = { -1 },
+    private val mine: () -> Unit = {},
 ) {
     companion object {
         const val SCENE = 99   // StoryDirector::kScene
     }
 
     private val talkButton: Button = root.findViewById(R.id.camp_talk)
+    private val mineButton: Button = root.findViewById(R.id.camp_mine)
     private val panel: View = root.findViewById(R.id.camp_panel)
     private val title: TextView = root.findViewById(R.id.camp_title)
     private val line: TextView = root.findViewById(R.id.camp_line)
@@ -36,6 +39,7 @@ class CampDialogue(
 
     init {
         talkButton.setOnClickListener { open(nearbyNpc()) }
+        mineButton.setOnClickListener { mine() }
         handler.post(object : Runnable {
             override fun run() {
                 poll()
@@ -51,6 +55,9 @@ class CampDialogue(
         if (talkingTo >= 0 && near != talkingTo && (talkingTo != SCENE || !hudShowing())) close()
         if (talkingTo < 0 && hudShowing() && sceneWaiting()) open(SCENE)
         talkButton.visibility = if (near >= 0 && talkingTo < 0) View.VISIBLE else View.GONE
+        // Above TALK, so both can show (the den's vein has people about).
+        val vein = if (hudShowing() && talkingTo < 0) nearbyVein() else -1
+        mineButton.visibility = if (vein >= 0) View.VISIBLE else View.GONE
     }
 
     private fun open(npc: Int) {

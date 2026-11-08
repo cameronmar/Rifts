@@ -16,6 +16,7 @@
 #include <vector>
 #include "Monster.h"
 #include "QuestTracker.h"
+#include "Settlement.h"
 
 enum class EncounterKind { FIGHT, DUNGEON, RAID };
 
@@ -37,6 +38,13 @@ struct Encounter {
     bool placed = false;               // a fight at a spot (a beacon there), not where you stand
     float atX = 0.0f, atZ = 0.0f;
 };
+
+// Ore veins (Simulation::updateMining): worked with the pick the Collar-Smith
+// hands over. A spent vein grows back after a few minutes.
+enum class OreKind { IRON, STEEL, MANA, COUNT };
+struct OreVein { float x, z; OreKind kind; };
+inline const char* oreName(OreKind k) { static const char* n[] = {"iron ore", "steel ore", "mana crystal"}; return n[(int) k]; }
+inline int oreMiningNeeded(OreKind k) { static const int n[] = {1, 3, 6}; return n[(int) k]; }
 
 struct StoryZone {
     std::string act, name, hub;
@@ -69,6 +77,10 @@ inline QuestObjective visit(const std::string& label, std::vector<std::pair<floa
     o.spots = std::move(spots); o.spotBeats = std::move(found); return o;
 }
 // Escort: `who` (a story person in the zone) follows you to x,z.
+// Gather: mine n of an ore (anywhere); the beacon shows where it's found.
+inline QuestObjective gather(OreKind kind, int n, const std::string& label, float x, float z) {
+    QuestObjective o{ObjectiveType::GATHER, ""}; o.value = (int) kind; o.required = n; o.label = label; o.spots = {{x, z}}; return o;
+}
 inline QuestObjective escort(const std::string& who, float x, float z, const std::string& label) {
     QuestObjective o{ObjectiveType::ESCORT, who}; o.label = label; o.spots = {{x, z}}; return o;
 }
@@ -104,6 +116,26 @@ public:
     static const StoryZone* zone(int i) {
         const auto& z = zones();
         return i >= 0 && i < (int)z.size() ? &z[i] : nullptr;
+    }
+
+    // The ore veins of a zone. The steppe's: two in the den's ravine wall
+    // (safe to learn on), iron in the downs north-west by the wagon road,
+    // steel south-west, and mana crystal past the host's north gate, where
+    // the Heart's light has soaked the ground (the packs roam there).
+    static const std::vector<OreVein>& veins(int zoneIndex) {
+        static const std::vector<OreVein> kNone;
+        static const std::vector<OreVein> kSteppeVeins = [] {
+            using K = OreKind;
+            auto denPath = Settlement::detail::den().ravine.path;
+            auto wall = [&](float s, float lat, K k) { auto p = Settlement::detail::along(denPath, s, lat); return OreVein{p.x, p.z, k}; };
+            return std::vector<OreVein>{
+                wall(20.0f, -9.0f, K::IRON), wall(46.0f, -9.0f, K::IRON),
+                {-80.0f, -26.0f, K::IRON}, {-86.0f, -33.0f, K::IRON}, {-77.0f, -37.0f, K::IRON}, {-91.0f, -22.0f, K::IRON},
+                {-20.0f, 70.0f, K::STEEL}, {-12.0f, 78.0f, K::STEEL}, {-27.0f, 82.0f, K::STEEL},
+                {72.0f, -84.0f, K::MANA}, {81.0f, -76.0f, K::MANA}, {64.0f, -91.0f, K::MANA},
+            };
+        }();
+        return zoneIndex == kSteppe ? kSteppeVeins : kNone;
     }
 
     static const Encounter* encounter(int zoneIndex, const std::string& id) {
@@ -595,6 +627,24 @@ public:
                   say("Sister Mary", "Go back to his corner of the camp. I want to know where they took Corin.") },
                 "The broker's corner.",
                 { say("Sister Mary", "The Deep. The Anvil road."), tell("She writes it in her ledger, very neatly."), say("Sister Mary", "Then we know where.") });
+            // Mining (DRAFT, all of it): the smith's pick, then the seams.
+            addSide(side(A, "s_ore", "Ore for the Forge", "The Collar-Smith", "s_iron",
+                    { gather(OreKind::IRON, 6, "Mine iron ore", -83.0f, -30.0f) },
+                    150, 30, {{10, 1}}),
+                { say("The Collar-Smith", "Tribute iron runs out. The ground doesn't."),                                    // DRAFT
+                  tell("He hands you a pick, its haft worn dark where other hands held it."),                                // DRAFT
+                  say("The Collar-Smith", "There's a seam in the ravine wall here, and more in the downs north-west. Bring me six.") }, // DRAFT
+                "Six of iron ore. Swing from the shoulder.",                                                                 // DRAFT
+                { say("The Collar-Smith", "Good. Keep the pick. Every ore you bring is yours to work."),                     // DRAFT
+                  say("The Collar-Smith", "The more you dig, the better you'll read the rock.") });                          // DRAFT
+            addSide(side(A, "s_steel", "Steel in the Downs", "The Collar-Smith", "s_ore",
+                    { gather(OreKind::STEEL, 4, "Mine steel ore (Mining 3)", -20.0f, 77.0f) },
+                    260, 60, {{11, 1}}),
+                { say("The Collar-Smith", "South-west, in the downs, the rock runs grey and hard. Steel ore."),               // DRAFT
+                  say("The Collar-Smith", "It won't give for a new arm. Work the iron till you can read it, then go.") },     // DRAFT
+                "Four of the grey ore.",                                                                                     // DRAFT
+                { say("The Collar-Smith", "Steel. You're a miner now, whether you meant to be or not."),                     // DRAFT
+                  say("The Collar-Smith", "Past the host's north gate the Heart's light has soaked into the ground. Crystal grows there. The packs know it too.") }); // DRAFT
 
             return v;
         }();

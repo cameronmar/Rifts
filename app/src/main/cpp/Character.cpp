@@ -266,7 +266,7 @@ void Character::initSkillTrees() {
     using namespace SkillTreeData;
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
     addTree(kOneHandedTree); addTree(kTwoHandedTree); addTree(kRangedTree); addTree(kShieldTree);
-    addTree(kSmithingTree); addTree(kLockpickingTree); addTree(kSneakTree);
+    addTree(kSmithingTree); addTree(kMiningTree); addTree(kLockpickingTree); addTree(kSneakTree);
     addTree(kCartographerTree); addTree(kAppraisalTree); addTree(kAthleticismTree);
     addTree(kTransfigurationTree); addTree(kSupportTree); addTree(kSummoningTree);
     addTree(kEnchantingTree); addTree(kAlterationTree);

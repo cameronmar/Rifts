@@ -98,6 +98,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }   // --es stick "0,-1": the stick held there ("0,0" lets go)
                 ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
+            if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
             if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
@@ -196,7 +197,9 @@ class MainActivity : GameActivity() {
             openShop = { showShop(1) },
             openForge = { openForgeCraft() },
             sceneWaiting = { storySceneWaiting() },
-            panelClosed = { storyPanelClosed() })
+            panelClosed = { storyPanelClosed() },
+            nearbyVein = { nearbyVein() },
+            mine = { mineVein() })
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -576,7 +579,7 @@ class MainActivity : GameActivity() {
 
     private val weaponSkills = listOf("One-Handed" to "One-Handed", "Two-Handed" to "Two-Handed", "Ranged" to "Ranged", "Shield" to "Shield")
     private val utilitySkills = listOf(
-        "Smithing" to "Smithing", "Lock picking" to "Lock picking", "Sneak" to "Sneak",
+        "Smithing" to "Smithing", "Mining" to "Mining", "Lock picking" to "Lock picking", "Sneak" to "Sneak",
         "Cartographer" to "Cartographer", "Appraisal" to "Appraisal", "Athleticism" to "Athleticism",
         "Transfiguration" to "Transfiguration", "Support" to "Support", "Summoning" to "Summoning",
         "Enchanting" to "Enchanting", "Alteration" to "Alteration"
@@ -889,17 +892,18 @@ class MainActivity : GameActivity() {
     private fun settingsPrefs() = getSharedPreferences("rifts_settings", MODE_PRIVATE)
     private fun applySettings() {
         val p = settingsPrefs()
-        setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true))
+        setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
     }
     private fun showSettings() {
         val p = settingsPrefs()
-        val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)")
-        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true))
+        val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)",
+            "Lower resolution (a little faster, softer: the world drawn at three quarters)")
+        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
         android.app.AlertDialog.Builder(this)
             .setTitle("Graphics")
             .setMultiChoiceItems(names, on) { _, which, checked -> on[which] = checked }
             .setPositiveButton("Done") { _, _ ->
-                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).apply()
+                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).apply()
                 applySettings()
             }
             .setNegativeButton("Back", null)
@@ -1486,10 +1490,13 @@ class MainActivity : GameActivity() {
     private external fun debugCamZoom(z: Float)
     private external fun debugSaveCheck(slot: Int, data: String)
     private external fun debugGfx(off: Int)
+    private external fun debugRenderScale(scale: Float)
     private external fun debugEquip(name: String)
-    private external fun setGraphics(shadows: Boolean, fps60: Boolean)
+    private external fun setGraphics(shadows: Boolean, fps60: Boolean, lowRes: Boolean)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
+    private external fun nearbyVein(): Int
+    private external fun mineVein()
     private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun storySceneWaiting(): Boolean
     private external fun storyDemoEnded(): Boolean

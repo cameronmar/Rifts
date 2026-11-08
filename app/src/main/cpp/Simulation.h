@@ -156,7 +156,28 @@ public:
     std::atomic<int> wardFxElement_{-1};   // a ward was raised (UI thread) - its burst plays next frame
     std::vector<FxEvent> takeFx() { std::vector<FxEvent> o; o.swap(fx_); return o; }
 
+    // --- Mining (StoryData::veins): MINE by a vein swings the pick until it's spent ---
+    int nearbyVein() const { return nearVein_.load(); }   // for the HUD's MINE button; -1 none
+    void requestMine() { mineRequest_.store(true); }       // UI thread
+    std::string mineNotice() const { std::lock_guard<std::mutex> l(mineNoticeMutex_); return mineNotice_; }
+
 protected:
+    struct VeinState { int hits = 0; float regrow = 0.0f; };
+    static constexpr int kVeinHits = 4;            // swings to work a vein out
+    static constexpr float kVeinRegrow = 180.0f;   // seconds till a spent vein is back
+    std::vector<VeinState> veins_;
+    int veinsZone_ = -2;
+    std::atomic<int> nearVein_{-1};
+    std::atomic<bool> mineRequest_{false};
+    int mining_ = -1;              // the vein being worked
+    float mineSwing_ = 0.0f;       // seconds into this swing
+    bool mineStruck_ = false;      // this swing's blow has landed
+    std::string mineNotice_;       // hudFlash_ 6's line
+    mutable std::mutex mineNoticeMutex_;
+    void updateMining(float deltaTime);
+    void startMining(int vein);
+    void mineStrike();
+    void flashNotice(const std::string& line);
     std::vector<FxEvent> fx_;
     void fx(FxEvent e) { if (fx_.size() < 256) fx_.push_back(e); }
 
@@ -387,7 +408,7 @@ protected:
     int trialTarget_ = 0;
     std::string trialResult_;          // shown on the HUD for a while after a trial ends
     // A line over the objective for a moment (objectiveText): 1 no magic yet,
-    // 2 the collar drinks a cast, 3 the collar's broken.
+    // 2 the collar drinks a cast, 3 the collar's broken, 6 mineNotice_.
     std::atomic<int> hudFlash_{0};
     std::atomic<float> hudFlashTimer_{0.0f};
     float trialResultTimer_ = 0.0f;
