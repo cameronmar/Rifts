@@ -219,6 +219,8 @@ void Renderer::render() {
         std::string equip;
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); equip.swap(debugEquip_); }
         if (!equip.empty() && player_) {
+            auto has = [&] { for (const auto& it : player_->getInventory()) if (it && it->getName() == equip) return true; return false; };
+            if (!has()) player_->grantWeaponSamples();   // new characters only carry their kit's weapon
             const auto& inv = player_->getInventory();
             for (int i = 0; i < (int) inv.size(); i++)
                 if (inv[i] && inv[i]->getName() == equip) { equipInventoryItem(i); aout << "DEBUG: equipped " << equip << std::endl; break; }
@@ -295,6 +297,15 @@ void Renderer::render() {
                  << " dex " << player_->getAttributeValue(Attribute::DEXTERITY) << " attrpts " << player_->getAttributePoints()
                  << " skillpts " << player_->getSkillPoints() << " 1h " << oneH << " ath " << player_->getSkillLevel(SkillTreeData::kAthleticismTree[0].name)
                  << " freexp " << (int) player_->getFreeXp() << " gold " << player_->getGold() << std::endl;
+            // Mining: the skill, what's in the bag, each vein (x,z kind hits).
+            std::string vl;
+            const auto& vs = StoryData::veins(veinsZone_);
+            for (int i = 0; i < (int) vs.size() && i < (int) veins_.size(); i++)
+                vl += " " + std::to_string((int) vs[i].x) + "," + std::to_string((int) vs[i].z) + ":" + std::to_string((int) vs[i].kind) + ":" + std::to_string(veins_[i].hits);
+            aout << "DEBUG: mining level " << player_->miningLevel() << " iron " << player_->getMetalCount(MetalType::IRON)
+                 << " steel " << player_->getMetalCount(MetalType::STEEL) << " stones " << player_->getManaStoneCount(ManaStoneRank::COMMON)
+                 << "/" << player_->getManaStoneCount(ManaStoneRank::UNCOMMON) << " near " << nearVein_.load() << " working " << mining_
+                 << " veins" << vl << std::endl;
         }
         aout << "DEBUG: monsters " << (currentMonster_ ? 1 : 0) + (int) squadMonsters_.size() << " enemy at " << enemyPos_.x << "," << enemyPos_.z << " submap " << inSubMap_ << std::endl;
     }
@@ -842,8 +853,8 @@ void Renderer::render() {
                 float cy = m[1] * dt.pos.x + m[5] * dt.pos.y + m[9] * dt.pos.z + m[13];
                 float cw = m[3] * dt.pos.x + m[7] * dt.pos.y + m[11] * dt.pos.z + m[15];
                 if (cw <= 0.01f) continue;
-                float sx = (cx / cw * 0.5f + 0.5f) * width_;
-                float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_;
+                float sx = (cx / cw * 0.5f + 0.5f) * width_ * surfaceToWindow();
+                float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow();
                 popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : 0.0f});
             }
             std::lock_guard<std::mutex> lock(popupMutex_);
@@ -902,6 +913,8 @@ void Renderer::render() {
 // One-handed weapons use sword.glb; other types have no model yet.
 bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (!player_ || !swordModel_ || playerRightHandJoint_ < 0) return false;
+    if (mining_ >= 0 && pickaxeModel_)
+        return buildHeldModel(skel, skinJointMatrices_, *pickaxeModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     // The creator's greatsword waits on the back until the hand takes it.
     if (creatorGsDraw() && creatorDraw_ < creatorGrabAt() && (creatorArmed_ || creatorDraw_ > 0.0f) &&
@@ -1362,7 +1375,11 @@ void Renderer::refreshTargetCard(float deltaTime) {
     if (targetCardTimer_ > 0.0f) return;
     targetCardTimer_ = 0.15f;
     std::string card;
-    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_) {
+    // Only a target that's about: a roaming pack's leader across the steppe
+    // stayed on the card after a fight (in the den, behind the end dialog).
+    float tdx = enemyPos_.x - playerPos_.x, tdz = enemyPos_.z - playerPos_.z;
+    bool near = tdx * tdx + tdz * tdz < 25.0f * 25.0f;
+    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_ && near) {
         const Monster& m = *currentMonster_;
         char line[200];
         // Story enemies go by their own names; the rest by race and class.
@@ -1869,6 +1886,9 @@ void Renderer::handleNPCTalk(int npcIndex) {
 
 std::vector<std::string> Renderer::getEquippedSpells() {
     if (!player_) return {};
+    // No magic of your own until the collar breaks: the HUD's slots stay
+    // empty (a tap still says why - Simulation::handleSpell).
+    if (storyBoundTo_ && story_.collared()) return {};
     return player_->getEquippedSpells();
 }
 
@@ -2055,6 +2075,7 @@ std::string Renderer::objectiveText() const {
             case 3: return "Your magic is awake";
             case 4: return "The beasts cover you";
             case 5: return "You fell back. Try again from the beacon";
+            case 6: return mineNotice();
         }
     }
     if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
@@ -2152,6 +2173,7 @@ std::vector<std::string> Renderer::getTreeInfo(const std::string& treeId) {
     if (treeId == "Ranged")     return buildTreeInfoLines(player_.get(), kRangedTree, TreeKind::WEAPON);
     if (treeId == "Shield")     return buildTreeInfoLines(player_.get(), kShieldTree, TreeKind::WEAPON);
     if (treeId == "Smithing")       return buildTreeInfoLines(player_.get(), kSmithingTree, TreeKind::UTILITY);
+    if (treeId == "Mining")         return buildTreeInfoLines(player_.get(), kMiningTree, TreeKind::UTILITY);
     if (treeId == "Lock picking")   return buildTreeInfoLines(player_.get(), kLockpickingTree, TreeKind::UTILITY);
     if (treeId == "Sneak")          return buildTreeInfoLines(player_.get(), kSneakTree, TreeKind::UTILITY);
     if (treeId == "Cartographer")   return buildTreeInfoLines(player_.get(), kCartographerTree, TreeKind::UTILITY);
@@ -2543,7 +2565,7 @@ std::vector<std::string> Renderer::forgeOptions() {
                       "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
-    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0"));
+    for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0") + "|" + bs[i].group);
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
     for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
         MetalType m = (MetalType) i;
@@ -3214,6 +3236,9 @@ void Renderer::onSurfaceCreated() {
     EGLint format;
     eglGetConfigAttrib(display, config, EGL_NATIVE_VISUAL_ID, &format);
     EGLSurface surface = eglCreateWindowSurface(display, config, app_->window, nullptr);
+    nativeW_ = ANativeWindow_getWidth(app_->window);
+    nativeH_ = ANativeWindow_getHeight(app_->window);
+    appliedScale_ = 1.0f;
 
     // Create a GLES 3 context
     EGLint contextAttribs[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
@@ -3277,6 +3302,15 @@ void Renderer::onSurfaceCreated() {
 }
 
 void Renderer::updateRenderArea() {
+    // The render scale: the window's buffers shrink and the compositor
+    // stretches them back (the EGL surface follows after the next swap).
+    float want = std::clamp(settingRenderScale_.load(), 0.5f, 1.0f);
+    if (app_->window && nativeW_ > 0 && fabsf(want - appliedScale_) > 0.01f) {
+        int w = std::max(1, (int) (nativeW_ * want)), h = std::max(1, (int) (nativeH_ * want));
+        ANativeWindow_setBuffersGeometry(app_->window, want >= 0.99f ? 0 : w, want >= 0.99f ? 0 : h, 0);
+        appliedScale_ = want;
+        aout << "GFX: render scale " << want << " (" << w << "x" << h << " of " << nativeW_ << "x" << nativeH_ << ")" << std::endl;
+    }
     EGLint width;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &width);
 
@@ -3680,6 +3714,11 @@ void Renderer::createModels() {
     katanaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "katana.glb"), 160, 160, 170, false);
     sayaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "saya.glb"), 30, 25, 22, false);
     chakramModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "chakram.glb"), 170, 170, 180, false);
+    pickaxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pickaxe.glb"), 120, 110, 100, false);
+    {
+        const char* files[4] = {"ore_iron.glb", "ore_steel.glb", "ore_mana.glb", "ore_spent.glb"};
+        for (int i = 0; i < 4; i++) veinModels_[i] = GLBLoader::load(assetManager, modelFile(assetManager, files[i]), 120, 115, 110);
+    }
     daneAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dane_axe.glb"), 160, 160, 170, false);
     beardedAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "bearded_axe.glb"), 160, 160, 170, false);
     maceModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "mace.glb"), 160, 160, 170, false);
@@ -4243,8 +4282,32 @@ void Renderer::updateStory(float deltaTime) {
     fieldPackTimer_ = 25.0f;   // a pack, then a long quiet: the field is crossed, not held
 }
 
+void Renderer::drawVeins(const float* viewProj) {
+    const auto& vs = StoryData::veins(veinsZone_);
+    if (vs.size() != veins_.size()) return;
+    const Vector4 tint = {1, 1, 1, 1};
+    for (int i = 0; i < (int) vs.size(); i++) {
+        const OreVein& v = vs[i];
+        float dx = playerPos_.x - v.x, dz = playerPos_.z - v.z;
+        if (dx * dx + dz * dz > 32.0f * 32.0f) continue;   // seen from across the downs
+        bool ready = veins_[i].hits > 0;
+        const Model* m = (ready ? veinModels_[(int) v.kind] : veinModels_[3]).get();
+        if (!m) continue;
+        // Metres tall (the models are 2 units; the player's 1.8 m draws at kPlayerDrawScale).
+        float h = !ready ? 0.55f : v.kind == OreKind::MANA ? 1.5f : 1.15f;
+        float s = kPlayerDrawScale * h / 1.8f;
+        float yaw = (float) ((i * 137) % 360);
+        float y = groundHeight(v.x, v.z) - 0.08f;
+        renderModel(*m, viewProj, {v.x, y, v.z}, {0, yaw}, {s, s, s}, tint);
+        // The mana crystal's light, faint, so it can be found at dusk.
+        if (ready && v.kind == OreKind::MANA)
+            spellFx_.castGlow(Element::WATER, 0, {v.x, y + 1.1f, v.z}, {v.x, y, v.z}, frameDeltaTime_);
+    }
+}
+
 void Renderer::drawStory(const float* viewProj) {
     if (!player_ || !story_.bound()) return;
+    drawVeins(viewProj);
     // Entrances the quests are waiting on: a beacon of light at the clearing.
     for (const auto& p : story_.entrances()) {
         float y = groundHeight(p.x, p.z);
@@ -4668,8 +4731,8 @@ void Renderer::drawSiloInside(const float* viewProj) {
 void Renderer::handleTap(float x, float y) {
     // Basic Raycast Approximation
     // Map screen x,y to normalized device coordinates (-1 to 1)
-    float nx = (2.0f * x) / width_ - 1.0f;
-    float ny = 1.0f - (2.0f * y) / height_;
+    float nx = (2.0f * x) / (width_ * surfaceToWindow()) - 1.0f;   // x, y: window pixels
+    float ny = 1.0f - (2.0f * y) / (height_ * surfaceToWindow());
 
     aout << "INPUT: Tap at " << nx << ", " << ny << std::endl;
 

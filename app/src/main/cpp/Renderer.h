@@ -155,6 +155,14 @@ public:
     // The player's graphics settings (MainActivity's Graphics dialog).
     inline static std::atomic<bool> settingShadows_{true};
     inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
+    // The 3D scene's resolution against the screen's (the HUD is Android views,
+    // always sharp). Settings' "Lower resolution" draws at 0.75: in the den it
+    // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
+    inline static std::atomic<float> settingRenderScale_{1.0f};
+    int nativeW_ = 0, nativeH_ = 0;   // the window's own size
+    float appliedScale_ = 1.0f;
+    // Surface pixels to window pixels (taps in, popups out).
+    float surfaceToWindow() const { return width_ > 0 && nativeW_ > 0 ? (float) nativeW_ / width_ : 1.0f; }
     int swapInterval_ = 0;
     inline static std::atomic<bool> debugForgeKitPending_{false};
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
@@ -500,6 +508,10 @@ private:
     const Model* leftBladeModel() const;   // the left hand's blade (twin blades), or null
     std::shared_ptr<Model> katanaModel_, sayaModel_, chakramModel_;
     std::shared_ptr<Model> staffModel_, daneAxeModel_, beardedAxeModel_, maceModel_, pollaxeModel_, greatHammerModel_;
+    // Mining: the pick (in hand while a vein is worked, tools/props/pickaxe.py) and the
+    // veins (StoryData::veins; tools/props/ore_veins.py): iron, steel, mana, and a spent one.
+    std::shared_ptr<Model> pickaxeModel_, veinModels_[4];
+    void drawVeins(const float* viewProj);
     const Model* axMhModel() const;   // the axe or mace in hand
     // The fist weapons, skinned to the hands like gloves: [female][focus][left].
     std::shared_ptr<SkeletalModel> fistModels_[2][2][2];

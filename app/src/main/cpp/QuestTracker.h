@@ -19,7 +19,8 @@ enum class QuestStatus { NOT_STARTED, IN_PROGRESS, READY_TO_TURN_IN, COMPLETED, 
 enum class QuestType { MAIN, SIDE, DUNGEON, RAID, RADIANT };
 enum class ObjectiveType { KILL_RACE, KILL_NAMED, TALK_TO, VISIT_ZONE, CLEAR_ENCOUNTER, COLLECT_STONES,
                            VISIT_SPOT,   // go to each spot in turn (investigate, find items); a beacon on the next
-                           ESCORT };     // bring `target` (a story person, who follows you) to spots[0]
+                           ESCORT,       // bring `target` (a story person, who follows you) to spots[0]
+                           GATHER };     // mine `required` of ore kind `value` (StoryData::OreKind); a beacon on spots[0]
 
 // The tone of a dialogue choice: the HUD's Friendly / Aggressive / Apathetic
 // buttons (PersonalityStats ResponseType order). NONE = a named choice that
@@ -153,6 +154,10 @@ public:
         if (count <= 0) return {};
         return advance([](const QuestObjective& o) { return o.type == ObjectiveType::COLLECT_STONES; }, count);
     }
+    std::vector<std::string> onGather(int kind, int count) {
+        if (count <= 0) return {};
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && o.value == kind; }, count);
+    }
     std::vector<std::string> onVisitZone(int zone) {
         return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::VISIT_ZONE && o.value == zone; }, 1);
     }
@@ -192,6 +197,8 @@ public:
                 if ((o.type == ObjectiveType::VISIT_SPOT || o.type == ObjectiveType::ESCORT) && !o.done() &&
                     o.progress < (int) o.spots.size())
                     out.push_back(o.spots[o.type == ObjectiveType::ESCORT ? 0 : o.progress]);
+                else if (o.type == ObjectiveType::GATHER && !o.done() && !o.spots.empty())
+                    out.push_back(o.spots[0]);
         }
         return out;
     }

@@ -15,6 +15,28 @@
         <item name="android:textColor">@color/rifts_text</item>
         <item name="android:buttonStyle">@style/RiftsButton</item>
         <item name="buttonStyle">@style/RiftsButton</item>
+        <!-- Every AlertDialog (save slots, fighting styles, the demo's end) in the
+             steel-and-gold frame instead of the system's grey box. -->
+        <item name="android:alertDialogTheme">@style/RiftsDialog</item>
+        <item name="alertDialogTheme">@style/RiftsDialog</item>
+    </style>
+
+    <style name="RiftsDialog" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/panel_card</item>
+        <item name="android:fontFamily">@font/cinzel</item>
+        <item name="android:textColorPrimary">@color/rifts_gold_light</item>
+        <item name="android:textColor">@color/rifts_text</item>
+        <item name="android:textColorSecondary">@color/rifts_text</item>
+        <item name="android:colorAccent">@color/rifts_gold</item>
+        <item name="android:buttonBarButtonStyle">@style/RiftsDialogButton</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+    </style>
+
+    <style name="RiftsDialogButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:textColor">@color/rifts_gold_light</item>
+        <item name="android:fontFamily">@font/cinzel</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:letterSpacing">0.06</item>
     </style>
 
     <style name="RiftsButton" parent="Widget.AppCompat.Button">

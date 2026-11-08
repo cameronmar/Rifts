@@ -114,6 +114,7 @@ void Simulation::step(float deltaTime) {
         player_->heal((safe ? 0.06f : 0.016f) * deltaTime);
     }
 
+    updateMining(deltaTime);
     player_->update(deltaTime);
     if (player_->isDead()) {
         const SkeletalModel* skel = currentPlayerSkeletal();
@@ -2817,4 +2818,153 @@ void Simulation::traceBladeLeft(float deltaTime) {
         // Only the fast part of a swing, not the wind-up.
     if (currentMove_ >= 0 && !st.oneShot.empty() && gsTrailOn() && vel.x * vel.x + vel.y * vel.y + vel.z * vel.z > 16.0f)
         strikeAlongBlade(bladeWasL_, bladeNowL_);
+}
+
+// --- Mining -------------------------------------------------------------
+// A vein takes kVeinHits swings of the pick (ax_beard_chop: the blow lands
+// about halfway through); the last one brings the ore out. Mining trains the
+// Mining chain, which opens the harder seams and brings more out of each.
+namespace {
+    constexpr float kMineReach = 2.6f;       // metres from the vein's centre
+    constexpr float kMineSwingTime = 1.10f;  // ax_beard_chop's length
+    constexpr float kMineStrikeAt = 0.50f;   // the pick's head in the rock
+    constexpr const char* kMineClip = "ax_beard_chop";
+}
+
+void Simulation::flashNotice(const std::string& line) {
+    { std::lock_guard<std::mutex> l(mineNoticeMutex_); mineNotice_ = line; }
+    hudFlash_.store(6);
+    hudFlashTimer_.store(3.0f);
+    aout << "NOTICE: " << line << std::endl;
+}
+
+void Simulation::updateMining(float deltaTime) {
+    int zone = storyBoundTo_ ? story_.zone() : -1;
+    const auto& vs = StoryData::veins(zone);
+    if (veinsZone_ != zone || veins_.size() != vs.size()) {
+        veins_.assign(vs.size(), VeinState{kVeinHits, 0.0f});
+        veinsZone_ = zone;
+        mining_ = -1;
+    }
+    for (auto& v : veins_)
+        if (v.hits <= 0 && (v.regrow -= deltaTime) <= 0.0f) v.hits = kVeinHits;
+
+    // Something about to come at you: no digging.
+    float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z;
+    bool threat = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && ex * ex + ez * ez < 12.0f * 12.0f;
+    bool busy = threat || playerDying_ || story_.inEncounter();
+    int near = -1;
+    float best = kMineReach * kMineReach;
+    for (int i = 0; i < (int) vs.size(); i++) {
+        if (veins_[i].hits <= 0) continue;
+        float dx = vs[i].x - playerPos_.x, dz = vs[i].z - playerPos_.z;
+        float d = dx * dx + dz * dz;
+        if (d < best) { best = d; near = i; }
+    }
+    nearVein_.store(busy || mining_ >= 0 ? -1 : near);
+    if (mineRequest_.exchange(false) && !busy && near >= 0 && mining_ < 0) startMining(near);
+    if (mining_ < 0) return;
+
+    // Walking off, a fight, or another move ends it.
+    float mx = moveInputX_.load(), my = moveInputY_.load();
+    bool moved = mx * mx + my * my > 0.09f;
+    // (Between swings nothing plays; only a different move counts.)
+    bool other = !playerAnim_.oneShot.empty() && playerAnim_.oneShot != kMineClip;
+    if (busy || moved || other || mining_ >= (int) vs.size()) { mining_ = -1; return; }
+
+    const OreVein& v = vs[mining_];
+    playerYawDeg_ = turnToward(playerYawDeg_, yawDegFromDirection(v.x - playerPos_.x, v.z - playerPos_.z), 360.0f * deltaTime);
+    mineSwing_ += deltaTime;
+    if (!mineStruck_ && mineSwing_ >= kMineStrikeAt) { mineStruck_ = true; mineStrike(); }
+    if (mineSwing_ >= kMineSwingTime) {
+        if (mining_ >= 0 && veins_[mining_].hits > 0) {
+            triggerOneShot(playerAnim_, currentPlayerSkeletal(), kMineClip);
+            mineSwing_ = 0.0f;
+            mineStruck_ = false;
+        } else mining_ = -1;
+    }
+}
+
+void Simulation::startMining(int vein) {
+    const auto& vs = StoryData::veins(veinsZone_);
+    if (vein < 0 || vein >= (int) vs.size() || !player_) return;
+    OreKind kind = vs[vein].kind;
+    if (storyBoundTo_ && !story_.questTaken("s_ore")) {
+        flashNotice("You need a pick. The Collar-Smith has one");
+        return;
+    }
+    int need = oreMiningNeeded(kind);
+    if (player_->miningLevel() < need) {
+        flashNotice("Too hard for you yet: " + std::string(oreName(kind)) + " needs Mining " + std::to_string(need));
+        return;
+    }
+    mining_ = vein;
+    mineSwing_ = 0.0f;
+    mineStruck_ = false;
+    triggerOneShot(playerAnim_, currentPlayerSkeletal(), kMineClip);
+    aout << "MINE: start vein " << vein << " (" << oreName(kind) << ")" << std::endl;
+}
+
+void Simulation::mineStrike() {
+    const auto& vs = StoryData::veins(veinsZone_);
+    if (mining_ < 0 || mining_ >= (int) vs.size()) return;
+    const OreVein& v = vs[mining_];
+    VeinState& st = veins_[mining_];
+    if (st.hits <= 0) return;
+    st.hits--;
+    // Chips and dust off the face toward you.
+    float y = groundHeight(v.x, v.z);
+    float dx = playerPos_.x - v.x, dz = playerPos_.z - v.z, d = std::max(0.01f, sqrtf(dx * dx + dz * dz));
+    Vector3 face = {v.x + dx / d * 0.7f, y + 0.6f, v.z + dz / d * 0.7f};
+    for (int i = 0; i < 6; i++)
+        fx({FxEvent::DUST, face, {dx / d * 1.5f + (rand() % 100 - 50) / 40.0f, 1.0f + (rand() % 100) / 50.0f,
+                                  dz / d * 1.5f + (rand() % 100 - 50) / 40.0f}});
+    playSfx(SFX_BLOCK);
+    int levelBefore = player_->miningLevel();
+    player_->addSkillExperience("Mining", 40.0f);
+    if (st.hits > 0) return;
+
+    // Worked out: what it gives grows with the skill.
+    st.regrow = kVeinRegrow;
+    int lv = player_->miningLevel();
+    float roll = (rand() % 1000) / 1000.0f;
+    int count = 0;
+    std::string got;
+    switch (v.kind) {
+        case OreKind::IRON:
+            count = 2 + lv / 4;
+            player_->addMetal(MetalType::IRON, count);
+            got = "+" + std::to_string(count) + " iron ore";
+            break;
+        case OreKind::STEEL:
+            count = 1 + lv / 6;
+            player_->addMetal(MetalType::STEEL, count);
+            got = "+" + std::to_string(count) + " steel ore";
+            break;
+        case OreKind::MANA: {
+            count = 1 + (roll < 0.04f * lv ? 1 : 0);
+            bool fine = (rand() % 1000) / 1000.0f < std::min(0.5f, 0.05f * lv);
+            player_->grantManaStone(fine ? ManaStoneRank::UNCOMMON : ManaStoneRank::COMMON, count);
+            got = "+" + std::to_string(count) + (fine ? " uncommon" : " common") + (count > 1 ? " mana stones" : " mana stone");
+            break;
+        }
+        default: break;
+    }
+    // A stone in the ore now and then, more often for a practised eye.
+    if (v.kind != OreKind::MANA && roll < std::min(0.3f, 0.03f * lv)) {
+        player_->grantManaStone(ManaStoneRank::COMMON, 1);
+        got += ", a mana stone";
+    }
+    player_->addOverallExperience(8.0f);
+    if (lv > levelBefore) {
+        got += "  ·  Mining " + std::to_string(lv);
+        for (OreKind k : {OreKind::STEEL, OreKind::MANA})
+            if (levelBefore < oreMiningNeeded(k) && lv >= oreMiningNeeded(k)) got += std::string(": you can work ") + oreName(k);
+    }
+    fx({FxEvent::LOOT_STONE, {v.x, y + 1.0f, v.z}, {0.0f, 2.5f, 0.0f}});
+    playSfx(SFX_COIN);
+    flashNotice(got);
+    story_.onGather((int) v.kind, count);
+    requestAutosave();
+    aout << "MINE: " << got << " (Mining " << lv << ")" << std::endl;
 }

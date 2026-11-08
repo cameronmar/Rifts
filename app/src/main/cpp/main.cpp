@@ -977,9 +977,13 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugGfx(JNIEnv *env, jobject thiz, jint off) { Renderer::debugGfxOff_.store(off); }
 
 JNIEXPORT void JNICALL
-Java_com_example_rifts_MainActivity_setGraphics(JNIEnv *env, jobject thiz, jboolean shadows, jboolean fps60) {
+Java_com_example_rifts_MainActivity_debugRenderScale(JNIEnv *env, jobject thiz, jfloat s) { Renderer::settingRenderScale_.store(s); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setGraphics(JNIEnv *env, jobject thiz, jboolean shadows, jboolean fps60, jboolean lowRes) {
     Renderer::settingShadows_.store(shadows);
     Renderer::settingSwapInterval_.store(fps60 ? 1 : 2);
+    Renderer::settingRenderScale_.store(lowRes ? 0.75f : 1.0f);
 }
 
 JNIEXPORT void JNICALL
@@ -994,6 +998,18 @@ Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring
     const char* s = env->GetStringUTFChars(quest, nullptr);
     Renderer::debugSkip(s ? s : "");
     if (s) env->ReleaseStringUTFChars(quest, s);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_nearbyVein(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return -1;
+    return reinterpret_cast<Renderer *>(g_pApp->userData)->nearbyVein();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_mineVein(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return;
+    reinterpret_cast<Renderer *>(g_pApp->userData)->requestMine();
 }
 
 JNIEXPORT jint JNICALL

@@ -320,6 +320,7 @@ public:
                     if (o.progress < (int) o.spots.size()) { t.kind = Target::POINT; t.x = o.spots[o.progress].first; t.z = o.spots[o.progress].second; }
                     break;
                 case ObjectiveType::ESCORT:
+                case ObjectiveType::GATHER:
                     if (!o.spots.empty()) { t.kind = Target::POINT; t.x = o.spots[0].first; t.z = o.spots[0].second; }
                     break;
                 case ObjectiveType::CLEAR_ENCOUNTER:
@@ -540,6 +541,18 @@ public:
     // The player fell: the encounter can be tried again from the start.
     void abandonEncounter() { std::lock_guard<std::mutex> lock(mutex_); encounter_.clear(); }
 
+    // Ore mined (Simulation::updateMining): gather objectives count it.
+    void onGather(int kind, int count) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return;
+        qm_->onGather(kind, count);
+        settleLocked();
+    }
+    // A quest has been taken (or finished): what the story has handed you.
+    bool questTaken(const std::string& id) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ && qm_->getQuestStatus(id) != QuestStatus::NOT_STARTED;
+    }
     void onKill(int race, const std::string& name) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!qm_) return;

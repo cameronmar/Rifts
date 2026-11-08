@@ -1,6 +1,6 @@
 # Act 1 demo: The Collar
 
-**Updated:** 6 Nov 2026. A new game plays the prologue and Act 1 in order, from the
+**Updated:** 8 Nov 2026. A new game plays the prologue and Act 1 in order, from the
 silo line to the Pens, then shows a "demo complete" screen. Story text is in `app/src/main/cpp/StoryData.h`;
 lines marked DRAFT still need approval.
 
@@ -33,7 +33,7 @@ The save from before slots is slot 1.
 
 ## Side quests
 
-Seventeen, in five kinds. Givers show a gold marker; a beacon leads to each spot or fight. Rewards are XP, gold and
+Nineteen, in six kinds. Givers show a gold marker; a beacon leads to each spot or fight. Rewards are XP, gold and
 materials for the forge (the den's smith: "Use the forge" needs 3 metal, a mana stone and 100 gold a weapon).
 
 | Quest | Kind | Giver | Unlocks after | Rewards |
@@ -54,10 +54,34 @@ materials for the forge (the den's smith: "Use the forge" needs 3 metal, a mana 
 | Hale's Trail | Investigate | Sister Mary | The Deliberation | 220 XP, 50 gold, 1 uncommon stone |
 | Den Tokens | Find items | Mother Vell | The Deliberation | 240 XP, 60 gold, 1 uncommon stone |
 | Iron for the Smith | Find items | The Collar-Smith | The Collar-Smith | 220 XP, 40 gold, 4 iron, 1 steel |
+| Ore for the Forge | Gather | The Collar-Smith | Iron for the Smith | 150 XP, 30 gold, 1 common stone (and the pick) |
+| Steel in the Downs | Gather | The Collar-Smith | Ore for the Forge | 260 XP, 60 gold, 1 uncommon stone |
 | Thread (hidden) | Find items | Sister Mary | The Deliberation | 50 XP |
 
 - **Escort:** the person walks after you at a walk and waits if you get more than 30 m ahead; die and they go back.
 - **Protect:** the fight is held at its spot. Walk more than 30 m away and it's lost; try again from its beacon.
+- **Gather:** mine that much ore anywhere; the beacon shows where it's found.
+
+## Mining and the forge
+
+The grind: mine ore, forge the weapons you want, learn their styles.
+
+- **The pick.** The Collar-Smith hands it over with Ore for the Forge. Before that, MINE says you need one.
+- **Veins.** Stand by one and tap **MINE** (above TALK). The character swings the pick until the vein is worked
+  out (4 swings), then it's a stump for 3 minutes. Moving, a fight coming within 12 m, or another move stops it.
+  - The den's ravine wall: 2 iron veins, safe to learn on.
+  - The downs north-west, by the wagon road: 4 iron veins.
+  - The downs south-west: 3 steel veins (Mining 3).
+  - Past the host's north gate: 3 mana crystals (Mining 6). The packs roam there.
+- **Mining** is a skill chain (Novice to Grand Master Miner, under Utility in the skill web). Each swing trains it;
+  about 3 veins a level at first. A vein gives iron 2 (+1 every 4 levels), steel 1 (+1 every 6), mana crystal 1
+  common or uncommon stone. Iron and steel veins sometimes give a mana stone too, more often with the skill.
+- **New characters** carry only their kit's weapon and 3 iron. The forge makes every weapon a fighting style is built
+  for, in rows: Blades, Hafted, Ranged and fist, Shields, Armour. Debug builds' `--es equip "Name"` still hands
+  over any sample weapon.
+- Models: `tools/props/pickaxe.py` and `tools/props/ore_veins.py` (Blender); the veins' places are
+  `StoryData::veins`.
+- Debug: the DEBUG dump's `mining` line shows the skill, iron, steel, stones and each vein (x,z:kind:swings left).
 
 ## Testing from the middle (debug builds)
 
@@ -223,7 +247,10 @@ A thrown ring strikes up to three enemies in turn and comes back.
 - SETTINGS (on the title screen or in the pause menu) opens **Graphics**:
   - **Shadows** turns shadows on or off.
   - **Smooth 60 fps**, when off, holds a steady 30.
-- Busy fights with shadows on run below 60 fps. The steppe raid runs at about 30.
+  - **Lower resolution** draws the world at three quarters (the HUD stays sharp). It's a small gain: Eden is
+    held back by what's drawn more than by the pixel count. Debug: `--ef rscale 0.6`.
+- Eden runs below 60 fps: the den at about 45, the open steppe by the camp about 34 (8 Nov). Shadows cost about
+  5 ms; the posed figures now use low-detail underclothes.
 - Rendered art comes from scripts in `tools/`. Rerun the script after changing a scene.
   - `forge/smithy.py`: the forge minigame's smithy.
   - `creator/hall.py`: the creator's hall.
@@ -237,4 +264,6 @@ A thrown ring strikes up to three enemies in turn and comes back.
 - Mary's test: Act 1 holds its first step (the thread) and two of its nine hidden choices (going back for
   Ennis, "I don't know" to Ardan). Her lesson, where the second or third order is taught, is in Act 3 or 4;
   `MaryTest.h` scores it and the character keeps a set of learned orders for it.
-- The DRAFT lines (the wagons, the smith, breaking the collar, the Pens) need your pass.
+- The DRAFT lines (the wagons, the smith, breaking the collar, the Pens, the mining quests) need your pass.
+- Before the collar breaks the HUD's spell slots are empty (a tap says why); breaking it wakes only the chosen
+  element's spell.

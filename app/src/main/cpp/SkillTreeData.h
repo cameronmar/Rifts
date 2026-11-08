@@ -197,6 +197,16 @@ namespace SkillTreeData {
         {"Master Blacksmith",       Branch::OFFENSIVE, 3, "Journeyman Blacksmith"},
         {"Grand Master Blacksmith", Branch::OFFENSIVE, 4, "Master Blacksmith"},
     }};
+    // Mining (ore veins, Simulation::updateMining): working a vein trains it;
+    // the level (levels across the chain, less the four free ones) opens the
+    // richer seams and brings more out of each.
+    constexpr std::array<SkillNode, 5> kMiningTree = {{
+        {"Novice Miner",       Branch::OFFENSIVE, 0, ""},
+        {"Apprentice Miner",   Branch::OFFENSIVE, 1, "Novice Miner"},
+        {"Journeyman Miner",   Branch::OFFENSIVE, 2, "Apprentice Miner"},
+        {"Master Miner",       Branch::OFFENSIVE, 3, "Journeyman Miner"},
+        {"Grand Master Miner", Branch::OFFENSIVE, 4, "Master Miner"},
+    }};
     constexpr std::array<SkillNode, 5> kLockpickingTree = {{
         {"Novice Locksmith",       Branch::OFFENSIVE, 0, ""},
         {"Apprentice Locksmith",   Branch::OFFENSIVE, 1, "Novice Locksmith"},
@@ -284,6 +294,7 @@ namespace SkillTreeData {
         for (const auto& node : kRangedTree) if (skillName == node.name) return &node;
         for (const auto& node : kShieldTree) if (skillName == node.name) return &node;
         for (const auto& node : kSmithingTree) if (skillName == node.name) return &node;
+        for (const auto& node : kMiningTree) if (skillName == node.name) return &node;
         for (const auto& node : kLockpickingTree) if (skillName == node.name) return &node;
         for (const auto& node : kSneakTree) if (skillName == node.name) return &node;
         for (const auto& node : kCartographerTree) if (skillName == node.name) return &node;

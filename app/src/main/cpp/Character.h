@@ -194,6 +194,12 @@ public:
 
     // --- Map ---
     MapSystem& getMap() { return map_; }
+    // Mining as one number, like Smithing's: 1 for a new character.
+    int miningLevel() const {
+        int sum = 0;
+        for (const auto& node : SkillTreeData::kMiningTree) sum += getSkillLevel(node.name);
+        return std::max(1, sum - 4);
+    }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
     // --- Guild ---
@@ -423,6 +429,7 @@ public:
         checkSingularChainTitles(kRangedTree);
         checkSingularChainTitles(kShieldTree);
         checkSingularChainTitles(kSmithingTree);
+        checkSingularChainTitles(kMiningTree);
         checkSingularChainTitles(kLockpickingTree);
         checkSingularChainTitles(kSneakTree);
         checkSingularChainTitles(kCartographerTree);
@@ -452,6 +459,7 @@ public:
         if (name == "Ranged")         { addTreeExperience(kRangedTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Shield")         { addTreeExperience(kShieldTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Smithing")       { addTreeExperience(kSmithingTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Mining")         { addTreeExperience(kMiningTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Lock picking")   { addTreeExperience(kLockpickingTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Sneak")          { addTreeExperience(kSneakTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Cartographer")   { addTreeExperience(kCartographerTree, Branch::OFFENSIVE, amount); return true; }

@@ -22,8 +22,8 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     addTitle({"Orc Slayer", 20, 0, 0});
     equipTitle(0);
 
-    addMetal(MetalType::IRON, 10);
-    addMetal(MetalType::STEEL, 5);
+    // A little iron to start; the rest is mined (ore veins) or earned.
+    addMetal(MetalType::IRON, 3);
 
     // Starting loadout: a one-handed sword in the right hand (drawn from
     // sword.glb, see Renderer's weapon attachment), magic from the off hand.
@@ -266,7 +266,7 @@ void Character::initSkillTrees() {
     using namespace SkillTreeData;
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
     addTree(kOneHandedTree); addTree(kTwoHandedTree); addTree(kRangedTree); addTree(kShieldTree);
-    addTree(kSmithingTree); addTree(kLockpickingTree); addTree(kSneakTree);
+    addTree(kSmithingTree); addTree(kMiningTree); addTree(kLockpickingTree); addTree(kSneakTree);
     addTree(kCartographerTree); addTree(kAppraisalTree); addTree(kAthleticismTree);
     addTree(kTransfigurationTree); addTree(kSupportTree); addTree(kSummoningTree);
     addTree(kEnchantingTree); addTree(kAlterationTree);
@@ -305,6 +305,8 @@ void Character::awakenElement(Element e) {
     auto it = skills_.find(n.name);
     if (it != skills_.end()) it->second->setLevel(it->second->getLevel() + 2);
     syncTreeSpells();
+    // Your element wakes alone: the starting slots' other elements go.
+    equippedSpellNames_.clear();
     setSpellSlot(0, n.name);
 }
 
@@ -621,6 +623,17 @@ void Character::applyStartingKit(StartingKit kit) {
     for (const auto& it : inventory_) take(it);
     inventory_.erase(std::remove_if(inventory_.begin(), inventory_.end(), isKitWeapon), inventory_.end());
     if (chosen) equipment_[Slot::HAND_R] = chosen;
+    // The other movesets' sample weapons (grantWeaponSamples) go too: a new
+    // character carries only the kit's weapon and forges the rest from ore
+    // (debug builds hand any back through the `equip` test extra).
+    static const char* kSamples[] = {"Ash Spear", "Arming Longsword", "Round Shield", "Buckler", "Scutum", "Twin Blades",
+        "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Dane Axe", "Bearded Axe", "Flanged Mace", "Pollaxe",
+        "Great Hammer", "Katana", "Chakram"};
+    inventory_.erase(std::remove_if(inventory_.begin(), inventory_.end(), [](const std::shared_ptr<Item>& it) {
+        if (!it) return false;
+        for (const char* n : kSamples) if (it->getName() == n) return true;
+        return false;
+    }), inventory_.end());
     recalculateStats();
 }
 
