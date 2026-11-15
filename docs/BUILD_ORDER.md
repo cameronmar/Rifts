@@ -1,34 +1,54 @@
-# Rifts: Build Order
+# Free Ground: Build Order
 
-> **Linked canon.** Tracked in the [Canon Register](https://claude.ai/artifact/AY2yoxtAwCtyiyuPbMgQkb). **Depends on:** DEV_BRIEF.md, Systems Design, Multiplayer Design. **Feeds:** the Rifts code. **Open conflicts here:** C9 (StoryData.h is still v1). **After any change, run:** *Canon check: I changed [what] in BUILD_ORDER.md. Check every linked doc in the Canon Register for conflicts with the book and the game, list them, and propose the downstream changes.* (or /canon-sync)
+> **Linked canon.** Tracked in the [Canon Register](https://claude.ai/artifact/AY2yoxtAwCtyiyuPbMgQkb). **Depends on:** DEV_BRIEF.md, Systems Design, Multiplayer Design. **Feeds:** the Rifts code. **After any change, run:** *Canon check: I changed [what] in BUILD_ORDER.md. Check every linked doc in the Canon Register for conflicts with the book and the game, list them, and propose the downstream changes.* (or /canon-sync)
 > Coder: if the code has to differ from the design docs, note it here and flag it, so the design docs get updated rather than drifting.
 
-**Updated:** 4 Nov 2026. The full task list, with checkboxes and specs, is in [DEV_BRIEF.md](DEV_BRIEF.md). This file explains the order and the reasons for it.
+**Updated:** 15 Nov 2026, from Cameron's priority list. [DEMO.md](DEMO.md) is what the game is today; [DEV_BRIEF.md](DEV_BRIEF.md) has the specs; [CAMERA.md](CAMERA.md) the views.
 
-**Status in the live repo (4 Nov 2026):** step 0 is done in code (the device build check is still to run). Step 3 is largely done already: whole waves fight at once. Step 1 is in progress: the quest engine is being moved here from the old copy, and v2 content goes straight in.
+## Fixed decisions (15 Nov 2026)
 
-Each step either unblocks the next one or is what makes the game worth playing.
+1. **Our own C++ engine.** No Unreal, no Unity. Everything built here is the real game.
+2. **Platforms:** phones (Android) and PC (Steam) first. iOS and consoles later.
+3. **Full 3D.** The 2.5D sprite direction (`RIFTS_2.5D_ART_DIRECTION.md`) is retired.
+4. **Three camera views**, the player's choice: top-down, close third person, first person. Band battles are top-down only; PvP bouts are first or third person only. Graphics presets are separate from the view. See [CAMERA.md](CAMERA.md).
+5. **Cutscenes are in-engine timelines** with the game's own models, and the player's character in them. No pre-rendered video.
+6. **Canon:** modern charged rounds have mana-steel cores in a ward jacket. Jade is early history only.
+
+## The order
 
 | Step | What | Why it's here |
 | --- | --- | --- |
-| 0 | **Hygiene.** Add `#include <algorithm>` to `Character.cpp`; confirm a clean build | Five minutes, and it stops anyone chasing a fake bug later |
-| 1 | **Story v2 content.** Prologue and Act 1 on the existing quest engine: the silo raid, the collar, the Regal Beasts raid, the deliberation. Add story flags and dialogue choices (Mary's test needs them) | Mostly data, and the engine is ready. Gives a playable vertical slice of the real game, not the old v1 story |
-| 2 | **Split the simulation from `Renderer.cpp`.** Combat, quests, loot and spawning move into a `Simulation` with no drawing in it | Every later system builds on it, and multiplayer is impossible without it: a server has to run the rules without drawing them. Far cheaper now than later |
-| 3 | **Several monsters on screen** | The game holds one monster at a time today. Packs, dungeon pulls, raid adds and tower battles all need more. It's the Stage 1 goal of 10 or more at 60 fps |
-| 4 | **Combat systems.** Weapon charge, element counters, Heart distance, elites, new status effects | Combat is what players touch every second; it has to feel good before anything built on it matters. Weapons and fighting styles follow their own order inside this step: see `WEAPON_BUILD_ORDER.md` |
-| 5 | **Orders, order variants, Mary's test** | They sit on top of combat (wards, charge, bolts). Build the variants framework now with placeholder numbers, since the specifics are still open |
-| 6 | **Rank, house, businesses, economy.** Renown, resistance ranks, the house and collar wall, businesses on timers, regional prices, the gift-once legendary rule | The loop that keeps players coming back; it needs combat and loot underneath it |
-| 7 | **Online services (Nakama).** Accounts, cloud saves, Bands with the Smith-run forge, the marketplace, events, leaderboards | Doesn't depend on the engine, so it's safe to build before the Unreal decision |
-| 8 | **Realtime co-op.** Dungeons, raids, Band raids, shared hubs | Waits on the Unreal decision, so the netcode isn't written twice |
-| 9 | **PvP and Band battles.** Bouts, tournaments, Glory, tower capture, the beast finale | Needs the strictest server control, and only works once co-op networking is solid |
+| **Foundation** | | |
+| 1 | **Docs and repo hygiene** | Every later step reads these docs; stale ones (Unreal, the old copy) send work the wrong way |
+| 2 | **Rendering layer** (bgfx or Diligent): spike, report, then migrate on approval | PC needs Vulkan or D3D12 and iOS needs Metal; doing it before more drawing code is written keeps the move small |
+| 3 | **Performance: 60 fps in Eden** | The den runs about 45 and the steppe about 34. Everything after adds drawing, so the headroom comes first |
+| **How it plays and looks** | | |
+| 4 | **Camera rig:** top-down and third person, soft lock-on, off-screen threat markers, attack telegraphs on the ground | Combat feel can't be tuned until the views it's played in exist |
+| 5 | **Combat feel:** hit-stop (40–80 ms), readable wind-ups, enemy roles per race, elite modifiers | Decides more than any other system (DIRECTION.md). Roles: Ironblood plate asks for blunt weapons, shield walls for hooks, archers for gap closers; Bouda drag captives; werewolves go berserk at low health |
+| 6 | **Cutscene timeline player**; first scene: the Act 1 raid | The story's big beats are told in text today. The raid is the scene that sells the game |
+| 7 | **Regal Beast animations:** Meshy's "Quadruped Dog" rig first, then hand-keyed idle, walk, land, turn and roar in Blender | The beasts are the heart of Act 1 and stand still. The raid cutscene needs them moving |
+| 8 | **First-person view** on the same rig | Reuses the full body and its animations, so it comes after the rig and combat feel are settled |
+| **Content loop** | | |
+| 9 | **Slave-camp liberation** as a repeatable open-world activity | The first thing to do again after the Pens; it's the resistance's work, so it's on-story |
+| 10 | **Legendaries that change moves**, tied to fighting styles | Loot that changes behaviour is what players remember (DIRECTION.md section 2) |
+| 11 | **Rift runs:** repeatable rifts with random modifiers, as the endgame | A reason to keep pushing that doesn't need new handmade content each week |
+| 12 | **Act 2**, plus a simple in-engine placement editor (Dear ImGui) | Zones placed by hand-typed coordinates don't scale past Act 1 |
+| 13 | **Balance:** test boosts off, time-to-kill targets from DIRECTION.md, a cheap early respec | Numbers are placeholders; with a loop to play, they can be tuned against real sessions |
+| **PC build** | | |
+| 14 | **Desktop layer (SDL3):** keyboard, mouse, controller | Steam is the second platform; controller support helps the phone too |
+| 15 | **In-engine UI** to replace the Android Kotlin menus | Kotlin views don't exist on PC. One UI for both platforms |
+| **Online** (only after the solo game is fun) | | |
+| 16 | **Accounts, cloud saves, Bands, the marketplace** (Nakama) | The first piece that costs server money, and useful before any realtime play |
+| 17 | **Co-op dungeons and raids**, with AI companions filling empty slots | Raids have to work at any player count, or they feel dead |
+| 18 | **PvP bouts, then Band battles** (top-down) with the beast finale | Needs the strictest server control; it only works once co-op networking is solid |
+
+**Paused:** the 14-building Band camp ([BandCamp.md](BandCamp.md)), seasons, events.
 
 ## The shape of it
 
-- **Steps 0 to 6 are a complete single-player game.** The story, combat and loop can be tested with real players before paying for a single server.
-- **Steps 2 and 3 are the foundation.** They aren't visible to players, but skipping them makes everything after slower.
-- **Step 7 is the bridge.** It's the first piece that costs server money, and it's useful even before realtime play.
-- **Steps 8 and 9 depend on the engine decision**, so making that decision is the gate.
+- **Steps 1 to 3 are invisible to players** and make everything after cheaper.
+- **Steps 4 to 13 are a complete single-player game**, playable on phones, to test with real players before paying for a server.
+- **Steps 14 and 15 make it a PC game.**
+- **Steps 16 to 18 wait until the solo game is fun.**
 
-## One allowed swap
-
-For a sooner demo, steps 1 and 3 can trade places: the new story with several monsters on screen makes a better showcase. Step 2 should still come before step 4.
+Weapons and fighting styles keep their own order inside the combat work: see [WEAPON_BUILD_ORDER.md](WEAPON_BUILD_ORDER.md).

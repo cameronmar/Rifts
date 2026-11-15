@@ -282,7 +282,7 @@ public:
             harvest.offer = { say("Sgt. Rewi", "Walk the line to the depot. Make sure the Sister's train isn't sitting out there in the dark.") };
             harvest.waitingLine = "The depot, Farmer. End of the row.";
             harvest.complete = {
-                tell("You carry a levy-issue carbine older than you are. In the pouch on your hip sit six rounds with charged-jade cores."),
+                tell("You carry a levy-issue carbine older than you are. In the pouch on your hip sit six charged rounds: mana-steel cores in ward jackets."),
                 tell("They're the only bullets in the city that can kill what comes through a rift. Nothing's ever come through here."),
                 tell("The header stops."),
                 tell("Out at the Petersens' place, the dogs start up. All of them at once."),
@@ -504,7 +504,7 @@ public:
                 { say("Pvt. Hale", "Prints. Little ones. Huh."), say("Pvt. Hale", "Probably foxes. Big foxes. With shoes.") });
             addSide(side(P, "s_rounds", "Spilled Rounds", "Sgt. Rewi", "p_six_rounds",
                     { visit("Pick up the spilled rounds", {{0.0f, -12.0f}, {15.0f, -11.0f}, {26.0f, -12.0f}}, {
-                        { tell("A charged-jade round in the stubble, still warm.") },
+                        { tell("A charged round in the stubble, its ward jacket still warm.") },
                         { tell("Another, half under a dead kobold's net.") },
                         { tell("The last one, by seven's ladder. Six again.") } }) },
                     60, 15, {{10, 1}}),

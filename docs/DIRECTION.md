@@ -1,10 +1,11 @@
 # Rifts: Direction
 
-Why games like Rifts succeed or fail, which systems work best and worst, and the yardsticks every system is judged by. Updated 2026-11-04.
+Why games like Rifts succeed or fail, which systems work best and worst, and the yardsticks every system is judged by. Updated 2026-11-15.
 
 **The plan itself lives elsewhere:**
 - [DEV_BRIEF.md](DEV_BRIEF.md): the task list, specs and what's in the code.
 - [BUILD_ORDER.md](BUILD_ORDER.md): the order of the work and why.
+- [CAMERA.md](CAMERA.md): the three camera views and the graphics presets.
 - The design docs (Claude Docs): [Story Bible v2: The Collar](https://claude.ai/artifact/EjQickpGdxuQnoKWXKRFLy), [Systems Design](https://claude.ai/artifact/YFQ6qxvaxuPkyM1D3t8ncN), [Multiplayer Design](https://claude.ai/artifact/G8cqf65tVJUTehJfpi5iXE).
 
 This file is the research behind those choices, and the targets they're measured against.
@@ -14,15 +15,15 @@ This file is the research behind those choices, and the targets they're measured
 ## 1. Where Rifts stands
 
 **Strong already**
-- **Systems:** three orders, a classless skill web, forging up to Adamantium, renown, enemy cards, four movesets.
-- **Technical base:** 60 fps on the phone in full gear with a crowd of enemies, GPU skinning, modular gear.
+- **Systems:** three orders, a classless skill web, forging up to Adamantium with a strike minigame, mining, renown, enemy cards, 13 weapon kinds with their fighting styles.
+- **Technical base:** GPU skinning, modular gear, a sun shadow map, rules split from drawing (`Simulation`). The prologue holds 60 fps; Eden doesn't yet (the den about 45, the steppe by the camp about 34).
 - **Combat idea:** enemies rush the nearest strike point, so the swing arc and positioning are the skill.
 - **Story:** Story Bible v2 gives the game a spine (the collar, the two chains, the Muster), a cast, five acts and four endings, all tied to the novel.
 
 **Thin or missing**
-- **Core loop:** play is still waves. The quest engine (hubs, field, dungeons, raids) exists only in an older copy of the project and is being moved into the live game (Task 1).
-- **Combat feel:** no hit-stop, no enemy roles, thin telegraphs. Task 4 adds charge, the element cycle and elites.
-- **Balance:** placeholder numbers, test boosts on (XP ×10, points ×3).
+- **Core loop:** the prologue and Act 1 play as a quest chain with 19 side quests, mining and the forge. There's no repeatable activity after the Pens yet (slave-camp liberation and rift runs are on the plan).
+- **Combat feel:** no hit-stop, no enemy roles, thin telegraphs (plan step 5).
+- **Balance:** placeholder numbers. The test boosts are off for the demo.
 - **Outside eyes:** nobody but you has played it.
 
 ---
@@ -95,16 +96,14 @@ First guesses, to tune by playtest.
 
 ## 6. Platforms, the engine and the name
 
-**Phone, PC and console (user, 2026-11-03).** Target all three if the game scales. PC on Steam first after Android, since Steam Deck comes with it; console once sales justify developer kits and certification.
+**Platforms (Cameron, 2026-11-15).** Phones (Android) and PC (Steam) first; Steam Deck comes with the PC build. iOS and consoles later.
 
-**Unreal is about six months away** (user, 2026-11-04: hardware). Until then this engine is the template: zones, settlements and systems are built here even though Unreal will redo them. A PC and console port of *this* engine would be wasted, so these three stay parked:
-1. **An in-engine UI.** Every menu and the HUD are Android Kotlin views today.
-2. **A rendering layer** between the game and its GLES3 calls.
-3. **A desktop platform layer** (for example SDL3) for windows, input, files and audio.
+**The engine (Cameron, 2026-11-15): no Unreal, no Unity.** The game stays on its own C++ engine, so everything built here is the real game, not a template. The three items that were parked while Unreal was the plan are now on [BUILD_ORDER.md](BUILD_ORDER.md):
+1. **A rendering layer** (bgfx or Diligent) between the game and its GLES3 calls: step 2. It brings Vulkan and D3D12 on PC, and Metal later for iOS.
+2. **A desktop platform layer** (SDL3) for windows, keyboard, mouse, controller, files and audio: step 14.
+3. **An in-engine UI** to replace the Android Kotlin menus and HUD: step 15.
 
-Two things help either way and can go ahead:
-- **Controller support.** Android takes gamepads, so the phone version gains too.
-- **Task 2's `Simulation` split.** Rules with no drawing in them carry to Unreal or a server unchanged.
+The game is full 3D (the 2.5D sprite direction is retired), with three camera views the player picks ([CAMERA.md](CAMERA.md)). Cutscenes are scripted timelines in the engine, using the game's own models and the player's own character, not video.
 
 **The name.** "Rifts" is a long-running tabletop RPG from Palladium Books, with its own video games, and Greater Rifts are a well-known Diablo III system. "Free Ground" (the design docs' title) may be the safer store name. Check before building store pages.
 
