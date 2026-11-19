@@ -52,7 +52,7 @@ void Simulation::step(float deltaTime) {
             case StoryDirector::Event::REWARD: {
                 requestAutosave();   // a quest handed in
                 playSfx(SFX_QUEST);
-                player_->addOverallExperience((float) e.a);
+                player_->addOverallExperience((float) e.a, "quest");
                 if (e.b > 0) { DropResult gold{}; gold.gold = e.b; player_->addLoot(gold); }
                 aout << "REWARD: " << e.text << " +" << e.a << " XP, +" << e.b << " gold" << std::endl;
                 break;
@@ -834,7 +834,7 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
 
     int levelBeforeXP = player_->getLevel();
     float xpReward = monster.getXPReward();
-    player_->addOverallExperience(xpReward);
+    player_->addOverallExperience(xpReward, "kill");
     aout << "XP GAINED: " << xpReward << " (" << player_->getExperience() << "/" << player_->getXPToNextLevel()
          << " to Level " << (player_->getLevel() + 1) << ")" << std::endl;
     if (player_->getLevel() > levelBeforeXP) {
@@ -2732,11 +2732,11 @@ void Simulation::finishDungeonStage() {
     Dungeons::Pay p = Dungeons::pay(r.stage, r.tier, first, stars);
     if (r.band) p.gold = p.gold * 3 / 2;
     float xp = p.xpShare * player_->getXPToNextLevel();
-    player_->addGold(p.gold);
+    player_->addGold(p.gold, "dungeon stage");
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stoneRank, p.stones);
     player_->boardEvent(Board::Task::STAGES);
     if (r.stage % 5 == 0) player_->boardEvent(Board::Task::BOSSES);
-    player_->addOverallExperience(xp);
+    player_->addOverallExperience(xp, "dungeon stage");
     playSfx(SFX_QUEST);
     bool nextOpen = r.stage < Dungeons::kStages || (r.tier == 0 && pr.best[0] >= Dungeons::kStages);
     aout << "--- DUNGEON: stage " << r.stage << " cleared, " << stars << " stars, " << (int) r.time << " s (par " << (int) r.plan.par

@@ -178,3 +178,16 @@ A clean, modular Warden built for animation, replacing the patched scan. **Gear 
 
 ## Known UI issues (not yet scheduled)
 - Zone name doesn't change by region (moot until Phase 3)
+
+---
+
+## Free Ground: territory mode and live systems (docs/TERRITORY_BRIEF.md)
+- [x] Step 1 (2026-11-20): `Authority.h` (Authority + LocalAuthority, audit log, craft cap, market rule, `nowSeconds()` with debug fast-forward), `GameConfig.h` + `assets/config/game_config.json`. Gold, xp, gear and shards go through it (Character's addGold/spendGold/addOverallExperience/addItemToInventory/addShards); towns, missions and the daily board read its clock. Debug panel (lion menu DEBUG, or `--es live hour|day|gold|shards|dump`). Unit tests: `tools/tests/run.sh` (30 checks, on the phone). Phone: AUTH lines grow as you play, PERF 60 fps.
+- [x] Step 2 (2026-11-20): account/character split. `Account.h` (shards, titles, cosmetics, forge level, Band seat stub, slot 3 flag, the authority's log and clock) saved as "account" beside the three slots; old saves load as a new account. Both of the player's slots load unchanged (savecheck).
+- [ ] Step 3: TerritorySystem + TerritoryData + strength counters + map screen
+- [ ] Step 4: VillainDirector (six moves, scouting reports, titles)
+- [ ] Step 5: battle mode (on the dungeon stages, which replaced Quell the Horde) with ally AI
+- [ ] Step 6: kill / trial / collar, collar wall, order rules
+- [ ] Step 7: research hall, slots, wages
+- [ ] Step 8: craft cap at the forge, currencies, alts and New Game Plus
+- [ ] Step 9: server stubs

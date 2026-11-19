@@ -17,6 +17,7 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include "Authority.h"
 
 namespace Board {
 
@@ -53,13 +54,13 @@ namespace Board {
 
     // Seconds left in the local day, and in the week (it turns at Monday 00:00).
     inline long long secondsLeftToday() {
-        time_t now = time(nullptr);
+        time_t now = (time_t) authority().nowSeconds();
         struct tm lt {};
         localtime_r(&now, &lt);
         return 86400 - (lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
     }
     inline long long secondsLeftThisWeek() {
-        time_t now = time(nullptr);
+        time_t now = (time_t) authority().nowSeconds();
         struct tm lt {};
         localtime_r(&now, &lt);
         int daysAfter = (7 - ((lt.tm_wday + 6) % 7) - 1);   // whole days after today until Monday
@@ -68,7 +69,7 @@ namespace Board {
 
     // Local calendar keys: days since 1970 in local time, and the Monday-based week.
     inline long long localDay(long long offsetDays = 0) {
-        time_t now = time(nullptr);
+        time_t now = (time_t) authority().nowSeconds();
         struct tm lt {};
         localtime_r(&now, &lt);
         return ((long long) now + lt.tm_gmtoff) / 86400 + offsetDays;

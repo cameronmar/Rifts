@@ -2950,7 +2950,7 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
     if (player_->getMetalCount(metal) < kMetalCost) return false;
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
-    if (!player_->spendGold(goldCost)) return false;
+    if (!player_->spendGold(goldCost, "forge")) return false;
 
     player_->addMetal(metal, -kMetalCost);
     player_->grantManaStone(rank, -kStoneCost);
@@ -3220,12 +3220,12 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
     auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t), weight);
-    if (!player_->spendGold(ForgeCraft::goldCost(s, p))) return {"E|Not enough gold"};
+    if (!player_->spendGold(ForgeCraft::goldCost(s, p), "forge")) return {"E|Not enough gold"};
     player_->addMetal((MetalType) p.metal, -p.bars());
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
     if (debugForgeFate_.load() == 1) s.critMult = 1000.0f;
     auto r = ForgeCraft::forge(s, p, strikes);
-    player_->addItemToInventory(r.item);
+    player_->addItemToInventory(r.item, "forge");
     if (r.barsBack > 0) player_->addMetal((MetalType) p.metal, r.barsBack);   // Salvage
     r.xp *= player_->getTown().forgeXpMult();
     player_->addSkillExperience("Smithing", r.xp);
@@ -3251,7 +3251,7 @@ bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
     int goldCost = 500 * (stoneRankIndex + 1);
 
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
-    if (!player_->spendGold(goldCost)) return false;
+    if (!player_->spendGold(goldCost, "upgrade")) return false;
 
     player_->grantManaStone(rank, -kStoneCost);
     SmithingSystem::improveGear(weapon, 1, rank);
@@ -3355,7 +3355,7 @@ int Renderer::counterSell(int kind, int id, int count) {
         gold = Counter::sellPrice(id) * count;
         aout << "COUNTER: sold " << count << " " << Counter::goodName(id) << " for " << gold << std::endl;
     }
-    player_->addGold(gold);
+    player_->addGold(gold, "counter sale");
     requestAutosave();
     return gold;
 }
@@ -3422,9 +3422,9 @@ std::string Renderer::counterTrade(const std::string& offer, int wantKind, int w
 
     if (wantKind == 1) {
         // The shelves hand it over as a sale does: the offer stands in for the gold.
-        player_->addGold(asked);
+        player_->addGold(asked, "counter trade");
         if (ShopSystem::buy(ShopKind::MARKET, wantId, *player_) != ShopSystem::BuyResult::OK) {
-            player_->spendGold(asked);
+            player_->spendGold(asked, "counter trade undone");
             return out(q, "The smith won't part with that", false);
         }
     } else goodAdd(*player_, wantId, wantCount);
@@ -3572,7 +3572,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
     if (player_->getManaStoneCount(stone) < cost.manaStones) return "0|Not enough of that mana stone";
     if (player_->getGold() < cost.gold) return "0|Not enough gold";
     if (accuracy < -1.5f) return "1|";   // only asking: the attempt can be paid for
-    player_->spendGold(cost.gold);
+    player_->spendGold(cost.gold, "smithing");
 
     player_->addMetal(cost.metal, -cost.metalCount);
     player_->addMetal(MetalType::IRON, -cost.ironCount);
@@ -3865,6 +3865,10 @@ std::string Renderer::getSerializedCharacterData() {
     // run (player_ still null) - see the player_ guard note in
     // spawnMonster() for the same class of bug found the same way.
     if (!player_) return "";
+    {   // The forge level is the account's: the best Smithing any character has reached.
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().forgeLevel = std::max(account().forgeLevel, player_->getTreeEffectiveLevel(SkillTreeData::kSmithingTree));
+    }
     return player_->saveData();
 }
 
@@ -4691,6 +4695,14 @@ void Renderer::createModels() {
     playerSkeletalMale_ = loadPlayerBody(assetManager, "warden", false);
     playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
     loadHeads(assetManager);
+    // The live systems' numbers (GameConfig.h), and the authority's log to logcat.
+    localAuthority().log = [](const std::string& line) { aout << line << std::endl; };
+    if (AAsset* cfg = AAssetManager_open(assetManager, "config/game_config.json", AASSET_MODE_BUFFER)) {
+        bool ok = localAuthority().editConfig().load(std::string((const char*) AAsset_getBuffer(cfg), AAsset_getLength(cfg)));
+        AAsset_close(cfg);
+        aout << "CONFIG: game_config.json " << (ok ? "loaded" : "DIDN'T PARSE, defaults used") << ", roster cap "
+             << localAuthority().config().rosterCap << ", craft cap " << localAuthority().config().craftDailyCap << std::endl;
+    }
     if (AAsset* cards = AAssetManager_open(assetManager, "enemies.json", AASSET_MODE_BUFFER)) {
         EnemyCards::load(std::string((const char*) AAsset_getBuffer(cards), AAsset_getLength(cards)));
         AAsset_close(cards);
@@ -5980,4 +5992,27 @@ void Renderer::drawBowString(const SkeletalModel& skel, const float* viewProj, V
         buildPlacedModel(skel, m, *arrowModel_, arrow, nullptr);
         renderModel(arrow, viewProj, pos, rot, scale, tint);
     }
+}
+
+// The debug panel (docs/TERRITORY_BRIEF.md section 11): fast-forward the
+// authority's clock, grant gold or shards through it, and dump the live
+// systems to logcat. Each later step adds its own commands here.
+std::string Renderer::debugLive(const std::string& cmd) {
+    LocalAuthority& a = localAuthority();
+    if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }
+    if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
+    if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
+    if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd == "dump") {
+        Account acc;
+        { std::lock_guard<std::mutex> g(accountMutex()); acc = account(); }
+        aout << "LIVE: clock +" << a.debugOffset() << "s, audit #" << a.auditCount() << ", crafted today " << a.craftedToday()
+             << "/" << a.config().craftDailyCap << ", purchase flags " << a.purchaseFlags() << std::endl;
+        aout << "LIVE: account shards " << acc.shards << ", forge " << acc.forgeLevel << ", titles " << acc.titles.size()
+             << ", slot3 " << acc.slot3Unlocked << ", gold " << (player_ ? player_->getGold() : -1) << std::endl;
+        for (const auto& e : a.recent(12)) aout << "LIVE: audit #" << e.seq << " @" << e.when << " " << e.what << std::endl;
+        return "Audit log: " + std::to_string(a.auditCount()) + " entries. Shards " + std::to_string(acc.shards) +
+               ", clock +" + std::to_string(a.debugOffset() / 3600) + " h (logcat LIVE:)";
+    }
+    return "Unknown command " + cmd;
 }

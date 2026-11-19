@@ -12,7 +12,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
-    lastUpdateTimestamp_ = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    lastUpdateTimestamp_ = authority().nowSeconds();
     appearance_.gender = gender == Gender::FEMALE ? Gender::FEMALE : Gender::MALE;
 
     initSkillTrees();
@@ -187,14 +187,14 @@ std::string Character::payBoard(int kind) {
         case 2: gold = 400 + 60 * L; xp = 0.35f * need; stoneRank = L < 5 ? 0 : 1; stones = 1; break;
         default: gold = 1500 + 150 * L; xp = 0.5f * need; stoneRank = 2; stones = 1; bars = 5; break;
     }
-    addGold(gold);
+    addGold(gold, "board");
     if (stones > 0) grantManaStone((ManaStoneRank) stoneRank, stones);
     if (bars > 0) addMetal(bar, bars);
     std::string out = "+" + std::to_string(gold) + " gold";
     out += ";+" + std::to_string((int) xp) + " XP";
     if (stones > 0) out += ";" + std::to_string(stones) + " " + kStone[stoneRank] + " mana stone";
     if (bars > 0) out += ";" + std::to_string(bars) + (bar == MetalType::IRON ? " iron bars" : " steel bars");
-    addOverallExperience(xp);   // last: a level-up mid-pay mustn't change what was shown
+    addOverallExperience(xp, "board");   // last: a level-up mid-pay mustn't change what was shown
     return out;
 }
 
@@ -263,7 +263,7 @@ int Character::turnInErrand() {
     int& rec = recognition_[(int)errandOrder_];
     int pay = 120 + 60 * rec;
     rec++;
-    gold_ += pay;
+    addGold(pay, "errand");
     reputation_.addReputation(40);
     errandOrder_ = Order::NONE;
     errandProgress_ = errandTarget_ = 0;
@@ -289,8 +289,7 @@ void Character::hireMiner(MetalType type) {
     if (mines_.count(type)) {
         // (The settlement's own mine is worked by its people: Town labour, not hired miners.)
         int cost = (mines_[type].activeMiners + 1) * 500;
-        if (gold_ >= cost) {
-            gold_ -= cost;
+        if (spendGold(cost, "hire miner")) {
             mines_[type].activeMiners++;
             aout << "MANAGEMENT: Hired miner for " << (int)type << ". Total: " << mines_[type].activeMiners << std::endl;
         }
@@ -298,7 +297,7 @@ void Character::hireMiner(MetalType type) {
 }
 
 void Character::calculateOfflineEarnings() {
-    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    long long now = authority().nowSeconds();
     long long secondsElapsed = now - lastUpdateTimestamp_;
     float hoursElapsed = (float)secondsElapsed / 3600.0f;
 
@@ -320,7 +319,7 @@ void Character::calculateOfflineEarnings() {
 
     // 2. Calculate Gold Salary
     int salaryEarned = (int)(ManagementSystem::getSalary(currentRank_) * hoursElapsed * passiveMult);
-    gold_ += salaryEarned;
+    addGold(salaryEarned, "salary");
 
     lastUpdateTimestamp_ = now;
     aout << "MANAGEMENT: Offline earnings processed for " << hoursElapsed << " hours. Gold gained: " << salaryEarned << std::endl;
@@ -352,7 +351,7 @@ void Character::dispatchMission(int missionIndex) {
     if (missionIndex >= 0 && missionIndex < missions.size()) {
         auto m = missions[missionIndex];
         if ((int)currentRank_ >= m.requiredRank) {
-            long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+            long long now = authority().nowSeconds();
             activeMissions_.push_back({m, now + (long long)m.durationHours * 3600});
             aout << "MANAGEMENT: Dispatched squad to " << m.name << std::endl;
         }
@@ -360,7 +359,7 @@ void Character::dispatchMission(int missionIndex) {
 }
 
 void Character::updateMissions(float deltaTime) {
-    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    long long now = authority().nowSeconds();
     for (auto it = activeMissions_.begin(); it != activeMissions_.end(); ) {
         if (now >= it->endTime) {
             // Mission Complete
@@ -487,12 +486,10 @@ void Character::recalculateStats() {
 }
 
 void Character::addLoot(const DropResult& loot) {
-    gold_ += loot.gold;
+    addGold(loot.gold, "loot");
     componentCount_ += loot.componentCount;
     manaStones_[loot.stoneRank] += loot.stoneCount;
-    for (auto& item : loot.gear) {
-        inventory_.push_back(item);
-    }
+    for (auto& item : loot.gear) addItemToInventory(item, "loot");
     reputation_.addReputation(10);
 }
 
@@ -547,7 +544,7 @@ void Character::takeDamage(float amount) {
 // --- The player's settlement (TownSystem.h) ------------------------------
 
 static long long townNow() {
-    return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    return authority().nowSeconds();
 }
 
 bool Character::foundSettlement() {
@@ -572,7 +569,7 @@ bool Character::startTownBuild(BuildingType type) {
     updateTown();
     if (!whyCannotBuild(type).empty()) return false;
     BuildCost cost = Town::costFor(type, town_.level(type) + 1);
-    gold_ -= cost.gold;
+    if (!spendGold(cost.gold, "town build")) return false;
     metals_[cost.metal] -= cost.metalCount;
     componentCount_ -= cost.components;
     town_.startBuild(type, townNow());
@@ -584,7 +581,7 @@ bool Character::cancelTownBuild(BuildingType type) {
     updateTown(); // a build that has already finished can't be cancelled
     if (!town_.cancelBuild(type)) return false;
     BuildCost cost = Town::costFor(type, town_.level(type) + 1);
-    gold_ += cost.gold;
+    addGold(cost.gold, "build refund");
     metals_[cost.metal] += cost.metalCount;
     componentCount_ += cost.components;
     return true;
@@ -596,7 +593,7 @@ int Character::sellFood(int amount) {
     float price = town_.foodSellPrice();
     int sold = town_.takeFood(amount);
     int earned = (int)(sold * price);
-    gold_ += earned;
+    addGold(earned, "food sale");
     return earned;
 }
 
@@ -905,7 +902,7 @@ void Character::applyCreation(const CreationChoices& c) {
             raise(kRangedTree[0].name, 3); bump(Attribute::DEXTERITY, 2); break;
         case Origin::WANDERER:
             raise(kAthleticismTree[0].name, 3); bump(Attribute::LUCK, 1); bump(Attribute::DEXTERITY, 1);
-            gold_ += 150; break;
+            gold_ += 150; break;   // the starting purse: part of the new character, not a grant
         case Origin::ACOLYTE:
             raise(kSupportTree[0].name, 3); bump(Attribute::DEFENSE, 1); bump(Attribute::INTELLIGENCE, 1); break;
         default: break;

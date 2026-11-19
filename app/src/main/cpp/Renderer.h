@@ -137,6 +137,8 @@ public:
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
+    // The debug panel's live-systems commands (main.cpp debugLive).
+    std::string debugLive(const std::string& cmd);
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     // Test runs: what a town needs that the forge kit doesn't give (components,

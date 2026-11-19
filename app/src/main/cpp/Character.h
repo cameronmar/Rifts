@@ -26,6 +26,8 @@
 #include "ArmorSystem.h"
 #include "QuestBoard.h"
 #include "DungeonStages.h"
+#include "Authority.h"
+#include "Account.h"
 #include <chrono>
 
 struct DropResult;
@@ -732,8 +734,12 @@ public:
     // Crafted/upgraded gear lands here rather than being auto-equipped - the
     // player equips it explicitly via equipItemFromInventory() (inventory
     // screen), same as any looted item.
-    void addItemToInventory(std::shared_ptr<Item> item) {
-        if (item) inventory_.push_back(item);
+    // New gear (forged, bought, won) asks the authority first (Authority.h);
+    // moving a piece between pack and body doesn't.
+    void addItemToInventory(std::shared_ptr<Item> item, const char* reason = "item") {
+        if (!item) return;
+        RewardRequest r; r.items = 1; r.reason = reason;
+        if (authority().grantReward(r)) inventory_.push_back(item);
     }
 
     // Takes inventory_[index] out of the pack (sold over a counter). Null if there's none.
@@ -743,7 +749,13 @@ public:
         inventory_.erase(inventory_.begin() + index);
         return item;
     }
-    void addGold(int amount) { gold_ += std::max(0, amount); }
+    // Gold only changes here and in spendGold, and only once the authority
+    // (Authority.h) has said yes. `reason` goes in its audit log.
+    void addGold(int amount, const char* reason = "gold") {
+        if (amount <= 0) return;
+        RewardRequest r; r.gold = amount; r.reason = reason;
+        if (authority().grantReward(r)) gold_ += amount;
+    }
 
     // Equips inventory_[index] and swaps whatever was previously in that
     // slot back into inventory_ (rather than discarding it).
@@ -778,7 +790,10 @@ public:
         if (level == 5) return 140.0f; // 7 kills
         return 100.0f * std::pow((float)level, 1.5f);
     }
-    void addOverallExperience(float amount) {
+    void addOverallExperience(float amount, const char* reason = "xp") {
+        if (amount <= 0) return;
+        RewardRequest r; r.xp = amount * kTestXpMult; r.reason = reason;
+        if (!authority().grantReward(r)) return;
         experience_ += amount * kTestXpMult;
         while (experience_ >= getXPRequiredForLevel(level_)) {
             experience_ -= getXPRequiredForLevel(level_);
@@ -860,9 +875,25 @@ public:
     ClassType calculateClass() const;
     std::string getClassName() const;
     int getGold() const { return gold_; }
-    bool spendGold(int amount) {
+    bool spendGold(int amount, const char* reason = "spend") {
         if (amount < 0 || gold_ < amount) return false;
+        if (!authority().spendCurrency(Currency::GOLD, amount, reason)) return false;
         gold_ -= amount;
+        return true;
+    }
+    // Creation Shards: the second currency, held by the account (Account.h),
+    // so every character on the install shares them. No source yet but debug
+    // grants (the real-money store waits for the server).
+    int getShards() const { std::lock_guard<std::mutex> g(accountMutex()); return account().shards; }
+    void addShards(int n, const char* reason = "shards") {
+        if (n <= 0) return;
+        RewardRequest r; r.shards = n; r.reason = reason;
+        if (!authority().grantReward(r)) return;
+        std::lock_guard<std::mutex> g(accountMutex()); account().shards += n;
+    }
+    bool spendShards(int n, const char* reason = "spend") {
+        if (n < 0 || getShards() < n || !authority().spendCurrency(Currency::CREATION_SHARDS, n, reason)) return false;
+        std::lock_guard<std::mutex> g(accountMutex()); account().shards -= n;
         return true;
     }
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }

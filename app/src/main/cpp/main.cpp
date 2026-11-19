@@ -112,6 +112,40 @@ Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobj
     return env->NewStringUTF("");
 }
 
+// The account (Account.h): shared by every character on the install, saved
+// beside the slots. Needs no engine, so the title screen can load it first.
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getAccountData(JNIEnv *env, jobject thiz) {
+    std::string s;
+    { std::lock_guard<std::mutex> g(accountMutex()); s = account().serialize(); }
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_loadAccountData(JNIEnv *env, jobject thiz, jstring data) {
+    const char *text = env->GetStringUTFChars(data, 0);
+    {
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().deserialize(text);
+        aout << "ACCOUNT: loaded, " << account().shards << " shards, " << account().titles.size() << " titles, forge "
+             << account().forgeLevel << ", audit #" << localAuthority().auditCount() << std::endl;
+    }
+    env->ReleaseStringUTFChars(data, text);
+}
+
+// The debug panel's live-systems commands: "hour", "day" (fast-forward the
+// authority's clock), "gold" (+1000), "shards" (+10), "dump" (state to logcat).
+// Returns a line for the panel to show.
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_debugLive(JNIEnv *env, jobject thiz, jstring jcmd) {
+    const char *c = env->GetStringUTFChars(jcmd, 0);
+    std::string cmd = c;
+    env->ReleaseStringUTFChars(jcmd, c);
+    Renderer *r = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr;
+    std::string out = r ? r->debugLive(cmd) : std::string("Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_getSaveSummary(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData)

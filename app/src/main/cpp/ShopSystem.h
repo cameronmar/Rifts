@@ -126,7 +126,7 @@ public:
         if (index < 0 || index >= (int)s.size()) return BuyResult::BAD_INDEX;
         const auto& item = s[index];
         if (c.getRank() < item.minRank && kind == ShopKind::QUARTERMASTER) return BuyResult::LOCKED;
-        if (!c.spendGold(price(kind, item, c))) return BuyResult::NO_GOLD;
+        if (!c.spendGold(price(kind, item, c), "shop")) return BuyResult::NO_GOLD;
         switch (item.grant) {
             case ShopItem::Grant::RESTORE: c.restoreAll(); break;
             case ShopItem::Grant::STONE:   c.grantManaStone(item.stone, 1); break;

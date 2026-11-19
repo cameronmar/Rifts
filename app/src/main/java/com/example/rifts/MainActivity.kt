@@ -121,11 +121,15 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
             if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
             if (i.hasExtra("wstyle")) setFightingStyle(i.getIntExtra("wkind", 0), i.getIntExtra("wstyle", 0))   // --ei wkind K --ei wstyle N: any weapon's style
+            i.getStringExtra("live")?.let { android.util.Log.i("RIFTS", "LIVE: " + debugLive(it)) }   // --es live hour|day|gold|shards|dump: the live-systems debug panel
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The account (shards, titles, forge level, the authority's log) is the
+        // install's, not a slot's: loaded before any character.
+        loadAccountData(SaveSlots.account(this))
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             val filter = android.content.IntentFilter("com.example.rifts.DEBUG")
             if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(debugReceiver, filter, android.content.Context.RECEIVER_EXPORTED)
@@ -1560,6 +1564,8 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("hq", "HEADQUARTERS", "The command table", { switchUI(UIState.FORTRESS_HQ) }),
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
+            LionMenu.Entry("debug", "DEBUG", "Live systems test panel", { showLiveDebug() }) {
+                applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 },
         ))
         (hud as? RelativeLayout)?.addView(lionMenu.badgeView, RelativeLayout.LayoutParams((12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt()).apply {
             leftMargin = (58 * resources.displayMetrics.density).toInt(); topMargin = (14 * resources.displayMetrics.density).toInt()
@@ -1802,6 +1808,7 @@ class MainActivity : GameActivity() {
             return
         }
         SaveSlots.write(this, activeSlot, data, getSaveSummary())
+        SaveSlots.writeAccount(this, getAccountData())
         if (quiet) showSavedMark() else Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
     }
 
@@ -1918,6 +1925,23 @@ class MainActivity : GameActivity() {
     private external fun getSaveSummary(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
+    private external fun getAccountData(): String
+    private external fun loadAccountData(data: String)
+    private external fun debugLive(cmd: String): String
+
+    // The live systems' debug panel (debug builds; docs/TERRITORY_BRIEF.md
+    // section 11). Each step of the territory build adds its commands here.
+    private fun showLiveDebug() {
+        val cmds = listOf("hour" to "Fast-forward 1 hour", "day" to "Fast-forward 1 day", "gold" to "+1000 gold",
+            "shards" to "+10 Creation Shards", "dump" to "Dump live systems to logcat")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Live systems (debug)")
+            .setItems(cmds.map { it.second }.toTypedArray()) { _, which ->
+                Toast.makeText(this, debugLive(cmds[which].first), Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
     private external fun pollAutosave(): Boolean
     private external fun takeSfx(): IntArray?
     private external fun getWorldZone(): Int

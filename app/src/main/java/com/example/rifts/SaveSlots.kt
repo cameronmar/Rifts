@@ -18,6 +18,11 @@ object SaveSlots {
     fun data(c: Context, slot: Int): String? = prefs(c).getString(key(slot), null)
     fun used(c: Context) = (1..COUNT).filter { has(c, it) }
 
+    // The account (Account.h): one per install, shared by every slot. Empty
+    // before the account/character split; the engine reads that as a new account.
+    fun account(c: Context): String = prefs(c).getString("account", "") ?: ""
+    fun writeAccount(c: Context, data: String) { if (data.isNotEmpty()) prefs(c).edit().putString("account", data).apply() }
+
     fun write(c: Context, slot: Int, data: String, summary: String) {
         prefs(c).edit()
             .putString(key(slot), data)
