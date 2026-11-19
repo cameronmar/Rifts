@@ -29,13 +29,15 @@ inline bool isBar(int good) { return good >= 0 && good <= (int) MetalType::COAL;
 inline bool isStone(int good) { return good >= kStoneBase && good < kStoneBase + kStoneGrades; }
 inline bool isGood(int good) { return isBar(good) || isStone(good); }
 
+// Worths are the shop's own prices (ShopSystem::metalItem / stoneItem), so
+// buying, selling and trading all agree.
 inline int barWorth(MetalType m) {
-    static const int k[] = {20, 50, 120, 260, 550, 1200, 4};   // iron .. mithril, coal
+    static const int k[] = {150, 450, 1200, 3000, 9000, 22500, 15};   // iron .. mithril, coal
     int i = (int) m;
     return i >= 0 && i <= (int) MetalType::COAL ? k[i] : 0;
 }
 inline int stoneWorth(int grade) {
-    static const int k[kStoneGrades] = {40, 120, 400, 1500};
+    static const int k[kStoneGrades] = {200, 800, 3000, 12000};
     return k[std::clamp(grade, 0, kStoneGrades - 1)];
 }
 inline int worth(int good) { return isBar(good) ? barWorth((MetalType) good) : isStone(good) ? stoneWorth(good - kStoneBase) : 0; }
@@ -54,11 +56,12 @@ inline const char* goodIcon(int good) {
 
 inline int sellPrice(int good) { return std::max(1, (int) (worth(good) * kSellShare)); }
 
-// What a piece of gear is worth: its stats and its grade.
+// What a piece of gear is worth: its stats and its grade, on the shop's
+// scale (a steel greatsword comes to about its 900).
 inline int gearWorth(const Item& item) {
     ItemStats s = const_cast<Item&>(item).getStats();
-    float v = 8.0f + s.rawDamage * 3.0f + s.defense * 3.0f + (s.attack + s.intelligence + s.constitution) * 2.0f
-            + s.blockChanceBonus * 200.0f + (int) item.getRank() * 25.0f;
+    float v = 30.0f + s.rawDamage * 30.0f + s.defense * 60.0f + (s.attack + s.intelligence + s.constitution) * 25.0f
+            + s.blockChanceBonus * 3000.0f + (int) item.getRank() * 150.0f;
     return std::max(1, (int) v);
 }
 inline int gearSellPrice(const Item& item) { return std::max(1, (int) (gearWorth(item) * kGearShare)); }

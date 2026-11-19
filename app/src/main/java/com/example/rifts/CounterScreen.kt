@@ -76,9 +76,9 @@ class CounterScreen(
         } catch (e: Exception) { }
 
         // The three choices, along the counter.
-        choices.addView(plate("BUY", "What the smith has for sale") { open(Mode.BUY) }, LinearLayout.LayoutParams(px(210), -2))
-        choices.addView(plate("SELL", "Your gear, bars and stones, for gold") { open(Mode.SELL) }, LinearLayout.LayoutParams(px(210), -2).apply { leftMargin = px(14) })
-        choices.addView(plate("TRADE", "Materials for materials or weapons, no gold") { open(Mode.TRADE) }, LinearLayout.LayoutParams(px(210), -2).apply { leftMargin = px(14) })
+        choices.addView(plate("BUY", "What the smith has for sale") { open(Mode.BUY) }, LinearLayout.LayoutParams(px(210), px(92)))
+        choices.addView(plate("SELL", "Your gear, bars and stones, for gold") { open(Mode.SELL) }, LinearLayout.LayoutParams(px(210), px(92)).apply { leftMargin = px(14) })
+        choices.addView(plate("TRADE", "Materials for materials or weapons, no gold") { open(Mode.TRADE) }, LinearLayout.LayoutParams(px(210), px(92)).apply { leftMargin = px(14) })
         addView(choices, FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = px(16) })
 
         val top = LinearLayout(context).apply {
@@ -129,6 +129,7 @@ class CounterScreen(
         panelNote.text = note
         panelNote.setTextColor(ContextCompat.getColor(ctx, R.color.rifts_gold_light))
         panelNote.visibility = if (note.isEmpty()) View.GONE else View.VISIBLE
+        panelNote.minLines = if (mode == Mode.TRADE && !choosingWant) 2 else 0
         if (mode == Mode.TRADE && !choosingWant) showVerdict()
     }
 
@@ -184,7 +185,7 @@ class CounterScreen(
         val fair = q.getOrNull(0) == "1"
         val offered = q.getOrNull(1) ?: "0"; val asked = q.getOrNull(2)?.toIntOrNull() ?: 0; val fee = q.getOrNull(3)?.toIntOrNull() ?: 0
         val sum = if (asked > 0) "Your offer is worth $offered gold. The smith asks $asked + $fee fee = ${asked + fee}.  " else ""
-        panelNote.text = (if (note.isNotEmpty()) "$note\n" else "") + sum + (q.getOrNull(4) ?: "") + "."
+        panelNote.text = (if (note.isNotEmpty()) "$note. " else "") + sum + (q.getOrNull(4) ?: "") + "."
         panelNote.setTextColor(if (fair) Color.rgb(150, 220, 130) else if (asked > 0 && offer.any { it.value > 0 }) Color.rgb(240, 130, 96)
             else ContextCompat.getColor(ctx, R.color.rifts_gold_light))
         panelNote.visibility = View.VISIBLE
@@ -202,7 +203,7 @@ class CounterScreen(
         val want = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(if (wantKind >= 0) R.drawable.slot_selected else R.drawable.creator_box)
+            if (wantKind >= 0) background = picked() else setBackgroundResource(R.drawable.creator_box)
             setPadding(px(10), px(5), px(8), px(5))
         }
         want.addView(text(if (wantKind < 0) "Nothing chosen yet" else if (wantKind == 0) "$wantCount $wantName" else wantName, 13f, R.color.rifts_gold_light),
@@ -232,7 +233,7 @@ class CounterScreen(
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setBackgroundResource(if (put > 0) R.drawable.slot_selected else R.drawable.creator_box)
+                if (put > 0) background = picked() else setBackgroundResource(R.drawable.creator_box)
                 setPadding(px(10), px(4), px(8), px(4))
             }
             row.addView(ImageView(ctx).apply { ItemIcons.get(ctx, g[3])?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(40), px(40)))
@@ -268,6 +269,11 @@ class CounterScreen(
                 wantKind = 0; wantId = id; wantCount = 1; wantName = g[1]; offer.remove(id); choosingWant = false; refresh(); scroll.scrollTo(0, 0)
             }
         }
+    }
+
+    private fun picked() = GradientDrawable().apply {
+        setColor(Color.argb(150, 70, 52, 22)); cornerRadius = 6 * dp
+        setStroke((1.6f * dp).toInt(), Color.argb(255, 236, 196, 104))
     }
 
     private fun heading(s: String) = text(s, 10f, R.color.rifts_gold).apply { letterSpacing = 0.12f; setTypeface(typeface, Typeface.BOLD); setPadding(0, px(4), 0, px(4)) }

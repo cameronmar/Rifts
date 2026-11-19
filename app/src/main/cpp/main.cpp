@@ -1140,6 +1140,9 @@ Java_com_example_rifts_MainActivity_debugSaveCheck(JNIEnv *env, jobject thiz, ji
     aout << "DEBUG: savecheck slot " << slot << " gear " << before << " -> " << (again.find("|gear8") != std::string::npos ? 8 : -1)
          << ", level " << c.getLevel() << ", " << weapons << " weapons, missing:" << (missing.empty() ? " none" : missing) << std::endl;
     aout << "DEBUG: savecheck kinds" << kinds << std::endl;
+    std::string smith;
+    for (const auto& node : SkillTreeData::kSmithingTree) smith += " " + std::to_string(c.getSkillLevel(node.name));
+    aout << "DEBUG: savecheck smithing ranks" << smith << ", skill points " << c.getSkillPoints() << std::endl;
 }
 
 JNIEXPORT void JNICALL

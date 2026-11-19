@@ -438,6 +438,38 @@ public:
         }
     }
 
+    // Utility skills were five long ranks (caps 20 to 100) before 19 Nov 2026 and
+    // are now six short ones (5 to 30). A save's levels in a utility skill are
+    // poured into its ranks in order, so the progress is kept exactly; anything
+    // past Legendary comes back as skill points. A save made since holds its
+    // levels in that order already and comes out the same.
+    template<size_t N>
+    void respreadChain(const std::array<SkillTreeData::SkillNode, N>& tree, const std::map<std::string, int>& saved) {
+        if (N == 0 || !tree[0].utility) return;
+        int invested = 0;
+        for (const auto& node : tree) {
+            auto it = saved.find(node.name);
+            invested += std::max(0, (it != saved.end() ? it->second : getSkillLevel(node.name)) - 1);
+        }
+        for (const auto& node : tree) {
+            if (!skills_.count(node.name)) continue;
+            int put = std::min(SkillTreeData::capOf(node) - 1, invested);
+            skills_[node.name]->setLevel(1 + put);
+            invested -= put;
+        }
+        if (invested > 0) {
+            skillPoints_ += invested;
+            aout << "LOAD: " << tree[0].name << "'s chain was over its new caps: " << invested << " skill points back" << std::endl;
+        }
+    }
+    void respreadUtilitySkills(const std::map<std::string, int>& saved) {
+        using namespace SkillTreeData;
+        respreadChain(kSmithingTree, saved); respreadChain(kMiningTree, saved); respreadChain(kLockpickingTree, saved);
+        respreadChain(kSneakTree, saved); respreadChain(kCartographerTree, saved); respreadChain(kAppraisalTree, saved);
+        respreadChain(kAthleticismTree, saved); respreadChain(kTransfigurationTree, saved); respreadChain(kSupportTree, saved);
+        respreadChain(kSummoningTree, saved); respreadChain(kEnchantingTree, saved); respreadChain(kAlterationTree, saved);
+    }
+
     // Scans every tree for a newly-mastered tier and grants its title once -
     // called after every successful investPoint(), the only way a skill's
     // level (and so tier mastery) can change.
@@ -970,15 +1002,18 @@ public:
         if (std::getline(ss, item, '|')) {
             std::stringstream skillsStream(item);
             std::string pair;
+            std::map<std::string, int> saved;   // as written, before any cap
             while (std::getline(skillsStream, pair, ',')) {
                 auto colonPos = pair.find(':');
                 if (colonPos == std::string::npos) continue;
                 std::string skillName = pair.substr(0, colonPos);
                 int level = std::stoi(pair.substr(colonPos + 1));
+                saved[skillName] = level;
                 if (skills_.count(skillName)) {
                     skills_[skillName]->setLevel(level);
                 }
             }
+            respreadUtilitySkills(saved);
         }
         // Older saves (pre-attribute-system) won't have these fields either;
         // attributePoints_/attributes_ stay at fresh-character defaults.

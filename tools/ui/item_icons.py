@@ -10,6 +10,7 @@
 #   technique, properties               the forge's boxes: a hammer on a red-hot bar, and a star
 #   smithing, luck                      the smith's own two: an anvil and a horseshoe
 #   gold, components, people, time      the settlement's cost boxes
+#   pickaxe                             the Mining skill's motif (tools/ui/rank_icons.py)
 #
 # Weapons are turned to lie along the picture's diagonal, tip up and to the
 # right, seen flat-on. The few types with no model in the game yet (crossbow,
@@ -527,6 +528,7 @@ ICONS = {
     "smithing": ("made", make_smithing), "luck": ("made", make_luck),
     "gold": ("made", make_gold), "components": ("made", make_components), "people": ("made", make_people), "time": ("made", make_time), "crossbow": ("made", make_crossbow), "pollaxe": ("made", make_pollaxe),
     "coal": ("made", make_coal),
+    "pickaxe": ("model", "pickaxe", "diag"),
 }
 for n in STONES: ICONS[n] = ("made", lambda n=n: make_stone(n))
 for n in BARS: ICONS[n] = ("made", lambda n=n: make_bar(n))

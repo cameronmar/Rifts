@@ -151,8 +151,8 @@ private:
         return {"Healing Draught", 50, MilitaryRank::CORPORAL, ShopItem::Grant::RESTORE, "Restores health, mana and stamina."};
     }
     static int metalMult(MetalType m) {
-        static const int k[] = {1, 3, 8, 20, 60};
-        return k[std::clamp((int)m, 0, 4)];
+        static const int k[] = {1, 3, 8, 20, 60, 150};   // iron .. mithril
+        return k[std::clamp((int)m, 0, 5)];
     }
     static ManaStoneRank stoneForMetal(MetalType m) {
         static const ManaStoneRank k[] = {ManaStoneRank::COMMON, ManaStoneRank::COMMON, ManaStoneRank::UNCOMMON,
