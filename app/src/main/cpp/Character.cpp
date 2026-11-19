@@ -78,7 +78,7 @@ namespace {
             for (const auto& node : t) {
                 if (!(branchMask & (1 << (int) node.branch))) continue;
                 got += std::max(0, c.getSkillLevel(node.name) - 1);
-                cap += SkillTreeData::kTierCaps[node.tier] - 1;
+                cap += SkillTreeData::capOf(node) - 1;
             }
         }
     };
@@ -262,7 +262,7 @@ void Character::initSkillTrees() {
     // exception left as a flat skill - it's only added once
     // checkLightUnlock() actually unlocks it, not registered up front.
     auto addTree = [this](const auto& tree) {
-        for (const auto& node : tree) addSkill(node.name, SkillTreeData::kTierCaps[node.tier]);
+        for (const auto& node : tree) addSkill(node.name, SkillTreeData::capOf(node));
     };
     using namespace SkillTreeData;
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
@@ -431,7 +431,7 @@ void Character::investPoint(const std::string& name) {
     // before.
     if (const auto* node = SkillTreeData::findNode(name)) {
         if (const auto* prereq = SkillTreeData::findPrerequisiteNode(*node)) {
-            if (getSkillLevel(prereq->name) < SkillTreeData::kPrerequisiteLevel) return;
+            if (getSkillLevel(prereq->name) < SkillTreeData::prerequisiteLevelOf(*prereq)) return;
         }
     }
 

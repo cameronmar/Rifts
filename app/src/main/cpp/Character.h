@@ -219,7 +219,7 @@ public:
     int miningLevel() const {
         int sum = 0;
         for (const auto& node : SkillTreeData::kMiningTree) sum += getSkillLevel(node.name);
-        return std::max(1, sum - 4);
+        return std::max(1, sum - ((int) SkillTreeData::kMiningTree.size() - 1));
     }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
@@ -269,7 +269,7 @@ public:
         if (freeXp_ < 1.0f || it == skills_.end() || it->second->isMastered()) return r;
         if (const auto* node = SkillTreeData::findNode(name))
             if (const auto* pre = SkillTreeData::findPrerequisiteNode(*node))
-                if (getSkillLevel(pre->name) < SkillTreeData::kPrerequisiteLevel) return r;
+                if (getSkillLevel(pre->name) < SkillTreeData::prerequisiteLevelOf(*pre)) return r;
         auto& sk = it->second;
         r.prevLevel = sk->getLevel(); r.prevExp = sk->getExperience();
         float need = sk->getXPToNextLevel() - sk->getExperience();
@@ -297,7 +297,8 @@ public:
     }
     // A skill can't drop below what a later skill in its tree stands on.
     bool canLowerTo(const std::string& name, int level) const {
-        if (level >= SkillTreeData::kPrerequisiteLevel) return true;
+        const auto* self = SkillTreeData::findNode(name);
+        if (level >= (self ? SkillTreeData::prerequisiteLevelOf(*self) : SkillTreeData::kPrerequisiteLevel)) return true;
         for (const auto& [other, sk] : skills_) {
             const auto* node = SkillTreeData::findNode(other);
             const auto* pre = node ? SkillTreeData::findPrerequisiteNode(*node) : nullptr;
@@ -361,7 +362,8 @@ public:
         for (const auto& node : tree) {
             if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
         }
-        return sum / 30;
+        // A utility skill's six ranks hold 105 levels, a weapon's five 300: both come out 0..10.
+        return N > 0 && tree[0].utility ? sum / 10 : sum / 30;
     }
 
     // True once at least one of the 3 branches in an element tree is fully
@@ -657,6 +659,15 @@ public:
         if (item) inventory_.push_back(item);
     }
 
+    // Takes inventory_[index] out of the pack (sold over a counter). Null if there's none.
+    std::shared_ptr<Item> takeFromInventory(int index) {
+        if (index < 0 || index >= (int)inventory_.size()) return nullptr;
+        auto item = inventory_[index];
+        inventory_.erase(inventory_.begin() + index);
+        return item;
+    }
+    void addGold(int amount) { gold_ += std::max(0, amount); }
+
     // Equips inventory_[index] and swaps whatever was previously in that
     // slot back into inventory_ (rather than discarding it).
     bool equipItemFromInventory(int index) {
@@ -805,7 +816,7 @@ public:
         auto share = [this](const auto& tree) {
             int sum = 0, cap = 0;
             for (const auto& node : tree) {
-                cap += kTierCaps[node.tier];
+                cap += capOf(node);
                 if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
             }
             return cap ? std::min(1.0f, (float) sum / cap) : 0.0f;

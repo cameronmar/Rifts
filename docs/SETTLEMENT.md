@@ -163,7 +163,7 @@ A player can keep their first weapon for the whole game. Ranking it up is harder
 - There are two ways to make the attempt. **STRIKE THE STEEL** plays the anvil (three blows) and your hitting counts: the average of the blows moves the chance, from +15% for perfect blows through nothing at 40% accuracy to −10% for misses. **AUTO RANK UP** skips the anvil and leaves the chance to Smithing, Luck and the stone.
 - Attempts are capped and the last always works: 5 for rank 1 to 2, 7 for 2 to 3, two more each time up to 21.
 - At rank 10 the weapon gets a title in its name, an attribute and an effect, then starts at rank 1 in the next metal: steel, orichalcum, titanium, adamantium, mithril. Above steel, attempts also cost iron.
-- Every attempt trains Smithing (30 XP, 80 on a success).
+- Every attempt trains Smithing (10 XP, 30 on a success).
 - Mithril needs a master smith.
 
 | Metal | Each attempt | Each rank adds | Title | Attribute | Effect |
@@ -181,25 +181,16 @@ Chance per attempt: 20%, +6% per 20 Smithing, +1% per point of Luck (up to 20), 
 A failed attempt can be a critical fail: the steel cracks (a red flash, cinders) and the weapon drops a rank, or two ranks about 3 times in 10. It loses what those ranks gave and its attempts start again. Rules in `WeaponTempering.h`.
 
 - **Safe ranks:** 1, 4 and 7. A weapon never falls below the last safe rank it reached, and a finished metal (its title) is never lost. An attempt made on a safe rank can't critically fail.
-- **Chance, of a failed attempt:** 5%, +0.4% per rank gained, +0.8% per metal above steel, −0.4% per 20 Smithing, −0.15% per point of Luck (up to 20), −1% per stone grade; never under 1%.
+- **Chance, of a failed attempt:** it goes by the weapon's metal against the smith's Blacksmith rank (below). 5% in the rank's own metal, 1.5% less for each rank the metal is below it (never under 1%), 15% in the metal one rank above. Then −0.15% per point of Luck (up to 20) and −1% per stone grade.
 - **Struck by hand:** blows averaging 90% or better rule a critical fail out. Below that the chance is scaled: as it stands at 40% accuracy, 1.6 times for complete misses.
 - **The last, certain attempt** can't critically fail.
 - The screen shows the chance an auto attempt ends in a critical fail, and the safe rank.
 
-Simulated attempts to take a weapon from rank 1 to 10 (critical fails per climb in brackets). Before critical fails the steel figures were 76, 33, 19 and 12 on auto.
-
-| Metal | Smithing 0 | Smithing 60 | Smithing 120 | Smithing 200 |
-| --- | --- | --- | --- | --- |
-| Steel, auto | 167 (6.5) | 37 (1.0) | 19 (0.3) | 12 (0) |
-| Steel, by hand at 75% | 55 (1.0) | 26 (0.3) | 16 (0.1) | 10 (0) |
-| Titanium, auto | 223 (10) | 135 (5.4) | 31 (0.8) | 15 (0.1) |
-| Titanium, by hand at 75% | 64 (1.4) | 48 (0.9) | 22 (0.2) | 13 (0) |
-
-Without the safe ranks an unskilled smith on auto could not finish a metal at all (over 2,000 attempts), which is why they are there.
+The safe ranks are there because without them a weak smith on auto could not finish a metal at all (over 2,000 attempts in simulation). The attempt counts simulated on 19 Nov were for the first chance formula and haven't been re-run for the rank-based one.
 
 ### Flawed forgings
 
-Normal forging has its own critical fail: a **Flawed** piece, with every stat under its range, less durability and the lowest grade. Blows averaging under 35% of perfect risk it (up to 80% for complete misses). Auto forging risks 8%, falling to 2% at Smithing 100. Rules in `ForgeCraft.h` (`flawChance`).
+Normal forging has its own critical fail: a **Flawed** piece, with every stat under its range, less durability and the lowest grade. Auto forging risks it by the metal, on the same scale as rank-ups: 5% in the smith's own metal, less below, 15% one above. By hand it's the blows: an average under 35% of perfect risks it (under 50% in a metal above the smith's rank). Rules in `ForgeCraft.h` (`flawChance`).
 
 ### A better forge
 
@@ -210,22 +201,32 @@ Upgrading the settlement's Blacksmith improves every craft worked at its forge (
 
 The building screen shows what the next level adds, and the forge and rank-up screens show what the forge gives now. A forge with no settlement behind it gives nothing extra.
 
-### The Blacksmith tree's perks
+### The Blacksmith ranks (19 Nov)
 
-Each of the five Smithing nodes gives two perks at set levels, next to the techniques it already gave (`SmithPerks.h`). The skill web's card for a Blacksmith node lists them, ticked when earned; the rank-up screen's side panel names the ones held.
+Every utility skill (Smithing, Mining, Sneak and the rest) is now six short ranks: Novice 5 levels, Apprentice 10, Journeyman 15, Master 20, Grand Master 25, Legendary 30. Each starts at level 1, so 99 points master a skill. A rank opens when the one before it is mastered. The element and weapon trees are unchanged. `SkillTreeData.h` has the caps.
 
-| Node | Level | Perk | What it does |
-| --- | --- | --- | --- |
-| Novice | 8 | Steady Hands | The anvil's hot spot is 12% bigger |
-| Novice | 16 | Careful Work | Critical fails and flawed pieces a fifth rarer |
-| Apprentice | 15 | Bank the Fire | The steel stays hot 15% longer |
-| Apprentice | 30 | Salvage | A failed rank-up gives one bar back; a flawed forging gives half its bars back |
-| Journeyman | 25 | Stone Sense | 1 in 4 failed rank-ups leaves the mana stone whole |
-| Journeyman | 45 | Sure Grip | A critical fail never costs more than one rank |
-| Master | 30 | Master's Eye | Critical fails and flawed pieces rarer again, by three tenths |
-| Master | 60 | Hold the Line | 1 in 3 critical fails is caught: nothing lost |
-| Grand Master | 30 | Perfect Strike | A rank-up struck at 90% or better has 1 chance in 5 of gaining two ranks |
-| Grand Master | 70 | Living Steel | Steel and orichalcum rank-ups can't critically fail |
+For the Blacksmith, a rank is what you can work (`WeaponTempering.h`, `ForgeCraft.h`, `SmithPerks.h`):
+
+- **Its metal:** critical fails and flawed pieces at 5% in the rank's metal, lower in the metals below it.
+- **The metal above:** can be tried at a risk (15%). Anything past that can't be worked at all, in forging or in rank-ups.
+- **A technique**, and perks at levels inside the rank.
+
+| Rank | Levels | Metal | Technique | Perks (at level) |
+| --- | --- | --- | --- | --- |
+| Novice | 5 | Iron | Plain Forging; Quench and Temper (3) | Steady Hands (5): hot spot 12% bigger |
+| Apprentice | 10 | Steel | Folded Steel | Bank the Fire (5): stays hot 15% longer. Salvage (10): a failed rank-up gives a bar back, a flawed forging half its bars |
+| Journeyman | 15 | Orichalcum | Pattern Welding | Careful Work (8): critical fails a fifth rarer. Stone Sense (15): 1 in 4 failed rank-ups keeps the stone |
+| Master | 20 | Titanium | Rune Forging | Sure Grip (10): never lose more than one rank. Master's Eye (20): critical fails three tenths rarer |
+| Grand Master | 25 | Adamantium | Heart Forging | Hold the Line (13): 1 in 3 critical fails caught. Perfect Strike (25): blows of 90% have 1 chance in 5 of two ranks |
+| Legendary | 30 | Mithril | | Living Steel (15): steel and orichalcum can't critically fail. Legend's Hand (30): critical fails and flawed pieces halved |
+
+Smithing as one number now runs 1 to 100 (levels across the ranks). It sets the stat ranges (full at 80), a second property at 8 and a third at 25, one more mana stone per 10, and +6% to a rank-up attempt per 10.
+
+Pace (19 Nov): mastering Smithing takes 57,000 XP. Forging by hand gives 18 + 56 x accuracy + 5 per technique step (about 72 a piece at 75%), so crafting alone masters it in about 800 pieces: 40 days at 20 a day. Auto forging gives 15 + 2 per technique step. Skill points spent on Smithing and a better forge's XP bonus both shorten that.
+
+The skill web's card for a Blacksmith rank lists all of this, ticked when earned. The Legendary ranks use the Grand Master's picture until they have their own.
+
+Open: characters saved before this keep their levels only up to the new caps, and points spent above them aren't given back.
 
 Test aid (debug builds): `am broadcast -a com.example.rifts.DEBUG --ei forgefate 1` makes every rank-up attempt a critical fail and every auto forging flawed; `--ei forgefate 0` puts it back.
 

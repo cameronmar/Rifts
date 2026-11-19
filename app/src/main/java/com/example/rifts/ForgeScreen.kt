@@ -376,7 +376,15 @@ class ForgeScreen(
         openPicker("YOUR BARS")
         for (m in rows.filter { it[0] == "M" }) {
             val i = m[1].toInt(); val ok = m[4] == "1"
-            pickRow("${m[2]} bars", if (ok) "${m[3]} held" else "${m[3]} held  ·  your rank is too low to work it", i == metal, ok, ItemIcons.bar(m[2])) { metal = i; placed() }
+            // m[5]: what the smith's Blacksmith rank says of this metal (beyond them, or a risk).
+            val smith = m.getOrElse(5) { "" }
+            val sub = when {
+                !ok && smith.isNotEmpty() && !smith.startsWith("above") -> "${m[3]} held  ·  $smith"
+                !ok -> "${m[3]} held  ·  your rank is too low to work it"
+                smith.isNotEmpty() -> "${m[3]} held  ·  $smith"
+                else -> "${m[3]} held"
+            }
+            pickRow("${m[2]} bars", sub, i == metal, ok, ItemIcons.bar(m[2])) { metal = i; placed() }
         }
     }
 

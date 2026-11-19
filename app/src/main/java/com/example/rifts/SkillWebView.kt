@@ -110,7 +110,7 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (!fitted && w > 0 && h > 0) {
             // Start with the whole web in view.
-            val outer = ringBase + 4 * ringStep + nodeRadius * 2
+            val outer = ringBase + 5 * ringStep + nodeRadius * 2
             scale = min(w, h) / (2f * outer * density)
             fitted = true
         }
@@ -123,7 +123,7 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         webPaint.color = Color.argb(70, 227, 184, 92)
         val cx = toScreenX(0f)
         val cy = toScreenY(0f)
-        for (t in 0..4) canvas.drawCircle(cx, cy, (ringBase + t * ringStep) * s, webPaint)
+        for (t in 0..5) canvas.drawCircle(cx, cy, (ringBase + t * ringStep) * s, webPaint)
         canvas.drawCircle(cx, cy, hubRadius * s, webPaint)
 
         // Spokes: centre -> category hub -> each chain, then along the chain.
@@ -245,7 +245,9 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     private fun initials(name: String) =
         name.split(" ", "-").filter { it.isNotEmpty() && it[0].isUpperCase() }.take(2).joinToString("") { it.take(1) }
 
+    // The Legendary ranks have no pictures of their own yet: the Grand Master's stands in.
     private fun iconFor(name: String): Bitmap? = iconFile(slug(name))
+        ?: if (name.startsWith("Legendary ")) iconFile(slug("Grand Master " + name.removePrefix("Legendary "))) else null
 
     private fun iconFile(file: String): Bitmap? = icons.getOrPut(file) {
         try {

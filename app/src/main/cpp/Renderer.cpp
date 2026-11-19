@@ -29,6 +29,7 @@
 #include "SmithingSystem.h"
 #include "WeaponTempering.h"
 #include "SmithPerks.h"
+#include "Counter.h"
 #include "Materials.h"
 #include "ModelLoader.h"
 #include "GLBLoader.h"
@@ -258,7 +259,7 @@ void Renderer::render() {
         DropResult gold{}; gold.gold = 20000; player_->addLoot(gold);
         int fill = 0;
         for (const auto& node : SkillTreeData::kSmithingTree)
-            fill += std::max(0, SkillTreeData::kTierCaps[node.tier] - player_->getSkillLevel(node.name));
+            fill += std::max(0, SkillTreeData::capOf(node) - player_->getSkillLevel(node.name));
         player_->grantSkillPoints(fill);
         player_->grantFreeXp(5000.0f);
         forgeAnyMetal_ = true;
@@ -2616,12 +2617,12 @@ namespace {
         for (const auto& node : tree) {
             int level = player->getSkillLevel(node.name);
             const auto* prereq = SkillTreeData::findPrerequisiteNode(node);
-            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::kPrerequisiteLevel;
+            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::prerequisiteLevelOf(*prereq);
             float xpProgress = 0.0f;
             if (player->getSkills().count(node.name)) xpProgress = player->getSkills().at(node.name)->getXPProgress();
 
             std::stringstream ss;
-            ss << node.name << "|" << level << "|" << SkillTreeData::kTierCaps[node.tier]
+            ss << node.name << "|" << level << "|" << SkillTreeData::capOf(node)
                << "|" << (int)node.branch << "|" << node.tier << "|" << node.prerequisite
                << "|" << (int)(xpProgress * 100.0f) << "|" << (unlocked ? 1 : 0)
                << "|" << tierNames[node.tier];
@@ -2813,7 +2814,10 @@ std::vector<std::string> Renderer::getForgeStonesInfo() {
     return lines;
 }
 
-namespace { ForgeCraft::Smith smithOf(const Character& c, std::vector<std::string>& names); }   // defined with the forge, below
+namespace {   // defined with the forge, below
+    ForgeCraft::Smith smithOf(const Character& c, std::vector<std::string>& names);
+    std::string smithNeeds(MetalType metal);
+}
 
 std::string Renderer::getForgeWeaponInfo() {
     if (!player_) return "No weapon equipped|0|0";
@@ -2832,7 +2836,8 @@ std::string Renderer::getForgeWeaponInfo() {
         return ss.str();
     }
     std::vector<std::string> names;
-    int smith = Tempering::smithTen(smithOf(*player_, names).level);
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
     Tempering::AttemptCost cost = Tempering::attemptCost(tier);
     ss << "\nAttempt " << (weapon->getTemperFails() + 1) << " of " << Tempering::maxAttempts(rank);
     if (weapon->getTemperFails() + 1 >= Tempering::maxAttempts(rank)) ss << " (guaranteed)";
@@ -2841,7 +2846,7 @@ std::string Renderer::getForgeWeaponInfo() {
     if (cost.ironCount > 0) ss << ", " << cost.ironCount << " iron";
     if (cost.coal > 0) ss << ", " << cost.coal << " coal";
     ss << ", " << cost.manaStones << " mana stone, " << cost.gold << " gold";
-    if (!Tempering::smithCanWork(tier, smith)) ss << "\nMithril needs a master blacksmith";
+    if (!Tempering::smithCanWork(tier, forgeSmith.rank)) ss << "\n" << smithNeeds(cost.metal);
     ss << "|" << cost.gold;
     return ss.str();
 }
@@ -2890,7 +2895,8 @@ namespace {
             names.push_back(node.name);
             sum += lv;
         }
-        s.level = std::max(1, sum - 4);
+        s.level = std::max(1, sum - ((int) s.nodeLevels.size() - 1));
+        s.rank = SmithPerks::rankHeld(s.nodeLevels, SkillTreeData::kUtilityTierCaps);
         s.luck = c.getAttributeValue(Attribute::LUCK);
         SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
         s.spot = perks.spot(); s.cool = perks.cool(); s.critMult = perks.critMult();
@@ -2908,10 +2914,14 @@ namespace {
         return b;
     }
     const char* smithTierName(const ForgeCraft::Smith& s) {
-        static const char* k[] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master"};
-        int tier = 0;   // the furthest node past its first level
-        for (int i = 0; i < (int) s.nodeLevels.size(); i++) if (s.nodeLevels[i] > 1) tier = i;
-        return k[std::clamp(tier, 0, 4)];
+        return SkillTreeData::kUtilityTierNames[std::clamp(s.rank, 0, SkillTreeData::kUtilityTierCount - 1)];
+    }
+    // Why a smith can't work a metal: the lowest rank that can at least reach for it.
+    std::string smithNeeds(MetalType metal) {
+        std::string name = Materials::getProperties(metal).name;
+        int rank = std::clamp((int) metal - 1, 0, SkillTreeData::kUtilityTierCount - 1);
+        const char* r = SkillTreeData::kUtilityTierNames[rank];
+        return name + " is beyond you: it takes " + (r[0] == 'A' ? "an " : "a ") + r + " blacksmith at least";
     }
     std::string fmt(float v) {
         char b[24];
@@ -3067,8 +3077,8 @@ std::vector<std::string> Renderer::forgeOptions() {
     const auto& ts = ForgeCraft::techniques();
     for (int i = 0; i < (int) ts.size(); i++) {
         const auto& t = ts[i];
-        std::string needs = t.needNode[0] ? std::string(t.needNode) + " level " + std::to_string(t.needLevel) : "";
-        out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s, names) ? "1" : "0") +
+        std::string needs = t.needRank == 0 && t.needLevel <= 1 ? "" : names[t.needRank] + (t.needLevel > 1 ? " level " + std::to_string(t.needLevel) : "");
+        out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s) ? "1" : "0") +
                       "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot * s.spot) + "|" + fmt(t.cool * s.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
@@ -3076,10 +3086,12 @@ std::vector<std::string> Renderer::forgeOptions() {
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
     for (int i = 0; i <= (int) MetalType::MITHRIL; i++) {
         MetalType m = (MetalType) i;
-        // Mithril is the final metal: it takes a master smith as well as the rank.
-        bool master = m != MetalType::MITHRIL || Tempering::smithTen(s.level) >= Tempering::kMasterSmithLevel;
+        // A metal takes the Blacksmith rank for it (or the one below, at a risk) as well as the military rank.
+        bool smith = ForgeCraft::canWork(s, i);
+        int gap = Tempering::metalGap(m, s.rank);
         out.push_back("M|" + std::to_string(i) + "|" + Materials::getProperties(m).name + "|" + std::to_string(player_->getMetalCount(m)) +
-                      "|" + (forgeAnyMetal_ || (master && player_->getRank() >= ShopSystem::rankToForge(m)) ? "1" : "0"));
+                      "|" + (smith && (forgeAnyMetal_ || player_->getRank() >= ShopSystem::rankToForge(m)) ? "1" : "0") +
+                      "|" + (!smith ? smithNeeds(m) : gap >= 1 ? "above your rank: a risk" : ""));
     }
     static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
     for (int i = 0; i <= (int) ManaStoneRank::LEGENDARY; i++)
@@ -3100,16 +3112,16 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     int gold = ForgeCraft::goldCost(p);
     std::string why;
     MetalType m = (MetalType) p.metal;
-    if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
+    if (!ForgeCraft::unlocked(t, s)) why = "You haven't learned " + std::string(t.name) + " yet";
+    else if (!ForgeCraft::canWork(s, p.metal)) why = smithNeeds(m);
     else if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
-    else if (!forgeAnyMetal_ && m == MetalType::MITHRIL && Tempering::smithTen(s.level) < Tempering::kMasterSmithLevel) why = "Mithril needs a master blacksmith";
     else if (player_->getMetalCount(m) < bars) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(bars) + " bars)";
     else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
     else if (player_->getGold() < gold) why = "Not enough gold";
     else if (!inSafePlace()) why = "Not while you're fighting";
     out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
-                  "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f) * 100.0f)));
+                  "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f, p.metal) * 100.0f)));
     return out;
 }
 
@@ -3199,6 +3211,145 @@ namespace {
     }
 }
 
+// --- The smithy's counter (Counter.h) ------------------------------------
+namespace {
+    int goodHeld(const Character& c, int good) {
+        if (Counter::isBar(good)) return c.getMetalCount((MetalType) good);
+        if (Counter::isStone(good)) return c.getManaStoneCount((ManaStoneRank) (good - Counter::kStoneBase));
+        return 0;
+    }
+    void goodAdd(Character& c, int good, int n) {
+        if (Counter::isBar(good)) c.addMetal((MetalType) good, n);
+        else if (Counter::isStone(good)) c.grantManaStone((ManaStoneRank) (good - Counter::kStoneBase), n);
+    }
+    const char* gearIcon(const Item& it) {
+        switch (it.getSlot()) {
+            case Slot::HAND_R: return weaponIcon(it);
+            case Slot::HAND_L: return "shield";
+            case Slot::HEAD: return "helm";
+            case Slot::TORSO: return "cuirass";
+            case Slot::FOREARM_L: case Slot::FOREARM_R: return "bracers";
+            case Slot::LEG_L: case Slot::LEG_R: return "greaves";
+            case Slot::FOOT_L: case Slot::FOOT_R: return "boots";
+            default: return "";
+        }
+    }
+    const int kGoods[] = {0, 1, 2, 3, 4, 5, 6, Counter::kStoneBase, Counter::kStoneBase + 1, Counter::kStoneBase + 2, Counter::kStoneBase + 3};
+}
+
+std::vector<std::string> Renderer::getCounterSellRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const auto& inv = player_->getInventory();
+    for (int i = 0; i < (int) inv.size(); ++i) {
+        if (!inv[i]) continue;
+        auto& s = inv[i]->getStats();
+        std::string detail = s.rawDamage > 0.5f ? "Damage " + std::to_string((int) s.rawDamage)
+                           : s.defense > 0.5f ? "Defence " + std::to_string((int) s.defense) : "";
+        rows.push_back("0|" + std::to_string(i) + "|" + inv[i]->getName() + "|1|" + std::to_string(Counter::gearSellPrice(*inv[i])) + "|" + gearIcon(*inv[i]) + "|" + detail);
+    }
+    for (int g : kGoods) {
+        int held = goodHeld(*player_, g);
+        if (held > 0) rows.push_back("1|" + std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(held) + "|" + std::to_string(Counter::sellPrice(g)) + "|" + Counter::goodIcon(g) + "|");
+    }
+    return rows;
+}
+
+int Renderer::counterSell(int kind, int id, int count) {
+    if (!player_ || count <= 0 || !inSafePlace()) return 0;
+    int gold = 0;
+    if (kind == 0) {
+        auto item = player_->takeFromInventory(id);
+        if (!item) return 0;
+        gold = Counter::gearSellPrice(*item);
+        aout << "COUNTER: sold " << item->getName() << " for " << gold << std::endl;
+    } else {
+        if (!Counter::isGood(id)) return 0;
+        count = std::min(count, goodHeld(*player_, id));
+        if (count <= 0) return 0;
+        goodAdd(*player_, id, -count);
+        gold = Counter::sellPrice(id) * count;
+        aout << "COUNTER: sold " << count << " " << Counter::goodName(id) << " for " << gold << std::endl;
+    }
+    player_->addGold(gold);
+    requestAutosave();
+    return gold;
+}
+
+std::vector<std::string> Renderer::getCounterGoods() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    for (int g : kGoods)
+        rows.push_back(std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(goodHeld(*player_, g)) + "|" + Counter::goodIcon(g) + "|" + std::to_string(Counter::worth(g)));
+    return rows;
+}
+
+// A trade with no gold in it: materials for materials, or for a piece off the
+// shelves. Both sides become their worth in gold, the fee goes on what's
+// asked, and the verdict says whether the offer is fair.
+std::string Renderer::counterTrade(const std::string& offer, int wantKind, int wantId, int wantCount, bool commit) {
+    auto out = [](const Counter::Quote& q, const std::string& verdict, bool done) {
+        return std::string(q.fair() ? "1" : "0") + "|" + std::to_string(q.offered) + "|" + std::to_string(q.asked) + "|" + std::to_string(q.fee)
+               + "|" + verdict + "|" + (done ? "1" : "0");
+    };
+    if (!player_) return out({}, "Nobody at the counter", false);
+
+    // The offer: "good:count,..." - only what the player really holds counts.
+    std::vector<std::pair<int, int>> given;
+    int offered = 0;
+    {
+        std::stringstream ss(offer);
+        std::string part;
+        while (std::getline(ss, part, ',')) {
+            auto colon = part.find(':');
+            if (colon == std::string::npos) continue;
+            int good = atoi(part.substr(0, colon).c_str()), n = atoi(part.substr(colon + 1).c_str());
+            if (!Counter::isGood(good) || n <= 0) continue;
+            n = std::min(n, goodHeld(*player_, good));
+            if (n <= 0) continue;
+            given.push_back({good, n});
+            offered += Counter::worth(good) * n;
+        }
+    }
+
+    // What's asked for.
+    int asked = 0;
+    std::string wantName;
+    if (wantKind == 0) {
+        if (Counter::isGood(wantId) && wantCount > 0) {
+            asked = Counter::worth(wantId) * wantCount;
+            wantName = std::to_string(wantCount) + " " + Counter::goodName(wantId);
+            for (const auto& g : given) if (g.first == wantId) return out(Counter::quote(offered, asked), "You can't trade a thing for itself", false);
+        }
+    } else if (wantKind == 1) {
+        auto stock = ShopSystem::stock(ShopKind::MARKET, *player_);
+        if (wantId >= 0 && wantId < (int) stock.size()) {
+            asked = ShopSystem::price(ShopKind::MARKET, stock[wantId], *player_);
+            wantName = stock[wantId].name;
+        }
+    }
+    Counter::Quote q = Counter::quote(offered, asked);
+    if (asked <= 0) return out(q, "Choose what you want for it", false);
+    if (given.empty()) return out(q, "Put something on the counter", false);
+    if (!q.fair()) return out(q, "Not a fair trade: your offer is " + std::to_string(q.shortBy()) + " gold short", false);
+    std::string verdict = q.generous() ? "More than fair: you're giving " + std::to_string(q.over()) + " gold too much" : "A fair trade";
+    if (!commit) return out(q, verdict, false);
+    if (!inSafePlace()) return out(q, "Not while you're fighting", false);
+
+    if (wantKind == 1) {
+        // The shelves hand it over as a sale does: the offer stands in for the gold.
+        player_->addGold(asked);
+        if (ShopSystem::buy(ShopKind::MARKET, wantId, *player_) != ShopSystem::BuyResult::OK) {
+            player_->spendGold(asked);
+            return out(q, "The smith won't part with that", false);
+        }
+    } else goodAdd(*player_, wantId, wantCount);
+    for (const auto& g : given) goodAdd(*player_, g.first, -g.second);
+    requestAutosave();
+    aout << "COUNTER: traded goods worth " << q.offered << " for " << wantName << " (asked " << q.asked << " + fee " << q.fee << ")" << std::endl;
+    return out(q, "Done: " + wantName + " is yours", true);
+}
+
 std::vector<std::string> Renderer::getRankUpWeapons() {
     std::vector<std::string> rows;
     if (!player_) return rows;
@@ -3228,10 +3379,10 @@ std::string Renderer::getRankUpInfo(int weaponIndex, int stoneRankIndex) {
     if (!full && fails + 1 >= Tempering::maxAttempts(rank)) chance = 1.0f;
     // A critical fail, as the chance an auto attempt ends in one.
     float crit = full || perks.safeTier(tier) ? 0.0f
-        : (1.0f - chance) * Tempering::critFailChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, -1.0f, perks.critMult());
+        : (1.0f - chance) * Tempering::critFailChance(forgeSmith.rank, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, -1.0f, perks.critMult());
     std::string why;
     if (full) why = "This weapon is fully ranked";
-    else if (!Tempering::smithCanWork(tier, smith)) why = "Mithril needs a master blacksmith";
+    else if (!Tempering::smithCanWork(tier, forgeSmith.rank)) why = smithNeeds(cost.metal);
     else if (!inSafePlace()) why = "Not while you're fighting";
     std::stringstream ss;
     ss << weapon->getName() << "|" << (int) weapon->getStats().rawDamage << "|" << (int) weapon->getStats().defense
@@ -3242,7 +3393,8 @@ std::string Renderer::getRankUpInfo(int weaponIndex, int stoneRankIndex) {
        << "|" << cost.gold << "|" << player_->getGold()
        << "|" << (stoneOk ? player_->getManaStoneCount((ManaStoneRank) stoneRankIndex) : 0)
        << "|" << (full ? 1 : 0) << "|" << why << "|" << (int) cost.metal << "|" << weaponIcon(*weapon)
-       << "|" << (int) (crit * 1000.0f + 0.5f) << "|" << Tempering::safeRank(rank);
+       << "|" << (int) (crit * 1000.0f + 0.5f) << "|" << Tempering::safeRank(rank)
+       << "|" << Tempering::metalGap(cost.metal, forgeSmith.rank);
     return ss.str();
 }
 
@@ -3255,7 +3407,8 @@ std::string Renderer::getRankUpSmith() {
     for (int p = 0; p < SmithPerks::kPerkCount; ++p)
         if (perks.has[p]) held += (held.empty() ? "" : ";") + std::string(SmithPerks::def(p).name);
     return std::to_string(Tempering::smithTen(s.level)) + "|" + std::to_string(player_->getLuckLevel()) + "|" + fmt(perks.spot()) + "|" + fmt(perks.cool())
-           + "|" + std::to_string((int) roundf(perks.critMult() * 100.0f)) + "|" + held + "|" + forgeLevelNote(*player_);
+           + "|" + std::to_string((int) roundf(perks.critMult() * 100.0f)) + "|" + held + "|" + forgeLevelNote(*player_)
+           + "|" + smithTierName(s) + "|" + Materials::getProperties((MetalType) std::clamp(s.rank, 0, (int) MetalType::MITHRIL)).name;
 }
 
 std::vector<std::string> Renderer::getSmithPerks() {
@@ -3265,10 +3418,16 @@ std::vector<std::string> Renderer::getSmithPerks() {
     ForgeCraft::Smith s = smithOf(*player_, names);
     struct Row { int node, level; std::string name, about; };
     std::vector<Row> all;
+    // Reaching a rank: its metal at 5% critical fails, the next one within reach.
+    for (int r = 0; r < (int) names.size() && r <= (int) MetalType::MITHRIL; ++r) {
+        std::string own = Materials::getProperties((MetalType) r).name;
+        std::string about = "critical fails 5%";
+        if (r < (int) MetalType::MITHRIL) about += ". " + Materials::getProperties((MetalType) (r + 1)).name + " can be tried at a risk (15%)";
+        all.push_back({r, 1, own, about});
+    }
     for (const auto& t : ForgeCraft::techniques()) {
-        if (!t.needNode[0]) continue;
-        for (int i = 0; i < (int) names.size(); ++i)
-            if (names[i] == t.needNode) all.push_back({i, t.needLevel, t.name, std::string("Technique. ") + t.about});
+        if (t.needRank == 0 && t.needLevel <= 1) continue;
+        all.push_back({t.needRank, t.needLevel, t.name, std::string("Technique. ") + t.about});
     }
     for (int p = 0; p < SmithPerks::kPerkCount; ++p) {
         const auto& d = SmithPerks::def(p);
@@ -3277,7 +3436,8 @@ std::vector<std::string> Renderer::getSmithPerks() {
     std::stable_sort(all.begin(), all.end(), [](const Row& a, const Row& b) { return a.node != b.node ? a.node < b.node : a.level < b.level; });
     for (const auto& r : all) {
         if (r.node >= (int) names.size()) continue;
-        rows.push_back(names[r.node] + "|" + std::to_string(r.level) + "|" + r.name + "|" + r.about + "|" + (s.nodeLevels[r.node] >= r.level ? "1" : "0"));
+        bool earned = s.rank > r.node || (s.rank == r.node && s.nodeLevels[r.node] >= r.level);
+        rows.push_back(names[r.node] + "|" + std::to_string(r.level) + "|" + r.name + "|" + r.about + "|" + (earned ? "1" : "0"));
     }
     return rows;
 }
@@ -3312,7 +3472,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
     ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
     int smith = Tempering::smithTen(forgeSmith.level);
     SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
-    if (!Tempering::smithCanWork(tier, smith)) return "0|Mithril needs a master blacksmith";
+    if (!Tempering::smithCanWork(tier, forgeSmith.rank)) return "0|" + smithNeeds(Tempering::tierMetal(tier));
 
     ManaStoneRank stone = (ManaStoneRank)stoneRankIndex;
     Tempering::AttemptCost cost = Tempering::attemptCost(tier);
@@ -3346,7 +3506,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
         if (perks.has[SmithPerks::STONE_SENSE] && rnd() < SmithPerks::kStoneSenseChance) { player_->grantManaStone(stone, 1); saved += " The stone came through whole."; }
         // A critical fail: the steel cracks and the weapon drops a rank or two (never past a safe rank).
         float crit = perks.safeTier(tier) ? 0.0f
-            : Tempering::critFailChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, accuracy, perks.critMult());
+            : Tempering::critFailChance(forgeSmith.rank, player_->getLuckLevel(), tier, rank, stoneRankIndex, accuracy, perks.critMult());
         if (doomed || rnd() < crit) {
             if (perks.has[SmithPerks::HOLD_THE_LINE] && rnd() < SmithPerks::kHoldChance) {
                 weapon->setTemper(tier, rank, fails + 1);

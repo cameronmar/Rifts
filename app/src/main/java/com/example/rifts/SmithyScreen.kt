@@ -20,7 +20,7 @@ import androidx.core.content.res.ResourcesCompat
 // shop counter in the middle and the forge in the right bay; the player taps
 // the part they want.
 //   Smelter: ore and coal into bars, here on a panel over the picture.
-//   Counter: the market (MainActivity.showShop).
+//   Counter: the shop counter (CounterScreen): buy, sell and trade.
 //   Forge:   the forge screen (ForgeScreen), which closes back to here.
 // Every way into a forge comes here first: the settlement's Blacksmith, the
 // HUD's FRG button, the Collar-Smith and the test mode.
@@ -60,7 +60,7 @@ class SmithyScreen(
 
         // The three bays, each a tap zone with its name plate at the foot.
         bays.addView(bay("THE SMELTER", "Ore and coal into bars") { sound("coin"); showSmelter() }, LinearLayout.LayoutParams(0, -1, 1f))
-        bays.addView(bay("THE COUNTER", "Buy and sell") { sound("coin"); openCounter() }, LinearLayout.LayoutParams(0, -1, 1f))
+        bays.addView(bay("THE COUNTER", "Buy, sell and trade") { sound("coin"); openCounter() }, LinearLayout.LayoutParams(0, -1, 1f))
         bays.addView(bay("THE FORGE", "Make and rank up weapons") { sound("anvil"); openForge() }, LinearLayout.LayoutParams(0, -1, 1f))
         addView(bays, FrameLayout.LayoutParams(-1, -1))
 

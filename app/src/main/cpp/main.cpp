@@ -570,6 +570,42 @@ Java_com_example_rifts_MainActivity_getRankUpBars(JNIEnv *env, jobject thiz) {
     return ret;
 }
 
+namespace {
+    jobjectArray counterStrings(JNIEnv *env, const std::vector<std::string>& rows) {
+        jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+        return ret;
+    }
+    Renderer* counterRenderer() { return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr; }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCounterSellRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getCounterSellRows() : std::vector<std::string>{});
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_counterSell(JNIEnv *env, jobject thiz, jint kind, jint id, jint count) {
+    Renderer* r = counterRenderer();
+    return r ? r->counterSell(kind, id, count) : 0;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCounterGoods(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getCounterGoods() : std::vector<std::string>{});
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_counterTrade(JNIEnv *env, jobject thiz, jstring offer, jint wantKind, jint wantId, jint wantCount, jboolean commit) {
+    Renderer* r = counterRenderer();
+    const char* chars = env->GetStringUTFChars(offer, nullptr);
+    std::string text = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(offer, chars);
+    return env->NewStringUTF(r ? r->counterTrade(text, wantKind, wantId, wantCount, commit).c_str() : "0|0|0|0||0");
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getSmithPerks(JNIEnv *env, jobject thiz) {
     std::vector<std::string> rows;

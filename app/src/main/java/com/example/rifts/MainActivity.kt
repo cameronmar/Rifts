@@ -44,6 +44,7 @@ class MainActivity : GameActivity() {
     private lateinit var forgeScreen: ForgeScreen
     private lateinit var smithy: SmithyScreen
     private lateinit var rankUp: RankUpScreen
+    private lateinit var counter: CounterScreen
     private lateinit var buildingScreen: BuildingScreen
     private lateinit var temperAnvil: ForgeAnvilView   // the anvil for striking a rank-up yourself
     // True from walking into the smithy until the player is back on the HUD: the
@@ -72,7 +73,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -243,10 +244,22 @@ class MainActivity : GameActivity() {
             sound = { sfx.play(it) },
             smelterRows = { getSmelterRows() },
             smelt = { bar -> settlementAction(5, bar) },   // SettlementAction::TOWN_SMELT
-            openCounter = { showShop(1) },
+            openCounter = { counter.show(); switchUI(UIState.COUNTER) },
             openForge = { openForgeCraft() },
             close = { switchUI(UIState.HUD) })
         root.addView(smithy.view)
+        // The smithy's shop counter: buy, sell and trade. It closes back to the shopfront.
+        counter = CounterScreen(this,
+            sound = { sfx.play(it) },
+            gold = { getPlayerGold() },
+            buyRows = { getShopItems(1) },
+            buy = { buyShopItem(1, it) },
+            sellRows = { getCounterSellRows() },
+            sell = { kind, id, count -> counterSell(kind, id, count) },
+            goods = { getCounterGoods() },
+            trade = { offer, kind, id, count, commit -> counterTrade(offer, kind, id, count, commit) },
+            close = { switchUI(UIState.SMITHY) })
+        root.addView(counter.view)
         // A building of the settlement: its picture, what the next level costs, the build as it goes up.
         buildingScreen = BuildingScreen(this,
             sound = { sfx.play(it) },
@@ -349,6 +362,7 @@ class MainActivity : GameActivity() {
             forgeScreen.view.visibility = if (state == UIState.FORGE_CRAFT) View.VISIBLE else View.GONE
             smithy.view.visibility = if (state == UIState.SMITHY) View.VISIBLE else View.GONE
             rankUp.view.visibility = if (state == UIState.RANK_UP) View.VISIBLE else View.GONE
+            counter.view.visibility = if (state == UIState.COUNTER) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -360,6 +374,7 @@ class MainActivity : GameActivity() {
         UIState.SHOP -> shopView
         UIState.SMITHY -> smithy.view
         UIState.RANK_UP -> rankUp.view
+        UIState.COUNTER -> counter.view
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
@@ -864,7 +879,7 @@ class MainActivity : GameActivity() {
         card.findViewById<TextView>(R.id.card_name).text = node.name
         val kind = if (node.category in elementTrees.map { it.first }) "${node.tree} · ${branchNames.getOrElse(node.branch) { "" }}" else node.tree
         val status = when {
-            !node.unlocked -> "Locked - raise the previous skill to 5"
+            !node.unlocked -> if (node.category == "Utility") "Locked - master the rank before it" else "Locked - raise the previous skill to 5"
             node.mastered -> "Mastered"
             else -> "Level ${node.level} / ${node.cap}"
         }
@@ -872,7 +887,7 @@ class MainActivity : GameActivity() {
         // A Blacksmith node: the techniques and perks it gives, and the level each comes at.
         val perks = if (node.tree != "Smithing") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
             .filter { it.size >= 5 && it[0] == node.name }
-            .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}Lv ${it[1]}  ${it[2]}: ${it[3].removePrefix("Technique. ").substringBefore(". ")}" }
+            .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}${if (it[1] == "1") "On reaching" else "Lv ${it[1]}"}  ${it[2]}: ${it[3].removePrefix("Technique. ")}" }
         card.findViewById<TextView>(R.id.card_perks).apply { text = perks; visibility = if (perks.isEmpty()) View.GONE else View.VISIBLE }
         card.findViewById<TextView>(R.id.card_sub).text = "$kind · ${node.tierName}  ·  $status$spell"
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
@@ -912,7 +927,8 @@ class MainActivity : GameActivity() {
         try {
             assets.open("icons/skills/${SkillWebView.slug(name)}.png").use { android.graphics.BitmapFactory.decodeStream(it) }
         } catch (e: Exception) {
-            null
+            // The Legendary ranks have no pictures of their own yet: the Grand Master's stands in.
+            if (name.startsWith("Legendary ")) skillIcon("Grand Master " + name.removePrefix("Legendary ")) else null
         }
     }
 
@@ -1518,7 +1534,7 @@ class MainActivity : GameActivity() {
         }
 
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
-            if (currentUIState == UIState.FORGE || currentUIState == UIState.FORGE_CRAFT || currentUIState == UIState.SMITHY || currentUIState == UIState.RANK_UP) switchUI(UIState.HUD)
+            if (currentUIState == UIState.FORGE || currentUIState == UIState.FORGE_CRAFT || currentUIState == UIState.SMITHY || currentUIState == UIState.RANK_UP || currentUIState == UIState.COUNTER) switchUI(UIState.HUD)
             else openSmithy()
         }
 
@@ -1939,6 +1955,10 @@ class MainActivity : GameActivity() {
     private external fun getRankUpBars(): Array<String>?
     private external fun getRankUpSmith(): String
     private external fun getSmithPerks(): Array<String>?
+    private external fun getCounterSellRows(): Array<String>?
+    private external fun counterSell(kind: Int, id: Int, count: Int): Int
+    private external fun getCounterGoods(): Array<String>?
+    private external fun counterTrade(offer: String, wantKind: Int, wantId: Int, wantCount: Int, commit: Boolean): String
     private external fun getRankUpInfo(weaponIndex: Int, stoneRankIndex: Int): String
     private external fun temperWeapon(weaponIndex: Int, stoneRankIndex: Int, accuracy: Float): String
     private external fun equipInventoryItem(index: Int): Boolean
@@ -2150,6 +2170,7 @@ class MainActivity : GameActivity() {
                 UIState.FORGE, UIState.SHOP -> { leaveForge(); return true }
                 UIState.SMITHY -> { if (!smithy.back()) switchUI(UIState.HUD); return true }
                 UIState.RANK_UP -> { if (!rankUp.back()) openForgeCraft(); return true }
+                UIState.COUNTER -> { if (!counter.back()) switchUI(UIState.SMITHY); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

@@ -15,8 +15,15 @@
 // A failed attempt can also be a critical fail: the steel cracks and the
 // weapon drops one or two ranks. Ranks 1, 4 and 7 are safe: a weapon never
 // falls below the last of those it reached, and a finished metal (its title)
-// is never lost. Skill, luck, a better stone and good blows all make a
-// critical fail rarer; the Blacksmith tree's perks (SmithPerks.h) soften it.
+// is never lost.
+//
+// Each of the six Blacksmith ranks has its metal: Novice iron, Apprentice
+// steel, Journeyman orichalcum, Master titanium, Grand Master adamantium,
+// Legendary mithril. Work in your rank's metal critically fails 5% of the
+// time, less in the metals below it. The metal one rank above can be
+// attempted at a risk (15%); anything past that can't be worked at all.
+// Luck, a better stone and good blows make a critical fail rarer; the
+// Blacksmith tree's perks (SmithPerks.h) soften it.
 //
 // Rules and numbers only (placeholders), no Character/Item/JNI, so it can
 // be unit-tested headless and moved into the Simulation split.
@@ -28,9 +35,20 @@ namespace Tempering {
 
 constexpr int kTierCount = 5;
 constexpr int kMaxRank = 10;
-constexpr int kMaxSmithLevel = 10;      // ForgeCraft::Smith::level / 20 (smithTen below), capped here
-constexpr int kMasterSmithLevel = 6;    // "master level": needed to work mithril at all
-inline int smithTen(int forgeSmithLevel) { return std::clamp(forgeSmithLevel / 20, 0, kMaxSmithLevel); }
+constexpr int kMaxSmithLevel = 10;      // ForgeCraft::Smith::level / 10 (smithTen below): Smithing runs 1 to 100
+inline int smithTen(int forgeSmithLevel) { return std::clamp(forgeSmithLevel / 10, 0, kMaxSmithLevel); }
+
+// How far a metal is past the smith: `smithRank` is the Blacksmith rank held,
+// 0 Novice to 5 Legendary, and each rank's metal is the MetalType of the same
+// number. 0 or less: the smith's own level of work. 1: reaching. 2 and up: beyond them.
+inline int metalGap(MetalType metal, int smithRank) { return (int) metal - std::clamp(smithRank, 0, 5); }
+inline bool canWorkMetal(MetalType metal, int smithRank) { return metalGap(metal, smithRank) <= 1; }
+constexpr float kCritAtRank = 0.05f;      // critical fails in the smith's own metal
+constexpr float kCritReaching = 0.15f;    // and in the metal one rank above
+constexpr float kCritPerRankBelow = 0.015f;
+inline float critBase(int gap) {
+    return gap >= 1 ? kCritReaching : std::max(0.01f, kCritAtRank + kCritPerRankBelow * gap);
+}
 constexpr int kMaxLuckCounted = 20;
 
 inline MetalType tierMetal(int tier) {
@@ -59,9 +77,7 @@ inline int maxAttempts(int rank) {
     return 5 + 2 * (std::clamp(rank, 1, kMaxRank - 1) - 1);
 }
 
-inline bool smithCanWork(int tier, int smithLevel) {
-    return tierMetal(tier) != MetalType::MITHRIL || smithLevel >= kMasterSmithLevel;
-}
+inline bool smithCanWork(int tier, int smithRank) { return canWorkMetal(tierMetal(tier), smithRank); }
 
 // Chance one attempt succeeds. Skill matters most, then the mana stone
 // used, then luck; higher ranks and rarer metals are harder. `forgeBonus`:
@@ -95,16 +111,14 @@ inline float struckChance(float chance, float accuracy) {
 inline int safeRank(int rank) { return rank >= 7 ? 7 : rank >= 4 ? 4 : 1; }
 
 // Chance that a FAILED attempt is a critical fail. Nothing to lose on a safe
-// rank. Struck by hand, the blows scale it: none at 90% or better, as it
-// stands at 40%, up to 1.6 times for misses. `perkMult`: SmithPerks::Set::critMult.
+// rank. `smithRank`: the Blacksmith rank held (see critBase). Struck by hand,
+// the blows scale it: none at 90% or better, as it stands at 40%, up to 1.6
+// times for misses. `perkMult`: SmithPerks::Set::critMult.
 constexpr float kCleanStrike = 0.90f;
-inline float critFailChance(int smithLevel, int luck, int tier, int rank, int stoneRank, float accuracy, float perkMult = 1.0f) {
+inline float critFailChance(int smithRank, int luck, int tier, int rank, int stoneRank, float accuracy, float perkMult = 1.0f) {
     rank = std::clamp(rank, 1, kMaxRank);
     if (rank <= safeRank(rank)) return 0.0f;
-    float chance = 0.05f
-                 + 0.004f * (rank - 1)
-                 + 0.008f * std::clamp(tier, 0, kTierCount - 1)
-                 - 0.004f * std::clamp(smithLevel, 0, kMaxSmithLevel)
+    float chance = critBase(metalGap(tierMetal(tier), smithRank))
                  - 0.0015f * std::clamp(luck, 0, kMaxLuckCounted)
                  - 0.01f * std::clamp(stoneRank, 0, 3);
     chance = std::clamp(chance, 0.01f, 0.30f);
@@ -150,9 +164,9 @@ inline float defensePerRank(int tier) { return 2.0f * (std::clamp(tier, 0, kTier
 inline float attackForTier(int tier) { return 5.0f * (std::clamp(tier, 0, kTierCount - 1) + 1); }
 
 // Smithing XP: the smith learns from every attempt, more from a success.
-// (Smithing costs 500 XP a level at first; a forging gives 40 to 260.)
-constexpr float kXpPerFail = 30.0f;
-constexpr float kXpPerSuccess = 80.0f;
+// (Smithing costs 500 XP a level at first; a forging gives 15 to 100.)
+constexpr float kXpPerFail = 10.0f;
+constexpr float kXpPerSuccess = 30.0f;
 
 inline bool fullyTempered(int tier, int rank) { return tier >= kTierCount - 1 && rank >= kMaxRank; }
 

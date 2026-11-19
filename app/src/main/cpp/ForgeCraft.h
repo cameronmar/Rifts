@@ -10,8 +10,10 @@
 // chance at all.
 //
 // A forging can also go wrong: a "Flawed" piece, every stat under its range.
-// Badly missed blows cause it (under 35% of perfect); auto forging risks a
-// small chance that Smithing wears down.
+// Badly missed blows cause it (under 35% of perfect). Auto forging risks it
+// by the metal: 5% in the metal of the smith's Blacksmith rank, less in the
+// ones below, 15% in the one above (WeaponTempering.h has the ranks' metals).
+// Each rank also opens a technique.
 //
 // Pure rules, no JNI and no drawing: Renderer::forge* turns these into rows.
 
@@ -24,6 +26,7 @@
 #include "Item.h"
 #include "Materials.h"
 #include "GameEnums.h"
+#include "WeaponTempering.h"
 
 namespace ForgeCraft {
 
@@ -31,8 +34,8 @@ struct Technique {
     const char* name;
     const char* adjective;   // in the item's name ("Folded Steel Sword")
     const char* about;
-    const char* needNode;    // Smithing tree node (SkillTreeData::kSmithingTree) that must reach needLevel
-    int needLevel;
+    int needRank;            // the Blacksmith rank that teaches it (0 Novice .. 5 Legendary)
+    int needLevel;           // at this level of that rank (1: on reaching it)
     float power;             // on the item's base damage / block
     int strikes;             // blows on the anvil
     int extraProperties;     // more properties than Smithing alone allows
@@ -45,17 +48,17 @@ struct Technique {
 inline const std::vector<Technique>& techniques() {
     static const std::vector<Technique> k = {
         {"Plain Forging", "", "Heat it, hammer it, quench it. Honest work.",
-         "", 0, 1.00f, 3, 0, 1.0f, 1.0f, 1.00f, 1.7f},
+         0, 1, 1.00f, 3, 0, 1.0f, 1.0f, 1.00f, 1.7f},
         {"Quench and Temper", "Tempered", "Hardened in the quench, then tempered so it bends before it breaks. Lasts far longer.",
-         "Novice Blacksmith", 5, 1.08f, 3, 0, 1.0f, 1.6f, 0.95f, 1.6f},
+         0, 3, 1.08f, 3, 0, 1.0f, 1.6f, 0.95f, 1.6f},
         {"Folded Steel", "Folded", "Drawn out and folded over and over until the grain runs true. A keener, stronger edge.",
-         "Novice Blacksmith", 12, 1.25f, 4, 0, 1.0f, 1.2f, 0.85f, 1.5f},
+         1, 1, 1.25f, 4, 0, 1.0f, 1.2f, 0.85f, 1.5f},
         {"Pattern Welding", "Pattern-Welded", "Rods of hard and soft metal twisted and forge-welded. Room for one more property.",
-         "Apprentice Blacksmith", 10, 1.35f, 4, 1, 1.15f, 1.3f, 0.80f, 1.4f},
+         2, 1, 1.35f, 4, 1, 1.15f, 1.3f, 0.80f, 1.4f},
         {"Rune Forging", "Rune-Forged", "The mana stones are hammered into the steel itself, not set in it. Stones count for half again as much.",
-         "Journeyman Blacksmith", 15, 1.50f, 5, 1, 1.5f, 1.4f, 0.72f, 1.3f},
+         3, 1, 1.50f, 5, 1, 1.5f, 1.4f, 0.72f, 1.3f},
         {"Heart Forging", "Heart-Forged", "Worked at a Heart's own heat. Few smiths live to learn it.",
-         "Master Blacksmith", 20, 1.80f, 5, 2, 2.0f, 1.6f, 0.65f, 1.2f},
+         4, 1, 1.80f, 5, 2, 2.0f, 1.6f, 0.65f, 1.2f},
     };
     return k;
 }
@@ -123,10 +126,12 @@ inline const char* propertyName(int p) {
     return p >= 0 && p < kPropertyCount ? k[p] : "";
 }
 
-// Smithing as a single number: levels across the five Smithing nodes, less
-// the four free ones everyone starts with (so a new character is 1).
+// Smithing as a single number: levels across the six Blacksmith ranks, less
+// the free ones everyone starts with (so a new character is 1, a Legendary
+// smith 100).
 struct Smith {
     int level = 1;
+    int rank = 0;                  // the Blacksmith rank held: 0 Novice .. 5 Legendary
     int luck = 0;
     std::vector<int> nodeLevels;   // per kSmithingTree node
     // From the Blacksmith tree's perks (SmithPerks.h):
@@ -136,18 +141,17 @@ struct Smith {
     float forgeBonus = 0.0f;          // a better forge (Town::forgeChanceBonus): Luck's chance up, flawed pieces rarer
 };
 
-inline bool unlocked(const Technique& t, const Smith& s, const std::vector<std::string>& nodeNames) {
-    if (!t.needNode[0]) return true;
-    for (size_t i = 0; i < nodeNames.size() && i < s.nodeLevels.size(); i++)
-        if (nodeNames[i] == t.needNode) return s.nodeLevels[i] >= t.needLevel;
-    return false;
+inline bool unlocked(const Technique& t, const Smith& s) {
+    if (s.rank != t.needRank) return s.rank > t.needRank;
+    return t.needRank < (int) s.nodeLevels.size() && s.nodeLevels[t.needRank] >= t.needLevel;
 }
+inline bool canWork(const Smith& s, int metal) { return Tempering::canWorkMetal((MetalType) metal, s.rank); }
 
-// How many properties: 1, a second at Smithing 20, a third at 60, plus the technique's.
+// How many properties: 1, a second at Smithing 8, a third at 25, plus the technique's.
 inline int maxProperties(const Smith& s, const Technique& t) {
-    return std::min(4, 1 + (s.level >= 20) + (s.level >= 60) + t.extraProperties);
+    return std::min(4, 1 + (s.level >= 8) + (s.level >= 25) + t.extraProperties);
 }
-inline int maxStones(const Smith& s) { return std::min(5, 1 + s.level / 25); }
+inline int maxStones(const Smith& s) { return std::min(5, 1 + s.level / 10); }
 
 // The range a stat can land in, for these choices.
 struct Range { std::string name; float lo, hi; int prop; };   // prop -1: the base stat
@@ -158,8 +162,8 @@ struct Plan {
     std::vector<int> properties;
 };
 
-inline float smithLow(const Smith& s) { return 0.55f + std::min(s.level, 200) * 0.002f; }    // 0.55 .. 0.95
-inline float smithHigh(const Smith& s) { return 1.00f + std::min(s.level, 200) * 0.005f; }   // 1.0 .. 2.0
+inline float smithLow(const Smith& s) { return 0.55f + std::min(s.level, 80) * 0.005f; }     // 0.55 .. 0.95
+inline float smithHigh(const Smith& s) { return 1.00f + std::min(s.level, 80) * 0.0125f; }   // 1.0 .. 2.0
 
 inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
     const auto& t = techniques()[p.technique];
@@ -200,11 +204,15 @@ inline float overChance(const Smith& s, float accuracy) {
     return std::min(0.6f, std::min(0.5f, s.luck * 0.025f + 0.02f) + s.forgeBonus) * accuracy * accuracy;
 }
 
-// Chance (0..1) the piece comes out flawed. accuracy < 0: auto forged.
+// Chance (0..1) the piece comes out flawed. accuracy < 0: auto forged, and
+// it goes by the metal against the smith's rank. By hand it's the blows:
+// under 35% of perfect, or under 50% in a metal the smith is reaching for.
 constexpr float kFlawAccuracy = 0.35f;
-inline float flawChance(const Smith& s, float accuracy) {
-    float c = accuracy < 0.0f ? std::max(0.02f, 0.08f - 0.0006f * std::min(s.level, 100))
-            : accuracy < kFlawAccuracy ? 0.8f * (kFlawAccuracy - accuracy) / kFlawAccuracy : 0.0f;
+inline float flawChance(const Smith& s, float accuracy, int metal) {
+    int gap = Tempering::metalGap((MetalType) metal, s.rank);
+    float poor = kFlawAccuracy + (gap >= 1 ? 0.15f : 0.0f);
+    float c = accuracy < 0.0f ? Tempering::critBase(gap)
+            : accuracy < poor ? 0.8f * (poor - accuracy) / poor : 0.0f;
     return c * s.critMult * std::max(0.2f, 1.0f - 4.0f * s.forgeBonus);   // the best forge: flawed pieces 4 in 10 rarer
 }
 
@@ -233,13 +241,13 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     if (played) acc /= strikes.size();
     bool flawless = played && std::all_of(strikes.begin(), strikes.end(), [](float a) { return a >= 0.92f; });
     r.accuracy = played ? acc : -1.0f;
-    r.flawed = rnd() < flawChance(s, r.accuracy);
+    r.flawed = rnd() < flawChance(s, r.accuracy, p.metal);
     if (r.flawed && s.salvage) r.barsBack = p.bars() / 2;
 
     auto land = [&](float lo, float hi, Rolled& out) {
         float q;
         if (r.flawed) { out.value = lo * (0.6f + 0.25f * rnd()); out.over = false; return; }
-        if (!played) q = 0.35f + 0.30f * rnd() + std::min(s.level, 100) * 0.0005f;    // steady work: the middle
+        if (!played) q = 0.35f + 0.30f * rnd() + std::min(s.level, 40) * 0.00125f;    // steady work: the middle
         else {
             q = acc + (rnd() - 0.5f) * 0.35f * (1.0f - acc);
             if (flawless && rnd() < 0.5f) q = 1.0f;
@@ -296,9 +304,11 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     for (int prop : p.properties) item->addMagicAttribute(std::string("Forged ") + propertyName(prop));
 
     r.item = item;
-    // Smithing costs 500 XP a level at first (Skill::getXPToNextLevel): a perfect
-    // forging is about half a level, skipping the anvil a tenth.
-    r.xp = played ? 60.0f + 200.0f * acc + 20.0f * p.technique : 40.0f + 10.0f * p.technique;
+    // Mastering Smithing takes 57,000 XP (99 levels: 500 each to level 20 of a
+    // rank, 1,000 after). Sized so crafting alone masters it in about 800
+    // pieces forged by hand (40 days at 20 a day, blows around 75%, the
+    // techniques learned along the way). Auto forging teaches a quarter as much.
+    r.xp = played ? 18.0f + 56.0f * acc + 5.0f * p.technique : 15.0f + 2.0f * p.technique;
     return r;
 }
 

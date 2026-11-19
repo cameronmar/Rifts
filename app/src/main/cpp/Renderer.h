@@ -216,6 +216,19 @@ public:
 
     // kind: ShopKind (0 quartermaster, 1 market). Rows: "name|price|locked 0/1|description".
     std::vector<std::string> getShopItems(int kind);
+    // The smithy's counter (CounterScreen.kt, Counter.h).
+    //   getCounterSellRows: what the player can sell, "kind|id|name|held|price each|icon|detail":
+    //                       kind 0 a piece of gear in the pack (id its place there), 1 a good (Counter.h's ids).
+    //   counterSell:        sells `count` of it; the gold paid (0: nothing sold).
+    //   getCounterGoods:    the materials that can be traded, "id|name|held|icon|worth each".
+    //   counterTrade:       weighs a trade up, and makes it when `commit` and it's fair.
+    //                       offer: "good:count,good:count". wantKind 0: `wantCount` of good `wantId`;
+    //                       1: the market's item `wantId` (getShopItems(1)'s place).
+    //                       "fair 1/0|offered worth|asked worth|fee|verdict|done 1/0".
+    std::vector<std::string> getCounterSellRows();
+    int counterSell(int kind, int id, int count);
+    std::vector<std::string> getCounterGoods();
+    std::string counterTrade(const std::string& offer, int wantKind, int wantId, int wantCount, bool commit);
     // 0 bought, 1 not enough gold, 2 rank too low, 3 bad index
     int buyShopItem(int kind, int index);
     // e.g. "Quartermaster of the Wardens - 10% off (Sergeant)"
@@ -268,7 +281,8 @@ public:
     //   temperWeapon:     one attempt, "1|message" or "0|message" (see temperEquippedWeapon's accuracy).
     std::vector<std::string> getRankUpWeapons();
     std::vector<std::string> getRankUpBars();
-    // "blacksmith level 0..10|luck|hot spot x|stays hot x|critical fails x, percent|perks held, ';' between|what the forge's level adds"
+    // "smithing 0..10|luck|hot spot x|stays hot x|critical fails x, percent|perks held, ';' between|what the forge's level adds|
+    //  Blacksmith rank held|that rank's metal"
     std::string getRankUpSmith();
     // The Blacksmith tree's perks and techniques, for the skill card:
     // "node name|node level needed|name|what it does|earned 1/0".

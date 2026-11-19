@@ -179,6 +179,7 @@ class RankUpScreen(
         val full = f[17] == "1"; val why = f[18]; val metalIndex = f[19].toInt(); val icon = f.getOrElse(20) { "sword" }
         val crit = (f.getOrNull(21)?.toIntOrNull() ?: 0) / 10f      // percent of auto attempts that end in a critical fail
         val safe = f.getOrNull(22)?.toIntOrNull() ?: 1
+        val gap = f.getOrNull(23)?.toIntOrNull() ?: 0               // 1: the metal is one Blacksmith rank above the smith's
     }
 
     private fun read(): Info? {
@@ -194,11 +195,13 @@ class RankUpScreen(
         val perks = sm.getOrNull(5)?.split(";")?.filter { it.isNotEmpty() } ?: emptyList()
         // What the settlement's forge adds at its level, when it adds anything.
         topLine.text = sm.getOrNull(6)?.takeIf { it.isNotEmpty() } ?: "Place a weapon, a mana stone and the metal on the anvil"
-        smith.set("SMITHING $level of 10",
-            "+${6 * level}% to every attempt. Critical fails ${"%.1f".format(0.4f * level)}% rarer. " +
+        val rankName = sm.getOrNull(7)?.takeIf { it.isNotEmpty() } ?: "Novice"
+        val ownMetal = sm.getOrNull(8) ?: ""
+        smith.set("${rankName.uppercase()} SMITH",
+            "+${6 * level}% to every attempt (Smithing $level of 10). Your metal is $ownMetal. " +
                 (if (perks.isEmpty()) "No perks yet: see the skill web." else "Perks: " + perks.joinToString(", ") + "."),
             "LUCK $lk",
-            "+${minOf(lk, 20)}% to every attempt, critical fails ${"%.1f".format(0.15f * minOf(lk, 20))}% rarer (counts up to 20).")
+            "+${minOf(lk, 20)}% to every attempt, critical fails ${"%.1f".format(0.15f * minOf(lk, 20))}% rarer.")
         var i = read()
         if (i == null) weapon = null
         // What was placed may no longer fit: the stones ran out, or the weapon moved on to a rarer metal.
@@ -234,7 +237,8 @@ class RankUpScreen(
                 i.full || sure -> ""
                 i.rank <= i.safe -> "Rank ${i.rank} is a safe rank: nothing to lose here."
                 i.crit <= 0f -> "No risk of a critical fail."
-                else -> "Critical fail: ${"%.1f".format(i.crit)}% an attempt. The steel cracks and drops 1 or 2 ranks, never below rank ${i.safe}. Blows of 90% rule it out."
+                else -> (if (i.gap >= 1) "${cap(i.metal)} is above your rank. " else "") +
+                    "Critical fail: ${"%.1f".format(i.crit)}% an attempt. The steel cracks and drops 1 or 2 ranks, never below rank ${i.safe}. Blows of 90% rule it out."
             }
             costLine.text = if (i.full) "" else "Each attempt: ${i.barsNeed} ${i.metal} bars" + (if (i.ironNeed > 0) ", ${i.ironNeed} iron bars" else "") +
                 ", 1 ${stoneNames[stone]} stone, ${i.goldNeed} gold  ·  you have ${i.goldHeld} gold"
