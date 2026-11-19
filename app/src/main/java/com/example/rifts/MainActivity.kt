@@ -45,6 +45,7 @@ class MainActivity : GameActivity() {
     private lateinit var smithy: SmithyScreen
     private lateinit var rankUp: RankUpScreen
     private lateinit var counter: CounterScreen
+    private var counterBack = UIState.SMITHY   // where the counter closes to: the smithy, or the Trader's Hut
     private lateinit var buildingScreen: BuildingScreen
     private lateinit var temperAnvil: ForgeAnvilView   // the anvil for striking a rank-up yourself
     // True from walking into the smithy until the player is back on the HUD: the
@@ -244,7 +245,7 @@ class MainActivity : GameActivity() {
             sound = { sfx.play(it) },
             smelterRows = { getSmelterRows() },
             smelt = { bar -> settlementAction(5, bar) },   // SettlementAction::TOWN_SMELT
-            openCounter = { counter.show(); switchUI(UIState.COUNTER) },
+            openCounter = { counterBack = UIState.SMITHY; counter.show(); switchUI(UIState.COUNTER) },
             openForge = { openForgeCraft() },
             close = { switchUI(UIState.HUD) })
         root.addView(smithy.view)
@@ -258,7 +259,7 @@ class MainActivity : GameActivity() {
             sell = { kind, id, count -> counterSell(kind, id, count) },
             goods = { getCounterGoods() },
             trade = { offer, kind, id, count, commit -> counterTrade(offer, kind, id, count, commit) },
-            close = { switchUI(UIState.SMITHY) })
+            close = { switchUI(counterBack) })
         root.addView(counter.view)
         // A building of the settlement: its picture, what the next level costs, the build as it goes up.
         buildingScreen = BuildingScreen(this,
@@ -570,8 +571,8 @@ class MainActivity : GameActivity() {
     private fun useTownBuilding(building: Int) {
         when (building) {
             4 -> openSmithy()       // BuildingType::BLACKSMITH
-            5 -> showShop(1)        // BuildingType::TRADER_HUT
-            7 -> if (settlementAction(6, building)) Toast.makeText(this, "The healer sees to you.", Toast.LENGTH_SHORT).show()
+            5 -> { counterBack = UIState.SETTLEMENT; counter.show(); switchUI(UIState.COUNTER) }   // BuildingType::TRADER_HUT: the same counter as the smithy's
+            7 -> settlementAction(6, building)   // the building screen says so
         }
     }
 
@@ -2170,7 +2171,7 @@ class MainActivity : GameActivity() {
                 UIState.FORGE, UIState.SHOP -> { leaveForge(); return true }
                 UIState.SMITHY -> { if (!smithy.back()) switchUI(UIState.HUD); return true }
                 UIState.RANK_UP -> { if (!rankUp.back()) openForgeCraft(); return true }
-                UIState.COUNTER -> { if (!counter.back()) switchUI(UIState.SMITHY); return true }
+                UIState.COUNTER -> { if (!counter.back()) switchUI(counterBack); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

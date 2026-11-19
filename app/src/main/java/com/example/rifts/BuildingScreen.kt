@@ -151,7 +151,14 @@ class BuildingScreen(
         lastLevel = level
 
         c.firstOrNull { it[0] == "P" }?.let { p ->
-            town.set("PEOPLE ${p[1]} of ${p[2]}", "Farmers ${p[4]}, miners ${p[5]}, idle ${p[6]}. Food ${p[7]} of ${p[8]}. The Hall puts them to work.",
+            // The limit is the houses' room or what the farms feed, whichever is less: say which way it's heading.
+            val people = p[1].toIntOrNull() ?: 0; val limit = p[2].toIntOrNull() ?: 0
+            val drift = when {
+                people > limit -> " Room or food for only $limit: ${people - limit} will leave. More farmers or houses keep them."
+                people < limit -> " Room and food for $limit: more will come."
+                else -> " The Hall puts them to work."
+            }
+            town.set("PEOPLE ${p[1]} of ${p[2]}", "Farmers ${p[4]}, miners ${p[5]}, idle ${p[6]}. Food ${p[7]} of ${p[8]}.$drift",
                 "BUILDERS ${p[3]}", "They raise every level. More than the crew it's sized for is faster, up to twice; none and it stops.")
         }
 
@@ -220,7 +227,16 @@ class BuildingScreen(
                 r.size >= 9 -> extra.addView(stepper(r, act, arg))          // the Hall's labour: - 1 / + 1
                 r[4].isEmpty() -> extra.addView(info(r[2], r[3]))
                 else -> actions.addView(button("${r[4]}  ·  ${r[2].uppercase()}", R.drawable.pause_row_button) {
-                    if (act == 6) use(arg) else { if (action(act, arg)) sound("coin"); refresh() }
+                    // Say what happened: these buttons change nothing on this screen.
+                    if (act == 6) {
+                        use(arg)
+                        if (arg == 7) { sound("level_up"); note = "The healer sees to you: health, mana and stamina are full."; refresh() }
+                    } else {
+                        val done = action(act, arg)
+                        if (done) sound("coin")
+                        note = if (act == 3) (if (done) "Food sold at the market." else "There's no food to sell.") else ""
+                        refresh()
+                    }
                 }.apply { isEnabled = ok; alpha = if (ok) 1f else 0.4f }, LinearLayout.LayoutParams(px(210), px(46)).apply { leftMargin = px(10) })
             }
         }
@@ -233,14 +249,18 @@ class BuildingScreen(
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundResource(if (enough) R.drawable.slot_selected else R.drawable.creator_box)
+            // Enough: a gold edge on a warm ground (the slot picture smudges when a box is stretched wide).
+            if (enough) background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(150, 70, 52, 22)); cornerRadius = 6 * dp
+                setStroke((1.6f * dp).toInt(), Color.argb(255, 236, 196, 104))
+            } else setBackgroundResource(R.drawable.creator_box)
             setPadding(px(7), px(4), px(6), px(4))
         }
         root.addView(ImageView(ctx).apply { ItemIcons.get(ctx, icon)?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(38), px(38)))
         val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         words.addView(text(label, 8f, R.color.rifts_gold).apply { letterSpacing = 0.1f; setTypeface(typeface, Typeface.BOLD); maxLines = 1 })
         words.addView(text(value, 13f, if (enough) R.color.rifts_gold_light else R.color.rifts_text).apply { maxLines = 1 })
-        words.addView(text(sub, 9f, R.color.rifts_text_dim).apply { maxLines = 1; if (!enough) setTextColor(Color.rgb(230, 110, 90)) })
+        words.addView(text(sub, 9f, R.color.rifts_text_dim).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; if (!enough) setTextColor(Color.rgb(230, 110, 90)) })
         root.addView(words, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(5) })
         return root
     }

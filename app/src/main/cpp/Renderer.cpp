@@ -278,6 +278,9 @@ void Renderer::render() {
         aout << "DEBUG: " << MaryTest::debugLine(player_->getQuestManager().flags(), player_->getOrder())
              << " | orders " << player_->orderCount() << std::endl;
         {
+            // Bring the town up to now first: a reloaded copy catches up as it loads, and with a test
+            // run's fast clock the mine's output or a build would otherwise differ by the moments between.
+            player_->updateTown();
             std::string sv = player_->saveData();
             size_t f = sv.find("|fog"), tr = sv.find("|track");
             {
@@ -305,6 +308,24 @@ void Renderer::render() {
                      << " iron ore " << player_->getOreCount(MetalType::IRON) << " near plot " << nearbyTownPlot();
                 if (weapon) aout << " | weapon " << weapon->getName() << " tier " << weapon->getTemperTier() << " rank " << weapon->getTemperRank() << " fails " << weapon->getTemperFails();
                 aout << " | save and reload " << (same ? "same" : "DIFFERENT") << std::endl;
+                if (!same) {
+                    // Name what came back different.
+                    std::string diff;
+                    if (a.founded() != b.founded()) diff += " founded";
+                    if (a.population() != b.population()) diff += " people " + std::to_string(a.population()) + "/" + std::to_string(b.population());
+                    for (int j = 0; j < Town::JOB_COUNT; ++j) if (a.labour(j) != b.labour(j)) diff += " job" + std::to_string(j);
+                    for (int i = 0; i < Town::kBuildingCount; ++i) if (a.level((BuildingType) i) != b.level((BuildingType) i)) diff += " building" + std::to_string(i);
+                    for (int i = 0; i < Town::kMetalTiers; ++i) {
+                        if (player_->getMetalCount((MetalType) i) != again.getMetalCount((MetalType) i))
+                            diff += " bars" + std::to_string(i) + " " + std::to_string(player_->getMetalCount((MetalType) i)) + "/" + std::to_string(again.getMetalCount((MetalType) i));
+                        if (player_->getOreCount((MetalType) i) != again.getOreCount((MetalType) i)) diff += " ore" + std::to_string(i);
+                    }
+                    for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r)
+                        if (player_->getManaStoneCount((ManaStoneRank) r) != again.getManaStoneCount((ManaStoneRank) r))
+                            diff += " stones" + std::to_string(r) + " " + std::to_string(player_->getManaStoneCount((ManaStoneRank) r)) + "/" + std::to_string(again.getManaStoneCount((ManaStoneRank) r));
+                    if (weapon && weaponAgain && weapon->getName() != weaponAgain->getName()) diff += " weapon name";
+                    aout << "DEBUG: save and reload differ in:" << diff << std::endl;
+                }
             }
             aout << "DEBUG: save " << sv.size() << " chars, fog " << (f == std::string::npos ? 0 : (int) (sv.find('|', f + 1) == std::string::npos ? sv.size() - f : sv.find('|', f + 1) - f))
                  << " chars, track " << (tr == std::string::npos ? std::string("-") : sv.substr(tr + 6, sv.find('|', tr + 1) - tr - 6)) << std::endl;
@@ -2236,6 +2257,7 @@ std::vector<std::string> Renderer::getBuildingCard(int plot) {
     std::string next;
     if (!full) next = counted ? (type == BuildingType::HOUSES ? "One more house: room for 5 more people" : "One more farm: work for 2 more farmers")
                               : townEffectText(type, level + 1);
+    if (!full && level > 0 && next == now) next = "Nothing new yet: this building's higher levels are still to be designed";
     rows.push_back("E|" + now + "|" + next);
     bool building = town.isBuilding(type);
     long long left = building ? town.secondsLeft(type) : 0;
