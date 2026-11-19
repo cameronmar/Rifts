@@ -73,7 +73,7 @@ namespace {
 
     // Flat ground at the land's own level: the wilds' fight clearings, the
     // steppe's settlements.
-    struct Clearing { float x, z, r, level; };
+    struct Clearing { float x, z, r, level = 0.0f, core = 0.55f; };   // core: the share of r that is dead level
     std::vector<Clearing> gClearings;
     const Settlement::ZoneWorld* gClearingsFor = nullptr;
     const std::vector<Clearing>& clearings() {
@@ -82,7 +82,7 @@ namespace {
             gClearings.clear();
             if (openLand()) {
                 for (const auto& p : world().places)
-                    if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius});
+                    if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius, 0.0f, p.flatCore});
                 gClearings.push_back({world().dungeon.x, world().dungeon.z, 8.0f});
             } else {
                 gClearings = {{0, 0, 15}, {-22, -25, 10}, {22, 25, 10}, {25, -8, 9}, {-25, 10, 9}};
@@ -186,7 +186,11 @@ namespace {
             float reach = spread + 40.0f;   // lanes run out past the wall
             if (dx * dx + dz * dz > reach * reach) continue;
             float d = sqrtf(dx * dx + dz * dz);
-            if (p.flatRadius > 0) t = std::max(t, p.trampled * (1.0f - sstep(p.flatRadius * 0.8f, p.flatRadius, d)));
+            if (p.flatRadius > 0) {
+                // Worn as far as the level ground goes (a town's wide apron eases out past it, unworn).
+                float worn = p.flatCore > 0.56f ? p.flatRadius * p.flatCore : p.flatRadius;
+                t = std::max(t, p.trampled * (1.0f - sstep(worn * 0.8f, worn, d)));
+            }
             for (size_t i = 0; i + 1 < p.lanes.size(); i += 2)
                 t = std::max(t, 1.0f - sstep(1.6f, 3.2f, distToSegment(x, z, p.lanes[i], p.lanes[i + 1])));
             if (d > spread) continue;
@@ -384,7 +388,7 @@ namespace Terrain {
         float h = baseHeight(x, z);
         for (const auto& c : clearings()) {
             float d = sqrtf((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z));
-            if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * 0.55f, c.r, d));
+            if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * c.core, c.r, d));
         }
         float ax = fabsf(x), az = fabsf(z);
         if (openLand()) {

@@ -89,6 +89,20 @@
             android:textSize="13sp" />
     </RelativeLayout>
 
+    <!-- The player's own settlement (docs/SETTLEMENT.md): its own screen. -->
+    <Button
+        android:id="@+id/btn_hq_settlement"
+        android:layout_width="wrap_content"
+        android:layout_height="40dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/ui_button_gold_small"
+        android:paddingLeft="16dp"
+        android:paddingRight="16dp"
+        android:text="SETTLEMENT"
+        android:textColor="@color/rifts_text" />
+
     <TextView
         android:id="@+id/hq_hint"
         android:layout_width="wrap_content"

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "TownSystem.h"
 
 namespace Settlement {
 
@@ -98,6 +99,9 @@ struct Place {
     std::vector<Spot> fires;  // lit fire pits (the renderer adds the flames)
     std::vector<Spot> lanes;  // trodden paths: pairs of end points
     std::vector<Figure> people;   // who sits about the place (posed, not spoken to)
+    // How much of flatRadius is dead level (the rest eases back into the land).
+    // A town that builds out to its edge wants most of it; a camp can sit in a dip.
+    float flatCore = 0.55f;
 };
 
 // One zone's ground and the places on it.
@@ -377,6 +381,62 @@ namespace detail {
         return d;
     }
 
+    // Free Ground: the player's own settlement (TownSystem.h), on the downs
+    // above the den's head. Every plot's pieces are listed here and hidden
+    // until the town says otherwise: their gates are "town:" ids the
+    // Renderer answers from the character's Town, not quests.
+    //   town:founded      the settlement exists
+    //   town:L:<b>:<n>    building b is at level n or more
+    //   town:B:<b>        building b has a level under way
+    // The models are stand-ins from the host's camp set until the town has its own.
+    inline Place freeGround() {
+        const float cx = Town::kCentreX, cz = Town::kCentreZ;
+        // Level out to 40 m: the houses and farms run to 31 m and the sanctuary to 36.
+        Place p{"", "Settlement", cx, cz, 52.0f, 0.3f, {}, {}, {}};
+        p.flatCore = 0.77f;
+        auto add = [&](int piece, float x, float z, float yaw, float scale, const std::string& shown, const std::string& gone) {
+            Placed q{piece, x, z, yaw, scale, gone};
+            q.shownAfter = shown;
+            p.pieces.push_back(q);
+        };
+        static const int kLook[Town::kBuildingCount] = {
+            WAR_TENT,      // Hall
+            YURT,          // Houses
+            SUPPLY_CART,   // Farm
+            CRATES,        // Mine Works
+            FIREPIT,       // Blacksmith
+            TALLY_TABLE,   // Trader's Hut
+            SACKS,         // Storehouse
+            HIDE_TENT,     // Healer's Tent
+            WAR_TOTEM,     // War Room
+            PEN_FENCE,     // Training Yard
+            PALISADE,      // Collar Wall
+        };
+        static const float kLevelScale[3] = {0.85f, 1.05f, 1.3f};   // levels 1-2, 3-4, 5
+        for (int b = 0; b < Town::kBuildingCount; b++) {
+            TownPlot o = Town::plot((BuildingType) b);
+            float yaw = b == 0 ? 0.0f : atan2f(cx - o.x, cz - o.z);   // the ring faces the Hall
+            std::string id = std::to_string(b), level = "town:L:" + id + ":";
+            // An empty plot's marker, and the pile of stores while a level is being built.
+            add(PEN_FENCE, o.x, o.z, yaw, 0.55f, "town:founded", level + "1");
+            add(CRATES, o.x + 2.6f * cosf(yaw), o.z - 2.6f * sinf(yaw), yaw + 0.4f, 0.8f, "town:B:" + id, "");
+            add(SACKS, o.x - 2.6f * cosf(yaw), o.z + 2.6f * sinf(yaw), yaw + 1.9f, 0.8f, "town:B:" + id, "");
+            if (Town::counted((BuildingType) b)) {
+                // Houses and farms are counted: one more piece for each one
+                // built, in two rows running out from the plot.
+                for (int n = 0; n < Town::kMaxCounted; n++) {
+                    TownPlot q = Town::plotOf((BuildingType) b, n);
+                    add(kLook[b], q.x, q.z, yaw, b == (int) BuildingType::HOUSES ? 0.7f : 0.8f, level + std::to_string(n + 1), "");
+                }
+                continue;
+            }
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[0], level + "1", level + "3");
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[1], level + "3", level + "5");
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[2], level + "5", "");
+        }
+        return p;
+    }
+
     // The Arms Wagons: the host's arms-tribute wagons, drawn up in a ring
     // for the night on the road west (the Act 1 dungeon).
     inline Place armsWagons(float cx, float cz) {
@@ -452,6 +512,7 @@ inline const ZoneWorld& forZone(int zone) {
         // The Pens' gate (horizonCamp's pens, north side).
         w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
         w.places.push_back(den.place);
+        w.places.push_back(detail::freeGround());
         w.wake = den.wake;
         w.ravines.push_back(den.ravine);
         w.stands = den.stands;

@@ -71,6 +71,15 @@ public:
     void setWeaponKind(WeaponKind k) { weaponKind_ = k; }
     ArmorClass getArmorClass() const { return armorClass_; }
     void setArmorClass(ArmorClass c) { armorClass_ = c; }
+    void setName(const std::string& name) { name_ = name; }
+
+    // Forge rank-ups (WeaponTempering.h): which metal the weapon is being
+    // ranked up in (0 = steel .. 4 = mithril), its rank there (1..10) and
+    // how many attempts at the next rank have failed so far.
+    int getTemperTier() const { return temperTier_; }
+    int getTemperRank() const { return temperRank_; }
+    int getTemperFails() const { return temperFails_; }
+    void setTemper(int tier, int rank, int fails) { temperTier_ = tier; temperRank_ = rank; temperFails_ = fails; }
 
     std::vector<std::string>& getSockets() { return sockets_; }
     std::vector<std::string>& getMagicAttributes() { return magicAttributes_; }
@@ -108,6 +117,7 @@ public:
             ss << magicAttributes_[i];
         }
         ss << "#" << (int)armorClass_ << "#" << (int)weaponKind_;
+        ss << "#" << temperTier_ << "," << temperRank_ << "," << temperFails_;
         return ss.str();
     }
 
@@ -155,6 +165,14 @@ public:
             int k = std::stoi(fields[8]);
             if (k >= 0 && k < (int) WeaponKind::COUNT) item->weaponKind_ = (WeaponKind) k;
         }
+        // Older saves have no rank-up state: steel, rank 1, no failed attempts.
+        if (fields.size() > 9 && !fields[9].empty()) {
+            std::stringstream temperStream(fields[9]);
+            std::string val;
+            int values[3] = {0, 1, 0};
+            for (int i = 0; i < 3 && std::getline(temperStream, val, ','); ++i) values[i] = std::stoi(val);
+            item->setTemper(values[0], values[1], values[2]);
+        }
 
         return item;
     }
@@ -165,6 +183,9 @@ private:
     EquipmentRank rank_;
     WeaponType weaponType_;
     WeaponKind weaponKind_ = WeaponKind::NONE;
+    int temperTier_ = 0;
+    int temperRank_ = 1;
+    int temperFails_ = 0;
     ArmorClass armorClass_ = ArmorClass::NONE;
     ItemStats stats_;
     int maxSockets_;

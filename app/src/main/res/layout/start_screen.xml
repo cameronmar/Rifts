@@ -82,4 +82,20 @@
             android:textColor="@color/rifts_text" />
 
     </LinearLayout>
+    <!-- Debug builds only (MainActivity.showTestModes): a menu of game modes to
+         jump straight into. In the corner, clear of the title's own buttons. -->
+    <Button
+        android:id="@+id/btn_title_test"
+        android:layout_width="wrap_content"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/pause_row_button"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:text="TEST MODES"
+        android:textColor="@color/rifts_text"
+        android:visibility="gone" />
+
 </FrameLayout>

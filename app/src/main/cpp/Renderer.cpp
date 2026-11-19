@@ -27,6 +27,8 @@
 #include "Monster.h"
 #include "LootSystem.h"
 #include "SmithingSystem.h"
+#include "WeaponTempering.h"
+#include "SmithPerks.h"
 #include "Materials.h"
 #include "ModelLoader.h"
 #include "GLBLoader.h"
@@ -239,11 +241,19 @@ void Renderer::render() {
             }
         aout << "DEBUG: spent points" << std::endl;
     }
+    if (debugTownStartPending_.exchange(false)) player_->debugStartTown();
+    if (debugTownKitPending_.exchange(false)) {
+        DropResult parts{};
+        parts.componentCount = 400;
+        player_->addLoot(parts);
+        for (int i = 0; i < 6 && player_->getRank() < MilitaryRank::COLONEL; i++) player_->promote();
+        aout << "DEBUG: town kit - components " << player_->getComponentCount() << ", rank " << ManagementSystem::getRankName(player_->getRank()) << std::endl;
+    }
     if (debugForgeKitPending_.exchange(false)) {
         // Test kit (debug builds): every metal and stone grade, gold, and
         // enough skill points to take every Smithing node to its cap. Rank
         // locks on metals are lifted for the rest of this session.
-        for (int m = 0; m <= (int) MetalType::ADAMANTIUM; m++) player_->addMetal((MetalType) m, 60);
+        for (int m = 0; m < (int) MetalType::NONE; m++) player_->addMetal((MetalType) m, 60);   // every bar, and coal
         for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; r++) player_->grantManaStone((ManaStoneRank) r, 25);
         DropResult gold{}; gold.gold = 20000; player_->addLoot(gold);
         int fill = 0;
@@ -269,6 +279,32 @@ void Renderer::render() {
         {
             std::string sv = player_->saveData();
             size_t f = sv.find("|fog"), tr = sv.find("|track");
+            {
+                Character again;
+                again.loadData(sv);
+                const Town& a = player_->getTown();
+                const Town& b = again.getTown();
+                bool same = a.founded() == b.founded() && a.isBuilding(BuildingType::HOUSES) == b.isBuilding(BuildingType::HOUSES)
+                            && a.population() == b.population();
+                for (int j = 0; j < Town::JOB_COUNT; ++j) same = same && a.labour(j) == b.labour(j);
+                for (int i = 0; i < Town::kBuildingCount; ++i) same = same && a.level((BuildingType) i) == b.level((BuildingType) i);
+                for (int i = 0; i < Town::kMetalTiers; ++i)
+                    same = same && player_->getMetalCount((MetalType) i) == again.getMetalCount((MetalType) i)
+                                && player_->getOreCount((MetalType) i) == again.getOreCount((MetalType) i);
+                for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r)
+                    same = same && player_->getManaStoneCount((ManaStoneRank) r) == again.getManaStoneCount((ManaStoneRank) r);
+                auto weapon = player_->getEquippedItem(Slot::HAND_R), weaponAgain = again.getEquippedItem(Slot::HAND_R);
+                if (weapon && weaponAgain)
+                    same = same && weapon->getTemperTier() == weaponAgain->getTemperTier() && weapon->getTemperRank() == weaponAgain->getTemperRank()
+                                && weapon->getTemperFails() == weaponAgain->getTemperFails() && weapon->getName() == weaponAgain->getName();
+                aout << "DEBUG: town founded " << a.founded() << " hall " << a.level(BuildingType::HALL) << " houses " << a.level(BuildingType::HOUSES)
+                     << " farm " << a.level(BuildingType::FARM) << " mine " << a.level(BuildingType::MINE_WORKS) << " smith " << a.level(BuildingType::BLACKSMITH)
+                     << " people " << a.population() << "/" << a.populationLimit() << " jobs " << a.labour(Town::FARMERS) << "," << a.labour(Town::MINERS) << "," << a.labour(Town::BUILDERS)
+                     << " food " << (int) a.food() << " coal " << player_->getMetalCount(MetalType::COAL)
+                     << " iron ore " << player_->getOreCount(MetalType::IRON) << " near plot " << nearbyTownPlot();
+                if (weapon) aout << " | weapon " << weapon->getName() << " tier " << weapon->getTemperTier() << " rank " << weapon->getTemperRank() << " fails " << weapon->getTemperFails();
+                aout << " | save and reload " << (same ? "same" : "DIFFERENT") << std::endl;
+            }
             aout << "DEBUG: save " << sv.size() << " chars, fog " << (f == std::string::npos ? 0 : (int) (sv.find('|', f + 1) == std::string::npos ? sv.size() - f : sv.find('|', f + 1) - f))
                  << " chars, track " << (tr == std::string::npos ? std::string("-") : sv.substr(tr + 6, sv.find('|', tr + 1) - tr - 6)) << std::endl;
         }
@@ -1965,6 +2001,440 @@ std::string Renderer::monsterDisplayName() const {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The player's settlement (docs/SETTLEMENT.md). The rules are in TownSystem.h
+// and Character; this is the text for the Kotlin screen and the plots' gates.
+// ---------------------------------------------------------------------------
+
+namespace {
+    std::string townDuration(long long seconds) {
+        std::stringstream ss;
+        if (seconds >= 3600) ss << seconds / 3600 << "h " << (seconds % 3600) / 60 << "m";
+        else if (seconds >= 60) ss << seconds / 60 << "m " << seconds % 60 << "s";
+        else ss << seconds << "s";
+        return ss.str();
+    }
+
+    std::string townCostText(const BuildCost& c) {
+        std::stringstream ss;
+        ss << c.gold << " gold";
+        if (c.metalCount > 0) ss << ", " << c.metalCount << " " << Town::metalName(c.metal) << " bars";
+        if (c.components > 0) ss << ", " << c.components << " components";
+        ss << ". " << townDuration(c.seconds) << " with " << c.people << " builders";
+        return ss.str();
+    }
+
+    // What a building does at `level`. "(soon)" marks effects that are in
+    // the design but not hooked up to their system yet.
+    std::string townEffectText(BuildingType t, int level) {
+        std::stringstream ss;
+        switch (t) {
+            case BuildingType::HALL:
+                ss << "Room for " << level * Town::kHousesPerHallLevel << " houses and " << level * Town::kFarmsPerHallLevel
+                   << " farms; other buildings up to level " << level;
+                if (level >= 3) ss << "; 2 builds at once";
+                break;
+            case BuildingType::HOUSES:        ss << "Room for " << level * Town::kPopulationPerHouseLevel << " more people"; break;
+            case BuildingType::FARM:
+                ss << "Work for " << level * Town::kFarmersPerFarm << " farmers, who feed "
+                   << (int)(level * Town::kFarmersPerFarm * Town::kFoodPerFarmerHour / Town::kFoodPerPersonHour) << " people";
+                break;
+            case BuildingType::MINE_WORKS:
+                ss << "Finds coal and iron" << (level > 1 ? std::string(", up to ") + Town::metalName(Town::rarestFoundAt(level)) : std::string()) << "; work for "
+                   << level * Town::kMinersPerMineLevel << " miners, +" << level * 10 << "% output";
+                break;
+            case BuildingType::BLACKSMITH: {
+                MetalType best = MetalType::STEEL;
+                for (int i = 0; i < Town::kSmeltRecipeCount; ++i)
+                    if (Town::smeltRecipe(i).blacksmithLevel <= level) best = Town::smeltRecipe(i).ingot;
+                ss << "Smelter and forge. Smelts up to " << Town::metalName(best);
+                if (level > 1) {
+                    char b[96];
+                    snprintf(b, sizeof b, ". Every craft +%.1f%% chance, +%d%% Smithing XP", Town::forgeChanceBonus(level) * 100.0f, (int) roundf((Town::forgeXpMult(level) - 1.0f) * 100.0f));
+                    ss << b;
+                }
+                break;
+            }
+            case BuildingType::TRADER_HUT:    ss << "The market in town. Food sells at +" << level * 10 << "%"; break;
+            case BuildingType::STOREHOUSE:    ss << "Holds " << level * (int)Town::kFoodCapPerStoreLevel << " more food. Stash (soon)"; break;
+            case BuildingType::HEALER_TENT:   ss << "Free healing in town"; break;
+            case BuildingType::WAR_ROOM:      ss << "More missions at once (soon)"; break;
+            case BuildingType::TRAINING_YARD: ss << "Bigger squad (soon)"; break;
+            case BuildingType::COLLAR_WALL:   ss << "XP bonus (soon)"; break;
+            default: break;
+        }
+        return ss.str();
+    }
+}
+
+bool Renderer::settlementUnlocked() {
+    return player_ && story_.questDone("a1_break");
+}
+
+// "town:founded", "town:L:<building>:<level>", "town:B:<building>" (Settlement::detail::freeGround).
+bool Renderer::townGate(const std::string& id) {
+    if (!player_) return false;
+    const Town& town = player_->getTown();
+    if (id == "town:founded") return town.founded();
+    if (id.size() < 8 || !town.founded()) return false;
+    int building = atoi(id.c_str() + 7);
+    if (building < 0 || building >= Town::kBuildingCount) return false;
+    if (id[5] == 'B') return town.isBuilding((BuildingType) building);
+    auto colon = id.find(':', 7);
+    return id[5] == 'L' && colon != std::string::npos && town.level((BuildingType) building) >= atoi(id.c_str() + colon + 1);
+}
+
+// The plot in reach. Before the town is founded there is one: the Hall's,
+// where the first stake goes in.
+int Renderer::nearbyTownPlot() {
+    if (!player_ || story_.zone() != StoryData::kSteppe || story_.busy()) return -1;
+    const Town& town = player_->getTown();
+    if (!town.founded()) {
+        if (!settlementUnlocked()) return -1;
+        float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
+        return dx * dx + dz * dz < 7.0f * 7.0f ? (int) BuildingType::HALL : -1;
+    }
+    const float kReach = 5.0f;
+    int best = -1;
+    float bestDist = kReach * kReach;
+    for (int i = 0; i < Town::kBuildingCount; ++i) {
+        TownPlot p = Town::plot((BuildingType) i);
+        float dx = playerPos_.x - p.x, dz = playerPos_.z - p.z;
+        float d = dx * dx + dz * dz;
+        // The Hall is a big tent: it's in reach from further off (counted as nearer by its extra 3 m).
+        if (i == (int) BuildingType::HALL) d = std::max(0.0f, sqrtf(d) - 3.0f) * std::max(0.0f, sqrtf(d) - 3.0f);
+        if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+}
+
+// The exclusion zones of the zone the player is in (Renderer.h). The camp's
+// own sanctuary is kept by updateCamp; a new safe town is one more line here.
+std::vector<Renderer::SafeZone> Renderer::safeZones() {
+    std::vector<SafeZone> zones;
+    zones.push_back({Camp::x(), Camp::z(), Camp::kRadius});
+    // The settlement's ground is safe from the day the collar breaks, founded or not:
+    // the beasts keep the downs above their den.
+    if (player_ && story_.zone() == StoryData::kSteppe && (player_->getTown().founded() || settlementUnlocked()))
+        zones.push_back({Town::kCentreX, Town::kCentreZ, Town::kSanctuaryRadius});
+    return zones;
+}
+
+bool Renderer::inSafeZone(float x, float z, float margin) {
+    for (const SafeZone& zone : safeZones()) {
+        float dx = x - zone.x, dz = z - zone.z, r = zone.radius + margin;
+        if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+}
+
+std::string Renderer::nearbyTownPlotLabel() {
+    int plot = nearbyTownPlot();
+    if (plot < 0 || !player_) return "";
+    if (!player_->getTown().founded()) return "Found a settlement";
+    return Town::name((BuildingType) plot);
+}
+
+// The HQ's SETTLEMENT button. The town is a place: this takes you there
+// (the same jump the debug `goto` makes), to stand just south of the Hall.
+std::string Renderer::travelToSettlement() {
+    if (!player_) return "No character";
+    if (!settlementUnlocked()) return "Break your collar first. Then there's ground above the den to build on.";
+    if (story_.zone() != StoryData::kSteppe) return "The settlement is on the Horizon Steppe.";
+    if (story_.busy() || story_.inEncounter()) return "Not in the middle of this.";
+    if (!inSafePlace()) return "Not while you're fighting.";
+    debugTeleportX_.store(Town::kCentreX);
+    debugTeleportZ_.store(Town::kCentreZ + 5.5f);
+    debugTeleportPending_.store(true);
+    return "";
+}
+
+std::string Renderer::getSettlementTitle(int plot) {
+    if (!player_ || !player_->getTown().founded()) return "FREE GROUND";
+    if (plot < 0 || plot >= Town::kBuildingCount) return "SETTLEMENT";
+    std::string name = Town::name((BuildingType) plot);
+    for (auto& ch : name) ch = (char) toupper(ch);
+    return name;
+}
+
+std::string Renderer::getSettlementSummary(int plot) {
+    if (!player_) return "";
+    const Town& town = player_->getTown();
+    std::stringstream ss;
+    if (!town.founded()) {
+        if (settlementUnlocked()) ss << "Good ground, on the downs above the den's head. Water in the ravine, a long view of the host.\n\nDrive the first stake here and it's yours to build.";
+        else ss << "Break your collar first. Then there's ground above the den to build on.";
+        return ss.str();
+    }
+    ss << "People: " << town.population() << " of " << town.populationLimit()
+       << "\n(houses hold " << town.housing() << ", farms feed " << town.fedByFarms() << ")";
+    ss << "\nFarmers " << town.labour(Town::FARMERS) << "  Miners " << town.labour(Town::MINERS)
+       << "  Builders " << town.labour(Town::BUILDERS) << "  Idle " << town.idle();
+    ss << "\nFood: " << (int)town.food() << "/" << (int)town.foodCap()
+       << " (+" << (int)town.foodPerHour() << " / -" << (int)town.foodEatenPerHour() << " an hour)";
+    ss << "\n\nGold " << player_->getGold() << "\nComponents " << player_->getComponentCount()
+       << "   Coal " << player_->getMetalCount(MetalType::COAL);
+    ss << "\nBars:";
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        if ((MetalType)i == MetalType::COAL) continue;
+        int count = player_->getMetalCount((MetalType)i);
+        if (count > 0 || i == 0) ss << "  " << Town::metalName((MetalType)i) << " " << count;
+    }
+    ss << "\nOre:";
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        int count = player_->getOreCount((MetalType)i);
+        if (count > 0 || i == 0) ss << "  " << Town::metalName((MetalType)i) << " " << count;
+    }
+    // At the Hall: how the whole town stands. The work itself is done at each plot.
+    if (plot == (int) BuildingType::HALL) {
+        ss << "\n\nThe town:";
+        for (int i = 0; i < Town::kBuildingCount; ++i) {
+            BuildingType type = (BuildingType) i;
+            ss << "\n" << Town::name(type) << ": ";
+            if (Town::counted(type)) ss << town.level(type) << " of " << town.allowed(type);
+            else if (town.level(type) > 0) ss << "level " << town.level(type);
+            else ss << "an empty plot";
+            if (town.isBuilding(type)) {
+                long long left = town.secondsLeft(type);
+                ss << (left < 0 ? " (building, no builders on it)" : " (building, " + townDuration(left) + ")");
+            }
+        }
+        ss << "\n\nWalk to a plot to build on it.";
+    }
+    return ss.str();
+}
+
+std::vector<std::string> Renderer::getBuildingCard(int plot) {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    static const char* kPicture[Town::kBuildingCount] = {"hall", "houses", "farm", "mine", "blacksmith", "trader", "storehouse",
+                                                         "healer", "war_room", "training_yard", "collar_wall"};
+    player_->updateTown();
+    const Town& town = player_->getTown();
+    auto n = [](long long v) { return std::to_string(v); };
+    rows.push_back("P|" + n(town.population()) + "|" + n(town.populationLimit()) + "|" + n(town.labour(Town::BUILDERS)) + "|" + n(town.labour(Town::FARMERS))
+                   + "|" + n(town.labour(Town::MINERS)) + "|" + n(town.idle()) + "|" + n((int) town.food()) + "|" + n((int) town.foodCap()));
+    if (!town.founded()) {
+        rows.push_back("B|hall|FREE GROUND|0|1|0|0|0");
+        rows.push_back(std::string("E|") + (settlementUnlocked()
+            ? "Good ground, on the downs above the den's head. Water in the ravine, a long view of the host.|Drive the first stake here and it's yours to build. Founding is free and raises the Hall."
+            : "Break your collar first. Then there's ground above the den to build on.|"));
+        rows.push_back("T|0|0|0|0|");
+        rows.push_back(std::string("A|") + n(TOWN_FOUND) + "|0|FOUND A SETTLEMENT|" + (settlementUnlocked() ? "1" : "0") + "|");
+        return rows;
+    }
+    if (plot < 0 || plot >= Town::kBuildingCount) return rows;
+    BuildingType type = (BuildingType) plot;
+    int level = town.level(type);
+    bool counted = Town::counted(type), full = level >= Town::maxLevelOf(type);
+    std::string name = Town::name(type);
+    for (auto& ch : name) ch = (char) toupper(ch);
+    rows.push_back(std::string("B|") + kPicture[plot] + "|" + name + "|" + n(level) + "|" + n(Town::maxLevelOf(type)) + "|" + (counted ? "1" : "0")
+                   + "|" + n(counted ? town.allowed(type) : 0) + "|1");
+    std::string now = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ". Nothing stands here yet.";
+    std::string next;
+    if (!full) next = counted ? (type == BuildingType::HOUSES ? "One more house: room for 5 more people" : "One more farm: work for 2 more farmers")
+                              : townEffectText(type, level + 1);
+    rows.push_back("E|" + now + "|" + next);
+    bool building = town.isBuilding(type);
+    long long left = building ? town.secondsLeft(type) : 0;
+    rows.push_back(std::string("T|") + (building ? "1" : "0") + "|" + n(left) + "|" + std::to_string(town.buildFraction(type)) + "|" + n(town.labour(Town::BUILDERS))
+                   + "|" + (building ? (left < 0 ? std::string("Stopped: no builders. Send some from the Hall") : townDuration(left) + " left") : std::string("")));
+    if (!full) {
+        BuildCost c = Town::costFor(type, level + 1);
+        rows.push_back("C|gold|Gold|" + n(c.gold) + "|" + n(player_->getGold()));
+        if (c.metalCount > 0) {
+            std::string metal = Town::metalName(c.metal);
+            std::string label = metal; label[0] = (char) toupper(label[0]);
+            rows.push_back("C|bar_" + metal + "|" + label + " bars|" + n(c.metalCount) + "|" + n(player_->getMetalCount(c.metal)));
+        }
+        if (c.components > 0) rows.push_back("C|components|Components|" + n(c.components) + "|" + n(player_->getComponentCount()));
+        rows.push_back("C|people|Builders|" + n(c.people) + "|" + n(town.labour(Town::BUILDERS)));
+        rows.push_back("C|time|Time|" + townDuration((long long) ceilf((float) c.seconds / Town::gTimeScale)) + "|with " + n(c.people) + " builders");
+    }
+    if (building) rows.push_back("A|" + n(TOWN_CANCEL) + "|" + n(plot) + "|CANCEL THE BUILD|1|");
+    else if (full) rows.push_back("A|" + n(TOWN_BUILD) + "|" + n(plot) + "|" + (counted ? "NO ROOM FOR MORE" : "FULLY BUILT") + "|0|");
+    else {
+        std::string why = player_->whyCannotBuild(type);
+        if (why.empty() && town.labour(Town::BUILDERS) == 0) why = "No builders yet: it won't start until the Hall sends some";
+        bool ok = player_->whyCannotBuild(type).empty();
+        rows.push_back("A|" + n(TOWN_BUILD) + "|" + n(plot) + "|" + (counted ? "BUILD ONE MORE" : level > 0 ? "UPGRADE" : "BUILD") + "|" + (ok ? "1" : "0") + "|" + why);
+    }
+    return rows;
+}
+
+std::vector<std::string> Renderer::getSettlementRows(int plot) {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const Town& town = player_->getTown();
+    auto row = [&rows](int action, int arg, const std::string& title, const std::string& body,
+                       const std::string& button, bool enabled) {
+        rows.push_back(std::to_string(action) + "|" + std::to_string(arg) + "|" + title + "|" + body + "|" + button + "|" + (enabled ? "1" : "0"));
+    };
+
+    if (!town.founded()) {
+        if (settlementUnlocked()) row(TOWN_FOUND, 0, "Found a settlement", "Raises the Hall on this spot. Free.", "FOUND", true);
+        return rows;
+    }
+    if (plot < 0 || plot >= Town::kBuildingCount) return rows;
+
+    BuildingType type = (BuildingType) plot;
+    int level = town.level(type);
+    bool counted = Town::counted(type);
+
+    // The building itself: what it does, and the next level (or the next house or farm).
+    {
+        std::string title, body;
+        if (counted) {
+            title = std::to_string(level) + " built, room for " + std::to_string(town.allowed(type));
+            body = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ".";
+        } else {
+            title = level > 0 ? "Level " + std::to_string(level) : std::string("An empty plot");
+            body = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ".";
+        }
+        if (town.isBuilding(type)) {
+            long long left = town.secondsLeft(type);
+            body += std::string("\n") + (counted ? "Building another: " : "Building level " + std::to_string(level + 1) + ": ");
+            body += left < 0 ? std::string("stopped. No builders: send some from the Hall")
+                             : townDuration(left) + " left with " + std::to_string(town.labour(Town::BUILDERS)) + " builders";
+            row(TOWN_CANCEL, plot, title, body, "CANCEL", true);
+        } else if (level >= Town::maxLevelOf(type)) {
+            row(TOWN_BUILD, plot, title, body + (counted ? "\nNo room for more" : "\nFully built"), "", false);
+        } else {
+            std::string why = player_->whyCannotBuild(type);
+            if (counted) body += std::string("\nOne more: ") + (type == BuildingType::HOUSES ? "room for 5 more people" : "work for 2 more farmers");
+            else body += std::string("\nLevel ") + std::to_string(level + 1) + ": " + townEffectText(type, level + 1);
+            body += "\nCost: " + townCostText(Town::costFor(type, level + 1));
+            if (!why.empty()) body += "\n" + why;
+            else if (town.labour(Town::BUILDERS) == 0) body += "\nNo builders yet: it won't start until the Hall sends some";
+            row(TOWN_BUILD, plot, title, body, counted ? "BUILD ONE" : level > 0 ? "UPGRADE" : "BUILD", why.empty());
+        }
+    }
+
+    // The Hall: where the people are put to work.
+    if (type == BuildingType::HALL) {
+        static const char* kWhat[Town::JOB_COUNT] = {
+            "Grow the food. 2 to a farm; each feeds 3 people.",
+            "Dig coal and ore. 4 to a Mine Works level.",
+            "Raise the buildings. Without them nothing gets built."};
+        for (int job = 0; job < Town::JOB_COUNT; ++job) {
+            std::string body = std::string(kWhat[job]) + "\n" + std::to_string(town.labour(job)) + " at work";
+            if (job != Town::BUILDERS) body += ", room for " + std::to_string(town.jobCap(job));
+            body += ". " + std::to_string(town.idle()) + " idle";
+            rows.push_back(std::to_string(TOWN_LABOUR) + "|" + std::to_string(job * 2 + 1) + "|" + Town::jobName(job) + "|" + body + "|+ 1|"
+                           + (town.canAssign(job, 1) ? "1" : "0") + "|- 1|" + (town.canAssign(job, -1) ? "1" : "0") + "|" + std::to_string(job * 2));
+        }
+    }
+    if (level < 1) return rows;
+
+    // What a finished building is for.
+    if (type == BuildingType::MINE_WORKS) {
+        // What the miners at work find an hour. Rarer finds come out
+        // slower; rates under 10 an hour show one decimal.
+        std::stringstream body;
+        body << town.labour(Town::MINERS) << " miners at work, room for " << town.minerCap() << ". The Hall sends them.";
+        if (town.labour(Town::MINERS) > 0) {
+            body << "\nAn hour:";
+            bool first = true;
+            for (int i = 0; i < Town::kMineFindCount; ++i) {
+                MetalType metal = Town::mineFind(i).metal;
+                if (!town.mineOpen(metal)) continue;
+                float rate = town.metalPerHour(metal);
+                body << (first ? " " : ", ") << Town::metalName(metal) << (metal == MetalType::COAL ? " " : " ore ");
+                if (rate >= 10.0f) body << (int)rate;
+                else body << (int)rate << "." << (int)(rate * 10.0f) % 10;
+                first = false;
+            }
+        }
+        row(TOWN_HIRE_MINER, 0, "The mine", body.str(), "", false);
+    }
+    if (type == BuildingType::FARM)
+        row(TOWN_HIRE_MINER, 0, "The fields", std::to_string(town.labour(Town::FARMERS)) + " farmers at work, room for "
+            + std::to_string(town.jobCap(Town::FARMERS)) + ". The Hall sends them.\nFood: +" + std::to_string((int) town.foodPerHour())
+            + " an hour, " + std::to_string((int) town.foodEatenPerHour()) + " eaten", "", false);
+    if (type == BuildingType::HOUSES)
+        row(TOWN_HIRE_MINER, 0, "The people", std::to_string(town.population()) + " live here. The houses hold " + std::to_string(town.housing())
+            + " and the farms feed " + std::to_string(town.fedByFarms()) + ": the lower of the two is the limit.\nOne more comes (or goes) every 5 minutes.", "", false);
+    if (type == BuildingType::BLACKSMITH) {
+        // The smithy (SmithyScreen.kt): the smelter, the counter and the forge are inside.
+        row(TOWN_USE, plot, "The smithy", "The smelter turns ore and coal into bars. The forge makes weapons and armour and ranks a weapon up. "
+            "The counter buys and sells.", "ENTER", inSafePlace());
+    }
+    if (type == BuildingType::TRADER_HUT) {
+        row(TOWN_USE, plot, "The market", "Buy and sell.", "TRADE", true);
+        int food = (int)town.food();
+        int gold = (int)(food * town.foodSellPrice());
+        row(TOWN_SELL_FOOD, food / 2, "Sell food",
+            "Half the town's food (" + std::to_string(food / 2) + ") for " + std::to_string(gold / 2) + " gold",
+            "SELL", food >= 2);
+    }
+    if (type == BuildingType::HEALER_TENT)
+        row(TOWN_USE, plot, "The healer", "Health, mana and stamina back to full.", "REST", inSafePlace());
+    return rows;
+}
+
+// The smelter in the smithy: one row per bar the settlement's Blacksmith
+// can make, a batch a press. There's no smelter until the Blacksmith is built.
+std::vector<std::string> Renderer::getSmelterRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    player_->updateTown();
+    const Town& town = player_->getTown();
+    int level = town.founded() ? town.level(BuildingType::BLACKSMITH) : 0;
+    if (level < 1) {
+        rows.push_back("N|There's no smelter here. Build the Blacksmith in your settlement and its smelter turns the mine's ore and coal into bars.");
+        return rows;
+    }
+    int coal = player_->getMetalCount(MetalType::COAL);
+    std::string stock = "Blacksmith level " + std::to_string(level) + "  -  Coal " + std::to_string(coal) + "  -  Ore:";
+    bool any = false;
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        int n = player_->getOreCount((MetalType) i);
+        if (n <= 0) continue;
+        stock += std::string(any ? ", " : " ") + Town::metalName((MetalType) i) + " " + std::to_string(n);
+        any = true;
+    }
+    if (!any) stock += " none";
+    rows.push_back("H|" + stock);
+    for (int i = 0; i < Town::kSmeltRecipeCount; ++i) {
+        const Town::SmeltRecipe& r = Town::smeltRecipe(i);
+        int ore = player_->getOreCount(r.ore);
+        bool open = level >= r.blacksmithLevel;
+        int can = town.smeltable(r.ingot, ore, coal, Town::kSmeltBatch);
+        std::string name = Town::metalName(r.ingot);
+        name[0] = (char) toupper(name[0]);
+        std::string body = std::string("1 ") + Town::metalName(r.ore) + " ore and " + std::to_string(r.coalPerIngot) + " coal a bar. You have "
+            + std::to_string(ore) + " ore and " + std::to_string(player_->getMetalCount(r.ingot)) + " bars.";
+        if (!open) body = "Needs Blacksmith level " + std::to_string(r.blacksmithLevel) + ".";
+        rows.push_back("R|" + std::to_string((int) r.ingot) + "|" + name + " bars|" + body + "|"
+                       + (can > 0 ? "SMELT " + std::to_string(can) : "SMELT") + "|" + (can > 0 ? "1" : "0"));
+    }
+    return rows;
+}
+
+bool Renderer::settlementAction(int action, int arg) {
+    if (!player_) return false;
+    bool done = false;
+    switch (action) {
+        case TOWN_FOUND:      done = settlementUnlocked() && player_->foundSettlement(); break;
+        case TOWN_BUILD:      done = arg >= 0 && arg < Town::kBuildingCount && player_->startTownBuild((BuildingType)arg); break;
+        case TOWN_CANCEL:     done = arg >= 0 && arg < Town::kBuildingCount && player_->cancelTownBuild((BuildingType)arg); break;
+        case TOWN_SELL_FOOD:  done = player_->sellFood(arg) > 0; break;
+        case TOWN_LABOUR:     done = arg >= 0 && arg < Town::JOB_COUNT * 2 && player_->assignTownLabour(arg / 2, (arg % 2) ? 1 : -1); break;
+        case TOWN_SMELT:      done = arg >= 0 && arg < Town::kMetalTiers && player_->smeltBars((MetalType)arg, Town::kSmeltBatch) > 0; break;
+        case TOWN_USE:
+            // The forge and the market are Kotlin's screens; the healer is done here.
+            if (arg == (int) BuildingType::HEALER_TENT && player_->getTown().level(BuildingType::HEALER_TENT) > 0 && inSafePlace()) {
+                player_->restoreAll();
+                done = true;
+            }
+            break;
+        default: break;
+    }
+    if (done) requestAutosave();
+    return done;
+}
+
 std::string Renderer::getMinesInfoText() {
     if (!player_) return "";
     std::stringstream ss;
@@ -2343,12 +2813,36 @@ std::vector<std::string> Renderer::getForgeStonesInfo() {
     return lines;
 }
 
+namespace { ForgeCraft::Smith smithOf(const Character& c, std::vector<std::string>& names); }   // defined with the forge, below
+
 std::string Renderer::getForgeWeaponInfo() {
     if (!player_) return "No weapon equipped|0|0";
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon) return "No weapon equipped|0|0";
     std::stringstream ss;
     ss << weapon->getName() << "|" << (int)weapon->getStats().rawDamage << "|" << (int)weapon->getStats().defense;
+
+    // 4th and 5th parts: the rank-up line for the forge screen, and its gold cost.
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank();
+    std::string metal = Town::metalName(Tempering::tierMetal(tier));
+    metal[0] = (char)toupper(metal[0]);
+    ss << "|" << metal << " rank " << rank << " of " << Tempering::kMaxRank;
+    if (Tempering::fullyTempered(tier, rank)) {
+        ss << "  -  fully ranked|0";
+        return ss.str();
+    }
+    std::vector<std::string> names;
+    int smith = Tempering::smithTen(smithOf(*player_, names).level);
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    ss << "\nAttempt " << (weapon->getTemperFails() + 1) << " of " << Tempering::maxAttempts(rank);
+    if (weapon->getTemperFails() + 1 >= Tempering::maxAttempts(rank)) ss << " (guaranteed)";
+    else ss << ", about " << (int)(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, 0, player_->getTown().forgeChanceBonus()) * 100.0f + 0.5f) << "% (better stones help)\nStrike it yourself and your blows move that: up to +" << (int)(Tempering::kStrikeBonusMax * 100.0f + 0.5f) << "% for good ones, less for poor ones";
+    ss << "\nEach attempt: " << cost.metalCount << " " << Town::metalName(cost.metal) << " bars";
+    if (cost.ironCount > 0) ss << ", " << cost.ironCount << " iron";
+    if (cost.coal > 0) ss << ", " << cost.coal << " coal";
+    ss << ", " << cost.manaStones << " mana stone, " << cost.gold << " gold";
+    if (!Tempering::smithCanWork(tier, smith)) ss << "\nMithril needs a master blacksmith";
+    ss << "|" << cost.gold;
     return ss.str();
 }
 
@@ -2398,7 +2892,20 @@ namespace {
         }
         s.level = std::max(1, sum - 4);
         s.luck = c.getAttributeValue(Attribute::LUCK);
+        SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
+        s.spot = perks.spot(); s.cool = perks.cool(); s.critMult = perks.critMult();
+        s.salvage = perks.has[SmithPerks::SALVAGE];
+        s.forgeBonus = c.getTown().forgeChanceBonus();
         return s;
+    }
+    // What the settlement's forge adds at its level, for the forge's screens ("" when nothing).
+    std::string forgeLevelNote(const Character& c) {
+        const Town& town = c.getTown();
+        float chance = town.forgeChanceBonus(), xp = town.forgeXpMult() - 1.0f;
+        if (chance <= 0.0f && xp <= 0.0f) return "";
+        char b[96];
+        snprintf(b, sizeof b, "Forge level %d: +%.1f%% chance, +%d%% Smithing XP", town.level(BuildingType::BLACKSMITH), chance * 100.0f, (int) roundf(xp * 100.0f));
+        return b;
     }
     const char* smithTierName(const ForgeCraft::Smith& s) {
         static const char* k[] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master"};
@@ -2556,21 +3063,23 @@ std::vector<std::string> Renderer::forgeOptions() {
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     out.push_back("S|" + std::to_string(s.level) + "|" + smithTierName(s) + "|" + std::to_string(s.luck) + "|" +
-                  std::to_string(player_->getGold()) + "|" + std::to_string(ForgeCraft::maxStones(s)));
+                  std::to_string(player_->getGold()) + "|" + std::to_string(ForgeCraft::maxStones(s)) + "|" + forgeLevelNote(*player_));
     const auto& ts = ForgeCraft::techniques();
     for (int i = 0; i < (int) ts.size(); i++) {
         const auto& t = ts[i];
         std::string needs = t.needNode[0] ? std::string(t.needNode) + " level " + std::to_string(t.needLevel) : "";
         out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s, names) ? "1" : "0") +
-                      "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
+                      "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot * s.spot) + "|" + fmt(t.cool * s.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
     for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0") + "|" + bs[i].group);
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
-    for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
+    for (int i = 0; i <= (int) MetalType::MITHRIL; i++) {
         MetalType m = (MetalType) i;
+        // Mithril is the final metal: it takes a master smith as well as the rank.
+        bool master = m != MetalType::MITHRIL || Tempering::smithTen(s.level) >= Tempering::kMasterSmithLevel;
         out.push_back("M|" + std::to_string(i) + "|" + Materials::getProperties(m).name + "|" + std::to_string(player_->getMetalCount(m)) +
-                      "|" + (forgeAnyMetal_ || player_->getRank() >= ShopSystem::rankToForge(m) ? "1" : "0"));
+                      "|" + (forgeAnyMetal_ || (master && player_->getRank() >= ShopSystem::rankToForge(m)) ? "1" : "0"));
     }
     static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
     for (int i = 0; i <= (int) ManaStoneRank::LEGENDARY; i++)
@@ -2593,13 +3102,14 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     MetalType m = (MetalType) p.metal;
     if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
     else if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
+    else if (!forgeAnyMetal_ && m == MetalType::MITHRIL && Tempering::smithTen(s.level) < Tempering::kMasterSmithLevel) why = "Mithril needs a master blacksmith";
     else if (player_->getMetalCount(m) < bars) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(bars) + " bars)";
     else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
     else if (player_->getGold() < gold) why = "Not enough gold";
     else if (!inSafePlace()) why = "Not while you're fighting";
     out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
-                  "|" + (why.empty() ? "1" : "0") + "|" + why);
+                  "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f) * 100.0f)));
     return out;
 }
 
@@ -2608,7 +3118,7 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     std::vector<std::string> out;
     if (!player_) return {"E|No smith"};
     auto check = forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
-    std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why
+    std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why|flaw %
     { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
     std::vector<std::string> names;
@@ -2618,15 +3128,18 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     if (!player_->spendGold(ForgeCraft::goldCost(p))) return {"E|Not enough gold"};
     player_->addMetal((MetalType) p.metal, -p.bars());
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
+    if (debugForgeFate_.load() == 1) s.critMult = 1000.0f;
     auto r = ForgeCraft::forge(s, p, strikes);
     player_->addItemToInventory(r.item);
+    if (r.barsBack > 0) player_->addMetal((MetalType) p.metal, r.barsBack);   // Salvage
+    r.xp *= player_->getTown().forgeXpMult();
     player_->addSkillExperience("Smithing", r.xp);
     requestAutosave();
-    out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()));
+    out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()) + "|" + (r.flawed ? "1" : "0") + "|" + std::to_string(r.barsBack));
     for (const auto& st : r.stats)
         out.push_back("R|" + st.name + "|" + fmt(st.lo) + "|" + fmt(st.hi) + "|" + fmt(st.value) + "|" + (st.over ? "1" : "0"));
     out.push_back("X|" + fmt(r.xp) + "|" + fmt(r.accuracy));
-    aout << "FORGE: " << r.item->getName() << " accuracy " << r.accuracy << " xp " << r.xp << std::endl;
+    aout << "FORGE: " << r.item->getName() << " accuracy " << r.accuracy << " xp " << r.xp << (r.flawed ? " FLAWED" : "") << std::endl;
     return out;
 }
 
@@ -2649,6 +3162,252 @@ bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
     player_->addSkillExperience("Smithing", 5.0f);
     aout << "SMITHING: Upgraded " << weapon->getName() << "!" << std::endl;
     return true;
+}
+
+// The rank-up screen's weapons: the one in hand (-1) or one in the inventory.
+namespace {
+    std::shared_ptr<Item> rankUpItem(const Character& c, int index) {
+        if (index < 0) return c.getEquippedItem(Slot::HAND_R);
+        const auto& inv = c.getInventory();
+        if (index >= (int) inv.size() || !inv[index] || inv[index]->getSlot() != Slot::HAND_R) return nullptr;
+        return inv[index];
+    }
+    // The picture for a weapon (assets/ui/icons/<name>.png, tools/ui/item_icons.py).
+    const char* weaponIcon(const Item& w) {
+        switch (w.getWeaponKind()) {
+            case WeaponKind::GREATSWORD: return "greatsword";
+            case WeaponKind::LONGSWORD: return "longsword";
+            case WeaponKind::SPEAR: return "spear";
+            case WeaponKind::KATANA: return "katana";
+            case WeaponKind::TWIN_BLADES: return "twin_blades";
+            case WeaponKind::DAGGERS: return "fighting_knife";
+            case WeaponKind::FIST: return "caestus";
+            case WeaponKind::CHAKRAM: return "chakram";
+            case WeaponKind::AXE: return "dane_axe";
+            case WeaponKind::MACE: return "flanged_mace";
+            case WeaponKind::STAFF: return "shod_staff";
+            case WeaponKind::BOW: return "longbow";
+            case WeaponKind::SHIELD: return "shield";
+            default: return "sword";
+        }
+    }
+    std::string rankLine(const Item& w) {
+        std::string metal = Town::metalName(Tempering::tierMetal(w.getTemperTier()));
+        metal[0] = (char) toupper(metal[0]);
+        if (Tempering::fullyTempered(w.getTemperTier(), w.getTemperRank())) return "Fully ranked";
+        return metal + " rank " + std::to_string(w.getTemperRank()) + " of " + std::to_string(Tempering::kMaxRank);
+    }
+}
+
+std::vector<std::string> Renderer::getRankUpWeapons() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    auto add = [&rows](int index, Item& w, bool inHand) {
+        rows.push_back(std::to_string(index) + "|" + w.getName() + "|" + std::to_string((int) w.getStats().rawDamage) + "|" + rankLine(w) + "|" + (inHand ? "1" : "0") + "|" + weaponIcon(w));
+    };
+    if (auto held = player_->getEquippedItem(Slot::HAND_R)) add(-1, *held, true);
+    const auto& inv = player_->getInventory();
+    for (int i = 0; i < (int) inv.size(); ++i)
+        if (inv[i] && inv[i]->getSlot() == Slot::HAND_R) add(i, *inv[i], false);
+    return rows;
+}
+
+std::string Renderer::getRankUpInfo(int weaponIndex, int stoneRankIndex) {
+    if (!player_) return "";
+    auto weapon = rankUpItem(*player_, weaponIndex);
+    if (!weapon) return "";
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank(), fails = weapon->getTemperFails();
+    bool full = Tempering::fullyTempered(tier, rank);
+    std::vector<std::string> names;
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
+    SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    bool stoneOk = stoneRankIndex >= 0 && stoneRankIndex <= (int) ManaStoneRank::LEGENDARY;
+    float chance = Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, forgeSmith.forgeBonus);
+    if (!full && fails + 1 >= Tempering::maxAttempts(rank)) chance = 1.0f;
+    // A critical fail, as the chance an auto attempt ends in one.
+    float crit = full || perks.safeTier(tier) ? 0.0f
+        : (1.0f - chance) * Tempering::critFailChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, -1.0f, perks.critMult());
+    std::string why;
+    if (full) why = "This weapon is fully ranked";
+    else if (!Tempering::smithCanWork(tier, smith)) why = "Mithril needs a master blacksmith";
+    else if (!inSafePlace()) why = "Not while you're fighting";
+    std::stringstream ss;
+    ss << weapon->getName() << "|" << (int) weapon->getStats().rawDamage << "|" << (int) weapon->getStats().defense
+       << "|" << tier << "|" << rank << "|" << Tempering::kMaxRank << "|" << Town::metalName(cost.metal)
+       << "|" << fails << "|" << (full ? 0 : Tempering::maxAttempts(rank)) << "|" << (int) (chance * 100.0f + 0.5f)
+       << "|" << cost.metalCount << "|" << player_->getMetalCount(cost.metal)
+       << "|" << cost.ironCount << "|" << player_->getMetalCount(MetalType::IRON)
+       << "|" << cost.gold << "|" << player_->getGold()
+       << "|" << (stoneOk ? player_->getManaStoneCount((ManaStoneRank) stoneRankIndex) : 0)
+       << "|" << (full ? 1 : 0) << "|" << why << "|" << (int) cost.metal << "|" << weaponIcon(*weapon)
+       << "|" << (int) (crit * 1000.0f + 0.5f) << "|" << Tempering::safeRank(rank);
+    return ss.str();
+}
+
+std::string Renderer::getRankUpSmith() {
+    if (!player_) return "0|0";
+    std::vector<std::string> names;
+    ForgeCraft::Smith s = smithOf(*player_, names);
+    SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
+    std::string held;
+    for (int p = 0; p < SmithPerks::kPerkCount; ++p)
+        if (perks.has[p]) held += (held.empty() ? "" : ";") + std::string(SmithPerks::def(p).name);
+    return std::to_string(Tempering::smithTen(s.level)) + "|" + std::to_string(player_->getLuckLevel()) + "|" + fmt(perks.spot()) + "|" + fmt(perks.cool())
+           + "|" + std::to_string((int) roundf(perks.critMult() * 100.0f)) + "|" + held + "|" + forgeLevelNote(*player_);
+}
+
+std::vector<std::string> Renderer::getSmithPerks() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    std::vector<std::string> names;
+    ForgeCraft::Smith s = smithOf(*player_, names);
+    struct Row { int node, level; std::string name, about; };
+    std::vector<Row> all;
+    for (const auto& t : ForgeCraft::techniques()) {
+        if (!t.needNode[0]) continue;
+        for (int i = 0; i < (int) names.size(); ++i)
+            if (names[i] == t.needNode) all.push_back({i, t.needLevel, t.name, std::string("Technique. ") + t.about});
+    }
+    for (int p = 0; p < SmithPerks::kPerkCount; ++p) {
+        const auto& d = SmithPerks::def(p);
+        all.push_back({d.node, d.level, d.name, d.about});
+    }
+    std::stable_sort(all.begin(), all.end(), [](const Row& a, const Row& b) { return a.node != b.node ? a.node < b.node : a.level < b.level; });
+    for (const auto& r : all) {
+        if (r.node >= (int) names.size()) continue;
+        rows.push_back(names[r.node] + "|" + std::to_string(r.level) + "|" + r.name + "|" + r.about + "|" + (s.nodeLevels[r.node] >= r.level ? "1" : "0"));
+    }
+    return rows;
+}
+
+// The bars the player holds, for the rank-up screen's material box: "metal|Name|count".
+std::vector<std::string> Renderer::getRankUpBars() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    for (int i = 0; i < (int) MetalType::NONE; ++i) {
+        if ((MetalType) i == MetalType::COAL) continue;
+        std::string name = Town::metalName((MetalType) i);
+        name[0] = (char) toupper(name[0]);
+        rows.push_back(std::to_string(i) + "|" + name + "|" + std::to_string(player_->getMetalCount((MetalType) i)));
+    }
+    return rows;
+}
+
+// One attempt to rank a weapon up (WeaponTempering.h). The materials are
+// spent whether it works or not; the smith's skill and luck decide, and the
+// last allowed attempt always works.
+std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float accuracy) {
+    if (!player_) return "0|No smith";
+    if (!inSafePlace()) return "0|Not while you're fighting";
+    if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return "0|Select a mana stone first";
+    auto weapon = rankUpItem(*player_, weaponIndex);
+    if (!weapon) return "0|No weapon chosen";
+
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank(), fails = weapon->getTemperFails();
+    if (Tempering::fullyTempered(tier, rank)) return "0|This weapon is fully ranked";
+
+    std::vector<std::string> names;
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
+    SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
+    if (!Tempering::smithCanWork(tier, smith)) return "0|Mithril needs a master blacksmith";
+
+    ManaStoneRank stone = (ManaStoneRank)stoneRankIndex;
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    if (player_->getMetalCount(cost.metal) < cost.metalCount) return std::string("0|Not enough ") + Town::metalName(cost.metal) + " bars";
+    if (player_->getMetalCount(MetalType::IRON) < cost.ironCount) return "0|Not enough iron bars";
+    if (player_->getMetalCount(MetalType::COAL) < cost.coal) return "0|Not enough coal";
+    if (player_->getManaStoneCount(stone) < cost.manaStones) return "0|Not enough of that mana stone";
+    if (player_->getGold() < cost.gold) return "0|Not enough gold";
+    if (accuracy < -1.5f) return "1|";   // only asking: the attempt can be paid for
+    player_->spendGold(cost.gold);
+
+    player_->addMetal(cost.metal, -cost.metalCount);
+    player_->addMetal(MetalType::IRON, -cost.ironCount);
+    player_->addMetal(MetalType::COAL, -cost.coal);
+    player_->grantManaStone(stone, -cost.manaStones);
+    requestAutosave();
+
+    // Struck by hand, the blows count: good ones raise the chance, poor ones lower it.
+    float chance = Tempering::struckChance(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, forgeSmith.forgeBonus), accuracy);
+    float xpMult = player_->getTown().forgeXpMult();
+    auto rnd = []() { return (float)rand() / ((float)RAND_MAX + 1.0f); };
+    float roll = rnd();
+    bool doomed = debugForgeFate_.load() == 1;
+    if (doomed) roll = 1.0f;
+    auto& stats = weapon->getStats();
+    if (!Tempering::attemptSucceeds(roll, chance, fails, rank)) {
+        player_->addSkillExperience("Smithing", Tempering::kXpPerFail * xpMult);
+        // What the Blacksmith tree saves from a failed attempt.
+        std::string saved;
+        if (perks.has[SmithPerks::SALVAGE]) { player_->addMetal(cost.metal, 1); saved += " One bar salvaged."; }
+        if (perks.has[SmithPerks::STONE_SENSE] && rnd() < SmithPerks::kStoneSenseChance) { player_->grantManaStone(stone, 1); saved += " The stone came through whole."; }
+        // A critical fail: the steel cracks and the weapon drops a rank or two (never past a safe rank).
+        float crit = perks.safeTier(tier) ? 0.0f
+            : Tempering::critFailChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, accuracy, perks.critMult());
+        if (doomed || rnd() < crit) {
+            if (perks.has[SmithPerks::HOLD_THE_LINE] && rnd() < SmithPerks::kHoldChance) {
+                weapon->setTemper(tier, rank, fails + 1);
+                return "0|The steel began to crack, and you caught it. Nothing lost." + saved;
+            }
+            int lost = Tempering::ranksLost(rnd(), rank, perks.has[SmithPerks::SURE_GRIP]);
+            if (lost > 0) {
+                stats.rawDamage = std::max(1.0f, stats.rawDamage - lost * Tempering::damagePerRank(tier));
+                stats.defense = std::max(0.0f, stats.defense - lost * Tempering::defensePerRank(tier));
+                rank -= lost;
+                weapon->setTemper(tier, rank, 0);
+                player_->recalculateStats();
+                aout << "SMITHING: critical fail, " << weapon->getName() << " down " << lost << " to rank " << rank << std::endl;
+                return "2|CRITICAL FAIL! The steel cracks: " + std::string(lost > 1 ? "two ranks" : "a rank") + " lost, back to rank " + std::to_string(rank) + "." + saved;
+            }
+        }
+        weapon->setTemper(tier, rank, fails + 1);
+        int left = Tempering::maxAttempts(rank) - (fails + 1);
+        return std::string("0|") + (accuracy >= 0.0f && accuracy < 0.4f ? "Poor blows. " : "") + "The metal doesn't take. " + std::to_string(left) + (left == 1 ? " attempt left, and it can't fail." : " attempts left.") + saved;
+    }
+
+    player_->addSkillExperience("Smithing", Tempering::kXpPerSuccess * xpMult);
+    stats.rawDamage += Tempering::damagePerRank(tier);
+    stats.defense += Tempering::defensePerRank(tier);
+    stats.durability = stats.maxDurability; // reforging also repairs it
+    rank++;
+
+    std::string message = "Rank " + std::to_string(rank) + " in " + Town::metalName(Tempering::tierMetal(tier)) + "!";
+    // Perfect Strike: clean blows can carry it a second rank (not past the metal's last).
+    if (perks.has[SmithPerks::PERFECT_STRIKE] && accuracy >= SmithPerks::kPerfectStrikeAccuracy && rank < Tempering::kMaxRank
+        && rnd() < SmithPerks::kPerfectStrikeChance) {
+        stats.rawDamage += Tempering::damagePerRank(tier);
+        stats.defense += Tempering::defensePerRank(tier);
+        rank++;
+        message = "A perfect strike! Two ranks: rank " + std::to_string(rank) + " in " + Town::metalName(Tempering::tierMetal(tier)) + "!";
+    }
+    if (rank >= Tempering::kMaxRank) {
+        // Finished this metal: a title, an attribute and an effect.
+        std::string name = weapon->getName();
+        for (int t = 0; t < Tempering::kTierCount; ++t) {
+            std::string old = std::string(Tempering::tierTitle(t)) + " ";
+            if (name.rfind(old, 0) == 0) { name = name.substr(old.size()); break; }
+        }
+        weapon->setName(std::string(Tempering::tierTitle(tier)) + " " + name);
+        stats.attack += Tempering::attackForTier(tier);
+        switch (tier) {
+            case 0: stats.hitChanceBonus += 0.05f; break;
+            case 1: stats.pierce += 5.0f; break;
+            case 2: stats.hitChanceBonus += 0.10f; break;
+            case 3: stats.maxDurability += 100.0f; stats.durability = stats.maxDurability; break;
+            default: stats.rawDamage *= 1.25f; break;
+        }
+        weapon->getMagicAttributes().push_back(Tempering::tierEffect(tier));
+        message = weapon->getName() + "! Gained +" + std::to_string((int)Tempering::attackForTier(tier)) + " attack and " + Tempering::tierEffect(tier);
+        // The next rank-ups are in the next, rarer metal.
+        if (tier < Tempering::kTierCount - 1) { tier++; rank = 1; }
+    }
+    weapon->setTemper(tier, rank, 0);
+    player_->recalculateStats();
+    aout << "SMITHING: " << message << std::endl;
+    return "1|" + message;
 }
 
 bool Renderer::equipInventoryItem(int index) {
@@ -3929,6 +4688,12 @@ void Renderer::updateCamp(float deltaTime) {
     bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
     if (!inCamp && playerInCamp_.load()) std::fill(std::begin(campSpoke_), std::end(campSpoke_), false);
     playerInCamp_.store(inCamp);
+    // The player's own settlement, once founded, is a sanctuary the same way (TownSystem.h).
+    bool townStands = player_ && story_.zone() == StoryData::kSteppe && (player_->getTown().founded() || settlementUnlocked());
+    {
+        float tx = playerPos_.x - Town::kCentreX, tz = playerPos_.z - Town::kCentreZ;
+        playerInTown_.store(townStands && tx * tx + tz * tz < Town::kSanctuaryRadius * Town::kSanctuaryRadius);
+    }
 
     // People: idle, turning to the player when they come close.
     int nearest = -1;
@@ -3972,9 +4737,22 @@ void Renderer::updateCamp(float deltaTime) {
         p.x = Camp::x() + ex / d * edge;
         p.z = Camp::z() + ez / d * edge;
     };
-    if (currentMonster_) holdOut(enemyPos_);
+    // The same for every other exclusion zone (the player's settlement).
+    const std::vector<SafeZone> zones = safeZones();
+    auto holdOutOfZones = [&](Vector3& p) {
+        for (const SafeZone& zone : zones) {
+            const float zoneEdge = zone.radius + 0.8f;
+            float ex = p.x - zone.x, ez = p.z - zone.z;
+            float d = sqrtf(ex * ex + ez * ez);
+            if (d >= zoneEdge) continue;
+            if (d < 0.01f) { ex = 1.0f; ez = 0.0f; d = 1.0f; }
+            p.x = zone.x + ex / d * zoneEdge;
+            p.z = zone.z + ez / d * zoneEdge;
+        }
+    };
+    if (currentMonster_) { holdOut(enemyPos_); holdOutOfZones(enemyPos_); }
     std::lock_guard<std::mutex> lock(squadMutex_);
-    for (auto& m : squadMonsters_) holdOut(m.pos);
+    for (auto& m : squadMonsters_) { holdOut(m.pos); holdOutOfZones(m.pos); }
 }
 
 void Renderer::poseCampNpc(int i) {
@@ -4229,6 +5007,24 @@ void Renderer::updateStory(float deltaTime) {
         }
     }
     fieldPackTimer_ -= deltaTime;
+    // A roaming pack can't follow into an exclusion zone (safeZones()): once
+    // the player has been inside one for a few seconds it gives up and falls
+    // back, and none comes on again for a while.
+    if (fieldPackActive_ && !story_.inEncounter() && inSafeZone(playerPos_.x, playerPos_.z)) {
+        safeZoneTimer_ += deltaTime;
+        if (safeZoneTimer_ > 4.0f && currentMonster_ && !isMonsterDying_) {
+            fieldPackActive_ = false;
+            fieldPackTimer_ = 20.0f;
+            safeZoneTimer_ = 0.0f;
+            currentMonster_.reset();
+            {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                squadMonsters_.clear();
+            }
+            state_ = GameState::BASE;
+            aout << "WORLD: the roaming pack gives up at the edge of safe ground" << std::endl;
+        }
+    } else safeZoneTimer_ = 0.0f;
     // A story fight takes over from a roaming pack: stepping onto its beacon
     // starts it even mid-skirmish, and the pack melts away (the encounter's
     // own wave can't come on while it's alive).
@@ -4275,6 +5071,8 @@ void Renderer::updateStory(float deltaTime) {
     if (story_.zone() == StoryData::kSiloLine && !story_.questDone("p_six_rounds")) return;
     // The den is safe ground (the beasts keep it), and nothing jumps you mid-scene.
     if (Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || story_.busy()) return;
+    // No pack starts on a player inside an exclusion zone, or just outside its edge.
+    if (inSafeZone(playerPos_.x, playerPos_.z, 6.0f)) return;
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
     spawnStoryGroup(z->field, false);
@@ -4476,7 +5274,8 @@ void Renderer::syncWorld() {
     gateTimer_ -= frameDeltaTime_;
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
-        props_.refreshGates([this](const std::string& id) { return story_.questDone(id); });
+        // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
+        props_.refreshGates([this](const std::string& id) { return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id); });
         // The places' people go the same way (Hale's cage rolled off, the cages emptied).
         placeFiguresGone_.clear();
         for (const auto& place : Terrain::world().places)

@@ -139,6 +139,12 @@ public:
     static void debugDump() { debugDumpPending_.store(true); }
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
+    // Test runs: what a town needs that the forge kit doesn't give (components,
+    // and the rank the Hall's upper levels ask for).
+    static void debugTownKit() { debugTownKitPending_.store(true); }
+    inline static std::atomic<bool> debugTownKitPending_{false};
+    static void debugTownStart() { debugTownStartPending_.store(true); }   // a town already standing
+    inline static std::atomic<bool> debugTownStartPending_{false};
     // Balance runs (debug builds): spends every attribute point evenly over
     // Attack, Constitution and Dexterity, and skill points down the
     // One-Handed line, as a fighter would.
@@ -165,6 +171,9 @@ public:
     float surfaceToWindow() const { return width_ > 0 && nativeW_ > 0 ? (float) nativeW_ / width_ : 1.0f; }
     int swapInterval_ = 0;
     inline static std::atomic<bool> debugForgeKitPending_{false};
+    // Test runs: 1 = every rank-up attempt that can fails critically and every auto forging comes out flawed.
+    inline static std::atomic<int> debugForgeFate_{0};
+    static void debugForgeFate(int fate) { debugForgeFate_.store(fate); }
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
         std::lock_guard<std::mutex> lock(debugSkipMutex_);
@@ -213,6 +222,59 @@ public:
     std::string getShopHeader(int kind);
 
     std::string getMinesInfoText();
+
+    // --- The player's settlement (rules: TownSystem.h / Character; docs/SETTLEMENT.md) ---
+    enum SettlementAction { TOWN_FOUND = 0, TOWN_BUILD = 1, TOWN_CANCEL = 2, TOWN_SELL_FOOD = 3, TOWN_HIRE_MINER = 4, TOWN_SMELT = 5,
+                            TOWN_USE = 6,      // the forge, the market or the healer: Kotlin opens it (arg = the building)
+                            TOWN_LABOUR = 7 }; // arg = Town::Job * 2 + (1 to add a person, 0 to take one off)
+    bool settlementUnlocked();           // the collar is broken (a1_break)
+    // The settlement is built on the ground, not from a menu: the player
+    // walks up to a plot and works on that building. `plot` is the
+    // BuildingType the screen is open at.
+    // The building screen (BuildingScreen.kt), for the plot the player is at:
+    //   "B|picture|NAME|level|max level|counted 1/0|allowed|founded 1/0"
+    //   "E|what it does now|what the next level does"
+    //   "T|building 1/0|seconds left (-1: no builders)|done 0..1|builders at work|time left in words"
+    //   "C|icon|label|needed|held"            one for each thing the next level costs (and the crew and the time)
+    //   "A|action|arg|button|enabled 1/0|why not"   the build button (a SettlementAction)
+    //   "P|people|limit|builders|farmers|miners|idle|food|food cap"
+    std::vector<std::string> getBuildingCard(int plot);
+    std::string getSettlementTitle(int plot);
+    std::string getSettlementSummary(int plot);  // the town's state; at the Hall, every building too
+    // One row per thing the player can do at that plot: "action|arg|title|body|button|enabled",
+    // and for a row with a second button, "|button2|enabled2|arg2" after it.
+    std::vector<std::string> getSettlementRows(int plot);
+    // The smithy's smelter (SmithyScreen.kt): "H|stock line", then "R|bar|title|body|button|enabled"
+    // a recipe, or "N|why there is no smelter here". A row's button sends settlementAction(TOWN_SMELT, bar).
+    std::vector<std::string> getSmelterRows();
+    // The HQ's SETTLEMENT button: puts the player at the settlement's ground.
+    // "" when they're on their way, or why not.
+    std::string travelToSettlement();
+    std::string nearbyTownPlotLabel();   // the HUD button's text by a plot ("Farm"), "" when none is in reach
+    bool settlementAction(int action, int arg);
+    int nearbyTownPlot();                // BuildingType index of the plot in reach, or -1 (the HUD's TOWN button)
+    bool townGate(const std::string& id);   // Settlement.h's "town:" piece gates
+    // One rank-up attempt on the equipped weapon (WeaponTempering.h).
+    // "1|message" on a rank-up, "0|message" on a failed attempt or a refusal,
+    // "2|message" on a critical fail (ranks lost).
+    // accuracy: the average of the anvil's blows (0..1), or below 0 when ranked up without the anvil.
+    std::string temperEquippedWeapon(int stoneRankIndex, float accuracy) { return temperWeapon(-1, stoneRankIndex, accuracy); }
+    // The rank-up screen (RankUpScreen.kt). A weapon is -1 (the one in hand) or its place in the inventory.
+    //   getRankUpWeapons: "index|name|damage|Steel rank 2 of 10|in hand 1/0" for every weapon the player has.
+    //   getRankUpInfo:    "name|damage|defence|tier|rank|max rank|metal|fails|max attempts|chance %|bars needed|bars held|
+    //                      iron needed|iron held|gold needed|gold held|stones held|fully ranked 1/0|why it can't be worked|metal index|
+    //                      icon|critical fail per auto attempt, in tenths of a percent|safe rank"
+    //   getRankUpBars:    "metal index|Name|count" for every bar.
+    //   temperWeapon:     one attempt, "1|message" or "0|message" (see temperEquippedWeapon's accuracy).
+    std::vector<std::string> getRankUpWeapons();
+    std::vector<std::string> getRankUpBars();
+    // "blacksmith level 0..10|luck|hot spot x|stays hot x|critical fails x, percent|perks held, ';' between|what the forge's level adds"
+    std::string getRankUpSmith();
+    // The Blacksmith tree's perks and techniques, for the skill card:
+    // "node name|node level needed|name|what it does|earned 1/0".
+    std::vector<std::string> getSmithPerks();
+    std::string getRankUpInfo(int weaponIndex, int stoneRankIndex);
+    std::string temperWeapon(int weaponIndex, int stoneRankIndex, float accuracy);
     std::string getMissionsInfoText();
     void hireIronMiner();
     void dispatchFirstMission();
@@ -397,6 +459,16 @@ private:
     std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
     std::atomic<int> campNearbyNpc_{-1};
     std::atomic<bool> playerInCamp_{false};
+    std::atomic<bool> playerInTown_{false};   // inside the player's own settlement (a sanctuary, as the camp is)
+    // Exclusion zones: the safe places of the zone the player is in (the
+    // camp's fire, the player's own settlement; a new safe town is one more
+    // line in safeZones()). No enemy can enter one, no roaming pack starts
+    // on a player inside one, and a pack that has chased the player in
+    // gives up. Story fights are the exception: they happen where they happen.
+    struct SafeZone { float x, z, radius; };
+    std::vector<SafeZone> safeZones();
+    bool inSafeZone(float x, float z, float margin = 0.0f);
+    float safeZoneTimer_ = 0.0f;              // seconds the player has sat in one with a pack outside
     void updateCamp(float deltaTime);
     void drawCamp(const float* viewProj);
 public:
@@ -483,7 +555,7 @@ private:
     void spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds);
     void drawStory(const float* viewProj);
     // In the base or the camp: where forging and peaceful business happen.
-    bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load(); }
+    bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load() || playerInTown_.load(); }
     // Draw scale of the player's body: each rig is normalized to the same
     // height, so the female body (1.70 m against 1.80 m) is drawn smaller.
     float playerBodyScale() const;

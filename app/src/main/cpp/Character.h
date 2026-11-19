@@ -19,6 +19,7 @@
 #include "QuestTracker.h"
 #include "StatusEffects.h"
 #include "ManagementSystem.h"
+#include "TownSystem.h"
 #include "GuildSystem.h"
 #include "MapSystem.h"
 #include "OrderSystem.h"
@@ -153,6 +154,26 @@ public:
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
     const std::map<MetalType, ManagementSystem::Mine>& getMines() const { return mines_; }
+
+    // --- The player's settlement (docs/SETTLEMENT.md). Rules live in
+    // TownSystem.h; these pay for things out of the character's own gold,
+    // bars and components.
+    const Town& getTown() const { return town_; }
+    int getComponentCount() const { return componentCount_; }
+    bool foundSettlement();
+    std::string whyCannotBuild(BuildingType type) const; // "" = can build now
+    bool startTownBuild(BuildingType type);
+    bool cancelTownBuild(BuildingType type);
+    int sellFood(int amount);                             // returns gold earned
+    void updateTown();                                    // run the town up to now
+    bool assignTownLabour(int job, int delta);            // Town::Job: a person onto or off a job, at the Hall
+    void debugStartTown();                                // test runs: a town already standing (TEST MODES)
+    // Ore is what the settlement's mine digs; getMetalCount() is bars (and coal).
+    int getOreCount(MetalType type) const {
+        auto it = ores_.find(type);
+        return it != ores_.end() ? it->second : 0;
+    }
+    int smeltBars(MetalType bar, int count);              // ore + coal -> bars; returns how many were made
     const std::vector<ActiveMission>& getActiveMissions() const { return activeMissions_; }
     const std::vector<NPCUnit>& getSquad() const { return squad_; }
 
@@ -893,6 +914,21 @@ public:
                 if (fightingStyle_[k]) ws += (ws.empty() ? "" : ",") + std::to_string(k) + ":" + std::to_string(fightingStyle_[k]);
             if (!ws.empty()) ss << "|wstyle" << ws;
         }
+        // The settlement, then what the character holds in materials: bars
+        // and coal, ore, mana stones, components and miners. (Materials
+        // weren't saved before the settlement: a reload lost them.)
+        if (std::string stead = town_.serialize(); !stead.empty()) ss << "|stead" << stead;
+        ss << "|stock" << componentCount_ << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
+        ss << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) {
+            auto mine = mines_.find((MetalType)i);
+            ss << (i ? "," : "") << (mine != mines_.end() ? mine->second.activeMiners : 0);
+        }
+        ss << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getOreCount((MetalType)i);
+        ss << ";";
+        for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r) ss << (r ? "," : "") << getManaStoneCount((ManaStoneRank) r);
         return ss.str();
     }
 
@@ -980,6 +1016,8 @@ public:
         // Order/rank/contracts follow (saves from before them start as a
         // Warden at the bottom rank).
         bool sawOrder = false;
+        town_ = Town();   // saves from before the settlement have none
+        ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
             if (item.rfind("origin", 0) == 0) origin_ = (Origin) std::clamp(num(6), 0, (int)Origin::COUNT - 1);
@@ -1049,6 +1087,8 @@ public:
                     errandIndex_ = f[1]; errandProgress_ = f[2]; errandTarget_ = std::max(1, f[3]);
                 }
             }
+            else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
+            else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
             else if (item.rfind("xrank", 0) == 0) {
@@ -1075,6 +1115,7 @@ public:
 
         recalculateStats();
         calculateOfflineEarnings(); // Apply earnings after loading last known time
+        updateTown();               // builds, food and the mine catch up on time away
     }
 
     std::vector<std::string> getInventoryItemNames() const;
@@ -1134,6 +1175,10 @@ private:
     void startContract(int index);
     std::map<MetalType, ManagementSystem::Mine> mines_;
     long long lastUpdateTimestamp_;
+    Town town_;
+    std::map<MetalType, int> ores_;   // unsmelted ore from the settlement's mine
+    float townTickTimer_ = 0.0f;
+    void loadStock(const std::string& data);
 
     int currentTitleIndex_;
     std::vector<Title> unlockedTitles_;

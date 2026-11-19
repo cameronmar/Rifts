@@ -30,6 +30,7 @@ class MainActivity : GameActivity() {
     private lateinit var forgeView: FrameLayout
     private lateinit var shopView: LinearLayout
     private lateinit var fortressHqView: FrameLayout
+    private lateinit var settlementView: LinearLayout
     private lateinit var skillTreeView: FrameLayout
     private lateinit var skillCategoriesView: FrameLayout
     private lateinit var treeView: FrameLayout
@@ -41,6 +42,13 @@ class MainActivity : GameActivity() {
     private lateinit var questCompass: QuestCompassView
     private lateinit var questJournal: QuestJournalScreen
     private lateinit var forgeScreen: ForgeScreen
+    private lateinit var smithy: SmithyScreen
+    private lateinit var rankUp: RankUpScreen
+    private lateinit var buildingScreen: BuildingScreen
+    private lateinit var temperAnvil: ForgeAnvilView   // the anvil for striking a rank-up yourself
+    // True from walking into the smithy until the player is back on the HUD: the
+    // forge and the counter close back to the shopfront while it is.
+    private var inSmithy = false
     private lateinit var inventoryScreen: InventoryScreen
     private lateinit var sfx: Sfx
     private lateinit var characterScreen: CharacterScreen
@@ -64,7 +72,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -89,6 +97,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
+            if (i.hasExtra("forgefate")) debugForgeFate(i.getIntExtra("forgefate", 0))   // --ei forgefate 1: every rank-up attempt a critical fail, auto forgings flawed (0: as normal)
             if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()   // --ez gauntlet true: horde mode (endless waves)
             if (i.hasExtra("tough")) debugTough(i.getBooleanExtra("tough", false))   // --ez tough true: enemies 8x health, the player unhurt
             if (i.getBooleanExtra("awaken", false)) debugAwaken()   // --ez awaken true: fire magic, its first spell slotted
@@ -170,6 +179,10 @@ class MainActivity : GameActivity() {
         fortressHqView = layoutInflater.inflate(R.layout.fortress_hq_ui, root, false) as FrameLayout
         root.addView(fortressHqView)
 
+        settlementView = layoutInflater.inflate(R.layout.settlement_ui, root, false) as LinearLayout
+        root.addView(settlementView)
+        setupSettlement()
+
         skillTreeView = layoutInflater.inflate(R.layout.skill_tree_ui, root, false) as FrameLayout
         root.addView(skillTreeView)
 
@@ -195,11 +208,13 @@ class MainActivity : GameActivity() {
             talk = { npc, option -> campDialogue(npc, option) },
             hudShowing = { currentUIState == UIState.HUD && !isMapFullscreen },
             openShop = { showShop(1) },
-            openForge = { openForgeCraft() },
+            openForge = { openSmithy() },
             sceneWaiting = { storySceneWaiting() },
             panelClosed = { storyPanelClosed() },
             nearbyVein = { nearbyVein() },
-            mine = { mineVein() })
+            mine = { mineVein() },
+            nearbyPlot = { nearbyTownPlotLabel() },
+            usePlot = { useNearbyTownPlot() })
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -219,10 +234,39 @@ class MainActivity : GameActivity() {
             options = { forgeOptions() },
             preview = { t, b, m, g, n, mask, w -> forgePreview(t, b, m, g, n, mask, w) },
             make = { t, b, m, g, n, mask, w, blows -> forgeMake(t, b, m, g, n, mask, w, blows) },
-            openUpgrade = { forgeTabIsCraft = false; refreshForge(); switchUI(UIState.FORGE) },
-            close = { switchUI(UIState.HUD) },
+            openUpgrade = { rankUp.show(); switchUI(UIState.RANK_UP) },
+            close = { leaveForge() },
             testKit = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) ({ debugForgeKit() }) else null)
         root.addView(forgeScreen.view)
+        // The smithy's shopfront: every way into a forge comes here first.
+        smithy = SmithyScreen(this,
+            sound = { sfx.play(it) },
+            smelterRows = { getSmelterRows() },
+            smelt = { bar -> settlementAction(5, bar) },   // SettlementAction::TOWN_SMELT
+            openCounter = { showShop(1) },
+            openForge = { openForgeCraft() },
+            close = { switchUI(UIState.HUD) })
+        root.addView(smithy.view)
+        // A building of the settlement: its picture, what the next level costs, the build as it goes up.
+        buildingScreen = BuildingScreen(this,
+            sound = { sfx.play(it) },
+            card = { getBuildingCard(it) },
+            rows = { getSettlementRows(it) },
+            action = { act, arg -> settlementAction(act, arg) },
+            use = { useTownBuilding(it) },
+            close = { switchUI(UIState.HUD) })
+        root.addView(buildingScreen.view)
+        // Ranking a weapon up, at the anvil. It closes back to the forge screen.
+        rankUp = RankUpScreen(this,
+            sound = { sfx.play(it) },
+            weapons = { getRankUpWeapons() },
+            stones = { getForgeStonesInfo() },
+            bars = { getRankUpBars() },
+            info = { weapon, stone -> getRankUpInfo(weapon, stone) },
+            smithInfo = { getRankUpSmith() },
+            temper = { weapon, stone, accuracy -> temperWeapon(weapon, stone, accuracy) },
+            close = { openForgeCraft() })
+        root.addView(rankUp.view)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -276,6 +320,7 @@ class MainActivity : GameActivity() {
         }
         val previous = currentUIState
         currentUIState = state
+        if (state == UIState.HUD) inSmithy = false
         // Menus freeze the battle behind them; only the HUD and dialogue run
         // it (and the creator, so the character there keeps breathing).
         setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE && state != UIState.CREATOR)
@@ -287,6 +332,8 @@ class MainActivity : GameActivity() {
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
             shopView.visibility = if (state == UIState.SHOP) View.VISIBLE else View.GONE
             fortressHqView.visibility = if (state == UIState.FORTRESS_HQ) View.VISIBLE else View.GONE
+            settlementView.visibility = View.GONE   // the old list; BuildingScreen has taken its place
+            buildingScreen.view.visibility = if (state == UIState.SETTLEMENT) View.VISIBLE else View.GONE
             skillTreeView.visibility = if (state == UIState.SKILLS) View.VISIBLE else View.GONE
             dialogueView.visibility = if (state == UIState.DIALOGUE) View.VISIBLE else View.GONE
             startScreenView.visibility = if (state == UIState.START_SCREEN) View.VISIBLE else View.GONE
@@ -300,6 +347,8 @@ class MainActivity : GameActivity() {
             enemyCards.view.visibility = if (state == UIState.ENEMY_CARDS) View.VISIBLE else View.GONE
             questJournal.view.visibility = if (state == UIState.JOURNAL) View.VISIBLE else View.GONE
             forgeScreen.view.visibility = if (state == UIState.FORGE_CRAFT) View.VISIBLE else View.GONE
+            smithy.view.visibility = if (state == UIState.SMITHY) View.VISIBLE else View.GONE
+            rankUp.view.visibility = if (state == UIState.RANK_UP) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -309,6 +358,8 @@ class MainActivity : GameActivity() {
         UIState.CHARACTER -> characterView
         UIState.FORGE -> forgeView
         UIState.SHOP -> shopView
+        UIState.SMITHY -> smithy.view
+        UIState.RANK_UP -> rankUp.view
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
@@ -364,6 +415,7 @@ class MainActivity : GameActivity() {
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
         fortressHqView.findViewById<Button>(R.id.btn_hq_journal).setOnClickListener { openJournal(UIState.FORTRESS_HQ) }
+        fortressHqView.findViewById<Button>(R.id.btn_hq_settlement).setOnClickListener { goToSettlement() }
         val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
         for (st in hqStations) {
             val spot = View(this)
@@ -460,11 +512,147 @@ class MainActivity : GameActivity() {
         }
     }
 
+    // --- The player's settlement (docs/SETTLEMENT.md) ------------------------
+    // The settlement is a place. The HQ's SETTLEMENT button takes the player
+    // there; they build by walking up to a plot and tapping the HUD button
+    // named for it, which opens that one building's work. The rows come
+    // straight from native getSettlementRows(plot):
+    // "action|arg|title|body|button|enabled", and a row's button sends its
+    // action back through settlementAction(). The screen refreshes once a
+    // second while open so build timers count down live.
+
+    private val settlementHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val settlementRowViews = ArrayList<Triple<TextView, Button, Button>>()   // text, button, second button
+    private var settlementPlot = -1
+
+    private fun setupSettlement() {
+        settlementView.findViewById<Button>(R.id.btn_close_settlement).setOnClickListener { switchUI(UIState.HUD) }
+        settlementHandler.post(object : Runnable {
+            override fun run() {
+                if (currentUIState == UIState.SETTLEMENT) buildingScreen.refresh()
+                settlementHandler.postDelayed(this, 1000)
+            }
+        })
+    }
+
+    // The HQ's SETTLEMENT button: off to the settlement's ground.
+    private fun goToSettlement() {
+        val why = travelToSettlement()
+        if (why.isEmpty()) switchUI(UIState.HUD)
+        else Toast.makeText(this, why, Toast.LENGTH_LONG).show()
+    }
+
+    // The HUD's plot button: the work to do at the plot the player stands by.
+    private fun useNearbyTownPlot() {
+        val plot = nearbyTownPlot()
+        if (plot < 0) return
+        settlementPlot = plot
+        buildingScreen.show(plot)
+        switchUI(UIState.SETTLEMENT)
+    }
+
+    // SettlementAction::TOWN_USE: a finished building's own screen.
+    private fun useTownBuilding(building: Int) {
+        when (building) {
+            4 -> openSmithy()       // BuildingType::BLACKSMITH
+            5 -> showShop(1)        // BuildingType::TRADER_HUT
+            7 -> if (settlementAction(6, building)) Toast.makeText(this, "The healer sees to you.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun refreshSettlementUI() {
+        settlementView.findViewById<TextView>(R.id.text_settlement_title).text = getSettlementTitle(settlementPlot)
+        settlementView.findViewById<TextView>(R.id.text_settlement_summary).text = getSettlementSummary(settlementPlot)
+        val rows = getSettlementRows(settlementPlot) ?: emptyArray()
+        val container = settlementView.findViewById<LinearLayout>(R.id.settlement_rows)
+
+        // Rebuild the row views only when the number of rows changes; otherwise
+        // update them in place so a tap isn't lost to a view being replaced.
+        if (settlementRowViews.size != rows.size) {
+            container.removeAllViews()
+            settlementRowViews.clear()
+            val dp = resources.displayMetrics.density
+            for (i in rows.indices) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setBackgroundResource(R.drawable.hq_panel_card)
+                    setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (10 * dp).toInt())
+                    layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { bottomMargin = (8 * dp).toInt() }
+                }
+                val text = TextView(this).apply {
+                    setTextColor(getColor(R.color.hq_text))
+                    textSize = 13f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                val button = Button(this).apply {
+                    setBackgroundResource(R.drawable.hq_button)
+                    setTextColor(getColor(R.color.hq_text))
+                    textSize = 12f
+                    layoutParams = LinearLayout.LayoutParams((104 * dp).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { marginStart = (8 * dp).toInt() }
+                }
+                // A second button for rows that have one (the Hall's labour rows: - 1 / + 1).
+                val button2 = Button(this).apply {
+                    setBackgroundResource(R.drawable.hq_button)
+                    setTextColor(getColor(R.color.hq_text))
+                    textSize = 12f
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams((64 * dp).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+                        .apply { marginStart = (8 * dp).toInt() }
+                }
+                row.addView(text)
+                row.addView(button2)
+                row.addView(button)
+                container.addView(row)
+                settlementRowViews.add(Triple(text, button, button2))
+            }
+        }
+
+        for (i in rows.indices) {
+            val parts = rows[i].split("|")
+            if (parts.size < 6) continue
+            val (text, button, button2) = settlementRowViews[i]
+            val title = parts[2]
+            val full = android.text.SpannableString(if (parts[3].isEmpty()) title else title + "\n" + parts[3])
+            full.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, title.length, 0)
+            text.text = full
+            button.text = parts[4]
+            button.visibility = if (parts[4].isEmpty()) View.INVISIBLE else View.VISIBLE
+            button.isEnabled = parts[5] == "1"
+            button.alpha = if (parts[5] == "1") 1f else 0.4f
+            val action = parts[0].toIntOrNull() ?: continue
+            val arg = parts[1].toIntOrNull() ?: continue
+            button.setOnClickListener {
+                if (action == 6) useTownBuilding(arg)   // TOWN_USE: the forge, the market, the healer
+                else {
+                    val done = settlementAction(action, arg)
+                    if (done && action == 0) switchUI(UIState.HUD)   // TOWN_FOUND: back out to watch the Hall go up
+                    else refreshSettlementUI()
+                }
+            }
+            // "|button2|enabled2|arg2": the same action with another argument.
+            val label2 = parts.getOrNull(6) ?: ""
+            val arg2 = parts.getOrNull(8)?.toIntOrNull()
+            button2.visibility = if (label2.isEmpty() || arg2 == null) View.GONE else View.VISIBLE
+            if (label2.isNotEmpty() && arg2 != null) {
+                button2.text = label2
+                button2.isEnabled = parts.getOrNull(7) == "1"
+                button2.alpha = if (button2.isEnabled) 1f else 0.4f
+                button2.setOnClickListener {
+                    settlementAction(action, arg2)
+                    refreshSettlementUI()
+                }
+            }
+        }
+    }
+
     // 0 = your order's quartermaster, 1 = the market (ShopSystem.h's ShopKind).
     private var shopKind = 0
 
     private fun setupShop() {
-        shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { switchUI(UIState.HUD) }
+        shopView.findViewById<Button>(R.id.btn_close_shop).setOnClickListener { leaveForge() }   // back to the smithy if that's where the counter is
 
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
         val details = shopView.findViewById<TextView>(R.id.shop_item_details)
@@ -681,6 +869,11 @@ class MainActivity : GameActivity() {
             else -> "Level ${node.level} / ${node.cap}"
         }
         val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in slot ${node.slot + 1}" else "  ·  Spell") else ""
+        // A Blacksmith node: the techniques and perks it gives, and the level each comes at.
+        val perks = if (node.tree != "Smithing") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
+            .filter { it.size >= 5 && it[0] == node.name }
+            .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}Lv ${it[1]}  ${it[2]}: ${it[3].removePrefix("Technique. ").substringBefore(". ")}" }
+        card.findViewById<TextView>(R.id.card_perks).apply { text = perks; visibility = if (perks.isEmpty()) View.GONE else View.VISIBLE }
         card.findViewById<TextView>(R.id.card_sub).text = "$kind · ${node.tierName}  ·  $status$spell"
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
@@ -1085,6 +1278,13 @@ class MainActivity : GameActivity() {
             if (used.size <= 1) used.firstOrNull()?.let { continueSavedGame(it) } else pickLoadSlot()
         }
         startScreenView.findViewById<Button>(R.id.btn_title_settings).setOnClickListener { showSettings() }
+        // TEST MODES: debug builds only.
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            startScreenView.findViewById<Button>(R.id.btn_title_test).apply {
+                visibility = View.VISIBLE
+                setOnClickListener { showTestModes() }
+            }
+        }
         startScreenView.findViewById<Button>(R.id.btn_title_credits).setOnClickListener {
             android.app.AlertDialog.Builder(this)
                 .setTitle("Credits")
@@ -1117,6 +1317,68 @@ class MainActivity : GameActivity() {
             },
             back = { leaveCreator() },
         )
+    }
+
+    // --- TEST MODES (debug builds): straight into a game mode ----------------
+    // The title screen's TEST MODES button opens a menu of the game's modes.
+    // Picking one makes a throwaway character with everything that mode
+    // needs and puts them where it happens, without playing the opening.
+    // Nothing a test run does is ever saved. A new mode is one more entry
+    // in testModes.
+    private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val townClock: Float,
+                           val townStanding: Boolean, val hint: String, val smithy: Boolean = false)
+    private val testModes = listOf(
+        TestMode("Town and forge", "A town already standing: Hall, houses, farms, mine, blacksmith, trader, 12 people at work. " +
+            "Build more, set labour, smelt, and use the forge. An hour's build takes a minute.", -76f, 4.5f, 60f, true,
+            "Your town. Walk up to a building and tap the button named for it. The Blacksmith has the forge."),
+        TestMode("Found a town from nothing", "The empty site, to found a settlement and build it from the first stake.", -76f, 3.5f, 60f, false,
+            "Tap FOUND A SETTLEMENT, then walk to each plot to build on it."),
+        // The same town, straight into its Blacksmith's shopfront (SmithyScreen).
+        TestMode("Forge and weapon rank-ups", "Inside the settlement's smithy with every bar, coal, iron ore, mana stones and gold. " +
+            "Smelt at the smelter, trade at the counter, forge by hand or auto at the forge, and rank a weapon up.", -79.1f, -11.5f, 60f, true,
+            "The smithy. Tap the smelter, the counter or the forge. Outside, the Blacksmith's button brings you back in.", smithy = true),
+    )
+    private var testRun = false
+
+    private fun showTestModes() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Test modes (nothing is saved)")
+            .setItems(testModes.map { it.name.uppercase() + ":  " + it.about }.toTypedArray()) { _, which -> startTestMode(testModes[which]) }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    private fun startTestMode(mode: TestMode) {
+        if (!isEngineReady()) {
+            Toast.makeText(this, "Still loading. Try again in a moment.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        testRun = true   // saveGame writes nothing from here on, until the app is restarted
+        // A character made the way the creator makes one, with its defaults.
+        creatorBegin()
+        val h = mapUpdateHandler
+        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, false, true) }, 300)
+        h.postDelayed({
+            creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
+            switchUI(UIState.HUD)
+            debugZone(1)   // Eden: the Horizon Steppe
+        }, 800)
+        Toast.makeText(this, "Setting up the test...", Toast.LENGTH_LONG).show()
+        // Eden has to be in before the story is skipped (a skip during the
+        // change of zone only half takes). Then every quest up to the Pens
+        // done (the collar broken, magic awake), then the kits, then the place.
+        h.postDelayed({ debugSkip("a1_pens") }, 7000)
+        h.postDelayed({
+            debugForgeKit()
+            debugTownKit()
+            debugTownSpeed(mode.townClock)
+            if (mode.townStanding) debugTownStart()
+        }, 8200)
+        h.postDelayed({
+            debugTeleport(mode.x, mode.z)
+            Toast.makeText(this, mode.hint + " Nothing is saved.", Toast.LENGTH_LONG).show()
+        }, 9200)
+        if (mode.smithy) h.postDelayed({ openSmithy() }, 10200)
     }
 
     // The slot this character saves to (SaveSlots: 1 is the old single save).
@@ -1256,8 +1518,8 @@ class MainActivity : GameActivity() {
         }
 
         hud.findViewById<Button>(R.id.btn_open_forge).setOnClickListener {
-            if (currentUIState == UIState.FORGE || currentUIState == UIState.FORGE_CRAFT) switchUI(UIState.HUD)
-            else openForgeCraft()
+            if (currentUIState == UIState.FORGE || currentUIState == UIState.FORGE_CRAFT || currentUIState == UIState.SMITHY || currentUIState == UIState.RANK_UP) switchUI(UIState.HUD)
+            else openSmithy()
         }
 
         hud.findViewById<Button>(R.id.btn_open_skills).setOnClickListener {
@@ -1429,10 +1691,10 @@ class MainActivity : GameActivity() {
 
     // Device tests launch with `--ez no_save true`: nothing is ever written,
     // so a test character can't replace the player's save.
-    private val savesOff by lazy {
-        applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
-            intent.getBooleanExtra("no_save", false)
-    }
+    // The same goes for a run started from the title screen's TEST MODES.
+    private val savesOff
+        get() = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 &&
+            (intent.getBooleanExtra("no_save", false) || testRun)
 
     private fun saveGame(quiet: Boolean = false) {
         val data = getSerializedCharacterData()
@@ -1471,7 +1733,20 @@ class MainActivity : GameActivity() {
     }
 
     fun openForgeUI() {
-        runOnUiThread { openForgeCraft() }
+        runOnUiThread { openSmithy() }
+    }
+
+    // Into the smithy (SmithyScreen): the smelter, the counter and the forge.
+    private fun openSmithy() {
+        inSmithy = true
+        smithy.show()
+        switchUI(UIState.SMITHY)
+    }
+
+    // Closing the forge or the counter: back to the shopfront if the player
+    // came in through it, else out to the game.
+    private fun leaveForge() {
+        if (inSmithy) openSmithy() else switchUI(UIState.HUD)
     }
 
     private fun openForgeCraft() {
@@ -1483,6 +1758,10 @@ class MainActivity : GameActivity() {
     private external fun debugZone(zone: Int)
     private external fun debugDump()
     private external fun debugForgeKit()
+    private external fun debugForgeFate(fate: Int)
+    private external fun debugTownKit()
+    private external fun debugTownStart()
+    private external fun debugTownSpeed(scale: Float)
     private external fun debugSpend()
     private external fun debugGauntlet()
     private external fun debugAwaken()
@@ -1617,6 +1896,14 @@ class MainActivity : GameActivity() {
     private external fun buyShopItem(kind: Int, index: Int): Int
     private external fun getShopHeader(kind: Int): String
     private external fun getMinesInfoText(): String
+    private external fun getSettlementSummary(plot: Int): String
+    private external fun getSettlementTitle(plot: Int): String
+    private external fun getSettlementRows(plot: Int): Array<String>?
+    private external fun getBuildingCard(plot: Int): Array<String>?
+    private external fun travelToSettlement(): String
+    private external fun nearbyTownPlotLabel(): String
+    private external fun settlementAction(action: Int, arg: Int): Boolean
+    private external fun nearbyTownPlot(): Int
     private external fun getMissionsInfoText(): String
     private external fun hireIronMiner()
     private external fun dispatchFirstMission()
@@ -1646,6 +1933,14 @@ class MainActivity : GameActivity() {
     private external fun getForgeWeaponInfo(): String
     private external fun craftWeapon(metalIndex: Int, stoneRankIndex: Int, weaponTypeIndex: Int): Boolean
     private external fun upgradeEquippedWeapon(stoneRankIndex: Int): Boolean
+    private external fun temperEquippedWeapon(stoneRankIndex: Int, accuracy: Float): String
+    private external fun getSmelterRows(): Array<String>?
+    private external fun getRankUpWeapons(): Array<String>?
+    private external fun getRankUpBars(): Array<String>?
+    private external fun getRankUpSmith(): String
+    private external fun getSmithPerks(): Array<String>?
+    private external fun getRankUpInfo(weaponIndex: Int, stoneRankIndex: Int): String
+    private external fun temperWeapon(weaponIndex: Int, stoneRankIndex: Int, accuracy: Float): String
     private external fun equipInventoryItem(index: Int): Boolean
 
     // Slot ints match GameEnums.h's Slot enum order (see Character::getInventoryItemNames).
@@ -1714,18 +2009,36 @@ class MainActivity : GameActivity() {
             }
         }
 
+        // One rank-up attempt (WeaponTempering.h): "1|message" or "0|message".
+        // By hand, the blows on the anvil move the chance (accuracy 0..1);
+        // auto (-1) leaves it to Smithing and Luck alone. -2 only asks
+        // whether the attempt can be paid for.
+        fun attempt(accuracy: Float) {
+            val result = temperEquippedWeapon(selectedStoneIndex, accuracy)
+            if (result.startsWith("1")) sfx.play("level_up")
+            Toast.makeText(this, result.substringAfter("|"), Toast.LENGTH_LONG).show()
+            refreshForge()
+        }
+        temperAnvil = ForgeAnvilView(this).apply { visibility = View.GONE; isClickable = true; sound = { sfx.play(it) } }
+        forgeView.addView(temperAnvil, FrameLayout.LayoutParams(-1, -1))
         forgeView.findViewById<Button>(R.id.btn_upgrade).setOnClickListener {
             if (selectedStoneIndex < 0) {
                 Toast.makeText(this, "Select a mana stone first", Toast.LENGTH_SHORT).show()
-            } else if (upgradeEquippedWeapon(selectedStoneIndex)) {
-                Toast.makeText(this, "Weapon upgraded!", Toast.LENGTH_SHORT).show()
-                refreshForge()
             } else {
-                Toast.makeText(this, "Not enough mana stones, gold, or no weapon equipped", Toast.LENGTH_SHORT).show()
+                val can = temperEquippedWeapon(selectedStoneIndex, -2f)
+                if (!can.startsWith("1")) Toast.makeText(this, can.substringAfter("|"), Toast.LENGTH_SHORT).show()
+                else temperAnvil.start("Rank up", 3, 1f, 1.7f) { blows ->
+                    temperAnvil.visibility = View.GONE
+                    attempt(if (blows.isEmpty()) 0f else blows.average().toFloat())
+                }
             }
         }
+        forgeView.findViewById<Button>(R.id.btn_upgrade_auto).setOnClickListener {
+            if (selectedStoneIndex < 0) Toast.makeText(this, "Select a mana stone first", Toast.LENGTH_SHORT).show()
+            else attempt(-1f)
+        }
 
-        forgeView.findViewById<Button>(R.id.btn_close_forge).setOnClickListener { switchUI(UIState.HUD) }
+        forgeView.findViewById<Button>(R.id.btn_close_forge).setOnClickListener { leaveForge() }
 
         refreshForge()
     }
@@ -1781,11 +2094,13 @@ class MainActivity : GameActivity() {
         val weaponParts = getForgeWeaponInfo().split("|")
         forgeView.findViewById<TextView>(R.id.text_upgrade_weapon_name).text = weaponParts.getOrElse(0) { "" }
         forgeView.findViewById<TextView>(R.id.text_upgrade_weapon_stats).text =
-            "Damage ${weaponParts.getOrElse(1) { "0" }}  ·  Defense ${weaponParts.getOrElse(2) { "0" }}"
+            "Damage ${weaponParts.getOrElse(1) { "0" }}  ·  Defense ${weaponParts.getOrElse(2) { "0" }}" +
+                (weaponParts.getOrNull(3)?.let { "\n" + it } ?: "")
 
-        val goldCost = if (forgeTabIsCraft) 100 * (selectedMetalIndex + 1) else 500 * (selectedStoneIndex + 1)
+        val goldCost = if (forgeTabIsCraft) 100 * (selectedMetalIndex + 1) else (weaponParts.getOrNull(4)?.toIntOrNull() ?: 0)
         forgeView.findViewById<Button>(R.id.btn_craft).text = if (selectedMetalIndex >= 0) "CRAFT WEAPON — ${goldCost}g" else "CRAFT WEAPON"
-        forgeView.findViewById<Button>(R.id.btn_upgrade).text = if (selectedStoneIndex >= 0) "UPGRADE — ${goldCost}g" else "UPGRADE"
+        forgeView.findViewById<Button>(R.id.btn_upgrade).text = if (goldCost > 0) "STRIKE THE STEEL — ${goldCost}g an attempt" else "STRIKE THE STEEL"
+        forgeView.findViewById<Button>(R.id.btn_upgrade_auto).text = if (goldCost > 0) "AUTO RANK UP — ${goldCost}g an attempt" else "AUTO RANK UP"
     }
 
     fun updateHUD(
@@ -1829,9 +2144,12 @@ class MainActivity : GameActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
             when (currentUIState) {
-                UIState.INVENTORY, UIState.CHARACTER, UIState.FORGE, UIState.SHOP, UIState.FORTRESS_HQ, UIState.SKILLS, UIState.DIALOGUE -> {
+                UIState.INVENTORY, UIState.CHARACTER, UIState.FORTRESS_HQ, UIState.SETTLEMENT, UIState.SKILLS, UIState.DIALOGUE -> {
                     switchUI(UIState.HUD); return true
                 }
+                UIState.FORGE, UIState.SHOP -> { leaveForge(); return true }
+                UIState.SMITHY -> { if (!smithy.back()) switchUI(UIState.HUD); return true }
+                UIState.RANK_UP -> { if (!rankUp.back()) openForgeCraft(); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }
@@ -1843,7 +2161,7 @@ class MainActivity : GameActivity() {
                 UIState.PAUSED -> { switchUI(UIState.HUD); return true }
                 UIState.ENEMY_CARDS -> { switchUI(enemyCardsReturn); return true }
                 UIState.JOURNAL -> { switchUI(journalReturn); return true }
-                UIState.FORGE_CRAFT -> { switchUI(UIState.HUD); return true }
+                UIState.FORGE_CRAFT -> { if (!forgeScreen.back()) leaveForge(); return true }
                 else -> {} // START_SCREEN: fall through to default (exits the app)
             }
         }

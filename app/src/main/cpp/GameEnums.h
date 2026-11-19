@@ -34,6 +34,8 @@ enum class MetalType {
     ORICHALCUM,
     TITANIUM,
     ADAMANTIUM,
+    MITHRIL,   // the final forging metal: a level 5 Mine Works finds it, a master smith works it
+    COAL,      // mined with iron (TownSystem.h); a resource, not a forging metal - keep it after the metals
     NONE
 };
 

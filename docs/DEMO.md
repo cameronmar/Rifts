@@ -83,7 +83,26 @@ The grind: mine ore, forge the weapons you want, learn their styles.
   `StoryData::veins`.
 - Debug: the DEBUG dump's `mining` line shows the skill, iron, steel, stones and each vein (x,z:kind:swings left).
 
+## The settlement (19 Nov 2026, `town-building` branch)
+
+Full write-up: [SETTLEMENT.md](SETTLEMENT.md).
+
+- After **Break Your Collar**, HQ then **SETTLEMENT** takes you to the downs above the den's head. Found the
+  settlement there, then walk to each plot and build on it: Hall, Houses, Farm, Mine Works, Blacksmith,
+  Trader's Hut, Storehouse, Healer's Tent, War Room, Training Yard, Collar Wall.
+- Builds take real time (a minute at level 1, a day at level 5) and carry on while the game is closed.
+- The Farm feeds the people; fed people boost the Farm and the mine; spare food sells at the Trader's Hut.
+- The Mine Works digs coal and ore (iron, then orichalcum, titanium, adamantium, mithril); the Blacksmith's
+  smelter turns ore and coal into bars. Mithril is the final forging metal and needs a master smith.
+- The forge's UPGRADE screen is now **RANK UP**: a weapon climbs rank 1 to 10 in steel, then each rarer metal. Strike the steel yourself and how well you hit moves the chance; or rank up on auto.
+- Every forge is now entered through the **smithy's shopfront**: the smelter on the left, the shop counter in the middle, the forge on the right. Tap the one you want. At the forge, FORGE BY HAND or AUTO FORGE.
+- The settlement is safe ground: no enemy comes within 30 m of the Hall, and a pack that chases you in gives up.
+- Bars, coal, ore and mana stones are now saved (they weren't).
+- Not done: Bands, the founding NPC, the War Room, Training Yard and Collar Wall effects, the buildings' own models.
+
 ## Testing from the middle (debug builds)
+
+**TEST MODES** on the title screen (bottom left) opens a menu of game modes to jump straight into: Town and forge, Found a town from nothing, and Forge and weapon rank-ups. Each makes a throwaway character with what the mode needs. Nothing a test run does is saved. See SETTLEMENT.md, Testing.
 
 Fresh characters only. The title screen's CONTINUE loads the real save, so don't script taps there.
 
@@ -96,6 +115,7 @@ Fresh characters only. The title screen's CONTINUE loads the real save, so don't
   - `--ez spend true` spends every point as a fighter would (attributes over Attack, Constitution and
     Dexterity; skill points down One-Handed), for balance runs.
   - `--ez forgekit true` gives forge metals, stones and gold.
+  - `--ei forgefate 1` makes every rank-up attempt a critical fail and every auto forging flawed (`0` puts it back).
   - `--ei gfx N` turns graphics off by bit, to time them. The `PERF:` log line shows frame time.
     - 1: shadows
     - 2: fire light

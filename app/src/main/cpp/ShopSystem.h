@@ -56,6 +56,7 @@ public:
             case MetalType::ORICHALCUM: return MilitaryRank::LIEUTENANT;
             case MetalType::TITANIUM:   return MilitaryRank::MAJOR;
             case MetalType::ADAMANTIUM: return MilitaryRank::GENERAL;
+            case MetalType::MITHRIL:    return MilitaryRank::GENERAL;
             default:                    return MilitaryRank::CORPORAL;
         }
     }

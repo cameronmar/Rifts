@@ -9,6 +9,10 @@
 // push past the top. Skipping the anvil lands mid-range and gives Luck no
 // chance at all.
 //
+// A forging can also go wrong: a "Flawed" piece, every stat under its range.
+// Badly missed blows cause it (under 35% of perfect); auto forging risks a
+// small chance that Smithing wears down.
+//
 // Pure rules, no JNI and no drawing: Renderer::forge* turns these into rows.
 
 #include <algorithm>
@@ -125,6 +129,11 @@ struct Smith {
     int level = 1;
     int luck = 0;
     std::vector<int> nodeLevels;   // per kSmithingTree node
+    // From the Blacksmith tree's perks (SmithPerks.h):
+    float spot = 1.0f, cool = 1.0f;   // on the anvil's hot spot and how long it stays hot
+    float critMult = 1.0f;            // on the chance of a flawed piece
+    bool salvage = false;             // a flawed piece gives half its bars back
+    float forgeBonus = 0.0f;          // a better forge (Town::forgeChanceBonus): Luck's chance up, flawed pieces rarer
 };
 
 inline bool unlocked(const Technique& t, const Smith& s, const std::vector<std::string>& nodeNames) {
@@ -188,7 +197,15 @@ inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
 // Chance (0..1) that Luck carries one stat past its range, given how well
 // the anvil went (accuracy 0..1). Skipping the anvil: none.
 inline float overChance(const Smith& s, float accuracy) {
-    return std::min(0.5f, s.luck * 0.025f + 0.02f) * accuracy * accuracy;
+    return std::min(0.6f, std::min(0.5f, s.luck * 0.025f + 0.02f) + s.forgeBonus) * accuracy * accuracy;
+}
+
+// Chance (0..1) the piece comes out flawed. accuracy < 0: auto forged.
+constexpr float kFlawAccuracy = 0.35f;
+inline float flawChance(const Smith& s, float accuracy) {
+    float c = accuracy < 0.0f ? std::max(0.02f, 0.08f - 0.0006f * std::min(s.level, 100))
+            : accuracy < kFlawAccuracy ? 0.8f * (kFlawAccuracy - accuracy) / kFlawAccuracy : 0.0f;
+    return c * s.critMult * std::max(0.2f, 1.0f - 4.0f * s.forgeBonus);   // the best forge: flawed pieces 4 in 10 rarer
 }
 
 inline int goldCost(const Plan& p) { return 40 * (p.metal + 1) * (1 + p.technique); }
@@ -201,6 +218,8 @@ struct Result {
     std::vector<Rolled> stats;
     float accuracy = 0;   // -1 skipped
     float xp = 0;
+    bool flawed = false;  // a critical fail: every stat under its range
+    int barsBack = 0;     // Salvage
 };
 
 // Makes the item. strikes: each blow's accuracy 0..1 from the anvil; empty = skipped.
@@ -214,9 +233,12 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     if (played) acc /= strikes.size();
     bool flawless = played && std::all_of(strikes.begin(), strikes.end(), [](float a) { return a >= 0.92f; });
     r.accuracy = played ? acc : -1.0f;
+    r.flawed = rnd() < flawChance(s, r.accuracy);
+    if (r.flawed && s.salvage) r.barsBack = p.bars() / 2;
 
     auto land = [&](float lo, float hi, Rolled& out) {
         float q;
+        if (r.flawed) { out.value = lo * (0.6f + 0.25f * rnd()); out.over = false; return; }
         if (!played) q = 0.35f + 0.30f * rnd() + std::min(s.level, 100) * 0.0005f;    // steady work: the middle
         else {
             q = acc + (rnd() - 0.5f) * 0.35f * (1.0f - acc);
@@ -232,13 +254,15 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     };
 
     MetalProperties m = Materials::getProperties((MetalType) p.metal);
-    int rank = p.metal >= (int) MetalType::ADAMANTIUM ? 3 : p.metal >= (int) MetalType::TITANIUM ? 2 : p.metal >= (int) MetalType::ORICHALCUM ? 1 : 0;
+    int rank = p.metal >= (int) MetalType::MITHRIL ? 4 : p.metal >= (int) MetalType::ADAMANTIUM ? 3 : p.metal >= (int) MetalType::TITANIUM ? 2 : p.metal >= (int) MetalType::ORICHALCUM ? 1 : 0;
     rank = std::max(rank, p.technique / 2);
     if (played && acc >= 0.85f) rank++;
     rank = std::min(rank, (int) EquipmentRank::LEGENDARY_1);
+    if (r.flawed) rank = 0;
 
     std::string name;
-    if (played && acc >= 0.9f) name += "Masterwork ";
+    if (r.flawed) name += "Flawed ";
+    else if (played && acc >= 0.9f) name += "Masterwork ";
     if (b.armour()) name += std::string(weightName(p.weight)) + " ";
     if (t.adjective[0]) name += std::string(t.adjective) + " ";
     name += m.name + " " + b.name;
@@ -248,7 +272,7 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     if (b.armour()) item->setArmorClass((ArmorClass) (1 + std::clamp(p.weight, 0, 2)));   // LIGHT, MEDIUM, HEAVY
     auto& st = item->getStats();
     st.uniqueness = std::min(1.0f, m.uniquenessBonus + 0.05f * p.technique + (played ? 0.1f * acc : 0.0f));
-    st.maxDurability = 100.0f * t.durability;
+    st.maxDurability = 100.0f * t.durability * (r.flawed ? 0.6f : 1.0f);
 
     for (const auto& rg : ranges(s, p)) {
         Rolled out{rg.name, rg.lo, rg.hi, 0, false};

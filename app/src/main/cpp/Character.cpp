@@ -213,6 +213,7 @@ std::string Character::getContractText() const {
 
 void Character::hireMiner(MetalType type) {
     if (mines_.count(type)) {
+        // (The settlement's own mine is worked by its people: Town labour, not hired miners.)
         int cost = (mines_[type].activeMiners + 1) * 500;
         if (gold_ >= cost) {
             gold_ -= cost;
@@ -469,9 +470,139 @@ void Character::takeDamage(float amount) {
     if (currentHealth_ < 0) currentHealth_ = 0;
 }
 
+// --- The player's settlement (TownSystem.h) ------------------------------
+
+static long long townNow() {
+    return std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+}
+
+bool Character::foundSettlement() {
+    if (town_.founded()) return false;
+    town_.found(townNow());
+    updateTown();
+    aout << "TOWN: Settlement founded." << std::endl;
+    return true;
+}
+
+std::string Character::whyCannotBuild(BuildingType type) const {
+    std::string why = town_.whyCannotBuild(type, currentRank_);
+    if (!why.empty()) return why;
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    if (gold_ < cost.gold) return "Not enough gold";
+    if (getMetalCount(cost.metal) < cost.metalCount) return std::string("Not enough ") + Town::metalName(cost.metal) + " bars";
+    if (componentCount_ < cost.components) return "Not enough components";
+    return "";
+}
+
+bool Character::startTownBuild(BuildingType type) {
+    updateTown();
+    if (!whyCannotBuild(type).empty()) return false;
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    gold_ -= cost.gold;
+    metals_[cost.metal] -= cost.metalCount;
+    componentCount_ -= cost.components;
+    town_.startBuild(type, townNow());
+    aout << "TOWN: Started " << Town::name(type) << " level " << (town_.level(type) + 1) << std::endl;
+    return true;
+}
+
+bool Character::cancelTownBuild(BuildingType type) {
+    updateTown(); // a build that has already finished can't be cancelled
+    if (!town_.cancelBuild(type)) return false;
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    gold_ += cost.gold;
+    metals_[cost.metal] += cost.metalCount;
+    componentCount_ += cost.components;
+    return true;
+}
+
+int Character::sellFood(int amount) {
+    updateTown();
+    if (!town_.founded() || town_.level(BuildingType::TRADER_HUT) < 1) return 0;
+    float price = town_.foodSellPrice();
+    int sold = town_.takeFood(amount);
+    int earned = (int)(sold * price);
+    gold_ += earned;
+    return earned;
+}
+
+// Test runs (the title screen's TEST MODES): a small working town, so the
+// forge, the smelter, labour and building can all be tried at once. Hall 2;
+// 2 houses and 2 farms; a Mine Works, Blacksmith, Trader's Hut, Storehouse
+// and Healer's Tent at level 1; 12 people, 4 each farming, mining and
+// building; ore and coal in the stores. The War Room, Training Yard and
+// Collar Wall are left as empty plots to build on.
+void Character::debugStartTown() {
+    town_.deserialize("2;" + std::to_string(townNow()) + ";80;2,2,2,1,1,1,1,1,0,0,0;;0,0,0,0,0,0,0;12;0;4,4,4");
+    ores_[MetalType::IRON] += 120;
+    addMetal(MetalType::COAL, 200);
+    aout << "DEBUG: a town to start with - hall " << town_.level(BuildingType::HALL) << ", people " << town_.population() << std::endl;
+}
+
+bool Character::assignTownLabour(int job, int delta) {
+    updateTown();
+    return town_.assign(job, delta);
+}
+
+void Character::updateTown() {
+    if (!town_.founded()) return;
+    auto produced = town_.advance(townNow());
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        // The mine digs ore, which the smelter turns into bars. Coal is used as it comes.
+        if (produced[i] <= 0) continue;
+        if ((MetalType)i == MetalType::COAL) addMetal(MetalType::COAL, produced[i]);
+        else ores_[(MetalType)i] += produced[i];
+    }
+}
+
+int Character::smeltBars(MetalType bar, int count) {
+    updateTown();
+    const Town::SmeltRecipe* recipe = Town::smeltRecipeFor(bar);
+    if (!recipe) return 0;
+    int made = town_.smeltable(bar, getOreCount(recipe->ore), getMetalCount(MetalType::COAL), count);
+    if (made <= 0) return 0;
+    ores_[recipe->ore] -= made;
+    metals_[MetalType::COAL] -= made * recipe->coalPerIngot;
+    metals_[bar] += made;
+    addSkillExperience("Smithing", 2.0f * made * town_.forgeXpMult());
+    return made;
+}
+
+// "components;bars0,..;miners0,..;ore0,..;stones0,.." - see saveData().
+void Character::loadStock(const std::string& data) {
+    try {
+        std::stringstream ss(data);
+        std::string part, n;
+        if (std::getline(ss, part, ';') && !part.empty()) componentCount_ = std::stoi(part);
+        if (std::getline(ss, part, ';')) {
+            std::stringstream ms(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(ms, n, ','); ++i) metals_[(MetalType)i] = std::stoi(n);
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream ms(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(ms, n, ','); ++i) {
+                auto mine = mines_.find((MetalType)i);
+                if (mine != mines_.end()) mine->second.activeMiners = std::stoi(n);
+            }
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream os(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(os, n, ','); ++i) ores_[(MetalType)i] = std::stoi(n);
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream gs(part);
+            for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY && std::getline(gs, n, ','); ++r) manaStones_[(ManaStoneRank) r] = std::stoi(n);
+        }
+    } catch (...) {
+        // a damaged field: keep whatever loaded so far
+    }
+}
+
 void Character::update(float deltaTime) {
     effects_.update(deltaTime);
     updateMissions(deltaTime);
+    townTickTimer_ += deltaTime;
+    if (townTickTimer_ >= 1.0f) { townTickTimer_ = 0.0f; updateTown(); }
     float dps = effects_.getTotalDPS();
     if (dps > 0) takeDamage(dps * deltaTime);
 

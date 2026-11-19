@@ -108,10 +108,15 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="10dp"
         android:background="@drawable/ui_panel_small"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="10dp"
         android:visibility="gone">
+
+      <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <ImageView
             android:id="@+id/card_icon"
@@ -178,7 +183,7 @@
 
         <Button
             android:id="@+id/card_freexp"
-            android:layout_width="wrap_content"
+            android:layout_width="96dp"
             android:layout_height="46dp"
             android:layout_marginLeft="10dp"
             android:background="@drawable/pause_row_button"
@@ -201,7 +206,7 @@
 
         <Button
             android:id="@+id/card_invest"
-            android:layout_width="wrap_content"
+            android:layout_width="110dp"
             android:layout_height="46dp"
             android:layout_marginLeft="10dp"
             android:background="@drawable/ui_button_gold_small"
@@ -209,5 +214,18 @@
             android:paddingRight="18dp"
             android:text="INVEST"
             android:textColor="@color/rifts_text" />
+      </LinearLayout>
+
+        <!-- What the skill gives and the level each thing comes at (the Blacksmith nodes' techniques and perks). -->
+        <TextView
+            android:id="@+id/card_perks"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="4dp"
+            android:layout_marginTop="6dp"
+            android:lineSpacingExtra="1dp"
+            android:textColor="@color/rifts_text"
+            android:textSize="10sp"
+            android:visibility="gone" />
     </LinearLayout>
 </FrameLayout>
