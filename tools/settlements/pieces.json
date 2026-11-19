@@ -1,21 +1,260 @@
 {
  "_style": "Single game asset, isolated on a plain light grey background, three-quarter view from slightly above, whole object in frame, stylised realistic with hand-painted textures, muted earthy colours, worn and weathered, belongs to a nomadic steppe war-horde of beast men (Mongol and Viking feel), no people, no animals, no ground plane, no text.",
  "pieces": {
-  "heart_wagon": {"size": [16, 14, 10], "polys": 12000, "prompt": "A huge glowing pale blue-white crystal the size of a chapel, rough and faceted, standing upright and lashed with thick ropes and chains onto a massive low platform of tree-trunk logs bound with black iron bands, riding on six heavy iron-rimmed wooden wheels, tow ropes coiled at the front"},
-  "yurt": {"size": [6, 4, 6], "polys": 5000, "prompt": "A round nomad yurt tent of grey-brown felt and stitched animal hides over a wooden lattice, low domed roof with a smoke hole and a short chimney pipe, a small wooden door, leather straps around the walls, a pair of horns over the door"},
-  "hide_tent": {"size": [3.5, 3, 3.5], "polys": 3000, "prompt": "A small conical hide tent made of patched animal skins over crossed wooden poles that stick out at the top, a flap door tied open, stones holding the hem down"},
-  "war_tent": {"size": [12, 6, 8], "polys": 7000, "prompt": "A large long hall tent of dark hides and red-brown felt on tall poles, a ridge roof, hanging tattered war banners with a wolf mark at the entrance, carved wooden posts at the door, ropes pegged out to the sides"},
-  "cage_wagon": {"size": [4.5, 3, 2.4], "polys": 5000, "prompt": "A slave cage wagon: a box cage of thick black iron bars lashed onto a rough wooden four-wheeled wagon bed, a padlocked barred door on the side, straw on the floor, a wooden hitching pole at the front, empty"},
-  "supply_cart": {"size": [4, 2.2, 2.2], "polys": 4000, "prompt": "An open two-wheeled wooden supply cart piled with burlap grain sacks and a few iron-banded crates, rope lashings, a long pull shaft"},
-  "palisade": {"size": [4, 4, 1.2], "polys": 2500, "prompt": "A straight section of palisade wall: a row of sharpened tree-trunk stakes of uneven height, lashed together with rope and two horizontal rails, about four metres wide, viewed from the front at an angle"},
-  "palisade_gate": {"size": [7, 6.5, 3], "polys": 5000, "prompt": "A palisade gate: two tall log towers with small lookout platforms and hide roofs either side of a heavy double gate of sharpened logs, wolf skulls nailed above the gate"},
-  "pen_fence": {"size": [3, 1.8, 0.6], "polys": 1500, "prompt": "A section of rough livestock pen fence for holding captives: crooked wooden stakes driven into the ground with rope and thorn branches woven between them, about three metres wide"},
-  "firepit": {"size": [2.2, 1.6, 2.2], "polys": 2500, "prompt": "A camp fire pit ringed with blackened stones, charred logs in the middle (unlit), an iron tripod over it with a hanging black iron cauldron"},
-  "hide_rack": {"size": [3, 2.4, 1], "polys": 2000, "prompt": "A wooden drying rack made of lashed poles with two large animal hides stretched and laced on it"},
-  "war_totem": {"size": [1.5, 5.5, 1.5], "polys": 2500, "prompt": "A tall carved wooden war totem pole topped with a wolf skull and curved horns, tattered grey and red cloth banners and bone charms hanging from crossbars"},
-  "crates": {"size": [2.4, 1.6, 1.6], "polys": 2000, "prompt": "A stack of three heavy wooden crates bound with black iron bands, stamped with a hammer-and-anvil brand, one lid cracked open showing dark metal rings inside"},
-  "watchtower": {"size": [3.5, 8, 3.5], "polys": 4000, "prompt": "A rough wooden lookout tower on four tall lashed log legs with cross braces, a small railed platform at the top under a hide canopy, a ladder up one side"},
-  "tally_table": {"size": [2.2, 1.4, 1.2], "polys": 2500, "prompt": "A merchant's trestle table with stacked wooden tally boards, a heavy ledger, an ink pot, a brass lantern and a coin box, a three-legged stool beside it"},
-  "sacks": {"size": [2, 1, 1.4], "polys": 1500, "prompt": "A small heap of stacked burlap grain sacks, some stamped with a wheat-sheaf logo, one spilling golden wheat"}
- }
+  "heart_wagon": {
+   "size": [
+    16,
+    14,
+    10
+   ],
+   "polys": 12000,
+   "prompt": "A huge glowing pale blue-white crystal the size of a chapel, rough and faceted, standing upright and lashed with thick ropes and chains onto a massive low platform of tree-trunk logs bound with black iron bands, riding on six heavy iron-rimmed wooden wheels, tow ropes coiled at the front"
+  },
+  "yurt": {
+   "size": [
+    6,
+    4,
+    6
+   ],
+   "polys": 5000,
+   "prompt": "A round nomad yurt tent of grey-brown felt and stitched animal hides over a wooden lattice, low domed roof with a smoke hole and a short chimney pipe, a small wooden door, leather straps around the walls, a pair of horns over the door"
+  },
+  "hide_tent": {
+   "size": [
+    3.5,
+    3,
+    3.5
+   ],
+   "polys": 3000,
+   "prompt": "A small conical hide tent made of patched animal skins over crossed wooden poles that stick out at the top, a flap door tied open, stones holding the hem down"
+  },
+  "war_tent": {
+   "size": [
+    12,
+    6,
+    8
+   ],
+   "polys": 7000,
+   "prompt": "A large long hall tent of dark hides and red-brown felt on tall poles, a ridge roof, hanging tattered war banners with a wolf mark at the entrance, carved wooden posts at the door, ropes pegged out to the sides"
+  },
+  "cage_wagon": {
+   "size": [
+    4.5,
+    3,
+    2.4
+   ],
+   "polys": 5000,
+   "prompt": "A slave cage wagon: a box cage of thick black iron bars lashed onto a rough wooden four-wheeled wagon bed, a padlocked barred door on the side, straw on the floor, a wooden hitching pole at the front, empty"
+  },
+  "supply_cart": {
+   "size": [
+    4,
+    2.2,
+    2.2
+   ],
+   "polys": 4000,
+   "prompt": "An open two-wheeled wooden supply cart piled with burlap grain sacks and a few iron-banded crates, rope lashings, a long pull shaft"
+  },
+  "palisade": {
+   "size": [
+    4,
+    4,
+    1.2
+   ],
+   "polys": 2500,
+   "prompt": "A straight section of palisade wall: a row of sharpened tree-trunk stakes of uneven height, lashed together with rope and two horizontal rails, about four metres wide, viewed from the front at an angle"
+  },
+  "palisade_gate": {
+   "size": [
+    7,
+    6.5,
+    3
+   ],
+   "polys": 5000,
+   "prompt": "A palisade gate: two tall log towers with small lookout platforms and hide roofs either side of a heavy double gate of sharpened logs, wolf skulls nailed above the gate"
+  },
+  "pen_fence": {
+   "size": [
+    3,
+    1.8,
+    0.6
+   ],
+   "polys": 1500,
+   "prompt": "A section of rough livestock pen fence for holding captives: crooked wooden stakes driven into the ground with rope and thorn branches woven between them, about three metres wide"
+  },
+  "firepit": {
+   "size": [
+    2.2,
+    1.6,
+    2.2
+   ],
+   "polys": 2500,
+   "prompt": "A camp fire pit ringed with blackened stones, charred logs in the middle (unlit), an iron tripod over it with a hanging black iron cauldron"
+  },
+  "hide_rack": {
+   "size": [
+    3,
+    2.4,
+    1
+   ],
+   "polys": 2000,
+   "prompt": "A wooden drying rack made of lashed poles with two large animal hides stretched and laced on it"
+  },
+  "war_totem": {
+   "size": [
+    1.5,
+    5.5,
+    1.5
+   ],
+   "polys": 2500,
+   "prompt": "A tall carved wooden war totem pole topped with a wolf skull and curved horns, tattered grey and red cloth banners and bone charms hanging from crossbars"
+  },
+  "crates": {
+   "size": [
+    2.4,
+    1.6,
+    1.6
+   ],
+   "polys": 2000,
+   "prompt": "A stack of three heavy wooden crates bound with black iron bands, stamped with a hammer-and-anvil brand, one lid cracked open showing dark metal rings inside"
+  },
+  "watchtower": {
+   "size": [
+    3.5,
+    8,
+    3.5
+   ],
+   "polys": 4000,
+   "prompt": "A rough wooden lookout tower on four tall lashed log legs with cross braces, a small railed platform at the top under a hide canopy, a ladder up one side"
+  },
+  "tally_table": {
+   "size": [
+    2.2,
+    1.4,
+    1.2
+   ],
+   "polys": 2500,
+   "prompt": "A merchant's trestle table with stacked wooden tally boards, a heavy ledger, an ink pot, a brass lantern and a coin box, a three-legged stool beside it"
+  },
+  "sacks": {
+   "size": [
+    2,
+    1,
+    1.4
+   ],
+   "polys": 1500,
+   "prompt": "A small heap of stacked burlap grain sacks, some stamped with a wheat-sheaf logo, one spilling golden wheat"
+  },
+  "town_hall": {
+   "size": [
+    12,
+    7,
+    9
+   ],
+   "polys": 9000,
+   "prompt": "A long timber meeting hall with a steep sod-and-thatch roof, heavy log walls on a fieldstone footing, a wide double door under a carved lintel, a plain cloth banner on a pole at the gable, a bell hung beside the door, a small porch with benches",
+   "style": "_town_style"
+  },
+  "town_house": {
+   "size": [
+    5,
+    4,
+    5
+   ],
+   "polys": 5000,
+   "prompt": "A small one-room settler's house, log and wattle walls on a stone footing, a turf roof with a stubby clay chimney, a plank door and one shuttered window, a woodpile and a water bucket by the wall",
+   "style": "_town_style"
+  },
+  "town_farm": {
+   "size": [
+    9,
+    4,
+    7
+   ],
+   "polys": 6000,
+   "prompt": "A small steppe farmstead: a low thatched barn with an open lean-to, a plough and a hay rick beside it, a short run of wattle fence around a tilled plot with rows of crops, grain sacks by the door",
+   "style": "_town_style"
+  },
+  "town_mine": {
+   "size": [
+    8,
+    6,
+    7
+   ],
+   "polys": 7000,
+   "prompt": "A mine head: a timber-framed adit mouth set into a mound of rock and spoil, a wooden windlass and bucket over it, an ore cart on short rails, pickaxes leaning on the frame, a heap of dark ore and a heap of coal",
+   "style": "_town_style"
+  },
+  "town_smithy": {
+   "size": [
+    8,
+    6,
+    7
+   ],
+   "polys": 8000,
+   "prompt": "A blacksmith's workshop, open-fronted timber building with a slate and turf roof, a tall brick smelting furnace with a chimney at one end, a stone forge hearth under a hood, an anvil on a stump out front, a quench barrel, a rack of tools and bar stock",
+   "style": "_town_style"
+  },
+  "town_trader": {
+   "size": [
+    6,
+    4.5,
+    5
+   ],
+   "polys": 6000,
+   "prompt": "A trader's hut with a wide shop window whose shutter folds down into a counter, a striped cloth awning on poles, crates, barrels and sacks stacked outside, a set of hanging scales, a painted wooden sign",
+   "style": "_town_style"
+  },
+  "town_storehouse": {
+   "size": [
+    8,
+    6,
+    6
+   ],
+   "polys": 6000,
+   "prompt": "A raised granary storehouse on short stone staddle legs, plank walls with iron straps, a steep shingle roof, a barred double door reached by a ramp, barrels and sacks under the eaves",
+   "style": "_town_style"
+  },
+  "town_healer": {
+   "size": [
+    6,
+    4.5,
+    6
+   ],
+   "polys": 5000,
+   "prompt": "A healer's round tent of clean pale felt over a wooden lattice, a door flap tied open, bunches of drying herbs hung from a pole frame outside, a low cot and a table of clay jars under an awning, a white cloth marker on a staff",
+   "style": "_town_style"
+  },
+  "town_war_room": {
+   "size": [
+    8,
+    6,
+    7
+   ],
+   "polys": 7000,
+   "prompt": "A fortified command post: a squat square log blockhouse with a flat lookout roof and a railing, narrow window slits, a heavy studded door, a map table under an awning outside, a rack of spears and round shields by the wall",
+   "style": "_town_style"
+  },
+  "town_training_yard": {
+   "size": [
+    9,
+    3.5,
+    9
+   ],
+   "polys": 6000,
+   "prompt": "A training yard: a square of packed earth ringed by a low post-and-rail fence, three straw-and-wood practice dummies on posts, an archery target on a stand, a weapon rack of wooden swords and spears, a bench",
+   "style": "_town_style"
+  },
+  "town_collar_wall": {
+   "size": [
+    9,
+    4,
+    2
+   ],
+   "polys": 6000,
+   "prompt": "A memorial wall of stacked fieldstone with a timber cap, dozens of broken iron slave collars and snapped chains nailed and hung across its face, a few candles and small offerings on a ledge at its foot",
+   "style": "_town_style"
+  }
+ },
+ "_town_style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, muted earthy colours, new-built but rough, a frontier settlement on the open steppe raised by freed captives from timber, sod, fieldstone and felt salvaged from a nomad war-horde, no people, no animals, no ground plane, no text."
 }

@@ -10,7 +10,7 @@ for n in $names; do
   out="3D Assets/Settlements/$n/concept.png"
   [ -f "$out" ] && continue
   mkdir -p "3D Assets/Settlements/$n"
-  prompt=$(python -c "import json,sys;d=json.load(open('tools/settlements/pieces.json'));print(d['pieces']['$n']['prompt']+'. '+d['_style'])")
+  prompt=$(python -c "import json,sys;d=json.load(open('tools/settlements/pieces.json'));p=d['pieces']['$n'];print(p['prompt']+'. '+d[p.get('style','_style')])")
   python tools/meshy/meshy.py image "$out" --prompt "$prompt" --aspect 1:1 &
   sleep 2
 done
