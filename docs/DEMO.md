@@ -116,6 +116,8 @@ Fresh characters only. The title screen's CONTINUE loads the real save, so don't
     Dexterity; skill points down One-Handed), for balance runs.
   - `--ez forgekit true` gives forge metals, stones and gold.
   - `--ei forgefate 1` makes every rank-up attempt a critical fail and every auto forging flawed (`0` puts it back).
+  - `--ei dungeon D --ei stage N` (optional `--ei tier 1`, `--ez band true`) goes straight into a dungeon stage (0 Silo Seven, 1 the Arms Wagons).
+  - `--ez boardday true` turns the daily board over to the next day (each time one more), to test the draw, the chest and the streak.
   - `--ei gfx N` turns graphics off by bit, to time them. The `PERF:` log line shows frame time.
     - 1: shadows
     - 2: fire light

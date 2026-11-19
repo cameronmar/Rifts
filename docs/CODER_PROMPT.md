@@ -1,4 +1,4 @@
-﻿# Free Ground (Rifts): Coder Brief
+# Free Ground (Rifts): Coder Brief
 
 *15 Nov 2026. This file supersedes DIRECTION.md (Unreal plan dropped) and DEV_BRIEF.md (stale). DEMO.md stays the record of what's built.*
 
@@ -28,7 +28,7 @@
 
 ### 1. Foundation
 1. Repo hygiene and the canon fixes above.
-2. Pick a rendering layer (bgfx or Diligent) and port the GLES3 renderer behind it.
+2. Port the GLES3 renderer behind bgfx (decided 15 Nov). bgfx is BSD 2-Clause: ship its licence text in the credits.
 3. Performance: Eden runs at 34-45 fps now. Target a steady 60 on PC and mid-range phones, and 30 minimum on low-end phones in top-down. Add distance LOD and profile before optimising.
 
 ### 2. Play and look

@@ -9,7 +9,9 @@
 #include "OrderSystem.h"
 #include "StageManager.h"
 #include "Terrain.h"
+#include "Settlement.h"
 #include "Utility.h"
+#include <sstream>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -185,6 +187,7 @@ void Simulation::step(float deltaTime) {
     // Update enemy animation state (the player's is advanced alongside its
     // movement in updatePlayerMovement()).
     updateEnemies(deltaTime);
+    updateDungeon(deltaTime);
 
     // Update Timers & Logic
     if (monsterHitTimer_ > 0) monsterHitTimer_ -= deltaTime;
@@ -273,9 +276,10 @@ void Simulation::step(float deltaTime) {
                     // class-rotation comment in spawnMonster()); in the
                     // story, updateStory() decides what comes next.
                     if (player_) player_->onOrderEvent(OrderSystem::ContractKind::CLEAR_WAVES);
-                    addTrialScore(OrderSystem::kScorePerWave * currentWave_);
+                    addTrialScore(OrderSystem::kScorePerWave * (dungeon_.on ? dungeon_.stage + dungeon_.extra : currentWave_));
                     currentWave_++;
-                    if (hordeMode_ || rankTrialActive_ || !story_.bound()) spawnMonster();
+                    // A dungeon sends its own next pull (updateDungeon).
+                    if (!dungeon_.inside && (hordeMode_ || !story_.bound())) spawnMonster();
                 }
             }
         }
@@ -398,6 +402,36 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             if (dist > reach) {
                 float ux = dx / dist, uz = dz / dist;
+                // Going round solid things (a fire pit, a boulder, a silo): a few
+                // times a second it feels a step ahead; if something would push
+                // it back, it tries further round each way until a way is clear,
+                // and keeps to that side while it goes round.
+                if ((brain.watch += deltaTime) >= 0.25f) {
+                    brain.watch = 0.0f;
+                    auto blocked = [&](float ax, float az) {
+                        Vector3 p{e.pos.x + ax * 1.3f, 0.0f, e.pos.z + az * 1.3f}, q = p;
+                        solidsCollide(q, 0.6f);
+                        siloCollide(q, 0.6f);
+                        float mx = q.x - p.x, mz = q.z - p.z;
+                        return mx * mx + mz * mz > 0.02f;
+                    };
+                    float steer = 0.0f;
+                    if (blocked(ux, uz)) {
+                        bool found = false;
+                        for (int k = 1; k <= 5 && !found; ++k)
+                            for (int side : {brain.detourSide, -brain.detourSide}) {
+                                float a = 0.5236f * (float) k * (float) side;   // 30 degrees a try
+                                float rx = ux * cosf(a) - uz * sinf(a), rz = ux * sinf(a) + uz * cosf(a);
+                                if (!blocked(rx, rz)) { steer = a; brain.detourSide = side; found = true; break; }
+                            }
+                    }
+                    brain.detour = steer;
+                }
+                if (brain.detour != 0.0f) {
+                    float c = cosf(brain.detour), s = sinf(brain.detour);
+                    float rx = ux * c - uz * s, rz = ux * s + uz * c;
+                    ux = rx; uz = rz;
+                }
                 e.running = dist > 7.0f;
                 float step = (e.running ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
                 step = std::min(step, dist - reach * 0.9f);
@@ -864,6 +898,47 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         float ux = sx / stickLen, uz = sy / stickLen;
         stickDir = {ux * c + uz * s, 0, -ux * s + uz * c};
         stick = std::min(1.0f, (stickLen - kStickDeadzone) / (1.0f - kStickDeadzone));
+        autoTrack_.store(false);   // the stick takes over from auto-track
+    }
+    // Auto-track (the HUD's AUTO): run to the tracked quest's waypoint while the
+    // stick is let go, going round solid things on the way. It waits while a
+    // fight is on, and stops on arrival.
+    else if (canMove && autoTrack_.load()) {
+        float tx = 0.0f, tz = 0.0f;
+        bool fight = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_;
+        if (!autoTrackTarget(tx, tz)) autoTrack_.store(false);
+        else if (!fight && !playerDying_) {
+            float dx = tx - playerPos_.x, dz = tz - playerPos_.z;
+            float d = sqrtf(dx * dx + dz * dz);
+            if (d < 2.5f) { autoTrack_.store(false); autoArrived_.store(true); }
+            else {
+                float ux = dx / d, uz = dz / d;
+                if ((autoSteerTimer_ -= deltaTime) <= 0.0f) {
+                    autoSteerTimer_ = 0.25f;
+                    auto blocked = [&](float ax, float az) {
+                        Vector3 p{playerPos_.x + ax * 1.4f, 0.0f, playerPos_.z + az * 1.4f}, q = p;
+                        solidsCollide(q, 0.5f);
+                        siloCollide(q, 0.5f);
+                        float mx = q.x - p.x, mz = q.z - p.z;
+                        return mx * mx + mz * mz > 0.02f;
+                    };
+                    autoSteer_ = 0.0f;
+                    if (blocked(ux, uz))
+                        for (int k = 1; k <= 5 && autoSteer_ == 0.0f; ++k)
+                            for (int side : {autoSide_, -autoSide_}) {
+                                float a = 0.5236f * (float) k * (float) side;
+                                if (!blocked(ux * cosf(a) - uz * sinf(a), ux * sinf(a) + uz * cosf(a))) { autoSteer_ = a; autoSide_ = side; break; }
+                            }
+                }
+                if (autoSteer_ != 0.0f) {
+                    float c = cosf(autoSteer_), s = sinf(autoSteer_);
+                    float rx = ux * c - uz * s, rz = ux * s + uz * c;
+                    ux = rx; uz = rz;
+                }
+                stickDir = {ux, 0, uz};
+                stick = 1.0f;
+            }
+        }
     }
 
     // Button presses queued by the UI thread (consumed every frame so a
@@ -2438,13 +2513,14 @@ void Simulation::applyMonsterAttack() {
 
 bool Simulation::isRankTrialUnlocked() const { return player_ && player_->rankTrialUnlocked(); }
 
+// The trial runs in the hardest dungeon the character has open, from its first
+// stage, stage after stage until the score is reached.
 void Simulation::startRankTrial() {
     if (!player_ || !player_->rankTrialUnlocked()) return;
-    startHordeMode();
-    rankTrialActive_ = true;
-    trialScore_ = 0;
-    trialTarget_ = player_->nextRankStep()->trialScore;
-    aout << "--- RANK TRIAL: reach " << trialTarget_ << " ---" << std::endl;
+    int d = 0;
+    for (int i = 0; i < Dungeons::count(); ++i) if (player_->getLevel() >= Dungeons::all()[i].unlockLevel) d = i;
+    std::lock_guard<std::mutex> l(dungeonMutex_);
+    dungeonAsk_ = {true, d, 1, 0, false, true, false};
 }
 
 void Simulation::addTrialScore(int points) {
@@ -2463,11 +2539,245 @@ void Simulation::endRankTrial(bool earned) {
     }
     trialResultTimer_ = 8.0f;
     aout << "--- RANK TRIAL ENDED: " << trialResult_ << " ---" << std::endl;
+    // Earned mid-fight: the stage stops there (on the next step: this runs
+    // inside a kill's rewards, which still hold the monster), and the result
+    // screen says so.
+    if (earned && dungeon_.on) dungeon_.stopPending = true;
+    if (dungeon_.inside) setStageResult(std::string("trial|") + (earned ? "1|" : "0|") + trialResult_);
+}
+
+// --- Dungeon stages ------------------------------------------------------------
+
+void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, int level) {
+    if (!player_ || group.empty()) return;
+    state_ = GameState::COMBAT;
+    auto make = [&](const EncounterWave& w) {
+        auto m = std::make_unique<Monster>(w.race, w.cls, level);
+        m->setName(w.name);
+        if (debugTough_.load()) m->debugToughen(8.0f);
+        return m;
+    };
+    // The first of a fresh group is the locked target; the rest fight beside it.
+    std::vector<const EncounterWave*> members;
+    for (const auto& w : group) for (int i = 0; i < std::max(1, w.count); i++) members.push_back(&w);
+    size_t first = 0;
+    if (!adds || !currentMonster_) {
+        currentMonster_ = make(*members[0]);
+        currentMonsterRace_ = members[0]->race;
+        // In front of you, or the first way round that's clear of buildings
+        // (a fight under the silo row mustn't start inside a silo).
+        float sdx = 0.0f, sdz = -1.0f;
+        for (int k = 0; k < 8; k++) {
+            float a = 3.14159265f * (float) k / 4.0f, dx = -sinf(a), dz = -cosf(a);
+            float cx = playerPos_.x + 7.0f * dx, cz = playerPos_.z + 7.0f * dz;
+            bool clear = true;
+            for (const auto& place : Terrain::world().places)
+                for (const auto& pc : place.pieces) {
+                    float r = std::max(2.5f, Settlement::spec(pc.piece).height * 0.4f * pc.scale) + 2.5f;
+                    if ((pc.x - cx) * (pc.x - cx) + (pc.z - cz) * (pc.z - cz) < r * r) clear = false;
+                }
+            if (clear) { sdx = dx; sdz = dz; break; }
+        }
+        enemyPos_ = {playerPos_.x + 7.0f * sdx, 0.0f, playerPos_.z + 7.0f * sdz};
+        clampToMapBounds(enemyPos_);
+        enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
+        enemyYawDeg_ = 0.0f;
+        enemyBrain_ = EnemyBrain{};
+        squadAlerted_ = false;
+        swingGap_ = 0.0f;
+        targetPinned_ = false;
+        first = 1;
+        adds = false;
+    }
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    if (!adds) squadMonsters_.clear();
+    int base = adds ? (int) squadMonsters_.size() + 3 : 0;
+    for (size_t i = first; i < members.size(); i++) {
+        int slot = (int) (i - first) + base;
+        Vector3 pos = {enemyPos_.x + 2.5f * (float) ((slot % 3) - 1), 0.0f, enemyPos_.z - 1.5f * (float) (slot / 3) - (adds ? 3.0f : 0.5f)};
+        clampToMapBounds(pos);
+        pos.y = groundHeight(pos.x, pos.z);
+        SquadMonster member{make(*members[i]), members[i]->race, pos};
+        member.anim.time = (float) (rand() % 100) / 100.0f * 1.5f;
+        squadMonsters_.push_back(std::move(member));
+    }
+    aout << "GROUP: " << members.size() << (adds ? " join the fight" : " come on") << ", led by " << members[0]->name
+         << " (level " << level << ")" << std::endl;
+}
+
+void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool trial) {
+    if (!player_) return;
+    d = std::clamp(d, 0, Dungeons::count() - 1);
+    bool fresh = !dungeon_.inside;
+    if (fresh) {
+        dungeon_.returnPos = playerPos_;
+        dungeon_.extra = 0;
+    }
+    if (trial && fresh) {
+        rankTrialActive_ = true;
+        trialScore_ = 0;
+        trialTarget_ = player_->nextRankStep() ? player_->nextRankStep()->trialScore : 0;
+        aout << "--- RANK TRIAL: reach " << trialTarget_ << " ---" << std::endl;
+    }
+    dungeon_.inside = true;
+    dungeon_.on = true;
+    dungeon_.dungeon = d;
+    dungeon_.stage = std::clamp(stage, 1, Dungeons::kStages);
+    dungeon_.tier = std::clamp(tier, 0, Dungeons::kTiers - 1);
+    dungeon_.band = band;
+    dungeon_.plan = Dungeons::stage(d, dungeon_.stage, dungeon_.tier, band, dungeon_.extra);
+    dungeon_.pull = 0;
+    dungeon_.time = 0.0f;
+    dungeon_.lowest = 1.0f;
+    dungeon_.gap = 1.5f;
+    dungeon_.phase = 0;
+    // Into the arena: the story steps aside until they come out.
+    story_.abandonEncounter();
+    fieldPackActive_ = false;
+    hordeMode_ = false;
+    currentMonster_.reset();
+    isMonsterDying_ = false;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    state_ = GameState::COMBAT;
+    currentWave_ = 1;
+    if (fresh) {
+        playerPos_ = {0, 0, 0};
+        playerVelocity_ = {0, 0, 0};
+        playerGroundedYInitialized_ = false;
+    }
+    // Each stage chosen from the result card starts whole; a trial's chain only gets its breath (finishDungeonStage).
+    if (fresh || !trial) player_->restoreAll();
+    { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_.clear(); }
+    aout << "--- DUNGEON: " << Dungeons::all()[d].name << " stage " << dungeon_.stage << (dungeon_.tier ? " (Hard)" : "")
+         << (band ? " band" : " solo") << ", " << dungeon_.plan.pulls.size() << " pulls, level " << dungeon_.plan.level << " ---" << std::endl;
+}
+
+void Simulation::updateDungeon(float deltaTime) {
+    DungeonAsk ask;
+    {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        ask = dungeonAsk_;
+        dungeonAsk_ = {};
+    }
+    if (ask.leave) { leaveDungeon(); return; }
+    if (ask.start) {
+        if (!player_ || playerDying_) return;
+        if (dungeon_.on) return;   // one stage at a time
+        beginDungeonStage(ask.dungeon, ask.stage, ask.tier, ask.band, ask.trial);
+        return;
+    }
+    if (dungeon_.stopPending) {
+        dungeon_.stopPending = false;
+        dungeon_.on = false;
+        currentMonster_.reset();
+        isMonsterDying_ = false;
+        { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+        state_ = GameState::BASE;
+        return;
+    }
+    if (!dungeon_.on || !player_ || playerDying_) return;
+    // Every 5 s, where everyone stands (for device tests: who isn't coming, and why).
+    if ((int) (dungeon_.time / 5.0f) != (int) ((dungeon_.time + deltaTime) / 5.0f)) {
+        std::stringstream ss;
+        ss << "DUNGEON: status t=" << (int) dungeon_.time << " state=" << (state_ == GameState::COMBAT ? "combat" : "base")
+           << " player " << (int) playerPos_.x << "," << (int) playerPos_.z;
+        if (currentMonster_) ss << " | engaged ai=" << (int) enemyBrain_.ai << " at " << (int) enemyPos_.x << "," << (int) enemyPos_.z
+                                << " hp " << (int) currentMonster_->getHealth();
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& m : squadMonsters_) if (m.monster) ss << " | ai=" << (int) m.brain.ai << " at " << (int) m.pos.x << "," << (int) m.pos.z;
+        aout << ss.str() << std::endl;
+    }
+    dungeon_.time += deltaTime;
+    dungeon_.lowest = std::min(dungeon_.lowest, player_->getHealthPercent() / 100.0f);
+    const auto& pulls = dungeon_.plan.pulls;
+    // The boss calls its adds at two-thirds and one-third health.
+    if (dungeon_.plan.bossStage && dungeon_.pull == (int) pulls.size() && currentMonster_ && !isMonsterDying_ &&
+        currentMonster_->getMonsterClass() >= MonsterClass::COMMANDER) {
+        float f = currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth());
+        int want = f < 0.34f ? 2 : f < 0.67f ? 1 : 0;
+        const auto& d = Dungeons::all()[dungeon_.dungeon];
+        while (dungeon_.phase < want) {
+            dungeon_.phase++;
+            EncounterWave add = d.adds;
+            if (dungeon_.band) add.count *= 2;
+            spawnGroup({add}, true, dungeon_.plan.level);
+            hudFlash_.store(7);
+            hudFlashTimer_.store(2.5f);
+        }
+    }
+    if (currentMonster_ || isMonsterDying_) return;
+    if ((dungeon_.gap -= deltaTime) > 0.0f) return;
+    if (dungeon_.pull < (int) pulls.size()) {
+        spawnGroup(pulls[dungeon_.pull], false, dungeon_.plan.level);
+        squadAlerted_ = true;   // a dungeon's pull comes straight at you, wherever it gathered
+        dungeon_.pull++;
+        dungeon_.gap = 1.5f;
+        return;
+    }
+    finishDungeonStage();
+}
+
+void Simulation::finishDungeonStage() {
+    DungeonRun& r = dungeon_;
+    r.on = false;
+    state_ = GameState::BASE;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    int stars = 1 + (r.lowest >= 0.5f ? 1 : 0) + (r.time <= r.plan.par ? 1 : 0);
+    Dungeons::Progress& pr = player_->dungeonProgress(r.dungeon);
+    bool first = r.extra == 0 && r.stage > pr.best[r.tier];
+    if (r.extra == 0) {
+        pr.best[r.tier] = std::max(pr.best[r.tier], r.stage);
+        pr.stars[r.tier][r.stage - 1] = std::max(pr.stars[r.tier][r.stage - 1], stars);
+    }
+    Dungeons::Pay p = Dungeons::pay(r.stage, r.tier, first, stars);
+    if (r.band) p.gold = p.gold * 3 / 2;
+    float xp = p.xpShare * player_->getXPToNextLevel();
+    player_->addGold(p.gold);
+    if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stoneRank, p.stones);
+    player_->boardEvent(Board::Task::STAGES);
+    if (r.stage % 5 == 0) player_->boardEvent(Board::Task::BOSSES);
+    player_->addOverallExperience(xp);
+    playSfx(SFX_QUEST);
+    bool nextOpen = r.stage < Dungeons::kStages || (r.tier == 0 && pr.best[0] >= Dungeons::kStages);
+    aout << "--- DUNGEON: stage " << r.stage << " cleared, " << stars << " stars, " << (int) r.time << " s (par " << (int) r.plan.par
+         << "), +" << p.gold << " gold, +" << (int) xp << " XP" << (first ? ", first clear" : "") << " ---" << std::endl;
+    // A rank trial goes straight on to the next stage, with a breath between.
+    if (rankTrialActive_) {
+        player_->heal(0.4f);
+        int next = r.stage + 1;
+        if (next > Dungeons::kStages) { next = Dungeons::kStages; r.extra++; }
+        beginDungeonStage(r.dungeon, next, r.tier, r.band, true);
+        return;
+    }
+    std::stringstream ss;
+    ss << "won|" << r.dungeon << "|" << r.stage << "|" << r.tier << "|" << stars << "|" << (first ? 1 : 0) << "|" << p.gold << "|"
+       << (int) xp << "|" << p.stoneRank << "|" << p.stones << "|" << (int) r.time << "|" << (nextOpen ? 1 : 0) << "|" << (r.band ? 1 : 0);
+    setStageResult(ss.str());
+}
+
+// Out of the arena, back where they came in.
+void Simulation::leaveDungeon() {
+    if (!dungeon_.inside) return;
+    if (rankTrialActive_) endRankTrial(false);
+    dungeon_.inside = false;
+    dungeon_.on = false;
+    currentMonster_.reset();
+    isMonsterDying_ = false;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    state_ = GameState::BASE;
+    playerPos_ = dungeon_.returnPos;
+    playerVelocity_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false;
+    player_->restoreAll();
+    fieldPackTimer_ = 10.0f;
+    requestAutosave();
+    aout << "--- DUNGEON: left ---" << std::endl;
 }
 
 bool Simulation::pollAutosave() {
     if (!player_ || creatorMode_ || !autosaveWanted_.load()) return false;
     if (playerDying_ || player_->getHealthPercent() <= 0) return false;
+    if (dungeon_.inside) return false;   // not from the arena: saved where they came from, on the way out
     if (currentMonster_ || story_.inEncounter() || story_.busy()) return false;   // not mid-fight, not mid-scene
     if (pointsDraftOpen()) return false;               // points not yet committed
     autosaveWanted_.store(false);
@@ -2559,7 +2869,29 @@ void Simulation::exitSubMap() {
 void Simulation::handlePlayerDeath() {
     if (!player_) return;
     aout << "!!! YOU HAVE FALLEN !!! Respawning at the last safe zone..." << std::endl;
+    bool wasTrial = rankTrialActive_;
     if (rankTrialActive_) endRankTrial(false);
+    // Fallen in a dungeon: the stage is lost, and they come round outside it.
+    if (dungeon_.inside) {
+        if (!wasTrial) {
+            std::stringstream ss;
+            ss << "lost|" << dungeon_.dungeon << "|" << dungeon_.stage << "|" << dungeon_.tier << "|" << dungeon_.pull << "|" << dungeon_.plan.pulls.size();
+            setStageResult(ss.str());
+        }
+        dungeon_.stopPending = false;
+        dungeon_.on = false;
+        isMonsterDying_ = false;
+        currentMonster_ = nullptr;
+        { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+        dungeon_.inside = false;
+        state_ = GameState::BASE;
+        playerPos_ = dungeon_.returnPos;
+        playerVelocity_ = {0, 0, 0};
+        playerGroundedYInitialized_ = false;
+        player_->restoreAll();
+        fieldPackTimer_ = 10.0f;
+        return;
+    }
 
     isMonsterDying_ = false;
     currentMonster_ = nullptr;
@@ -2934,6 +3266,7 @@ void Simulation::mineStrike() {
     st.regrow = kVeinRegrow * (player_->miningPerk(2, 10) ? 0.67f : 1.0f);
     int lv = player_->miningLevel();
     int extra = (player_->miningPerk(1, 10) ? 1 : 0) + (player_->miningPerk(3, 5) ? 2 : 0);
+    player_->boardEvent(Board::Task::ORE);
     float roll = (rand() % 1000) / 1000.0f;
     int count = 0;
     std::string got;

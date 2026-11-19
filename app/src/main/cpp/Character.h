@@ -24,6 +24,8 @@
 #include "MapSystem.h"
 #include "OrderSystem.h"
 #include "ArmorSystem.h"
+#include "QuestBoard.h"
+#include "DungeonStages.h"
 #include <chrono>
 
 struct DropResult;
@@ -117,6 +119,25 @@ public:
     // Contract progress: something the active contract may count happened.
     void onOrderEvent(OrderSystem::ContractKind kind, int amount = 1);
     int getContractsCompleted() const { return contractsCompleted_; }
+
+    // --- The daily and weekly board (QuestBoard.h) ---
+    // Something a board task may count happened; pays for what it finishes.
+    void boardEvent(Board::Task t, int amount = 1);
+    // Turns the board's day and week over when the calendar has moved on
+    // (`offsetDays`: debug builds' --ez boardday, a day ahead each time).
+    void boardRoll() { board_.roll(Board::localDay(boardDayOffset_)); }
+    void debugNextBoardDay() { boardDayOffset_++; boardRoll(); }
+    const Board::State& board() const { return board_; }
+    std::vector<Board::Celebration> takeBoardCelebrations() {
+        std::lock_guard<std::mutex> l(Board::celebrationMutex());
+        std::vector<Board::Celebration> c; c.swap(board_.celebrations); return c;
+    }
+
+    // --- Dungeon stages (DungeonStages.h) ---
+    Dungeons::Progress& dungeonProgress(int d) {
+        if ((int) dungeons_.size() < Dungeons::count()) dungeons_.resize(Dungeons::count());
+        return dungeons_[std::clamp(d, 0, Dungeons::count() - 1)];
+    }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
     // Orders the character fights in: their own, plus any Mary teaches at
@@ -985,6 +1006,9 @@ public:
         // and coal, ore, mana stones, components and miners. (Materials
         // weren't saved before the settlement: a reload lost them.)
         if (std::string stead = town_.serialize(); !stead.empty()) ss << "|stead" << stead;
+        // The daily and weekly board, and the dungeon stages cleared.
+        if (board_.day >= 0) ss << "|board" << board_.serialize();
+        ss << "|dng" << Dungeons::serialize(dungeons_);
         ss << "|stock" << componentCount_ << ";";
         for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
         ss << ";";
@@ -1087,6 +1111,8 @@ public:
         // Warden at the bottom rank).
         bool sawOrder = false;
         town_ = Town();   // saves from before the settlement have none
+        board_ = Board::State();                                  // nor the daily board,
+        dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages
         ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
@@ -1157,6 +1183,8 @@ public:
                     errandIndex_ = f[1]; errandProgress_ = f[2]; errandTarget_ = std::max(1, f[3]);
                 }
             }
+            else if (item.rfind("board", 0) == 0) board_.load(item.substr(5));
+            else if (item.rfind("dng", 0) == 0) dungeons_ = Dungeons::deserialize(item.substr(3));
             else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
             else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
@@ -1234,6 +1262,10 @@ private:
     int monsterKills_;
     MilitaryRank currentRank_;
     int contractsCompleted_ = 0;
+    Board::State board_;
+    long long boardDayOffset_ = 0;
+    std::vector<Dungeons::Progress> dungeons_ = std::vector<Dungeons::Progress>(Dungeons::count());
+    std::string payBoard(int kind);   // grants a task's or a chest's reward; returns what it was
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;
     int contractTarget_ = 0;

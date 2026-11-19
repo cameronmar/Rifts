@@ -30,6 +30,7 @@
 #include "Camp.h"
 #include "StoryDirector.h"
 #include "WorldSystem.h"
+#include "DungeonStages.h"
 
 enum class GameState { BASE, COMBAT };
 
@@ -81,11 +82,32 @@ public:
     float autosaveTimer_ = 0.0f;
 
     void enterStage(int stageIndex = 1);
-    void startHordeMode();
-    // Rank trial (see OrderSystem.h): a Quell the Horde run that earns the
-    // next rank once its score reaches the target; dying ends it.
+    void startHordeMode();   // (debug: --ez gauntlet true) endless waves to test on
+    // Rank trial (see OrderSystem.h): dungeon stages back to back, earning the
+    // next rank once their score reaches the target; dying ends it.
     bool isRankTrialUnlocked() const;
     void startRankTrial();
+
+    // Dungeon stages (DungeonStages.h, docs/DUNGEONS_AND_RAIDS.md). The UI
+    // thread asks; the render thread starts it on its next step. The run takes
+    // the player to the arena and back when they leave (or fall).
+    void requestDungeonStage(int dungeon, int stage, int tier, bool band) {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        dungeonAsk_ = {true, dungeon, stage, tier, band, false, false};
+    }
+    void requestLeaveDungeon() { std::lock_guard<std::mutex> l(dungeonMutex_); dungeonAsk_ = {}; dungeonAsk_.leave = true; }
+    // The last stage's outcome, once (the result screen):
+    // "won|dungeon|stage|tier|stars|first|gold|xp|stone rank|stones|seconds|next open"
+    // "lost|dungeon|stage|tier|pull|pulls", "trial|text".
+    std::string takeStageResult() { std::lock_guard<std::mutex> l(dungeonMutex_); std::string r; r.swap(stageResult_); return r; }
+    bool inDungeon() const { return dungeon_.inside; }
+    // Auto-track (the HUD's AUTO): run to the tracked quest's waypoint. The
+    // stick cancels it; arriving stops it (autoArrived_, once, for a notice).
+    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; }
+    bool autoTracking() const { return autoTrack_.load(); }
+    bool takeAutoArrived() { return autoArrived_.exchange(false); }
+    bool hasAutoTarget() { float x, z; return autoTrackTarget(x, z); }
+    Character* playerForDebug() { return player_.get(); }   // debug broadcasts only
     void returnToBase();
 
     void handleMove(float dx, float dy);
@@ -312,6 +334,10 @@ protected:
         int attackVariant = 0;
         bool strikeDone = true;
         float disarmed = 0.0f;   // seconds its weapon is torn aside (zw_hook_pull): half damage
+        // Getting round things (a fire pit, a boulder): the angle it's turned
+        // off the straight line (radians), re-felt every `watch` quarter second.
+        float watch = 0.0f, detour = 0.0f;
+        int detourSide = 1;
     };
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -415,6 +441,33 @@ protected:
     float trialResultTimer_ = 0.0f;
     void addTrialScore(int points);
     void endRankTrial(bool earned);
+
+    // The dungeon run on now (DungeonStages.h).
+    struct DungeonRun {
+        bool inside = false;      // in the arena (from the first stage until they leave or fall)
+        bool on = false;          // a stage being fought
+        bool stopPending = false; // a rank trial earned mid-fight: stop on the next step
+        int dungeon = 0, stage = 1, tier = 0, extra = 0;   // extra: a trial's stages past 10
+        bool band = false;
+        Dungeons::Stage plan;
+        int pull = 0;             // pulls sent so far
+        float time = 0.0f, lowest = 1.0f, gap = 0.0f;
+        int phase = 0;            // the boss's calls made (0..2)
+        Vector3 returnPos{0, 0, 0};
+    };
+    struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false; };
+    DungeonRun dungeon_;
+    DungeonAsk dungeonAsk_;
+    std::mutex dungeonMutex_;
+    std::string stageResult_;
+    void beginDungeonStage(int dungeon, int stage, int tier, bool band, bool trial);
+    void updateDungeon(float deltaTime);
+    void finishDungeonStage();
+    void leaveDungeon();
+    void setStageResult(const std::string& r) { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_ = r; }
+    // A group that comes on together: the first is the locked target, the rest
+    // fight beside it (`adds`: they join the fight already on).
+    void spawnGroup(const std::vector<EncounterWave>& group, bool adds, int level);
 
     std::atomic<bool> parryPending_{false};
     // When attack was last pressed (UI thread): mashing doesn't parry.
@@ -680,6 +733,11 @@ protected:
     virtual float leftBladeLength() const { return 0.0f; }   // a blade in the left hand too (twin blades)
     // Solid scenery (tree trunks, boulders) pushes bodies out.
     virtual void solidsCollide(Vector3& pos, float radius) const = 0;
+    // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
+    virtual bool autoTrackTarget(float& x, float& z) { return false; }
+    std::atomic<bool> autoTrack_{false}, autoArrived_{false};
+    float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
+    int autoSide_ = 1;
     // Whether a race's own rig is loaded (spawning falls back to orcs).
     virtual bool hasEnemyRig(MonsterRace race) const = 0;
     // Points spent on the character sheet but not yet committed (no autosave then).

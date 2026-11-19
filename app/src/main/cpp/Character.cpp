@@ -134,7 +134,81 @@ void Character::startContract(int index) {
     contractTarget_ = (int) std::ceil(pool[contractIndex_].baseTarget * (1.0f + 0.5f * (int) currentRank_));
 }
 
+void Character::boardEvent(Board::Task t, int amount) {
+    board_.seen |= 1u << (int) t;
+    boardRoll();
+    auto bump = [&](Board::Slot (&slots)[3], bool weekly, bool& chest) {
+        for (auto& s : slots) {
+            if (s.done || s.task != (int) t) continue;
+            s.progress = std::min(s.target, s.progress + amount);
+            if (s.progress < s.target) continue;
+            s.done = true;
+            std::string pay = payBoard(weekly ? 2 : 0);
+            { std::lock_guard<std::mutex> l(Board::celebrationMutex()); board_.celebrations.push_back({weekly ? 2 : 0, Board::State::text(s, weekly), pay}); }
+            aout << "BOARD: " << (weekly ? "weekly" : "daily") << " done - " << Board::State::text(s, weekly) << " (" << pay << ")" << std::endl;
+        }
+        if (!chest && board_.allDone(slots)) {
+            chest = true;
+            std::string pay = payBoard(weekly ? 3 : 1);
+            std::string title = weekly ? "All three of this week's tasks" : "All three of today's tasks";
+            if (!weekly && board_.streak > 1) title += " · " + std::to_string(board_.streak) + " days running";
+            { std::lock_guard<std::mutex> l(Board::celebrationMutex()); board_.celebrations.push_back({weekly ? 3 : 1, title, pay}); }
+            aout << "BOARD: " << (weekly ? "week's" : "day's") << " chest - " << pay << std::endl;
+        }
+    };
+    bump(board_.daily, false, board_.dailyChest);
+    bump(board_.weekly, true, board_.weeklyChest);
+    std::lock_guard<std::mutex> l(Board::celebrationMutex());
+    if (board_.celebrations.size() > 8) board_.celebrations.erase(board_.celebrations.begin());
+}
+
+// What the board pays (docs/DUNGEONS_AND_RAIDS.md): gold and XP that grow
+// with the character, stones for chests and weekly tasks. XP is a share of
+// the next level, so a day's tasks are worth about half a level at any level.
+std::string Character::payBoard(int kind) {
+    static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
+    int L = level_;
+    float need = getXPToNextLevel();
+    int gold = 0, stoneRank = -1, stones = 0, bars = 0;
+    float xp = 0.0f;
+    MetalType bar = L < 5 ? MetalType::IRON : MetalType::STEEL;
+    switch (kind) {
+        case 0: gold = 80 + 15 * L; xp = 0.12f * need; break;
+        case 1: {
+            // The day's chest on consecutive days: a streak, +10% gold a day to +50%, and a Rare stone every seventh day.
+            if (board_.lastChestDay == board_.day - 1) board_.streak++;
+            else if (board_.lastChestDay != board_.day) board_.streak = 1;
+            board_.lastChestDay = board_.day;
+            gold = (int) ((200 + 30 * L) * (1.0f + 0.1f * (float) std::min(5, board_.streak - 1)));
+            xp = 0.15f * need;
+            stoneRank = board_.streak % 7 == 0 ? 2 : L < 5 ? 0 : 1; stones = 1;
+            break;
+        }
+        case 2: gold = 400 + 60 * L; xp = 0.35f * need; stoneRank = L < 5 ? 0 : 1; stones = 1; break;
+        default: gold = 1500 + 150 * L; xp = 0.5f * need; stoneRank = 2; stones = 1; bars = 5; break;
+    }
+    addGold(gold);
+    if (stones > 0) grantManaStone((ManaStoneRank) stoneRank, stones);
+    if (bars > 0) addMetal(bar, bars);
+    std::string out = "+" + std::to_string(gold) + " gold";
+    out += ";+" + std::to_string((int) xp) + " XP";
+    if (stones > 0) out += ";" + std::to_string(stones) + " " + kStone[stoneRank] + " mana stone";
+    if (bars > 0) out += ";" + std::to_string(bars) + (bar == MetalType::IRON ? " iron bars" : " steel bars");
+    addOverallExperience(xp);   // last: a level-up mid-pay mustn't change what was shown
+    return out;
+}
+
 void Character::onOrderEvent(OrderSystem::ContractKind kind, int amount) {
+    // The daily and weekly board counts the same things.
+    switch (kind) {
+        case OrderSystem::ContractKind::SLAY: boardEvent(Board::Task::SLAY, amount); break;
+        case OrderSystem::ContractKind::CLEAR_WAVES: boardEvent(Board::Task::WAVES, amount); break;
+        case OrderSystem::ContractKind::SPELL_HITS: boardEvent(Board::Task::SPELL_HITS, amount); break;
+        case OrderSystem::ContractKind::PARRIES: boardEvent(Board::Task::PARRIES, amount); break;
+        case OrderSystem::ContractKind::SLAY_LEADERS: boardEvent(Board::Task::LEADERS, amount); break;
+        case OrderSystem::ContractKind::WARDS: boardEvent(Board::Task::WARDS, amount); break;
+        case OrderSystem::ContractKind::DODGES: boardEvent(Board::Task::DODGES, amount); break;
+    }
     if (errandOrder_ != Order::NONE && !errandDone()) {
         auto errands = OrderSystem::contractPool(errandOrder_);
         if (errands[errandIndex_ % errands.size()].kind == kind) {

@@ -228,6 +228,17 @@ public:
     std::vector<std::string> getCounterSellRows();
     int counterSell(int kind, int id, int count);
     std::vector<std::string> getCounterGoods();
+
+    // Dungeon stages (DungeonScreen.kt). Rows:
+    //   "P|level|trial open|trial score"
+    //   "D|index|name|where|about|unlock level|open|best normal|best hard|stars normal (10 digits)|stars hard|lo|hi"
+    std::vector<std::string> getDungeonRows();
+    // The daily and weekly board (BoardScreen.kt). Rows:
+    //   "H|seconds left today|seconds left this week|streak|day's chest|week's chest"
+    //   "T|0 daily, 1 weekly|text|progress|target|done|task kind"
+    std::vector<std::string> getBoardRows();
+    // Finished tasks and chests for the banner, once: "kind|title|reward;reward;..."
+    std::vector<std::string> takeBoardCelebrations();
     std::string counterTrade(const std::string& offer, int wantKind, int wantId, int wantCount, bool commit);
     // 0 bought, 1 not enough gold, 2 rank too low, 3 bad index
     int buyShopItem(int kind, int index);
@@ -657,6 +668,12 @@ private:
     std::map<std::string, std::shared_ptr<Model>> shieldModels_;
     const Model* shieldModel() const;
     void solidsCollide(Vector3& pos, float radius) const override;
+    bool autoTrackTarget(float& x, float& z) override {
+        std::lock_guard<std::mutex> l(navMutex_);
+        if (!navHasTarget_) return false;
+        x = navTargetX_; z = navTargetZ_;
+        return true;
+    }
     bool hasEnemyRig(MonsterRace race) const override;
     bool pointsDraftOpen() const override;
     float heldBladeLength() const override;

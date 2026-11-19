@@ -45,6 +45,11 @@ class MainActivity : GameActivity() {
     private lateinit var smithy: SmithyScreen
     private lateinit var rankUp: RankUpScreen
     private lateinit var counter: CounterScreen
+    private lateinit var dungeonScreen: DungeonScreen
+    private lateinit var boardScreen: BoardScreen
+    private lateinit var rewardBanner: RewardBanner
+    private lateinit var lionMenu: LionMenu   // the lion head's menu (LionMenu.kt)
+    private var dungeonBack = UIState.PAUSED   // where the dungeon list closes to
     private var counterBack = UIState.SMITHY   // where the counter closes to: the smithy, or the Trader's Hut
     private lateinit var buildingScreen: BuildingScreen
     private lateinit var temperAnvil: ForgeAnvilView   // the anvil for striking a rank-up yourself
@@ -74,7 +79,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER, DUNGEONS, BOARD }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -100,7 +105,9 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.hasExtra("forgefate")) debugForgeFate(i.getIntExtra("forgefate", 0))   // --ei forgefate 1: every rank-up attempt a critical fail, auto forgings flawed (0: as normal)
-            if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()   // --ez gauntlet true: horde mode (endless waves)
+            if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()
+            if (i.getBooleanExtra("boardday", false)) debugBoardNextDay()   // --ez boardday true: the board turns over to the next day
+            if (i.hasExtra("dungeon")) startDungeonStage(i.getIntExtra("dungeon", 0), i.getIntExtra("stage", 1), i.getIntExtra("tier", 0), i.getBooleanExtra("band", false))   // --ei dungeon D --ei stage N: straight into a stage   // --ez gauntlet true: horde mode (endless waves)
             if (i.hasExtra("tough")) debugTough(i.getBooleanExtra("tough", false))   // --ez tough true: enemies 8x health, the player unhurt
             if (i.getBooleanExtra("awaken", false)) debugAwaken()   // --ez awaken true: fire magic, its first spell slotted
             if (i.getBooleanExtra("savecheck", false)) SaveSlots.used(this@MainActivity).forEach { slot ->   // --ez savecheck true: read-only load test of each slot
@@ -281,6 +288,25 @@ class MainActivity : GameActivity() {
             temper = { weapon, stone, accuracy -> temperWeapon(weapon, stone, accuracy) },
             close = { openForgeCraft() })
         root.addView(rankUp.view)
+        // Dungeon stages (DungeonScreen.kt): the ladder, and the result card over the HUD after a stage.
+        dungeonScreen = DungeonScreen(this,
+            rows = { getDungeonRows() },
+            start = { d, stage, tier, band -> startDungeonStage(d, stage, tier, band); switchUI(UIState.HUD) },
+            trial = { onRankTrialClicked(); switchUI(UIState.HUD) },
+            leave = { leaveDungeon() },
+            inside = { isInDungeon() },
+            close = { switchUI(dungeonBack) },
+            sound = { sfx.play(it) })
+        root.addView(dungeonScreen.view)
+        // The daily and weekly board (BoardScreen.kt).
+        boardScreen = BoardScreen(this, rows = { getBoardRows() }, close = { switchUI(UIState.PAUSED) })
+        root.addView(boardScreen.view)
+        // Over everything: a stage's result, and the banner for a finished task (QuestRewards.kt).
+        root.addView(dungeonScreen.result)
+        rewardBanner = RewardBanner(this) { sfx.playEngine(11) }   // Sfx.QUEST
+        lionMenu = LionMenu(this) { p -> if (currentUIState == UIState.HUD) setWorldPaused(p) }
+        root.addView(lionMenu.view)
+        root.addView(rewardBanner.view)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -324,6 +350,7 @@ class MainActivity : GameActivity() {
     private fun updatePendingGlow() {
         if (!::hudView.isInitialized) return
         hudView.findViewById<Button>(R.id.btn_open_skills)?.let { PendingGlow.set(it, draftPoints() > 0) }
+        if (::lionMenu.isInitialized) lionMenu.setBadge(draftPoints() > 0)
     }
 
     private fun switchUI(state: UIState) {
@@ -334,6 +361,7 @@ class MainActivity : GameActivity() {
         }
         val previous = currentUIState
         currentUIState = state
+        if (::lionMenu.isInitialized && state != UIState.HUD) lionMenu.hide()
         if (state == UIState.HUD) inSmithy = false
         // Menus freeze the battle behind them; only the HUD and dialogue run
         // it (and the creator, so the character there keeps breathing).
@@ -364,6 +392,9 @@ class MainActivity : GameActivity() {
             smithy.view.visibility = if (state == UIState.SMITHY) View.VISIBLE else View.GONE
             rankUp.view.visibility = if (state == UIState.RANK_UP) View.VISIBLE else View.GONE
             counter.view.visibility = if (state == UIState.COUNTER) View.VISIBLE else View.GONE
+            dungeonScreen.view.visibility = if (state == UIState.DUNGEONS) View.VISIBLE else View.GONE
+            if (state != UIState.BOARD) boardScreen.hide()
+            boardScreen.view.visibility = if (state == UIState.BOARD) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -376,6 +407,8 @@ class MainActivity : GameActivity() {
         UIState.SMITHY -> smithy.view
         UIState.RANK_UP -> rankUp.view
         UIState.COUNTER -> counter.view
+        UIState.DUNGEONS -> dungeonScreen.view
+        UIState.BOARD -> boardScreen.view
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
@@ -418,7 +451,7 @@ class MainActivity : GameActivity() {
     // (hq_command.jpg, 1536x1024): left, top, right, bottom.
     private data class HqStation(val id: String, val title: String, val box: FloatArray)
     private val hqStations = listOf(
-        HqStation("horde", "Quell the Horde", floatArrayOf(395f, 205f, 560f, 425f)),
+        HqStation("dungeons", "Dungeon Stages", floatArrayOf(395f, 205f, 560f, 425f)),
         HqStation("guild", "Guild Hall", floatArrayOf(680f, 130f, 845f, 365f)),
         HqStation("mines", "Mines", floatArrayOf(950f, 205f, 1110f, 430f)),
         HqStation("missions", "Missions", floatArrayOf(360f, 485f, 560f, 715f)),
@@ -503,13 +536,10 @@ class MainActivity : GameActivity() {
             action.setOnClickListener { run?.invoke(); refreshHqHeader() }
         }
         when (id) {
-            "horde" -> {
-                content.text = "Orc warbands gather beyond the station's reach.\n\nTake the fight to them: an endless gauntlet of waves, each harder than the last. Every fallen foe pays in gold, experience and loot."
-                act("BEGIN THE GAUNTLET") { onGauntletClicked(); switchUI(UIState.HUD) }
-                if (isRankTrialUnlocked()) {
-                    content.text = "Your order has called you to trial.\n\nFace the horde and prove your worth: reach the score your rank demands before you fall and the rank is yours. Fail, and you may try again.\n\n(The HUD's gauntlet button still starts an ordinary run.)"
-                    act("BEGIN RANK TRIAL") { onRankTrialClicked(); switchUI(UIState.HUD) }
-                }
+            "dungeons" -> {
+                content.text = "Each act's dungeon, ten stages deep. Clear a stage to open the next; stage 5 ends with its captain, stage 10 with its boss. Clear all ten for Hard.\n\nStars for clearing, for never dropping below half health, and for beating par." +
+                    if (isRankTrialUnlocked()) "\n\nYour order has called you to trial: stages back to back until you reach the score your rank demands." else ""
+                act("OPEN DUNGEONS") { openDungeons(UIState.FORTRESS_HQ) }
             }
             "guild" -> {
                 val guildName = getGuildName()
@@ -1093,6 +1123,8 @@ class MainActivity : GameActivity() {
         }
         pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener { showSettings() }
         pauseView.findViewById<Button>(R.id.btn_pause_style).setOnClickListener { showFightingStyle() }
+        pauseView.findViewById<Button>(R.id.btn_pause_dungeons).setOnClickListener { openDungeons(UIState.PAUSED) }
+        pauseView.findViewById<Button>(R.id.btn_pause_board).setOnClickListener { boardScreen.show(); switchUI(UIState.BOARD) }
         pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
         pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
     }
@@ -1343,7 +1375,7 @@ class MainActivity : GameActivity() {
     // Nothing a test run does is ever saved. A new mode is one more entry
     // in testModes.
     private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val townClock: Float,
-                           val townStanding: Boolean, val hint: String, val smithy: Boolean = false)
+                           val townStanding: Boolean, val hint: String, val smithy: Boolean = false, val dungeons: Boolean = false)
     private val testModes = listOf(
         TestMode("Town and forge", "A town already standing: Hall, houses, farms, mine, blacksmith, trader, 12 people at work. " +
             "Build more, set labour, smelt, and use the forge. An hour's build takes a minute.", -76f, 4.5f, 60f, true,
@@ -1354,6 +1386,9 @@ class MainActivity : GameActivity() {
         TestMode("Forge and weapon rank-ups", "Inside the settlement's smithy with every bar, coal, iron ore, mana stones and gold. " +
             "Smelt at the smelter, trade at the counter, forge by hand or auto at the forge, and rank a weapon up.", -79.1f, -11.5f, 60f, true,
             "The smithy. Tap the smelter, the counter or the forge. Outside, the Blacksmith's button brings you back in.", smithy = true),
+        TestMode("Dungeon stages and the daily board", "Act 1 done: both dungeons open (Silo Seven and the Arms Wagons). " +
+            "Fight stages solo or as a band, earn stars, open Hard. The daily and weekly board counts as you go.", -25f, 10f, 60f, false,
+            "Pick a dungeon and a stage. The pause menu has DUNGEONS and DAILY & WEEKLY.", dungeons = true),
     )
     private var testRun = false
 
@@ -1396,6 +1431,7 @@ class MainActivity : GameActivity() {
             Toast.makeText(this, mode.hint + " Nothing is saved.", Toast.LENGTH_LONG).show()
         }, 9200)
         if (mode.smithy) h.postDelayed({ openSmithy() }, 10200)
+        if (mode.dungeons) h.postDelayed({ openDungeons(UIState.HUD) }, 10200)
     }
 
     // The slot this character saves to (SaveSlots: 1 is the old single save).
@@ -1510,8 +1546,30 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
         hud.findViewById<Button>(R.id.btn_switch_target).setOnClickListener { onSwitchTargetClicked() }
 
-        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
-            switchUI(UIState.FORTRESS_HQ)
+        // The lion head opens its menu: the screens that used to sit in a row by the map.
+        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener { sfx.play("coin"); lionMenu.toggle() }
+        fun click(id: Int) = { hud.findViewById<View>(id).performClick(); Unit }
+        lionMenu.setEntries(listOf(
+            LionMenu.Entry("character", "CHARACTER", "Stats and attributes", click(R.id.btn_open_character)),
+            LionMenu.Entry("inventory", "INVENTORY", "Pack and gear", click(R.id.btn_open_inventory)),
+            LionMenu.Entry("skills", "SKILLS", "The skill web", click(R.id.btn_open_skills)),
+            LionMenu.Entry("forge", "FORGE", "Smelt, forge, trade", click(R.id.btn_open_forge)),
+            LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
+            LionMenu.Entry("dungeons", "DUNGEONS", "Stages and trials", { openDungeons(UIState.HUD) }),
+            LionMenu.Entry("board", "DAILY & WEEKLY", "Tasks and chests", { boardScreen.show(); switchUI(UIState.BOARD) }),
+            LionMenu.Entry("hq", "HEADQUARTERS", "The command table", { switchUI(UIState.FORTRESS_HQ) }),
+            LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
+            LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
+        ))
+        (hud as? RelativeLayout)?.addView(lionMenu.badgeView, RelativeLayout.LayoutParams((12 * resources.displayMetrics.density).toInt(), (12 * resources.displayMetrics.density).toInt()).apply {
+            leftMargin = (58 * resources.displayMetrics.density).toInt(); topMargin = (14 * resources.displayMetrics.density).toInt()
+        })
+        hud.findViewById<Button>(R.id.btn_quests).setOnClickListener { openJournal(UIState.HUD) }
+        hud.findViewById<Button>(R.id.btn_auto_track).setOnClickListener {
+            val on = !isAutoTracking()
+            if (on && !setAutoTrack(true)) Toast.makeText(this, "No waypoint to follow. Track a quest in the journal.", Toast.LENGTH_SHORT).show()
+            else if (!on) setAutoTrack(false)
+            refreshAutoButton()
         }
 
         hud.findViewById<Button>(R.id.btn_open_inventory).setOnClickListener {
@@ -1671,6 +1729,12 @@ class MainActivity : GameActivity() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 if (currentUIState == UIState.HUD || currentUIState == UIState.DIALOGUE) minimapView.refresh()
+                if (isEngineReady() && currentUIState != UIState.START_SCREEN && currentUIState != UIState.CREATOR) {
+                    takeBoardCelebrations()?.takeIf { it.isNotEmpty() }?.let { rewardBanner.add(it) }
+                    takeStageResult().takeIf { it.isNotEmpty() }?.let { dungeonScreen.showResult(it) }
+                    if (takeAutoArrived()) Toast.makeText(this@MainActivity, "You've reached the waypoint", Toast.LENGTH_SHORT).show()
+                    refreshAutoButton()
+                }
                 mapUpdateHandler.postDelayed(this, 250)
             }
         })
@@ -1698,6 +1762,22 @@ class MainActivity : GameActivity() {
                 mapUpdateHandler.postDelayed(this, 100)
             }
         })
+    }
+
+    // AUTO glows gold while it's running you to the waypoint.
+    private var autoShown = false
+    private fun refreshAutoButton() {
+        if (!::hudView.isInitialized) return
+        val on = isAutoTracking()
+        if (on == autoShown) return
+        autoShown = on
+        hudView.findViewById<Button>(R.id.btn_auto_track)?.let { PendingGlow.set(it, on) }
+    }
+
+    private fun openDungeons(back: UIState) {
+        dungeonBack = back
+        dungeonScreen.show()
+        switchUI(UIState.DUNGEONS)
     }
 
     private fun openJournal(back: UIState) {
@@ -1956,6 +2036,17 @@ class MainActivity : GameActivity() {
     private external fun getRankUpBars(): Array<String>?
     private external fun getRankUpSmith(): String
     private external fun getSmithPerks(): Array<String>?
+    private external fun getDungeonRows(): Array<String>?
+    private external fun startDungeonStage(dungeon: Int, stage: Int, tier: Int, band: Boolean)
+    private external fun leaveDungeon()
+    private external fun isInDungeon(): Boolean
+    private external fun takeStageResult(): String
+    private external fun getBoardRows(): Array<String>?
+    private external fun takeBoardCelebrations(): Array<String>?
+    private external fun debugBoardNextDay()
+    private external fun setAutoTrack(on: Boolean): Boolean
+    private external fun isAutoTracking(): Boolean
+    private external fun takeAutoArrived(): Boolean
     private external fun getCounterSellRows(): Array<String>?
     private external fun counterSell(kind: Int, id: Int, count: Int): Int
     private external fun getCounterGoods(): Array<String>?
@@ -2164,6 +2255,7 @@ class MainActivity : GameActivity() {
     // one place we're guaranteed to see it before that happens.
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+            if (::lionMenu.isInitialized && lionMenu.showing()) { lionMenu.hide(); return true }
             when (currentUIState) {
                 UIState.INVENTORY, UIState.CHARACTER, UIState.FORTRESS_HQ, UIState.SETTLEMENT, UIState.SKILLS, UIState.DIALOGUE -> {
                     switchUI(UIState.HUD); return true
@@ -2172,6 +2264,8 @@ class MainActivity : GameActivity() {
                 UIState.SMITHY -> { if (!smithy.back()) switchUI(UIState.HUD); return true }
                 UIState.RANK_UP -> { if (!rankUp.back()) openForgeCraft(); return true }
                 UIState.COUNTER -> { if (!counter.back()) switchUI(counterBack); return true }
+                UIState.DUNGEONS -> { switchUI(dungeonBack); return true }
+                UIState.BOARD -> { switchUI(UIState.PAUSED); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

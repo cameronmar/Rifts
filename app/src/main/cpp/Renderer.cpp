@@ -2551,17 +2551,75 @@ std::string Renderer::getRankInfoText() {
          "Enemies defeated " + std::to_string(player_->getMonsterKills()) + " / " + std::to_string(step->kills));
     ss << "\nCurrent contract - " << player_->getContractText() << "\n\n";
     if (player_->rankTrialUnlocked())
-        ss << "RANK TRIAL OPEN: score " << step->trialScore << " in Quell the Horde to earn the rank.";
+        ss << "RANK TRIAL OPEN: score " << step->trialScore << " in a dungeon trial (stages back to back) to earn the rank.";
     else
         ss << "Meet every requirement to unlock the rank trial.";
     return ss.str();
 }
 
+std::vector<std::string> Renderer::getDungeonRows() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    const auto* step = player_->nextRankStep();
+    out.push_back("P|" + std::to_string(player_->getLevel()) + "|" + (player_->rankTrialUnlocked() ? "1" : "0") + "|" +
+                  std::to_string(step ? step->trialScore : 0));
+    for (int i = 0; i < Dungeons::count(); ++i) {
+        const auto& d = Dungeons::all()[i];
+        const auto& p = player_->dungeonProgress(i);
+        std::string stars[2];
+        for (int t = 0; t < Dungeons::kTiers; ++t)
+            for (int s = 0; s < Dungeons::kStages; ++s) stars[t] += (char) ('0' + p.stars[t][s]);
+        std::stringstream ss;
+        ss << "D|" << i << "|" << d.name << "|" << d.where << "|" << d.about << "|" << d.unlockLevel << "|"
+           << (player_->getLevel() >= d.unlockLevel ? 1 : 0) << "|" << p.best[0] << "|" << p.best[1] << "|" << stars[0] << "|" << stars[1]
+           << "|" << d.lo << "|" << d.hi;
+        out.push_back(ss.str());
+    }
+    return out;
+}
+
+std::vector<std::string> Renderer::getBoardRows() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    player_->boardRoll();
+    const Board::State& b = player_->board();
+    std::stringstream h;
+    h << "H|" << Board::secondsLeftToday() << "|" << Board::secondsLeftThisWeek() << "|" << b.streak << "|"
+      << (b.dailyChest ? 1 : 0) << "|" << (b.weeklyChest ? 1 : 0);
+    out.push_back(h.str());
+    for (int g = 0; g < 2; ++g) {
+        const Board::Slot (&slots)[3] = g == 0 ? b.daily : b.weekly;
+        for (const auto& s : slots) {
+            std::stringstream ss;
+            ss << "T|" << g << "|" << Board::State::text(s, g == 1) << "|" << s.progress << "|" << s.target << "|" << (s.done ? 1 : 0) << "|" << s.task;
+            out.push_back(ss.str());
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> Renderer::takeBoardCelebrations() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    for (const auto& c : player_->takeBoardCelebrations()) out.push_back(std::to_string(c.kind) + "|" + c.title + "|" + c.rewards);
+    return out;
+}
+
 std::string Renderer::objectiveText() const {
     if (!player_) return "";
     if (rankTrialActive_)
-        return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
+        return "RANK TRIAL - stage " + std::to_string(dungeon_.stage + dungeon_.extra) + " - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
+    if (hudFlashTimer_.load() > 0.0f && hudFlash_.load() == 7) return "The boss calls for help!";
+    if (dungeon_.on) {
+        const auto& d = Dungeons::all()[dungeon_.dungeon];
+        int t = (int) dungeon_.time;
+        char buf[160];
+        snprintf(buf, sizeof(buf), "%s%s - stage %d - pull %d/%d - %d:%02d", d.name, dungeon_.tier ? " (Hard)" : "", dungeon_.stage,
+                 std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
+        return buf;
+    }
+    if (dungeon_.inside) return "Stage over. Leave, or go on";
     if (hudFlashTimer_.load() > 0.0f) {
         switch (hudFlash_.load()) {
             case 1: return "No magic in you. Not yet";
@@ -2578,7 +2636,7 @@ std::string Renderer::objectiveText() const {
     if (std::string hint = story_.hint(); !hint.empty()) return hint;
     if (story_.bound() && story_.hasFlag("demo_end_seen")) return "Act 1 complete. Act 2 is coming";
     if (story_.bound()) return "Explore the steppe";   // the story's zones have no order contracts
-    if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
+    if (player_->rankTrialUnlocked()) return "Rank trial ready - Dungeon Stages";
     return player_->getContractText();
 }
 
@@ -3171,6 +3229,7 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     if (r.barsBack > 0) player_->addMetal((MetalType) p.metal, r.barsBack);   // Salvage
     r.xp *= player_->getTown().forgeXpMult();
     player_->addSkillExperience("Smithing", r.xp);
+    player_->boardEvent(Board::Task::FORGE);
     requestAutosave();
     out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()) + "|" + (r.flawed ? "1" : "0") + "|" + std::to_string(r.barsBack));
     for (const auto& st : r.stats)
@@ -5125,59 +5184,11 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
         hudFlash_.store(4);
         hudFlashTimer_.store(2.5f);
     }
-    int level = storyLevel();
-    auto make = [&](const EncounterWave& w) {
-        auto m = std::make_unique<Monster>(w.race, w.cls, level);
-        m->setName(w.name);
-        return m;
-    };
-    // The first of a fresh group is the locked target; the rest fight beside it.
-    std::vector<const EncounterWave*> members;
-    for (const auto& w : group) for (int i = 0; i < std::max(1, w.count); i++) members.push_back(&w);
-    size_t first = 0;
-    if (!adds) {
-        currentMonster_ = make(*members[0]);
-        currentMonsterRace_ = members[0]->race;
-        // In front of you, or the first way round that's clear of buildings
-        // (a fight under the silo row mustn't start inside a silo).
-        float sdx = 0.0f, sdz = -1.0f;
-        for (int k = 0; k < 8; k++) {
-            float a = 3.14159265f * (float) k / 4.0f, dx = -sinf(a), dz = -cosf(a);
-            float cx = playerPos_.x + 7.0f * dx, cz = playerPos_.z + 7.0f * dz;
-            bool clear = true;
-            for (const auto& place : Terrain::world().places)
-                for (const auto& pc : place.pieces) {
-                    float r = std::max(2.5f, Settlement::spec(pc.piece).height * 0.4f * pc.scale) + 2.5f;
-                    if ((pc.x - cx) * (pc.x - cx) + (pc.z - cz) * (pc.z - cz) < r * r) clear = false;
-                }
-            if (clear) { sdx = dx; sdz = dz; break; }
-        }
-        enemyPos_ = {playerPos_.x + 7.0f * sdx, 0.0f, playerPos_.z + 7.0f * sdz};
-        clampToMapBounds(enemyPos_);
-        enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
-        enemyYawDeg_ = 0.0f;
-        enemyBrain_ = EnemyBrain{};
-        squadAlerted_ = false;
-        swingGap_ = 0.0f;
-        targetPinned_ = false;
-        first = 1;
-    }
-    std::lock_guard<std::mutex> lock(squadMutex_);
-    if (!adds) squadMonsters_.clear();
-    for (size_t i = first; i < members.size(); i++) {
-        int slot = (int) (i - first) + (adds ? 3 : 0);
-        Vector3 pos = {enemyPos_.x + 2.5f * (float) ((slot % 3) - 1), 0.0f, enemyPos_.z - 1.5f * (float) (slot / 3) - (adds ? 3.0f : 0.5f)};
-        clampToMapBounds(pos);
-        pos.y = groundHeight(pos.x, pos.z);
-        SquadMonster member{make(*members[i]), members[i]->race, pos};
-        member.anim.time = (float) (rand() % 100) / 100.0f * 1.5f;
-        squadMonsters_.push_back(std::move(member));
-    }
-    aout << "STORY: " << members.size() << (adds ? " join the fight" : " come on") << ", led by " << members[0]->name << std::endl;
+    spawnGroup(group, adds, storyLevel());
 }
 
 void Renderer::updateStory(float deltaTime) {
-    if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
+    if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
     // A protect or hold fight is held where it is: walk away and it's lost

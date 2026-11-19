@@ -606,6 +606,77 @@ Java_com_example_rifts_MainActivity_counterTrade(JNIEnv *env, jobject thiz, jstr
     return env->NewStringUTF(r ? r->counterTrade(text, wantKind, wantId, wantCount, commit).c_str() : "0|0|0|0||0");
 }
 
+// --- Dungeon stages and the daily board (DungeonScreen.kt, BoardScreen.kt, QuestRewards.kt) ---
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getDungeonRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getDungeonRows() : std::vector<std::string>{});
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_startDungeonStage(JNIEnv *env, jobject thiz, jint dungeon, jint stage, jint tier, jboolean band) {
+    if (Renderer* r = counterRenderer()) r->requestDungeonStage(dungeon, stage, tier, band);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_leaveDungeon(JNIEnv *env, jobject thiz) {
+    if (Renderer* r = counterRenderer()) r->requestLeaveDungeon();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isInDungeon(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->inDungeon();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_takeStageResult(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return env->NewStringUTF(r ? r->takeStageResult().c_str() : "");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getBoardRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getBoardRows() : std::vector<std::string>{});
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_takeBoardCelebrations(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->takeBoardCelebrations() : std::vector<std::string>{});
+}
+
+// --- Auto-track (the HUD's AUTO button) ---
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_setAutoTrack(JNIEnv *env, jobject thiz, jboolean on) {
+    Renderer* r = counterRenderer();
+    if (!r) return false;
+    if (on && !r->hasAutoTarget()) return false;   // nothing to follow
+    r->setAutoTrack(on);
+    return true;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isAutoTracking(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->autoTracking();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_takeAutoArrived(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->takeAutoArrived();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugBoardNextDay(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    if (r && r->playerForDebug()) r->playerForDebug()->debugNextBoardDay();
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getSmithPerks(JNIEnv *env, jobject thiz) {
     std::vector<std::string> rows;
