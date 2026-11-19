@@ -263,6 +263,7 @@ void Renderer::render() {
         player_->grantSkillPoints(fill);
         player_->grantFreeXp(5000.0f);
         forgeAnyMetal_ = true;
+        debugPick_ = true;   // the town has a mine: let the test run dig without the pick's quest
         aout << "DEBUG: forge kit (+" << fill << " skill points)" << std::endl;
     }
     if (debugDumpPending_.exchange(false)) {
@@ -3464,6 +3465,10 @@ std::vector<std::string> Renderer::getSmithPerks() {
         bool earned = s.rank > r.node || (s.rank == r.node && s.nodeLevels[r.node] >= r.level);
         rows.push_back(names[r.node] + "|" + std::to_string(r.level) + "|" + r.name + "|" + r.about + "|" + (earned ? "1" : "0"));
     }
+    // Mining's, on the same card (MainActivity matches rows to the node by name).
+    for (const auto& m : Character::miningPerks())
+        rows.push_back(std::string(SkillTreeData::kMiningTree[m.rank].name) + "|" + std::to_string(m.level) + "|" + m.name + "|" + m.about + "|"
+                       + (player_->miningPerk(m.rank, m.level) ? "1" : "0"));
     return rows;
 }
 

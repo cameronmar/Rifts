@@ -25,7 +25,7 @@ What each skill does now is noted; "no system yet" means the skill only counts t
 
 ### Mining (system built: ore veins, the pick)
 
-Reaching a rank opens a seam: Novice iron, Apprentice coal-rich iron, Journeyman orichalcum, Master titanium, Grand Master adamantium, Legendary mithril.
+Built (19 Nov): Strong Back, Eye for Coal, Clean Cut, Quick Hands, Lucky Strike and Deep Seam (`Simulation::mineStrike`, `Character::miningPerk`). The rest wait on what they need (the map, the settlement's miners, stamina, the later ores). Ore access stays at Mining levels so Act 1's quests keep their pace: steel ore at 3 (inside Novice), mana crystal at 6 (inside Apprentice). Proposed for later ranks: Journeyman orichalcum, Master titanium, Grand Master adamantium, Legendary mithril, once those veins exist.
 
 | Rank | 5 | 10 | 15 | 20 | 25 | 30 |
 | --- | --- | --- | --- | --- | --- | --- |

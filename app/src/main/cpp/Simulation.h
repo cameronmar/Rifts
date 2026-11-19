@@ -163,6 +163,7 @@ public:
 
 protected:
     struct VeinState { int hits = 0; float regrow = 0.0f; };
+    bool debugPick_ = false;   // test kit: the pick without the Collar-Smith's quest (TEST MODES' town can mine)
     static constexpr int kVeinHits = 4;            // swings to work a vein out
     static constexpr float kVeinRegrow = 180.0f;   // seconds till a spent vein is back
     std::vector<VeinState> veins_;

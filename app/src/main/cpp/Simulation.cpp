@@ -2841,13 +2841,17 @@ void Simulation::flashNotice(const std::string& line) {
 void Simulation::updateMining(float deltaTime) {
     int zone = storyBoundTo_ ? story_.zone() : -1;
     const auto& vs = StoryData::veins(zone);
+    // Strong Back (Novice 5): a vein takes one swing fewer.
+    int hits = kVeinHits - (player_ && player_->miningPerk(0, 5) ? 1 : 0);
     if (veinsZone_ != zone || veins_.size() != vs.size()) {
-        veins_.assign(vs.size(), VeinState{kVeinHits, 0.0f});
+        veins_.assign(vs.size(), VeinState{hits, 0.0f});
         veinsZone_ = zone;
         mining_ = -1;
     }
-    for (auto& v : veins_)
-        if (v.hits <= 0 && (v.regrow -= deltaTime) <= 0.0f) v.hits = kVeinHits;
+    for (auto& v : veins_) {
+        if (v.hits <= 0 && (v.regrow -= deltaTime) <= 0.0f) v.hits = hits;
+        if (v.hits > hits) v.hits = hits;   // the perk came while the vein was whole
+    }
 
     // Something about to come at you: no digging.
     float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z;
@@ -2889,7 +2893,7 @@ void Simulation::startMining(int vein) {
     const auto& vs = StoryData::veins(veinsZone_);
     if (vein < 0 || vein >= (int) vs.size() || !player_) return;
     OreKind kind = vs[vein].kind;
-    if (storyBoundTo_ && !story_.questTaken("s_ore")) {
+    if (storyBoundTo_ && !debugPick_ && !story_.questTaken("s_ore")) {
         flashNotice("You need a pick. The Collar-Smith has one");
         return;
     }
@@ -2924,20 +2928,25 @@ void Simulation::mineStrike() {
     player_->addSkillExperience("Mining", 40.0f);
     if (st.hits > 0) return;
 
-    // Worked out: what it gives grows with the skill.
-    st.regrow = kVeinRegrow;
+    // Worked out: what it gives grows with the skill, and the rank's perks add to it
+    // (docs/UTILITY_SKILLS.md): Quick Hands (Journeyman 10) brings it back a third sooner,
+    // Clean Cut (Apprentice 10) +1 ore, Deep Seam (Master 5) +2 more.
+    st.regrow = kVeinRegrow * (player_->miningPerk(2, 10) ? 0.67f : 1.0f);
     int lv = player_->miningLevel();
+    int extra = (player_->miningPerk(1, 10) ? 1 : 0) + (player_->miningPerk(3, 5) ? 2 : 0);
     float roll = (rand() % 1000) / 1000.0f;
     int count = 0;
     std::string got;
     switch (v.kind) {
         case OreKind::IRON:
-            count = 2 + lv / 4;
+            count = 2 + lv / 4 + extra;
             player_->addMetal(MetalType::IRON, count);
             got = "+" + std::to_string(count) + " iron ore";
+            // Eye for Coal (Apprentice 5): iron veins give coal too.
+            if (player_->miningPerk(1, 5)) { int coal = 2 + lv / 10; player_->addMetal(MetalType::COAL, coal); got += ", +" + std::to_string(coal) + " coal"; }
             break;
         case OreKind::STEEL:
-            count = 1 + lv / 6;
+            count = 1 + lv / 6 + extra;
             player_->addMetal(MetalType::STEEL, count);
             got = "+" + std::to_string(count) + " steel ore";
             break;
@@ -2950,8 +2959,8 @@ void Simulation::mineStrike() {
         }
         default: break;
     }
-    // A stone in the ore now and then, more often for a practised eye.
-    if (v.kind != OreKind::MANA && roll < std::min(0.3f, 0.03f * lv)) {
+    // A stone in the ore now and then, more often for a practised eye; Lucky Strike (Journeyman 15) adds 1 in 10.
+    if (v.kind != OreKind::MANA && roll < std::min(0.3f, 0.03f * lv) + (player_->miningPerk(2, 15) ? 0.1f : 0.0f)) {
         player_->grantManaStone(ManaStoneRank::COMMON, 1);
         got += ", a mana stone";
     }

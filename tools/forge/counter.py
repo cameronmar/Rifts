@@ -53,13 +53,32 @@ for y in (-1.5, 0.6, 2.7):
     box("beam", (0, y, TOP - 0.14), (2 * WX, 0.24, 0.28), M["beam"], 0.01)
 
 # --- outside the door: the steppe in daylight ----------------------------------------
-grass = plain("grass", (0.13, 0.17, 0.04), 0.95)
+def meadow(name, a, b, scale=6.0):
+    """Grass that isn't one flat colour: two greens broken up by noise, with a little bump."""
+    m, nt, bsdf = mat(name)
+    tc = node(nt, "ShaderNodeTexCoord")
+    n1 = node(nt, "ShaderNodeTexNoise", Scale=scale, Detail=8.0, Roughness=0.62)
+    link(nt, tc.outputs["Object"], n1.inputs["Vector"])
+    r = node(nt, "ShaderNodeValToRGB")
+    r.color_ramp.elements[0].position = 0.38; r.color_ramp.elements[0].color = (*a, 1)
+    r.color_ramp.elements[1].position = 0.68; r.color_ramp.elements[1].color = (*b, 1)
+    link(nt, n1.outputs["Fac"], r.inputs["Fac"])
+    link(nt, r.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.95
+    n2 = node(nt, "ShaderNodeTexNoise", Scale=scale * 40.0, Detail=4.0)
+    link(nt, tc.outputs["Object"], n2.inputs["Vector"])
+    bm = node(nt, "ShaderNodeBump", Strength=0.35, Distance=0.02)
+    link(nt, n2.outputs["Fac"], bm.inputs["Height"])
+    link(nt, bm.outputs["Normal"], bsdf.inputs["Normal"])
+    return m
+
+grass = meadow("grass", (0.10, 0.14, 0.03), (0.24, 0.27, 0.08), 0.35)
 box("ground", (0, 40, -0.08), (160, 70, 0.1), grass)
 box("path", (0, 9, -0.03), (1.6, 10, 0.02), plain("path", (0.30, 0.24, 0.15), 0.95))
 bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=(-14, 62, -5))
-hill = bpy.context.active_object; hill.scale = (38, 16, 11); hill.data.materials.append(plain("hill", (0.17, 0.22, 0.08), 0.95))
+hill = bpy.context.active_object; hill.scale = (38, 16, 11); hill.data.materials.append(meadow("hill", (0.12, 0.17, 0.05), (0.27, 0.29, 0.12), 2.5))
 bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=(26, 70, -6))
-hill = bpy.context.active_object; hill.scale = (30, 14, 13); hill.data.materials.append(plain("hill2", (0.20, 0.24, 0.10), 0.95))
+hill = bpy.context.active_object; hill.scale = (30, 14, 13); hill.data.materials.append(meadow("hill2", (0.16, 0.20, 0.07), (0.33, 0.33, 0.16), 2.5))
 for x in (-2.6, -1.3, 1.3, 2.6):       # a hitching rail by the path
     cyl("post", (x, 8.5, 0.5), 0.06, 1.0, M["handle"], verts=10)
 for s in (-1, 1): box("rail", (s * 1.95, 8.5, 0.85), (1.4, 0.07, 0.07), M["handle"], 0.01)
@@ -171,14 +190,24 @@ light("fill", "AREA", (0, -2.8, 2.4), 40, (0.8, 0.66, 0.56), 3.0, aim=(0, 1.5, 1
 world = bpy.data.worlds.new("w"); scene.world = world
 world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
-bg.inputs[0].default_value = (0.42, 0.62, 0.95, 1)      # the sky through the door
-bg.inputs[1].default_value = 1.1
+# A physical sky through the door: the sun a little to the left of it, high afternoon, a touch of haze.
+try:
+    sky = world.node_tree.nodes.new("ShaderNodeTexSky")
+    sky.sky_type = "NISHITA"
+    sky.sun_elevation = math.radians(32); sky.sun_rotation = math.radians(100)
+    sky.air_density = 1.0; sky.dust_density = 2.5; sky.ozone_density = 1.0
+    sky.sun_intensity = 0.25
+    world.node_tree.links.new(sky.outputs["Color"], bg.inputs[0])
+    bg.inputs[1].default_value = 0.35
+except Exception:
+    bg.inputs[0].default_value = (0.42, 0.62, 0.95, 1)
+    bg.inputs[1].default_value = 1.1
 
 haze_m, nt, _ = mat("haze")
 for n in list(nt.nodes):
     if n.type == "BSDF_PRINCIPLED": nt.nodes.remove(n)
 vol = nt.nodes.new("ShaderNodeVolumePrincipled")
-vol.inputs["Density"].default_value = 0.03
+vol.inputs["Density"].default_value = 0.012
 vol.inputs["Anisotropy"].default_value = 0.35
 nt.links.new(vol.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
 box("haze", (0, 0.45, TOP / 2), (2 * WX - 0.1, 7.3, TOP - 0.1), haze_m)
@@ -205,7 +234,7 @@ try:
     scene.view_settings.view_transform = "Khronos PBR Neutral"
 except Exception:
     scene.view_settings.view_transform = "AgX"
-scene.view_settings.exposure = 0.1
+scene.view_settings.exposure = 0.2
 s = scene.render.image_settings
 s.file_format = "JPEG"; s.color_mode = "RGB"; s.quality = 88
 scene.render.filepath = os.path.join(OUT, "counter.jpg")

@@ -44,6 +44,7 @@ struct Encounter {
 enum class OreKind { IRON, STEEL, MANA, COUNT };
 struct OreVein { float x, z; OreKind kind; };
 inline const char* oreName(OreKind k) { static const char* n[] = {"iron ore", "steel ore", "mana crystal"}; return n[(int) k]; }
+// The Mining level (Character::miningLevel) that can work it: steel ore at 3 (a Novice's), mana crystal at 6 (an Apprentice's).
 inline int oreMiningNeeded(OreKind k) { static const int n[] = {1, 3, 6}; return n[(int) k]; }
 
 struct StoryZone {

@@ -886,7 +886,7 @@ class MainActivity : GameActivity() {
         }
         val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in slot ${node.slot + 1}" else "  ·  Spell") else ""
         // A Blacksmith node: the techniques and perks it gives, and the level each comes at.
-        val perks = if (node.tree != "Smithing") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
+        val perks = if (node.tree != "Smithing" && node.tree != "Mining") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
             .filter { it.size >= 5 && it[0] == node.name }
             .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}${if (it[1] == "1") "On reaching" else "Lv ${it[1]}"}  ${it[2]}: ${it[3].removePrefix("Technique. ")}" }
         card.findViewById<TextView>(R.id.card_perks).apply { text = perks; visibility = if (perks.isEmpty()) View.GONE else View.VISIBLE }

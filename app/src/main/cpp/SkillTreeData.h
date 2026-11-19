@@ -314,6 +314,20 @@ namespace SkillTreeData {
         return prerequisite.utility ? capOf(prerequisite) : kPrerequisiteLevel;
     }
 
+    // A utility skill's rank and the level within it, from a level lookup:
+    // the rank is the last one whose earlier ranks are all mastered.
+    struct RankAt { int rank = 0, level = 1; };
+    template<size_t N, class LevelOf>
+    RankAt rankAt(const std::array<SkillNode, N>& tree, LevelOf levelOf) {
+        RankAt r;
+        for (size_t i = 0; i < N; ++i) {
+            r.rank = (int) i; r.level = levelOf(tree[i].name);
+            if (i + 1 < N && r.level >= capOf(tree[i])) continue;
+            break;
+        }
+        return r;
+    }
+
     inline const SkillNode* findNode(const std::string& skillName) {
         for (const auto& node : kFireTree) if (skillName == node.name) return &node;
         for (const auto& node : kWaterTree) if (skillName == node.name) return &node;

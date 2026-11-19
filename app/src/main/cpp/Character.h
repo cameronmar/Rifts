@@ -221,6 +221,30 @@ public:
         for (const auto& node : SkillTreeData::kMiningTree) sum += getSkillLevel(node.name);
         return std::max(1, sum - ((int) SkillTreeData::kMiningTree.size() - 1));
     }
+    // Mining's rank (0 Novice .. 5 Legendary) and the level within it.
+    SkillTreeData::RankAt miningRank() const {
+        return SkillTreeData::rankAt(SkillTreeData::kMiningTree, [this](const char* n) { return getSkillLevel(n); });
+    }
+    // A Mining perk (docs/UTILITY_SKILLS.md): held once `rank` is passed, or reached at `level` within it.
+    bool miningPerk(int rank, int level) const {
+        auto r = miningRank();
+        return r.rank > rank || (r.rank == rank && r.level >= level);
+    }
+    // The ones built (Simulation::mineStrike), for the skill card: rank, level, name, what it does.
+    struct MiningPerkDef { int rank, level; const char* name; const char* about; };
+    static const std::vector<MiningPerkDef>& miningPerks() {
+        static const std::vector<MiningPerkDef> k = {
+            {0, 3, "Steel ore", "Steel ore veins can be worked (Mining 3)"},
+            {0, 5, "Strong Back", "A vein takes one swing fewer"},
+            {1, 2, "Mana crystal", "Mana crystal veins can be worked (Mining 6)"},
+            {1, 5, "Eye for Coal", "Iron veins give coal too"},
+            {1, 10, "Clean Cut", "+1 ore a vein"},
+            {2, 10, "Quick Hands", "Veins come back a third sooner"},
+            {2, 15, "Lucky Strike", "1 in 10 more veins give a mana stone"},
+            {3, 5, "Deep Seam", "+2 more ore a vein"},
+        };
+        return k;
+    }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
     // --- Guild ---
