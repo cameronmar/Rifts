@@ -2615,8 +2615,12 @@ std::string Renderer::objectiveText() const {
         const auto& d = Dungeons::all()[dungeon_.dungeon];
         int t = (int) dungeon_.time;
         char buf[160];
-        snprintf(buf, sizeof(buf), "%s%s - stage %d - pull %d/%d - %d:%02d", d.name, dungeon_.tier ? " (Hard)" : "", dungeon_.stage,
-                 std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
+        if (dungeon_.territory >= 0 && dungeon_.territory < Territory::count())   // a territory battle
+            snprintf(buf, sizeof(buf), "%s %s - wave %d/%d - %d:%02d", dungeon_.defend ? "Hold" : "Take",
+                     Territory::all()[dungeon_.territory].name.c_str(), std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
+        else
+            snprintf(buf, sizeof(buf), "%s%s - stage %d - pull %d/%d - %d:%02d", d.name, dungeon_.tier ? " (Hard)" : "", dungeon_.stage,
+                     std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
         return buf;
     }
     if (dungeon_.inside) return "Stage over. Leave, or go on";
@@ -6014,5 +6018,191 @@ std::string Renderer::debugLive(const std::string& cmd) {
         return "Audit log: " + std::to_string(a.auditCount()) + " entries. Shards " + std::to_string(acc.shards) +
                ", clock +" + std::to_string(a.debugOffset() / 3600) + " h (logcat LIVE:)";
     }
+    if (cmd == "quests") {
+        // The unseating quests under way, pushed on through the real events: kills and ore.
+        for (int i = 0; i < 40; ++i) story_.onKill((int) MonsterRace::HUMAN, "");
+        story_.onGather(0, 5);
+        return "Unseating quests advanced (40 kills, 5 ore)";
+    }
+    if (cmd == "roundtrip" && player_) {
+        // Save to text, load into a spare character, compare: save and reload without touching a slot.
+        std::string saved = player_->saveData();
+        Character copy(Order::WARDEN, Gender::MALE);
+        copy.loadData(saved);
+        std::string a, b;
+        { std::lock_guard<std::mutex> lock(territoryMutex_); a = player_->territory().serialize(); }
+        b = copy.territory().serialize();
+        bool same = a == b;   // (the spare has no story bound, so its quests don't round-trip: only the territory is compared)
+        aout << "LIVE: roundtrip territory " << (a == b ? "same" : "DIFFERENT") << ", whole save " << (copy.saveData() == saved ? "same" : "DIFFERENT")
+             << " (" << saved.size() << " chars)" << std::endl;
+        if (a != b) aout << "LIVE: before " << a << std::endl << "LIVE: after  " << b << std::endl;
+        std::string back = copy.saveData();
+        size_t at = 0;
+        while (at < saved.size() && at < back.size() && saved[at] == back[at]) at++;
+        if (back != saved) aout << "LIVE: whole save first differs at " << at << ": [" << saved.substr(at >= 30 ? at - 30 : 0, 80)
+                                << "] vs [" << back.substr(at >= 30 ? at - 30 : 0, 80) << "]" << std::endl;
+        return same ? "Round trip: identical" : "Round trip: DIFFERENT (see logcat)";
+    }
     return "Unknown command " + cmd;
+}
+
+// --- The territory map (TerritorySystem.h, docs/TERRITORY_BRIEF.md section 3) ---
+
+// Pledges from the story, then the clock: reports, quests done, counters that
+// landed unanswered. Caller holds territoryMutex_.
+void Renderer::territoryTickLocked() {
+    if (!player_) return;
+    const GameConfig& c = authority().config();
+    auto flags = story_.flagsSnapshot();
+    auto& sys = player_->territory();
+    if (sys.notePledges(flags, c)) territoryNews_.push_back("Freed captives pledge themselves to you");
+    for (const auto& line : sys.update(authority().nowSeconds(), c, flags)) {
+        aout << "TERRITORY: " << line << std::endl;
+        territoryNews_.push_back(line);
+    }
+    while (territoryNews_.size() > 6) territoryNews_.pop_front();
+}
+
+std::vector<std::string> Renderer::getTerritoryRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    auto& sys = player_->territory();
+    auto flags = story_.flagsSnapshot();
+    using namespace Territory;
+    Force pw = sys.playerWorld(c), bw = sys.brokerWorld(), free = sys.playerFree(c);
+    std::stringstream w;
+    w << "W|" << pw.soldiers << "|" << pw.mages << "|" << (int) sys.playerEffective(c, 0, false) << "|" << bw.soldiers << "|" << bw.mages
+      << "|" << (int) bw.effective(c) << "|" << sys.heldCount() << "|" << sys.heldShare() << "|" << free.soldiers << "|" << free.mages
+      << "|" << player_->getGold() << "|" << c.minFinaleShare << "|" << c.marshalShare;
+    rows.push_back(w.str());
+    rows.push_back("K|" + std::to_string(c.tradeRouteGold) + "|" + std::to_string(c.tradePostGold) + "|" + std::to_string(c.fortifyGold) + "|" +
+                   std::to_string(c.hireSoldierGold) + "|" + std::to_string(c.hireMageGold) + "|" + std::to_string(c.intelReportsToScout));
+    for (const auto& r : regions()) rows.push_back(std::string("R|") + r.id + "|" + r.name + "|" + r.lieutenant);
+    for (int i = 0; i < count(); ++i) {
+        const Def& d = all()[i];
+        const Run& r = sys.run(i);
+        // Scouted or past it: the fort, the garrison, the sub-lieutenant. Before: name and region (and trader reports).
+        bool seen = r.state != State::UNSCOUTED && r.state != State::INTEL;
+        int done = 0;
+        for (int n = 0; n < kUnseatQuests; ++n) if (flags.count(questId(d, n))) done++;
+        bool reach = d.regionId == "steppe";
+        for (const auto& a : d.adjacent) {
+            int j = indexOf(a);
+            if (j >= 0 && (sys.run(j).post || sys.run(j).state == State::HELD || sys.run(j).state == State::UNDER_COUNTER)) reach = true;
+        }
+        std::stringstream t;
+        t << "T|" << i << "|" << d.id << "|" << d.name << "|" << d.regionId << "|" << stateName(r.state) << "|" << (sys.contested(i) ? 1 : 0)
+          << "|" << d.mapX << "|" << d.mapY << "|" << sys.timerLeft(i, now) << "|" << r.reports << "|" << done << "|" << kUnseatQuests
+          << "|" << r.player.soldiers << "|" << r.player.mages << "|" << (seen ? r.broker.soldiers : -1) << "|" << (seen ? r.broker.mages : -1)
+          << "|" << (int) sys.localEffective(i, c) << "|" << (seen ? (int) r.broker.effective(c) : -1) << "|" << (int) d.threshold
+          << "|" << (seen ? d.baseGarrison : -1) << "|" << r.lastReported << "|" << (seen ? d.subLieutenant : std::string())
+          << "|" << (d.handWritten ? 1 : 0) << "|" << (d.final ? 1 : 0) << "|" << r.fortify << "|" << (reach ? 1 : 0);
+        rows.push_back(t.str());
+        for (const auto& a : d.adjacent) { int j = indexOf(a); if (j > i) rows.push_back("E|" + std::to_string(i) + "|" + std::to_string(j)); }
+    }
+    for (const auto& n : territoryNews_) rows.push_back("N|" + n);
+    return rows;
+}
+
+std::string Renderer::territoryAction(int i, const std::string& action, int a, int b) {
+    using namespace Territory;
+    if (!player_ || i < 0 || i >= count()) return "0|No such place";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    Outcome o;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        territoryTickLocked();
+        auto& sys = player_->territory();
+        auto pay = [&](int gold, const char* why) { return player_->getGold() >= gold && player_->spendGold(gold, why); };
+        auto needGold = [&](int gold) { return Outcome{false, "Need " + std::to_string(gold) + " gold"}; };
+        if (action == "route") {
+            if (player_->getGold() < c.tradeRouteGold) o = needGold(c.tradeRouteGold);
+            else if ((o = sys.openRoute(i, now, c)).ok) pay(c.tradeRouteGold, "trade route");
+        } else if (action == "post") {
+            if (player_->getGold() < c.tradePostGold) o = needGold(c.tradePostGold);
+            else if ((o = sys.buildPost(i, c)).ok) pay(c.tradePostGold, "trade post");
+        } else if (action == "unseat") {
+            o = sys.startUnseating(i);
+            for (const auto& q : o.startQuests) story_.startQuest(q);
+            territoryTickLocked();   // quests already done (a second try) count at once
+        } else if (action == "take") {
+            o = sys.takeIt(i);
+        } else if (action == "defend") {
+            o = sys.defend(i, now);
+        } else if (action == "station") {
+            o = sys.station(i, a, b, c);
+        } else if (action == "fortify") {
+            if (player_->getGold() < c.fortifyGold) o = needGold(c.fortifyGold);
+            else if ((o = sys.fortifyIt(i)).ok) pay(c.fortifyGold, "fortify");
+        } else if (action == "hire") {
+            a = std::max(0, a); b = std::max(0, b);
+            int cost = a * c.hireSoldierGold + b * c.hireMageGold;
+            if (a + b == 0) o = {false, "Hire whom?"};
+            else if (!pay(cost, "hire")) o = needGold(cost);
+            else { sys.hire(a, b); o = {true, "Hired " + std::to_string(a) + " soldiers, " + std::to_string(b) + " mages"}; }
+        } else if (action == "reenter") {
+            o = sys.reenter(i, now, c);
+        } else if (action == "skip") {
+            o = {true, "Debug: " + sys.skipTimer(i, now)};
+            territoryTickLocked();
+        } else if (action == "counter") {
+            o = sys.announceCounter(i, now, c, true);
+        } else if ((action == "win" || action == "lose")) {
+            bool defend = sys.run(i).state == State::UNDER_COUNTER;
+            sys.battleResult(i, action == "win", defend, now, c);
+            BattleResult br; br.territoryId = all()[i].id; br.won = action == "win";
+            authority().recordBattleResult(br);
+            o = {true, std::string("Debug: battle ") + (br.won ? "won" : "lost")};
+        } else {
+            o = {false, "Unknown action " + action};
+        }
+        aout << "TERRITORY: " << all()[i].name << " " << action << " -> " << (o.ok ? "" : "refused: ") << o.message
+             << " (now " << stateName(sys.run(i).state) << ")" << std::endl;
+    }
+    if (o.battle) {
+        // Placeholder until battle mode: a Silo Seven stage sized to the garrison.
+        const Run& r = player_->territory().run(i);
+        float strength = o.battle == 2 ? r.broker.effective(c) : (float) all()[i].baseGarrison;
+        int stage = std::clamp(1 + (int) (strength / 45.0f), 1, 9);
+        requestTerritoryBattle(i, o.battle == 2, 0, stage);
+    }
+    if (o.ok) requestAutosave();
+    return std::string(o.ok ? "1|" : "0|") + o.message;
+}
+
+std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
+    using namespace Territory;
+    if (!player_ || t < 0 || t >= count()) return "BATTLE OVER|";
+    const GameConfig& c = authority().config();
+    std::string name = all()[t].name;
+    int gold = 0;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& sys = player_->territory();
+        float before = sys.playerWorld(c).effective(c);
+        float enemy = sys.run(t).broker.effective(c);
+        sys.battleResult(t, won, defend, authority().nowSeconds(), c);
+        BattleResult br;
+        br.battleId = (int) localAuthority().auditCount() + 1;
+        br.territoryId = all()[t].id; br.won = won; br.rosterSize = 1;
+        br.playerStrengthLost = before - sys.playerWorld(c).effective(c);
+        br.enemyStrengthLost = won ? enemy : 0;
+        authority().recordBattleResult(br);
+        if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * br.rosterSize);
+        territoryNews_.push_back(name + (won ? (defend ? " held" : " taken") : (defend ? ": the defence failed" : ": the attack failed")));
+        while (territoryNews_.size() > 6) territoryNews_.pop_front();
+    }
+    if (gold > 0) player_->addGold(gold, "territory battle");
+    requestAutosave();
+    std::string state = Territory::stateName(player_->territory().run(t).state);
+    aout << "TERRITORY: battle for " << name << (won ? " won" : " lost") << ", now " << state << std::endl;
+    if (won) return std::string(defend ? "HELD" : "TAKEN") + "|" + name + (defend ? " holds against the Broker." : " is yours. Shore it up before he answers.") +
+                    "\n+" + std::to_string(gold) + " gold";
+    return std::string("DEFEATED|") + name + ": you lost a share of the men pledged there." +
+           (state == std::string("ENEMY") ? " The Broker holds it again." : "");
 }

@@ -133,6 +133,24 @@ Java_com_example_rifts_MainActivity_loadAccountData(JNIEnv *env, jobject thiz, j
     env->ReleaseStringUTFChars(data, text);
 }
 
+// The territory map (TerritoryMapScreen.kt): rows, and actions on one territory.
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getTerritoryRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getTerritoryRows();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_territoryAction(JNIEnv *env, jobject thiz, jint index, jstring jaction, jint a, jint b) {
+    const char *c = env->GetStringUTFChars(jaction, 0);
+    std::string action = c;
+    env->ReleaseStringUTFChars(jaction, c);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->territoryAction(index, action, a, b)
+                                                 : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
 // The debug panel's live-systems commands: "hour", "day" (fast-forward the
 // authority's clock), "gold" (+1000), "shards" (+10), "dump" (state to logcat).
 // Returns a line for the panel to show.

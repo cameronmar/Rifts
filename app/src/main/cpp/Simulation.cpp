@@ -2664,6 +2664,8 @@ void Simulation::updateDungeon(float deltaTime) {
         if (!player_ || playerDying_) return;
         if (dungeon_.on) return;   // one stage at a time
         beginDungeonStage(ask.dungeon, ask.stage, ask.tier, ask.band, ask.trial);
+        dungeon_.territory = ask.territory;
+        dungeon_.defend = ask.defend;
         return;
     }
     if (dungeon_.stopPending) {
@@ -2722,6 +2724,12 @@ void Simulation::finishDungeonStage() {
     r.on = false;
     state_ = GameState::BASE;
     { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    if (r.territory >= 0) {   // a territory battle: the campaign's, not the dungeon's
+        int t = r.territory; r.territory = -1;
+        playSfx(SFX_QUEST);
+        setStageResult("terr|1|" + onTerritoryBattle(t, true, r.defend));
+        return;
+    }
     int stars = 1 + (r.lowest >= 0.5f ? 1 : 0) + (r.time <= r.plan.par ? 1 : 0);
     Dungeons::Progress& pr = player_->dungeonProgress(r.dungeon);
     bool first = r.extra == 0 && r.stage > pr.best[r.tier];
@@ -2873,7 +2881,10 @@ void Simulation::handlePlayerDeath() {
     if (rankTrialActive_) endRankTrial(false);
     // Fallen in a dungeon: the stage is lost, and they come round outside it.
     if (dungeon_.inside) {
-        if (!wasTrial) {
+        if (dungeon_.territory >= 0) {
+            int t = dungeon_.territory; dungeon_.territory = -1;
+            setStageResult("terr|0|" + onTerritoryBattle(t, false, dungeon_.defend));
+        } else if (!wasTrial) {
             std::stringstream ss;
             ss << "lost|" << dungeon_.dungeon << "|" << dungeon_.stage << "|" << dungeon_.tier << "|" << dungeon_.pull << "|" << dungeon_.plan.pulls.size();
             setStageResult(ss.str());

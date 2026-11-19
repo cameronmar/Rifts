@@ -13,6 +13,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
     lastUpdateTimestamp_ = authority().nowSeconds();
+    territory_.reset(lastUpdateTimestamp_, authority().config());   // a new campaign
     appearance_.gender = gender == Gender::FEMALE ? Gender::FEMALE : Gender::MALE;
 
     initSkillTrees();

@@ -139,6 +139,17 @@ public:
     static void debugDump() { debugDumpPending_.store(true); }
     // The debug panel's live-systems commands (main.cpp debugLive).
     std::string debugLive(const std::string& cmd);
+    // The territory map (TerritorySystem.h; TerritoryMapScreen.kt). Rows:
+    //   W|player soldiers|mages|effective|broker soldiers|mages|effective|held|share|free soldiers|free mages|gold|finale share|marshal share
+    //   K|route gold|post gold|fortify gold|hire soldier gold|hire mage gold|reports to scout
+    //   R|region id|name|lieutenant
+    //   T|index|id|name|region|state|contested|x|y|timer s|reports|quests done|quests|pS|pM|bS|bM|local eff|broker eff|threshold|usual garrison|reported|sub-lieutenant|handwritten|final|fortify|reachable
+    //   E|index|index (roads between territories)    N|news line
+    std::vector<std::string> getTerritoryRows();
+    // route, post, unseat, take, defend, station (a soldiers, b mages), fortify, hire (a, b), reenter,
+    // and debug: skip, counter, win, lose. Returns "1|message" or "0|message".
+    std::string territoryAction(int index, const std::string& action, int a, int b);
+    std::string onTerritoryBattle(int territory, bool won, bool defend) override;
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     // Test runs: what a town needs that the forge kit doesn't give (components,
@@ -380,6 +391,10 @@ public:
 
 
 private:
+    std::mutex territoryMutex_;
+    std::deque<std::string> territoryNews_;
+    void territoryTickLocked();
+
     void updateRenderArea();
     void createModels();
     void refreshGroundColor();

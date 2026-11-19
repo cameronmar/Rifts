@@ -96,6 +96,14 @@ public:
         dungeonAsk_ = {true, dungeon, stage, tier, band, false, false};
     }
     void requestLeaveDungeon() { std::lock_guard<std::mutex> l(dungeonMutex_); dungeonAsk_ = {}; dungeonAsk_.leave = true; }
+    // A territory's takeover (defend false) or defence battle, fought in the
+    // dungeon arena until battle mode exists (docs/TERRITORY_BRIEF.md step 5).
+    // Its end goes to onTerritoryBattle, not to the dungeon's progress or pay.
+    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage) {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        dungeonAsk_ = {true, dungeon, stage, 0, false, false, false};
+        dungeonAsk_.territory = territory; dungeonAsk_.defend = defend;
+    }
     // The last stage's outcome, once (the result screen):
     // "won|dungeon|stage|tier|stars|first|gold|xp|stone rank|stones|seconds|next open"
     // "lost|dungeon|stage|tier|pull|pulls", "trial|text".
@@ -454,8 +462,11 @@ protected:
         float time = 0.0f, lowest = 1.0f, gap = 0.0f;
         int phase = 0;            // the boss's calls made (0..2)
         Vector3 returnPos{0, 0, 0};
+        int territory = -1;       // a territory battle (TerritorySystem.h): which one
+        bool defend = false;
     };
-    struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false; };
+    struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false;
+                        int territory = -1; bool defend = false; };
     DungeonRun dungeon_;
     DungeonAsk dungeonAsk_;
     std::mutex dungeonMutex_;
@@ -735,6 +746,9 @@ protected:
     virtual void solidsCollide(Vector3& pos, float radius) const = 0;
     // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
     virtual bool autoTrackTarget(float& x, float& z) { return false; }
+    // A territory battle ended: the owner updates the campaign and returns
+    // "TITLE|line" for the result card.
+    virtual std::string onTerritoryBattle(int territory, bool won, bool defend) { return "BATTLE OVER|"; }
     std::atomic<bool> autoTrack_{false}, autoArrived_{false};
     float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
     int autoSide_ = 1;

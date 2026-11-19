@@ -47,6 +47,7 @@ class MainActivity : GameActivity() {
     private lateinit var counter: CounterScreen
     private lateinit var dungeonScreen: DungeonScreen
     private lateinit var boardScreen: BoardScreen
+    private lateinit var territoryScreen: TerritoryMapScreen
     private lateinit var rewardBanner: RewardBanner
     private lateinit var lionMenu: LionMenu   // the lion head's menu (LionMenu.kt)
     private var dungeonBack = UIState.PAUSED   // where the dungeon list closes to
@@ -79,7 +80,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER, DUNGEONS, BOARD }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER, DUNGEONS, BOARD, TERRITORY }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -305,6 +306,13 @@ class MainActivity : GameActivity() {
         // The daily and weekly board (BoardScreen.kt).
         boardScreen = BoardScreen(this, rows = { getBoardRows() }, close = { switchUI(UIState.PAUSED) })
         root.addView(boardScreen.view)
+        // The territory map (TerritoryMapScreen.kt): a takeover or defence goes to the arena.
+        territoryScreen = TerritoryMapScreen(this, rows = { getTerritoryRows() },
+            act = { i, action, a, b -> territoryAction(i, action, a, b) },
+            debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
+            toBattle = { switchUI(UIState.HUD) },
+            close = { switchUI(UIState.HUD) })
+        root.addView(territoryScreen.view)
         // Over everything: a stage's result, and the banner for a finished task (QuestRewards.kt).
         root.addView(dungeonScreen.result)
         rewardBanner = RewardBanner(this) { sfx.playEngine(11) }   // Sfx.QUEST
@@ -399,6 +407,8 @@ class MainActivity : GameActivity() {
             dungeonScreen.view.visibility = if (state == UIState.DUNGEONS) View.VISIBLE else View.GONE
             if (state != UIState.BOARD) boardScreen.hide()
             boardScreen.view.visibility = if (state == UIState.BOARD) View.VISIBLE else View.GONE
+            if (state != UIState.TERRITORY) territoryScreen.hide()
+            territoryScreen.view.visibility = if (state == UIState.TERRITORY) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -413,6 +423,7 @@ class MainActivity : GameActivity() {
         UIState.COUNTER -> counter.view
         UIState.DUNGEONS -> dungeonScreen.view
         UIState.BOARD -> boardScreen.view
+        UIState.TERRITORY -> territoryScreen.view
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
@@ -1561,6 +1572,7 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
             LionMenu.Entry("dungeons", "DUNGEONS", "Stages and trials", { openDungeons(UIState.HUD) }),
             LionMenu.Entry("board", "DAILY & WEEKLY", "Tasks and chests", { boardScreen.show(); switchUI(UIState.BOARD) }),
+            LionMenu.Entry("territory", "TERRITORIES", "The campaign map", { territoryScreen.show(); switchUI(UIState.TERRITORY) }),
             LionMenu.Entry("hq", "HEADQUARTERS", "The command table", { switchUI(UIState.FORTRESS_HQ) }),
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
@@ -1928,12 +1940,15 @@ class MainActivity : GameActivity() {
     private external fun getAccountData(): String
     private external fun loadAccountData(data: String)
     private external fun debugLive(cmd: String): String
+    private external fun getTerritoryRows(): Array<String>?
+    private external fun territoryAction(index: Int, action: String, a: Int, b: Int): String
 
     // The live systems' debug panel (debug builds; docs/TERRITORY_BRIEF.md
     // section 11). Each step of the territory build adds its commands here.
     private fun showLiveDebug() {
         val cmds = listOf("hour" to "Fast-forward 1 hour", "day" to "Fast-forward 1 day", "gold" to "+1000 gold",
-            "shards" to "+10 Creation Shards", "dump" to "Dump live systems to logcat")
+            "shards" to "+10 Creation Shards", "dump" to "Dump live systems to logcat",
+            "quests" to "Advance unseating quests", "roundtrip" to "Save round trip (no slot written)")
         android.app.AlertDialog.Builder(this)
             .setTitle("Live systems (debug)")
             .setItems(cmds.map { it.second }.toTypedArray()) { _, which ->
@@ -2290,6 +2305,7 @@ class MainActivity : GameActivity() {
                 UIState.COUNTER -> { if (!counter.back()) switchUI(counterBack); return true }
                 UIState.DUNGEONS -> { switchUI(dungeonBack); return true }
                 UIState.BOARD -> { switchUI(UIState.PAUSED); return true }
+                UIState.TERRITORY -> { switchUI(UIState.HUD); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

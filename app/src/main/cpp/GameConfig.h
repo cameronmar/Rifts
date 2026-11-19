@@ -30,6 +30,10 @@ struct GameConfig {
     // territory
     float shoreUpHours = 72, counterWarningHours = 12, intelReportHours = 6;
     int intelReportsToScout = 3;
+    // territory placeholders (not in the brief's table: costs and starting strengths to tune)
+    int tradeRouteGold = 300, tradePostGold = 1200, fortifyGold = 500, hireSoldierGold = 150, hireMageGold = 600;
+    float fortifyStrength = 10, counterForceShare = 0.8f, counterAutoResolveHours = 2, garrisonMageShare = 0.1f;
+    int startSoldiers = 12, startMages = 1, pensFreedSoldiers = 25, brokerSoldiers = 3000, brokerMages = 180;
     // villain
     float moveIntervalHours = 48;
     int wFalseLead = 25, wTrueLead = 20, wBandits = 20, wSacrifice = 10, wFork = 10, wCharge = 15;
@@ -67,6 +71,15 @@ struct GameConfig {
         counterWarningHours = t.value("counterWarningHours", counterWarningHours);
         intelReportHours = t.value("intelReportHours", intelReportHours);
         intelReportsToScout = t.value("intelReportsToScout", intelReportsToScout);
+        tradeRouteGold = t.value("tradeRouteGold", tradeRouteGold); tradePostGold = t.value("tradePostGold", tradePostGold);
+        fortifyGold = t.value("fortifyGold", fortifyGold); fortifyStrength = t.value("fortifyStrength", fortifyStrength);
+        hireSoldierGold = t.value("hireSoldierGold", hireSoldierGold); hireMageGold = t.value("hireMageGold", hireMageGold);
+        counterForceShare = t.value("counterForceShare", counterForceShare);
+        counterAutoResolveHours = t.value("counterAutoResolveHours", counterAutoResolveHours);
+        garrisonMageShare = t.value("garrisonMageShare", garrisonMageShare);
+        startSoldiers = s.value("startSoldiers", startSoldiers); startMages = s.value("startMages", startMages);
+        pensFreedSoldiers = s.value("pensFreedSoldiers", pensFreedSoldiers);
+        brokerSoldiers = s.value("brokerSoldiers", brokerSoldiers); brokerMages = s.value("brokerMages", brokerMages);
         auto v = sec("villain");   moveIntervalHours = v.value("moveIntervalHours", moveIntervalHours);
         falseLeadMultiplier = v.value("falseLeadMultiplier", falseLeadMultiplier);
         auto w = v.value("moveWeights", nlohmann::json::object());

@@ -98,6 +98,14 @@ public:
 
     void addQuest(const Quest& q) { if (!quests_.count(q.id)) { quests_[q.id] = q; order_.push_back(q.id); } }
     bool hasQuests() const { return !quests_.empty(); }
+    // Starts a quest that nobody offers (territory unseating quests). False if
+    // it's unknown or already taken.
+    bool start(const std::string& id) {
+        auto it = quests_.find(id);
+        if (it == quests_.end() || it->second.status != QuestStatus::NOT_STARTED) return false;
+        accept(it->second);
+        return true;
+    }
     const Quest* find(const std::string& id) const { auto it = quests_.find(id); return it == quests_.end() ? nullptr : &it->second; }
 
     QuestStatus getQuestStatus(const std::string& id) const {
@@ -146,7 +154,7 @@ public:
     // --- World events. Each returns HUD/log notices and may make quests ready. ---
     std::vector<std::string> onKill(int raceId, const std::string& name) {
         return advance([&](const QuestObjective& o) {
-            return (o.type == ObjectiveType::KILL_RACE && o.value == raceId) ||
+            return (o.type == ObjectiveType::KILL_RACE && (o.value == raceId || o.value < 0)) ||   // < 0: any enemy
                    (o.type == ObjectiveType::KILL_NAMED && o.target == name);
         }, 1);
     }
@@ -156,7 +164,7 @@ public:
     }
     std::vector<std::string> onGather(int kind, int count) {
         if (count <= 0) return {};
-        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && o.value == kind; }, count);
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && (o.value == kind || o.value < 0); }, count);
     }
     std::vector<std::string> onVisitZone(int zone) {
         return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::VISIT_ZONE && o.value == zone; }, 1);

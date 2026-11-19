@@ -17,6 +17,7 @@
 #include <vector>
 #include "StoryData.h"
 #include "Settlement.h"
+#include "TerritoryData.h"
 
 class StoryDirector {
 public:
@@ -43,6 +44,7 @@ public:
         qm_ = &qm;
         qm = QuestManager();
         for (const auto& q : StoryData::quests()) qm.addQuest(q);
+        for (const auto& q : Territory::unseatQuests()) qm.addQuest(q);   // started from the territory map
         qm.deserialize(savedQuests);
         qm.deserializeFlags(savedFlags);
         queue_.clear();
@@ -552,6 +554,24 @@ public:
     bool questTaken(const std::string& id) const {
         std::lock_guard<std::mutex> lock(mutex_);
         return qm_ && qm_->getQuestStatus(id) != QuestStatus::NOT_STARTED;
+    }
+    // The story flags and every completed quest id, copied under the lock
+    // (the territory map reads them on the UI thread).
+    std::set<std::string> flagsSnapshot() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::set<std::string> out;
+        if (!qm_) return out;
+        out = qm_->flags();
+        for (const auto& id : qm_->order())
+            if (qm_->getQuestStatus(id) == QuestStatus::COMPLETED) out.insert(id);
+        return out;
+    }
+    // A quest nobody offers (the territory map's unseating quests).
+    bool startQuest(const std::string& id) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_ || !qm_->start(id)) return false;
+        settleLocked();
+        return true;
     }
     void onKill(int race, const std::string& name) {
         std::lock_guard<std::mutex> lock(mutex_);

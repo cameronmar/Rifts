@@ -5,8 +5,12 @@
   "market": { "listingsPerHour": 4, "purchaseFlagPerMinute": 100 },
   "craft": { "dailyCap": 50 },
   "boost": { "paidArmourSet": 0.05, "bandItemMin": 0.01, "bandItemMax": 0.02 },
-  "strength": { "mageWeight": 3.0, "soldierWeight": 1.0 },
-  "territory": { "shoreUpHours": 72, "counterWarningHours": 12, "intelReportHours": 6, "intelReportsToScout": 3 },
+  "strength": { "mageWeight": 3.0, "soldierWeight": 1.0, "startSoldiers": 12, "startMages": 1, "pensFreedSoldiers": 25, "brokerSoldiers": 3000, "brokerMages": 180 },
+  "territory": {
+    "shoreUpHours": 72, "counterWarningHours": 12, "intelReportHours": 6, "intelReportsToScout": 3,
+    "tradeRouteGold": 300, "tradePostGold": 1200, "fortifyGold": 500, "fortifyStrength": 10,
+    "hireSoldierGold": 150, "hireMageGold": 600, "counterForceShare": 0.8, "counterAutoResolveHours": 2, "garrisonMageShare": 0.1
+  },
   "villain": {
     "moveIntervalHours": 48,
     "moveWeights": { "falseLead": 25, "trueLead": 20, "bandits": 20, "sacrifice": 10, "fork": 10, "charge": 15 },

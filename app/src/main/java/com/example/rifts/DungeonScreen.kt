@@ -277,6 +277,7 @@ class DungeonScreen(
         val f = r.split("|")
         resultButtons.removeAllViews()
         resultStars.removeAllViews()
+        resultStars.visibility = if (f[0] == "terr") View.GONE else View.VISIBLE
         val names = dungeons.associate { it.index to it.name }
         when (f[0]) {
             "won" -> {
@@ -310,6 +311,14 @@ class DungeonScreen(
                 resultPay.text = ""
                 resultButtons.addView(button("TRY AGAIN") { hideResult(); start(d, n, t, band) }, LinearLayout.LayoutParams(px(120), px(42)).apply { rightMargin = px(10) })
                 resultButtons.addView(button("BACK") { hideResult() }, LinearLayout.LayoutParams(px(100), px(42)))
+            }
+            "terr" -> {   // a territory battle (TerritorySystem.h): "terr|won|TITLE|line"
+                val won = f.getOrNull(1) == "1"
+                resultTitle.text = f.getOrNull(2) ?: "BATTLE OVER"
+                resultLine.text = f.getOrNull(3) ?: ""
+                resultPay.text = ""
+                resultButtons.addView(button(if (won) "LEAVE" else "BACK") { hideResult(); if (won) leave() }, LinearLayout.LayoutParams(px(100), px(42)))
+                if (won) result.post { resultBurst.burst(result.width / 2f, result.height / 2f - px(60), 1.6f) }
             }
             "trial" -> {
                 val earned = f.getOrNull(1) == "1"
