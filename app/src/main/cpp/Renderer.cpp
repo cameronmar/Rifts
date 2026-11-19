@@ -2901,6 +2901,8 @@ namespace {
         SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
         s.spot = perks.spot(); s.cool = perks.cool(); s.critMult = perks.critMult();
         s.salvage = perks.has[SmithPerks::SALVAGE];
+        s.rangeMult = perks.rangeMult(); s.luckBonus = perks.luckBonus();
+        s.durabilityMult = perks.durabilityMult(); s.goldMult = perks.goldMult();
         s.forgeBonus = c.getTown().forgeChanceBonus();
         return s;
     }
@@ -3109,7 +3111,7 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, maxProps, weight);
     for (const auto& r : ForgeCraft::ranges(s, p)) out.push_back("R|" + r.name + "|" + fmt(r.lo) + "|" + fmt(r.hi));
     int bars = p.bars();
-    int gold = ForgeCraft::goldCost(p);
+    int gold = ForgeCraft::goldCost(s, p);
     std::string why;
     MetalType m = (MetalType) p.metal;
     if (!ForgeCraft::unlocked(t, s)) why = "You haven't learned " + std::string(t.name) + " yet";
@@ -3137,7 +3139,7 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
     auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t), weight);
-    if (!player_->spendGold(ForgeCraft::goldCost(p))) return {"E|Not enough gold"};
+    if (!player_->spendGold(ForgeCraft::goldCost(s, p))) return {"E|Not enough gold"};
     player_->addMetal((MetalType) p.metal, -p.bars());
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
     if (debugForgeFate_.load() == 1) s.critMult = 1000.0f;
@@ -3374,8 +3376,9 @@ std::string Renderer::getRankUpInfo(int weaponIndex, int stoneRankIndex) {
     int smith = Tempering::smithTen(forgeSmith.level);
     SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
     Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    cost.gold = std::max(1, (int) (cost.gold * perks.goldMult()));
     bool stoneOk = stoneRankIndex >= 0 && stoneRankIndex <= (int) ManaStoneRank::LEGENDARY;
-    float chance = Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, forgeSmith.forgeBonus);
+    float chance = Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, forgeSmith.forgeBonus + perks.chanceBonus());
     if (!full && fails + 1 >= Tempering::maxAttempts(rank)) chance = 1.0f;
     // A critical fail, as the chance an auto attempt ends in one.
     float crit = full || perks.safeTier(tier) ? 0.0f
@@ -3476,6 +3479,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
 
     ManaStoneRank stone = (ManaStoneRank)stoneRankIndex;
     Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    cost.gold = std::max(1, (int) (cost.gold * perks.goldMult()));
     if (player_->getMetalCount(cost.metal) < cost.metalCount) return std::string("0|Not enough ") + Town::metalName(cost.metal) + " bars";
     if (player_->getMetalCount(MetalType::IRON) < cost.ironCount) return "0|Not enough iron bars";
     if (player_->getMetalCount(MetalType::COAL) < cost.coal) return "0|Not enough coal";
@@ -3491,7 +3495,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
     requestAutosave();
 
     // Struck by hand, the blows count: good ones raise the chance, poor ones lower it.
-    float chance = Tempering::struckChance(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, forgeSmith.forgeBonus), accuracy);
+    float chance = Tempering::struckChance(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, forgeSmith.forgeBonus + perks.chanceBonus()), accuracy);
     float xpMult = player_->getTown().forgeXpMult();
     auto rnd = []() { return (float)rand() / ((float)RAND_MAX + 1.0f); };
     float roll = rnd();

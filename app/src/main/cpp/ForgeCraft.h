@@ -139,6 +139,10 @@ struct Smith {
     float critMult = 1.0f;            // on the chance of a flawed piece
     bool salvage = false;             // a flawed piece gives half its bars back
     float forgeBonus = 0.0f;          // a better forge (Town::forgeChanceBonus): Luck's chance up, flawed pieces rarer
+    float rangeMult = 1.0f;           // Fine Work: on the top of every range
+    float luckBonus = 0.0f;           // Lucky Hammer: on Luck's chance by hand
+    float durabilityMult = 1.0f;      // Deep Quench
+    float goldMult = 1.0f;            // Thrift
 };
 
 inline bool unlocked(const Technique& t, const Smith& s) {
@@ -171,7 +175,7 @@ inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
     MetalProperties m = Materials::getProperties((MetalType) p.metal);
     float stones = 1.0f + p.stones * (0.10f + 0.10f * p.stone) * t.stonePower;
     float metalMult = m.baseDamage / 10.0f;   // iron 1 .. adamantium 40
-    float lo = smithLow(s), hi = smithHigh(s);
+    float lo = smithLow(s), hi = smithHigh(s) * s.rangeMult;
     std::vector<Range> out;
     if (b.armour()) {
         float base = m.baseDefense * b.defence * weightDefence(p.weight) * t.power * stones;
@@ -201,7 +205,7 @@ inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
 // Chance (0..1) that Luck carries one stat past its range, given how well
 // the anvil went (accuracy 0..1). Skipping the anvil: none.
 inline float overChance(const Smith& s, float accuracy) {
-    return std::min(0.6f, std::min(0.5f, s.luck * 0.025f + 0.02f) + s.forgeBonus) * accuracy * accuracy;
+    return std::min(0.7f, std::min(0.5f, s.luck * 0.025f + 0.02f) + s.forgeBonus + s.luckBonus) * accuracy * accuracy;
 }
 
 // Chance (0..1) the piece comes out flawed. accuracy < 0: auto forged, and
@@ -217,6 +221,7 @@ inline float flawChance(const Smith& s, float accuracy, int metal) {
 }
 
 inline int goldCost(const Plan& p) { return 40 * (p.metal + 1) * (1 + p.technique); }
+inline int goldCost(const Smith& s, const Plan& p) { return std::max(1, (int) (goldCost(p) * s.goldMult)); }
 
 inline float rnd() { return (float) rand() / (float) RAND_MAX; }
 
@@ -280,7 +285,7 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     if (b.armour()) item->setArmorClass((ArmorClass) (1 + std::clamp(p.weight, 0, 2)));   // LIGHT, MEDIUM, HEAVY
     auto& st = item->getStats();
     st.uniqueness = std::min(1.0f, m.uniquenessBonus + 0.05f * p.technique + (played ? 0.1f * acc : 0.0f));
-    st.maxDurability = 100.0f * t.durability * (r.flawed ? 0.6f : 1.0f);
+    st.maxDurability = 100.0f * t.durability * (r.flawed ? 0.6f : 1.0f) * s.durabilityMult;
 
     for (const auto& rg : ranges(s, p)) {
         Rolled out{rg.name, rg.lo, rg.hi, 0, false};

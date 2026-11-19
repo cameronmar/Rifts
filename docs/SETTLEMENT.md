@@ -186,7 +186,18 @@ A failed attempt can be a critical fail: the steel cracks (a red flash, cinders)
 - **The last, certain attempt** can't critically fail.
 - The screen shows the chance an auto attempt ends in a critical fail, and the safe rank.
 
-The safe ranks are there because without them a weak smith on auto could not finish a metal at all (over 2,000 attempts in simulation). The attempt counts simulated on 19 Nov were for the first chance formula and haven't been re-run for the rank-based one.
+The safe ranks are there because without them a weak smith on auto could not finish a metal at all (over 2,000 attempts in simulation). Simulated attempts to take a weapon from rank 1 to 10 in each metal (19 Nov, on the rank-based formula; Luck 5, Common stones; auto / by hand at 75%). A dash is a metal the smith can't work.
+
+| Smith | Steel | Orichalcum | Titanium | Adamantium | Mithril |
+| --- | --- | --- | --- | --- | --- |
+| Novice | 248 / 54 | - | - | - | - |
+| Apprentice | 65 / 36 | 284 / 57 | - | - | - |
+| Journeyman | 43 / 28 | 77 / 40 | 303 / 60 | - | - |
+| Master | 26 / 20 | 35 / 25 | 56 / 33 | 250 / 54 | - |
+| Grand Master | 19 / 16 | 23 / 19 | 30 / 23 | 45 / 29 | 161 / 46 |
+| Legendary | 14 / 12 | 16 / 13 | 18 / 15 | 22 / 18 | 29 / 22 |
+
+Reaching a rank above is a grind on auto (250 to 300 attempts, the critical fails undoing the work) and fair by hand (about 55): the anvil is the way up.
 
 ### Flawed forgings
 
@@ -211,14 +222,16 @@ For the Blacksmith, a rank is what you can work (`WeaponTempering.h`, `ForgeCraf
 - **The metal above:** can be tried at a risk (15%). Anything past that can't be worked at all, in forging or in rank-ups.
 - **A technique**, and perks at levels inside the rank.
 
-| Rank | Levels | Metal | Technique | Perks (at level) |
-| --- | --- | --- | --- | --- |
-| Novice | 5 | Iron | Plain Forging; Quench and Temper (3) | Steady Hands (5): hot spot 12% bigger |
-| Apprentice | 10 | Steel | Folded Steel | Bank the Fire (5): stays hot 15% longer. Salvage (10): a failed rank-up gives a bar back, a flawed forging half its bars |
-| Journeyman | 15 | Orichalcum | Pattern Welding | Careful Work (8): critical fails a fifth rarer. Stone Sense (15): 1 in 4 failed rank-ups keeps the stone |
-| Master | 20 | Titanium | Rune Forging | Sure Grip (10): never lose more than one rank. Master's Eye (20): critical fails three tenths rarer |
-| Grand Master | 25 | Adamantium | Heart Forging | Hold the Line (13): 1 in 3 critical fails caught. Perfect Strike (25): blows of 90% have 1 chance in 5 of two ranks |
-| Legendary | 30 | Mithril | | Living Steel (15): steel and orichalcum can't critically fail. Legend's Hand (30): critical fails and flawed pieces halved |
+| Rank | Levels | Metal | Technique |
+| --- | --- | --- | --- |
+| Novice | 5 | Iron | Plain Forging; Quench and Temper (at 3) |
+| Apprentice | 10 | Steel | Folded Steel |
+| Journeyman | 15 | Orichalcum | Pattern Welding |
+| Master | 20 | Titanium | Rune Forging |
+| Grand Master | 25 | Adamantium | Heart Forging |
+| Legendary | 30 | Mithril | |
+
+There is a perk every 5 levels of every rank: the full table is in `docs/UTILITY_SKILLS.md`.
 
 Smithing as one number now runs 1 to 100 (levels across the ranks). It sets the stat ranges (full at 80), a second property at 8 and a third at 25, one more mana stone per 10, and +6% to a rank-up attempt per 10.
 
