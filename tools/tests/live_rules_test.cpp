@@ -11,6 +11,7 @@
 #include "VillainDirector.h"
 #include "FateSystem.h"
 #include "ResearchSystem.h"
+#include "Services.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -358,6 +359,29 @@ int main() {
         CHECK(lab.intelMult() == 1.0f);
         lab.update(t0 + 6 * 3600);
         CHECK(lab.intelMult() < 1.0f);
+    }
+
+
+    // --- Server stubs (Services.h) ---
+    {
+        auto& h = Services::hub();
+        CHECK(h.band.members().size() == 3 && h.band.pledgedFighters(8).size() == 2 && !h.band.canSplit());
+        CHECK(!h.market.list({"sword", 100}) && h.market.browse().empty());
+        int granted = 0;
+        h.store.grant = [&](int n) { granted += n; };
+        CHECK(h.store.purchase("shards_100") && granted == 100);
+        CHECK(!h.store.purchase("shards_x") && !h.store.purchase("nothing"));
+        CHECK(h.integrity.clean());
+        h.integrity.note("input_timing", "50 taps at 20 ms");
+        h.integrity.note("weather", "nice");
+        CHECK(h.integrity.wouldFlag.size() == 1);
+        h.leaderboard.submit("stages", "A", 10); h.leaderboard.submit("stages", "B", 30); h.leaderboard.submit("stages", "A", 40);
+        auto top = h.leaderboard.top("stages", 1);
+        CHECK(top.size() == 1 && top[0].first == "A" && top[0].second == 40);
+        // The daily craft cap through the debug setter.
+        LocalAuthority& la = localAuthority();
+        la.debugSetCrafted(la.config().craftDailyCap - 1);
+        CHECK(la.requestCraft(1) && !la.requestCraft(1));
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

@@ -1,3 +1,4 @@
+#include "Services.h"
 #include "Renderer.h"
 #include "MaryTest.h"
 #include "ForgeCraft.h"
@@ -3043,6 +3044,7 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
     if (player_->getMetalCount(metal) < kMetalCost) return false;
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
+    if (player_->getGold() < goldCost || !authority().requestCraft(1)) return false;   // (the daily craft cap)
     if (!player_->spendGold(goldCost, "forge")) return false;
 
     player_->addMetal(metal, -kMetalCost);
@@ -3309,6 +3311,8 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why|flaw %
     { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
+    // craft.dailyCap pieces a real day, crafted or forged (Authority.h).
+    if (!authority().requestCraft(1)) return {"E|The forge is cold until tomorrow"};
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
@@ -3344,6 +3348,7 @@ bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
     int goldCost = 500 * (stoneRankIndex + 1);
 
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
+    if (player_->getGold() < goldCost || !authority().requestCraft(1)) return false;   // (the daily craft cap)
     if (!player_->spendGold(goldCost, "upgrade")) return false;
 
     player_->grantManaStone(rank, -kStoneCost);
@@ -3665,6 +3670,7 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
     if (player_->getManaStoneCount(stone) < cost.manaStones) return "0|Not enough of that mana stone";
     if (player_->getGold() < cost.gold) return "0|Not enough gold";
     if (accuracy < -1.5f) return "1|";   // only asking: the attempt can be paid for
+    if (!authority().requestCraft(1)) return "0|The forge is cold until tomorrow";
     player_->spendGold(cost.gold, "smithing");
 
     player_->addMetal(cost.metal, -cost.metalCount);
@@ -4792,6 +4798,9 @@ void Renderer::createModels() {
     loadHeads(assetManager);
     // The live systems' numbers (GameConfig.h), and the authority's log to logcat.
     localAuthority().log = [](const std::string& line) { aout << line << std::endl; };
+    // The server stubs (Services.h): offline fakes. A store grant lands in the account's shards.
+    Services::hub().store.grant = [](int n) { std::lock_guard<std::mutex> g(accountMutex()); account().shards += n; };
+    Services::hub().integrity.log = [](const std::string& line) { aout << line << std::endl; };
     if (AAsset* cfg = AAssetManager_open(assetManager, "config/game_config.json", AASSET_MODE_BUFFER)) {
         bool ok = localAuthority().editConfig().load(std::string((const char*) AAsset_getBuffer(cfg), AAsset_getLength(cfg)));
         AAsset_close(cfg);
@@ -6109,6 +6118,8 @@ std::string Renderer::debugLive(const std::string& cmd) {
         return "Audit log: " + std::to_string(a.auditCount()) + " entries. Shards " + std::to_string(acc.shards) +
                ", clock +" + std::to_string(a.debugOffset() / 3600) + " h (logcat LIVE:)";
     }
+    if (cmd == "buy100") return Services::hub().store.purchase("shards_100") ? "Store (fake): +100 Creation Shards" : "Store refused";
+    if (cmd == "craft49") { a.debugSetCrafted(a.config().craftDailyCap - 1); return "Crafted today: " + std::to_string(a.craftedToday()) + " (one left)"; }
     if (cmd == "quests") {
         // The unseating quests under way, pushed on through the real events: kills and ore.
         for (int i = 0; i < 40; ++i) story_.onKill((int) MonsterRace::HUMAN, "");

@@ -105,6 +105,8 @@ public:
         return true;
     }
     int craftedToday() { std::lock_guard<std::mutex> g(m_); return localDayLocked() == craftDay_ ? craftedToday_ : 0; }
+    // Debug: today's count set directly (to try the cap without forging fifty pieces).
+    void debugSetCrafted(int n) { std::lock_guard<std::mutex> g(m_); craftDay_ = localDayLocked(); craftedToday_ = std::max(0, n); }
 
     // The open market's rule: listingsPerHour in any rolling hour. (No market
     // offline: this is here so the rule is written and tested.)
