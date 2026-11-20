@@ -192,8 +192,13 @@ private:
     long long localDayLocked() {
         time_t now = (time_t) nowLocked();
         struct tm lt {};
+#ifdef _WIN32   // the unit tests' host build (tools/tests/host.sh)
+        localtime_s(&lt, &now);
+        return ((long long) _mkgmtime(&lt)) / 86400;
+#else
         localtime_r(&now, &lt);
         return ((long long) now + lt.tm_gmtoff) / 86400;
+#endif
     }
     bool deny(const char* why, const std::string& reason) { append(std::string("DENIED ") + why + " (" + reason + ")"); return false; }
     void append(const std::string& what) { std::lock_guard<std::mutex> g(m_); appendLocked(what); }
