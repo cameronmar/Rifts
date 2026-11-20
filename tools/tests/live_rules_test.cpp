@@ -412,12 +412,22 @@ int main() {
         CHECK(!Alts::check({{{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::HEAD, ArmorClass::LIGHT)}, 0}}, cfg).empty());
         CHECK(!Alts::check({{{sword}, 0}, {{sword}, 0}}, cfg).empty());                            // the same item twice
 
-        auto got = Alts::carry(picks, 20, 1, cfg);
-        CHECK(got.items.size() == 4 && got.gold == 5000);
+        // Giving is permanent: the items leave the giver's pack, the gold its purse.
+        std::vector<std::shared_ptr<Item>> pack;
+        for (const auto& p : five) for (const auto& it : p.items) pack.push_back(it);
+        auto spare = std::make_shared<Item>("Dagger", Slot::HAND_L);
+        pack.push_back(spare);
+        const std::string swordBefore = sword->serialize();
+        int purse = 4000;
+        CHECK(!Alts::transfer(picks, pack, purse, 20, 1, cfg).error.empty() && purse == 4000 && pack.size() == 7);   // not enough gold: nothing moves
+        purse = 6000;
+        auto got = Alts::transfer(picks, pack, purse, 20, 1, cfg);
+        CHECK(got.error.empty() && got.items.size() == 4 && got.gold == 5000);
+        CHECK(purse == 1000 && pack.size() == 3);                                                 // ring, amulet, dagger stay
+        CHECK(std::find(pack.begin(), pack.end(), sword) == pack.end() && got.items[0] == sword); // the same item, moved
+        CHECK(!Alts::transfer({{{sword}, 0}}, pack, purse, 20, 1, cfg).error.empty());            // gone: can't be given twice
         auto& s1 = got.items[0];
         CHECK(s1->getScaledToLevel() == 20 && s1->getStats().rawDamage == 5.0f && s1->getStats().durability == 70.0f);
-        CHECK(sword->getStats().rawDamage == 100.0f && sword->getScaledToLevel() == 0);           // the giver's own is untouched
-        CHECK(Alts::carry(five, 20, 1, cfg).items.size() == 6);
         // Saved and loaded scaled, then grown back.
         auto back = Item::deserialize(s1->serialize());
         CHECK(back && back->getScaledToLevel() == 20 && back->getStats().rawDamage == 5.0f);
@@ -425,9 +435,9 @@ int main() {
         CHECK(back->getStats().rawDamage == 50.0f && back->getStats().attack == 10.0f);
         back->scaleFor(20);
         CHECK(back->getScaledToLevel() == 0 && back->getStats().rawDamage == 100.0f);
-        CHECK(back->serialize() == sword->serialize());
+        CHECK(back->serialize() == swordBefore);
         // An old save's item (no scaling field) loads unscaled.
-        std::string old = sword->serialize();
+        std::string old = swordBefore;
         old = old.substr(0, old.rfind('#'));
         auto oldItem = Item::deserialize(old);
         CHECK(oldItem && oldItem->getScaledToLevel() == 0 && oldItem->getStats().rawDamage == 100.0f);

@@ -7,12 +7,13 @@
 //   - one item, or
 //   - a full armour set (armour pieces of one class, each slot once), or
 //   - gold, up to goldPerSlot (one gold pick only).
-// Carried gear is scaled to the new character's level and grows back with it
+// Giving is permanent: the giver loses what it gives. Carried gear is scaled to the new character's level and grows back with it
 // (Item::carryTo / scaleFor, Character::growCarriedGear). Story, quests,
 // territories and research always start fresh: they aren't carried at all.
 //
 // Data and rules only: no GL, no JNI, no Character.
 
+#include <algorithm>
 #include <memory>
 #include <set>
 #include <string>
@@ -57,24 +58,37 @@ namespace Alts {
         return "";
     }
 
-    // What the new character starts with: a copy of every carried item,
-    // scaled from fromLevel (the giver's level) to level, and the gold.
+    // What the new character starts with. A permanent transfer (Cameron,
+    // 21 Nov 2026): the picked items leave the giver's pack and the gold leaves
+    // the giver's purse; nothing is copied. Only pack items can be given (the
+    // flow unequips first). Each moved item is scaled from fromLevel (the
+    // giver's level) to level. If the picks don't fit, or an item isn't in the
+    // pack, or the gold isn't there, nothing moves and `error` says why.
     struct Carried {
         std::vector<std::shared_ptr<Item>> items;
         int gold = 0;
+        std::string error;
     };
-    inline Carried carry(const std::vector<CarryPick>& picks, int fromLevel, int level, const GameConfig& cfg) {
+    inline Carried transfer(const std::vector<CarryPick>& picks, std::vector<std::shared_ptr<Item>>& giverPack, int& giverGold,
+                            int fromLevel, int level, const GameConfig& cfg) {
         Carried out;
-        if (!check(picks, cfg).empty()) return out;
+        out.error = check(picks, cfg);
+        if (!out.error.empty()) return out;
+        int gold = 0;
         for (const auto& p : picks) {
-            out.gold += p.gold;
-            for (const auto& it : p.items) {
-                auto copy = Item::deserialize(it->serialize());
-                if (!copy) continue;
-                copy->carryTo(fromLevel, level);
-                out.items.push_back(copy);
-            }
+            gold += p.gold;
+            for (const auto& it : p.items)
+                if (std::find(giverPack.begin(), giverPack.end(), it) == giverPack.end()) { out.error = "Only items in the pack can be given."; return out; }
         }
+        if (gold > giverGold) { out.error = "Not that much gold."; return out; }
+        giverGold -= gold;
+        out.gold = gold;
+        for (const auto& p : picks)
+            for (const auto& it : p.items) {
+                giverPack.erase(std::find(giverPack.begin(), giverPack.end(), it));
+                it->carryTo(fromLevel, level);
+                out.items.push_back(it);
+            }
         return out;
     }
 }

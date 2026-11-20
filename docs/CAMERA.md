@@ -44,7 +44,7 @@ Today's Settings already has the first pieces: Shadows on or off, Smooth 60 fps 
 
 ## Built (coder note, 20 Nov 2026)
 
-- Top-down and close third person are in; the choice is a Graphics checkbox for now (it becomes a three-way pick when first person lands). Third person is offered on every phone today, not only on High: the presets aren't built yet.
+- Top-down and close third person are in; the choice is a Graphics checkbox for now (it becomes a three-way pick when first person lands). Third person is a Settings choice on every phone, not tied to a graphics preset (Cameron, 21 Nov 2026).
 - Turning the close view: drag on any open part of the screen. Soft lock-on keeps working in it.
 
 ## Open questions
