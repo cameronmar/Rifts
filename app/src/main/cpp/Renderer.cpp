@@ -868,9 +868,8 @@ void Renderer::render() {
                     Vector3 scale = {kind.drawScale, kind.drawScale, kind.drawScale};
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
                                 scale, squadTint, nullptr, &enemyJointMatrices_);
-                    Model held({}, std::vector<Index>{}, nullptr);
-                    if (kind.weapon && buildHeldModel(*kind.skel, enemyJointMatrices_, *kind.weapon, held, &squadMember.anim))
-                        renderModel(held, viewProjection, squadMember.pos, rot, scale, squadTint);
+                    if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
+                                              viewProjection, squadMember.pos, rot, scale, squadTint);
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, squadTint);
                 }
@@ -884,6 +883,61 @@ void Renderer::render() {
 
         shadow_.setRecording(false);
         gpuSkinner_.setRecording(false);
+        {
+            // 4c. Allies (a territory battle), after the shadow recording: up to
+            // seven more bodies in the shadow map cost more than they show.
+            // Hired fighters in the player's
+            // bodies, heads and the Vanguard's gear, soldiers with a longsword;
+            // mages in plain clothes, a little violet.
+            // (debug gfx bits for timing: 8 no ally weapons, 16 no ally gear or heads, 32 no allies)
+            const int allyOff = debugGfxOff_.load();
+            // The three nearest the player in full dress; the rest in torso and
+            // legs only (each piece is a draw, and seven fully dressed allies
+            // cost ~10 ms on the test phone).
+            float nearCut = 1e9f;
+            {
+                std::vector<float> d;
+                for (const auto& a : allies_) d.push_back((a.pos.x - playerPos_.x) * (a.pos.x - playerPos_.x) + (a.pos.z - playerPos_.z) * (a.pos.z - playerPos_.z));
+                if (d.size() > 3) { std::nth_element(d.begin(), d.begin() + 2, d.end()); nearCut = d[2]; }
+            }
+            for (const auto& a : allies_) {
+                const bool fullDress = (a.pos.x - playerPos_.x) * (a.pos.x - playerPos_.x) + (a.pos.z - playerPos_.z) * (a.pos.z - playerPos_.z) <= nearCut;
+                const SkeletalModel* skel = playerSkeletalFor(a.female);
+                if (!skel || (allyOff & 32)) continue;
+                Vector4 tint = a.mage ? Vector4{0.85f, 0.8f, 1.08f, 1.0f} : Vector4{1.0f, 1.0f, 1.0f, 1.0f};
+                if (a.hitFlash > 0.0f) {
+                    float f = a.hitFlash / kHitFlashDuration * 1.5f;
+                    tint = {tint.r + f, tint.g + f * 0.4f, tint.b + f * 0.4f, tint.a};
+                }
+                const auto& heads = playerHeads_[a.female ? 1 : 0];
+                const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) a.look % heads.size()];
+                if (head && !head->model) head = nullptr;
+                const std::string set = a.mage ? "under" : "vanguard";
+                uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+                const SkeletalModel* gear[8];
+                int gearN = 0;
+                for (const auto& g : playerGear_)
+                    if (g.set == set && g.female == a.female && g.model && gearN < 7 &&
+                        (fullDress || g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                        gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                        hide |= 1u << g.coverBit;
+                    }
+                if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+                Vector3 rot = {0, a.yawDeg, 0};
+                float bs = playerBodyScale();
+                Vector3 scale = {bs, bs, bs};
+                const SkeletalModel* lodBody = a.female ? allyBodyFemale_.get() : allyBodyMale_.get();
+                drawSkinned(*skel, a.anim, viewProjection, a.pos, rot, scale, tint, nullptr, &allyJointMatrices_, hide, nullptr, nullptr, lodBody);
+                float modelMatrix[16], mvp[16];
+                Utility::buildModelMatrix(modelMatrix, a.pos, rot, scale);
+                Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
+                for (int g = 0; g < gearN && !(allyOff & 16); ++g)
+                    gpuSkinner_.draw(*gear[g], gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint, 0.0f, 0u, nullptr);
+                if (!a.mage && !a.down() && longswordModel_ && !(allyOff & 8))
+                    drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
+            }
+
+        }
 
         // 4. Draw Projectiles
         drawThrownWeapons(viewProjection);
@@ -1409,7 +1463,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
 void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                            Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                            std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
-                           uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose) {
+                           uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose, const SkeletalModel* drawAs) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = st.oneShot.empty() ? st.time : st.oneShotTime;
@@ -1422,7 +1476,8 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
     normalMatrixOf(modelMatrix, normalMat);
     gpuSkinner_.setNormalMatrix(normalMat);   // gear and heads drawn next share it
-    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
+    // `drawAs`: another mesh on the same rig (a low-detail body) posed by this one.
+    bool drawn = gpuSkinner_.draw(drawAs ? *drawAs : skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st, nullptr, nullptr, pose), viewProj, pos, rot, scale, tint);
 }
@@ -1879,6 +1934,38 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         Model placed(std::move(verts), m->sharedIndices(), m->sharedTexture());
         renderModel(placed, viewProj, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
     }
+}
+
+bool Renderer::drawHeld(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                        const CharacterAnimState* st, const char* hand, const float* viewProj,
+                        Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    float m[16];
+    if (!heldMatrix(skel, jointMatrices, st, hand, m)) return false;
+    const MeshCache* mc = cachedMesh(weapon);
+    if (!mc) return false;
+    // The rig's normalisation (v' = s * (m * p - o)) folded into the hand's matrix,
+    // then the figure's placement: world = placement * N.
+    Vector3 o = skel.normOrigin();
+    float s = skel.normScale();
+    float n[16];
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 3; r++) n[c * 4 + r] = s * (m[c * 4 + r] - (c == 3 ? (r == 0 ? o.x : r == 1 ? o.y : o.z) : 0.0f));
+    n[3] = n[7] = n[11] = 0.0f; n[15] = 1.0f;
+    float place[16], world[16], mvp[16], normalMat[9];
+    Utility::buildModelMatrix(place, pos, rot, scale);
+    Utility::multiplyMatrices(world, place, n);
+    Utility::multiplyMatrices(mvp, viewProj, world);
+    normalMatrixOf(world, normalMat);
+    if (shadow_.recording()) shadow_.recordBuffers(mc->vbo, mc->ibo, mc->indexCount, world);
+    shader_->activate();
+    Lighting::objectPoints(shader_->program(), true, pos.x, pos.y, pos.z);
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
+    shader_->setEmissive(0.0f);
+    shader_->drawBuffers(mc->vbo, mc->ibo, mc->indexCount, weapon.getTexture().getTextureID());
+    Lighting::objectPoints(shader_->program(), false);
+    return true;
 }
 
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
@@ -4698,6 +4785,8 @@ void Renderer::createModels() {
     // to the player in updatePlayerMovement() instead of sliding the mesh.
     playerSkeletalMale_ = loadPlayerBody(assetManager, "warden", false);
     playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
+    if (playerSkeletalMale_) allyBodyMale_ = loadLod(assetManager, modelFile(assetManager, "warden.glb"), *playerSkeletalMale_);
+    if (playerSkeletalFemale_) allyBodyFemale_ = loadLod(assetManager, modelFile(assetManager, "warden_f.glb"), *playerSkeletalFemale_);
     loadHeads(assetManager);
     // The live systems' numbers (GameConfig.h), and the authority's log to logcat.
     localAuthority().log = [](const std::string& line) { aout << line << std::endl; };
@@ -6203,7 +6292,10 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
             o = {va.ok, va.message};
             if (va.ok && va.battle >= 0) {
                 int stage = std::clamp(1 + (int) (va.battleStrength / 45.0f), 1, 9);
-                requestTerritoryBattle(va.battle, false, 0, stage, va.boost);
+                Force from = sys.playerFree(c);
+                int room = std::max(0, c.rosterCap - 1);
+                int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
+                requestTerritoryBattle(va.battle, false, 0, stage, va.boost, s, m);
                 o.message = va.message + (va.boost > 0 ? " (Against All Odds)" : "");
                 o.battle = -1;   // started here
                 leadBattle_ = true;
@@ -6233,11 +6325,15 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
              << " (now " << stateName(sys.run(i).state) << ")" << std::endl;
     }
     if (o.battle > 0) {
-        // Placeholder until battle mode: a Silo Seven stage sized to the garrison.
+        // The arena, a Silo Seven stage sized to the garrison; the roster from the
+        // free troops (a takeover) or the garrison there (a defence).
         const Run& r = player_->territory().run(i);
         float strength = o.battle == 2 ? r.broker.effective(c) : (float) all()[i].baseGarrison;
         int stage = std::clamp(1 + (int) (strength / 45.0f), 1, 9);
-        requestTerritoryBattle(i, o.battle == 2, 0, stage);
+        Force from = o.battle == 2 ? r.player : player_->territory().playerFree(c);
+        int room = std::max(0, c.rosterCap - 1);
+        int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
+        requestTerritoryBattle(i, o.battle == 2, 0, stage, 0.0f, s, m);
     }
     if (o.ok) requestAutosave();
     return std::string(o.ok ? "1|" : "0|") + o.message;
@@ -6264,8 +6360,10 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
             BattleResult br;
             br.battleId = (int) localAuthority().auditCount() + 1;
             br.territoryId = all()[t].id; br.won = won;
+            br.rosterSize = dungeon_.roster;
             authority().recordBattleResult(br);
-            if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter);
+            sys.casualties(t, alliesDown(false), alliesDown(true), false, c);
+            if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * dungeon_.roster);
             for (const auto& ti : va.titles) out += std::string("\nTitle: ") + Titles::name(ti);
         }
         if (gold > 0) player_->addGold(gold, "territory battle");
@@ -6278,10 +6376,11 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
         auto& sys = player_->territory();
         float before = sys.playerWorld(c).effective(c);
         float enemy = sys.run(t).broker.effective(c);
+        sys.casualties(t, alliesDown(false), alliesDown(true), defend, c);   // the allies who fell
         sys.battleResult(t, won, defend, authority().nowSeconds(), c);
         BattleResult br;
         br.battleId = (int) localAuthority().auditCount() + 1;
-        br.territoryId = all()[t].id; br.won = won; br.rosterSize = 1;
+        br.territoryId = all()[t].id; br.won = won; br.rosterSize = dungeon_.roster;
         br.playerStrengthLost = before - sys.playerWorld(c).effective(c);
         br.enemyStrengthLost = won ? enemy : 0;
         authority().recordBattleResult(br);

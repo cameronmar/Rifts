@@ -409,6 +409,12 @@ private:
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
     void drawThrownWeapons(const float* viewProj);   // knives, axes and spears in flight
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+    // A weapon in a figure's hand, drawn from its cached mesh with a transform
+    // (buildHeldModel rebuilds and uploads the mesh each frame: fine for one
+    // player, too slow for a crowd). False if the rig has no such hand.
+    bool drawHeld(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                  const CharacterAnimState* st, const char* hand, const float* viewProj,
+                  Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
     std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_, footShadow_;
@@ -436,6 +442,7 @@ private:
     void buildPlayerPose(const SkeletalModel& skel);
     std::vector<float> gearBones_;   // a glove's bones (its own finger joints)
     const SkeletalModel* currentPlayerSkeletal() const;
+    const SkeletalModel* playerSkeletalFor(bool female) const override { return female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get(); }
     const SkeletalModel* currentEnemySkeletal() const;
     // Multiply-tint for a race sharing the Orc placeholder body/rig - see
     // the .cpp for the color table. The active target passes
@@ -465,7 +472,7 @@ private:
                      Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                      std::vector<Vector3>* jointOrigins = nullptr, std::vector<float>* jointMatrices = nullptr,
                      uint32_t hideMask = 0, const GpuSkinner::Recolor* recolor = nullptr,
-                     const PoseOverlay* pose = nullptr);
+                     const PoseOverlay* pose = nullptr, const SkeletalModel* drawAs = nullptr);
 
     // Equippable gear drawn on the player's body: one skinned mesh per piece,
     // sharing the body's skeleton, shown while an item is worn in its slot
@@ -681,6 +688,9 @@ private:
     std::shared_ptr<Model> sythaelWeaponModel_;
     EnemyKind kindFor(MonsterRace race, MonsterClass cls) const;
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
+    std::vector<float> allyJointMatrices_;  // reused per ally draw (territory battles)
+    // Low-detail bodies for allies (tools/warden/make_lod.py 0.12: ~2k vertices), posed by the full ones.
+    std::shared_ptr<SkeletalModel> allyBodyMale_, allyBodyFemale_;
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

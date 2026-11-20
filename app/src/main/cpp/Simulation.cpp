@@ -369,7 +369,18 @@ WeaponType Simulation::heldWeaponType() const {
 
 void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen) {
     EnemyBrain& brain = e.brain;
-    float dx = playerPos_.x - e.pos.x, dz = playerPos_.z - e.pos.z;
+    // Whoever is nearest: the player, or an ally standing (a territory battle).
+    Vector3 tgt = playerPos_;
+    Ally* foe = nullptr;
+    if (!allies_.empty()) {
+        float best = (playerPos_.x - e.pos.x) * (playerPos_.x - e.pos.x) + (playerPos_.z - e.pos.z) * (playerPos_.z - e.pos.z);
+        for (auto& a : allies_) {
+            if (a.down()) continue;
+            float d = (a.pos.x - e.pos.x) * (a.pos.x - e.pos.x) + (a.pos.z - e.pos.z) * (a.pos.z - e.pos.z);
+            if (d < best) { best = d; foe = &a; tgt = a.pos; }
+        }
+    }
+    float dx = tgt.x - e.pos.x, dz = tgt.z - e.pos.z;
     float dist = sqrtf(dx * dx + dz * dz);
     float toPlayerYaw = yawDegFromDirection(dx, dz);
     float reach = kOrcAttackStart * e.size;
@@ -456,7 +467,23 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
             parryOpen = parryOpen || (!brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow &&
                                       dist <= kOrcReach * e.size);
-            if (!brain.strikeDone && e.anim.oneShotTime >= impact && parryPending_.exchange(false)) {
+            if (foe && !brain.strikeDone && e.anim.oneShotTime >= impact) {
+                // The blow falls on an ally.
+                brain.strikeDone = true;
+                if (dist <= kOrcReach * e.size) {
+                    float dmg = e.monster.getDamage() * (brain.disarmed > 0.0f ? 0.5f : 1.0f);
+                    foe->hp -= dmg;
+                    foe->hitFlash = kHitFlashDuration;
+                    activeDamageTexts_.push_back({dmg, {foe->pos.x, foe->pos.y + 2.2f, foe->pos.z}, 1.0f, true, true});
+                    if (foe->down()) {
+                        triggerOneShot(foe->anim, playerSkeletalFor(foe->female), "death");
+                        aout << "COMBAT: an ally falls" << std::endl;
+                    } else if (foe->anim.oneShot.empty()) {
+                        triggerOneShot(foe->anim, playerSkeletalFor(foe->female), "hit");
+                    }
+                }
+            }
+            if (!foe && !brain.strikeDone && e.anim.oneShotTime >= impact && parryPending_.exchange(false)) {
                 // Parried: the blow is turned aside and the enemy staggers.
                 brain.strikeDone = true;
                 triggerOneShot(e.anim, e.skel, "hit");
@@ -471,7 +498,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 addTrialScore(OrderSystem::kScoreParry);
                 break;
             }
-            if (!brain.strikeDone && e.anim.oneShotTime >= impact) {
+            if (!foe && !brain.strikeDone && e.anim.oneShotTime >= impact) {
                 brain.strikeDone = true;
                 float yawRad = e.yawDeg * (3.14159265f / 180.0f);
                 float facing = dist > 0.001f ? (sinf(yawRad) * dx + cosf(yawRad) * dz) / dist : 1.0f;
@@ -619,6 +646,7 @@ void Simulation::updateEnemies(float deltaTime) {
                              [](const SquadMonster& m) { return !m.monster; }), squadMonsters_.end());
     }
     parryWindowOpen_.store(parryOpen);
+    updateAllies(deltaTime);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
     refreshTargetCard(deltaTime);
 }
@@ -2380,16 +2408,19 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
 }
 
 void Simulation::strikeSquadMember(SquadMonster& m) {
+    hurtSquadMember(m, m.monster->afterDefense(strikeDamage_), strikeSkill_, strikeHeavy_);
+}
+
+void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string& skill, bool heavy) {
     squadAlerted_ = true;
-    float dealt = m.monster->afterDefense(strikeDamage_);
     m.monster->takeDamage(dealt);
     m.hitFlash = kHitFlashDuration;
-    playSfx(strikeHeavy_ ? SFX_HIT_HEAVY : SFX_HIT);
+    playSfx(heavy ? SFX_HIT_HEAVY : SFX_HIT);
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
     triggerOneShot(m.anim, skel, "hit");
     activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
-    aout << "COMBAT: Sword arc catches a squad enemy! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
-    if (player_) player_->addCombatSkillExperience(strikeSkill_, 5.0f, strikeHeavy_);
+    aout << "COMBAT: a squad enemy is hit! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
+    if (player_ && !skill.empty()) player_->addCombatSkillExperience(skill, 5.0f, heavy);
     if (!m.monster->isDead()) return;
     aout << "--- SQUAD ENEMY DEFEATED! ---" << std::endl;
     playSfx(SFX_ENEMY_DIE);
@@ -2398,7 +2429,7 @@ void Simulation::strikeSquadMember(SquadMonster& m) {
         triggerOneShot(m.anim, skel, "death");
         m.deathTimer = skel->clipDuration("death") - 0.05f;   // off before the clip lets it stand
     }
-    grantKillRewards(*m.monster, m.pos, strikeSkill_, strikeHeavy_);
+    grantKillRewards(*m.monster, m.pos, skill, heavy);
 }
 
 void Simulation::handleSpell(int index) {
@@ -2607,6 +2638,141 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
          << " (level " << level << ")" << std::endl;
 }
 
+// --- Allies (docs/TERRITORY_BRIEF.md step 5) ---------------------------------
+
+namespace {
+    constexpr float kAllyReach = 1.7f;        // a soldier strikes from here
+    constexpr float kMageRange = 7.0f;        // a mage casts from here
+    constexpr float kAllyWalk = 3.2f, kAllyRun = 5.5f;
+    constexpr float kAllyFollow = 3.0f;       // with nothing to fight, they keep this near the player
+    constexpr float kAllySwing = 1.3f, kMageSwing = 1.9f;
+}
+
+void Simulation::spawnAllies(int soldiers, int mages) {
+    allies_.clear();
+    int cap = std::max(0, authority().config().rosterCap - 1);
+    soldiers = std::clamp(soldiers, 0, cap);
+    mages = std::clamp(mages, 0, cap - soldiers);
+    int level = player_ ? player_->getLevel() : 1;
+    int n = soldiers + mages;
+    for (int i = 0; i < n; ++i) {
+        Ally a;
+        a.mage = i >= soldiers;
+        a.female = i % 3 == 1;
+        a.look = i;
+        // Hired hands: sturdy, but not the player's equal.
+        a.maxHp = a.hp = (a.mage ? 45.0f : 70.0f) + (a.mage ? 12.0f : 20.0f) * (float) level;
+        a.damage = (a.mage ? 9.0f : 6.0f) + (a.mage ? 3.0f : 2.0f) * (float) level;
+        float ang = 3.14159265f + 6.2831853f * (float) i / (float) n * 0.5f - 0.8f;   // a fan behind the player
+        a.pos = {playerPos_.x + 2.2f * sinf(ang), 0.0f, playerPos_.z + 2.2f * cosf(ang)};
+        a.pos.y = groundHeight(a.pos.x, a.pos.z);
+        a.yawDeg = playerYawDeg_;
+        a.swing = 0.4f * (float) i;
+        if (!a.mage) { a.anim.idleClip = "ls_lich_idle"; a.anim.walkClip = "ls_walk"; }
+        a.anim.time = (float) (rand() % 100) / 100.0f;
+        allies_.push_back(a);
+    }
+}
+
+void Simulation::updateAllies(float deltaTime) {
+    if (allies_.empty()) return;
+    bool fighting = state_ == GameState::COMBAT && player_ && !playerDying_;
+    for (size_t i = 0; i < allies_.size(); ++i) {
+        Ally& a = allies_[i];
+        const SkeletalModel* skel = playerSkeletalFor(a.female);
+        a.hitFlash = std::max(0.0f, a.hitFlash - deltaTime);
+        if (a.down()) {
+            // Fallen: the death clip plays once and they stay down on its last frame.
+            float end = skel && skel->hasClip("death") ? skel->clipDuration("death") - 0.05f : 0.0f;
+            if (a.anim.oneShot == "death" && a.anim.oneShotTime < end) a.anim.oneShotTime += deltaTime;
+            else if (end > 0.0f) { a.anim.oneShot.clear(); a.anim.clip = "death"; a.anim.time = end; a.anim.fadeRemaining = 0.0f; }
+            continue;
+        }
+        a.swing = std::max(0.0f, a.swing - deltaTime);
+        // The nearest enemy standing: the engaged one or one of its squad.
+        Vector3 tgt{0, 0, 0};
+        SquadMonster* sq = nullptr;
+        bool engaged = false;
+        float best = 1e9f;
+        if (fighting && currentMonster_ && !isMonsterDying_) {
+            float d = (enemyPos_.x - a.pos.x) * (enemyPos_.x - a.pos.x) + (enemyPos_.z - a.pos.z) * (enemyPos_.z - a.pos.z);
+            best = d; tgt = enemyPos_; engaged = true;
+        }
+        if (fighting) {
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            for (auto& m : squadMonsters_) {
+                if (!m.monster || m.falling()) continue;
+                float d = (m.pos.x - a.pos.x) * (m.pos.x - a.pos.x) + (m.pos.z - a.pos.z) * (m.pos.z - a.pos.z);
+                if (d < best) { best = d; tgt = m.pos; sq = &m; engaged = false; }
+            }
+        }
+        bool hasTarget = engaged || sq;
+        float want = a.mage ? kMageRange * 0.85f : kAllyReach;
+        Vector3 goal = tgt;
+        if (!hasTarget) {
+            // Nothing to fight: a place in a loose ring behind the player.
+            float ang = playerYawDeg_ * (3.14159265f / 180.0f) + 3.14159265f + ((float) i - (float) allies_.size() / 2.0f) * 0.5f;
+            goal = {playerPos_.x + kAllyFollow * sinf(ang), 0.0f, playerPos_.z + kAllyFollow * cosf(ang)};
+            want = 0.4f;
+        }
+        float dx = goal.x - a.pos.x, dz = goal.z - a.pos.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        bool moving = false, running = false;
+        if (dist > 0.001f) a.yawDeg = turnToward(a.yawDeg, yawDegFromDirection(dx, dz), 360.0f * deltaTime);
+        if (dist > want && a.anim.oneShot.empty()) {
+            running = dist > 6.0f;
+            float step = std::min((running ? kAllyRun : kAllyWalk) * deltaTime, dist - want * 0.9f);
+            a.pos.x += dx / dist * step;
+            a.pos.z += dz / dist * step;
+            solidsCollide(a.pos, 0.4f);
+            siloCollide(a.pos, 0.4f);
+            clampToMapBounds(a.pos);
+            a.pos.y = groundHeight(a.pos.x, a.pos.z);
+            moving = true;
+        } else if (hasTarget && a.swing <= 0.0f && a.anim.oneShot.empty()) {
+            // The blow: a longsword cut, or a mage's cast.
+            static const char* kCuts[] = {"ls_lich_zornhau", "ls_lich_zwerchhau", "ls_lich_scheitelhau"};
+            const char* clip = a.mage ? "cast" : kCuts[(i + (size_t) (a.anim.time * 10)) % 3];
+            if (skel && !skel->hasClip(clip)) clip = "attack";
+            triggerOneShot(a.anim, skel, clip);
+            a.swing = a.mage ? kMageSwing : kAllySwing;
+            if (engaged) {
+                processHit(currentMonster_->afterDefense(a.damage), "", "", false);
+            } else if (sq) {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                if (sq->monster && !sq->falling()) hurtSquadMember(*sq, sq->monster->afterDefense(a.damage), "", false);
+            }
+        }
+        advanceAnimState(a.anim, skel, moving, running, deltaTime);
+    }
+}
+
+// waves x hordePerFighter x roster: every group grows, and a pull too big to
+// be on screen at once is split into several (kMaxLivePull at most each).
+void Simulation::scaleHorde(Dungeons::Stage& plan, int roster, float perFighter) {
+    float k = std::max(1.0f, roster * perFighter);
+    std::vector<std::vector<EncounterWave>> out;
+    for (const auto& pull : plan.pulls) {
+        std::vector<EncounterWave> part;
+        int inPart = 0;
+        for (const auto& w : pull) {
+            // Foot soldiers multiply; a captain or a boss stays one.
+            int left = w.cls >= MonsterClass::CAPTAIN ? w.count : std::max(1, (int) std::lround(w.count * k));
+            while (left > 0) {
+                int take = std::min(left, kMaxLivePull - inPart);
+                EncounterWave c = w;
+                c.count = take;
+                part.push_back(c);
+                left -= take;
+                inPart += take;
+                if (inPart >= kMaxLivePull) { out.push_back(part); part.clear(); inPart = 0; }
+            }
+        }
+        if (!part.empty()) out.push_back(part);
+    }
+    plan.pulls = out;
+}
+
 void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool trial) {
     if (!player_) return;
     d = std::clamp(d, 0, Dungeons::count() - 1);
@@ -2669,6 +2835,15 @@ void Simulation::updateDungeon(float deltaTime) {
         dungeon_.territory = ask.territory;
         dungeon_.defend = ask.defend;
         dungeon_.boost = ask.boost;
+        allies_.clear();
+        dungeon_.roster = 1;
+        if (ask.territory >= 0 && ask.soldiers + ask.mages > 0) {
+            spawnAllies(ask.soldiers, ask.mages);
+            dungeon_.roster = 1 + (int) allies_.size();
+            scaleHorde(dungeon_.plan, dungeon_.roster, authority().config().hordePerFighter);
+            aout << "--- TERRITORY BATTLE: roster " << dungeon_.roster << " (" << ask.soldiers << " soldiers, " << ask.mages
+                 << " mages), " << dungeon_.plan.pulls.size() << " pulls ---" << std::endl;
+        }
         return;
     }
     if (dungeon_.stopPending) {
@@ -2772,6 +2947,7 @@ void Simulation::leaveDungeon() {
     if (rankTrialActive_) endRankTrial(false);
     dungeon_.inside = false;
     dungeon_.on = false;
+    allies_.clear();
     currentMonster_.reset();
     isMonsterDying_ = false;
     { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }

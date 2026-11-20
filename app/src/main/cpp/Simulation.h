@@ -100,10 +100,13 @@ public:
     // dungeon arena until battle mode exists (docs/TERRITORY_BRIEF.md step 5).
     // Its end goes to onTerritoryBattle, not to the dungeon's progress or pay.
     // `boost`: a title's extra damage there (Against All Odds), as enemies with that much less health.
-    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage, float boost = 0.0f) {
+    // `soldiers`/`mages`: the hired fighters beside the player (the roster is them plus the player,
+    // GameConfig::rosterCap at most); the horde and the pay scale with the roster.
+    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage, float boost = 0.0f, int soldiers = 0, int mages = 0) {
         std::lock_guard<std::mutex> l(dungeonMutex_);
         dungeonAsk_ = {true, dungeon, stage, 0, false, false, false};
         dungeonAsk_.territory = territory; dungeonAsk_.defend = defend; dungeonAsk_.boost = boost;
+        dungeonAsk_.soldiers = soldiers; dungeonAsk_.mages = mages;
     }
     // The last stage's outcome, once (the result screen):
     // "won|dungeon|stage|tier|stars|first|gold|xp|stone rank|stones|seconds|next open"
@@ -466,9 +469,10 @@ protected:
         int territory = -1;       // a territory battle (TerritorySystem.h): which one
         bool defend = false;
         float boost = 0.0f;       // a title's extra damage in it
+        int roster = 1;           // fighters: the player and the allies
     };
     struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false;
-                        int territory = -1; bool defend = false; float boost = 0.0f; };
+                        int territory = -1; bool defend = false; float boost = 0.0f; int soldiers = 0, mages = 0; };
     DungeonRun dungeon_;
     DungeonAsk dungeonAsk_;
     std::mutex dungeonMutex_;
@@ -478,6 +482,32 @@ protected:
     void finishDungeonStage();
     void leaveDungeon();
     void setStageResult(const std::string& r) { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_ = r; }
+
+    // Allies (docs/TERRITORY_BRIEF.md step 5): the hired fighters beside the
+    // player in a territory battle. They keep near the player, go for the
+    // nearest enemy, strike it, and take the blows aimed at them (enemies go
+    // for whoever is nearest, player or ally). Soldiers fight with the
+    // longsword; mages cast from range. Render thread only.
+    struct Ally {
+        Vector3 pos{0, 0, 0};
+        float yawDeg = 0.0f;
+        CharacterAnimState anim;
+        float hp = 100.0f, maxHp = 100.0f, damage = 10.0f;
+        bool mage = false, female = false;
+        int look = 0;             // which head
+        float swing = 0.0f;       // seconds to the next blow
+        float hitFlash = 0.0f;
+        bool down() const { return hp <= 0.0f; }
+    };
+    std::vector<Ally> allies_;
+    void spawnAllies(int soldiers, int mages);
+    void updateAllies(float deltaTime);
+    int alliesDown(bool mages) const { int n = 0; for (const auto& a : allies_) if (a.down() && a.mage == mages) n++; return n; }
+    // The plan's horde for a roster (waves x hordePerFighter x roster), no pull over kMaxLivePull.
+    static void scaleHorde(Dungeons::Stage& plan, int roster, float perFighter);
+    static constexpr int kMaxLivePull = 6;   // (10 at once ran ~10 ms over budget on the test phone)
+    // A squad enemy takes a blow (the player's or an ally's), and falls if it's the last.
+    void hurtSquadMember(SquadMonster& m, float dealt, const std::string& skill, bool heavy);
     // A group that comes on together: the first is the locked target, the rest
     // fight beside it (`adds`: they join the fight already on).
     void spawnGroup(const std::vector<EncounterWave>& group, bool adds, int level);
@@ -735,6 +765,8 @@ protected:
 
     // --- Hooks the drawing side provides ---
     virtual const SkeletalModel* currentPlayerSkeletal() const = 0;
+    // The player's bodies, for allies (they wear them, as the story's people do).
+    virtual const SkeletalModel* playerSkeletalFor(bool female) const { return currentPlayerSkeletal(); }
     virtual const SkeletalModel* currentEnemySkeletal() const = 0;
     virtual EnemyKind kindFor(MonsterRace race, MonsterClass cls) const = 0;
     virtual float groundHeight(float worldX, float worldZ) const = 0;

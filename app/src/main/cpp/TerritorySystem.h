@@ -376,6 +376,17 @@ namespace Territory {
                 }
             return 1000;
         }
+        // Allies who fell in a battle: from the garrison there (a defence) or the free troops.
+        void casualties(int i, int soldiers, int mages, bool defend, const GameConfig& c) {
+            if (soldiers <= 0 && mages <= 0) return;
+            if (defend) {
+                Run& r = runs_[i];
+                int s = std::min(soldiers, r.player.soldiers), m = std::min(mages, r.player.mages);
+                r.player.soldiers -= s; r.player.mages -= m;
+            }
+            lost_.soldiers += soldiers; lost_.mages += mages;
+            if (defend) thresholdCheck(i, c);
+        }
         // A failed strike: `share` of the free troops lost, and the same share of
         // the garrison nearest `near` (the men sent from there), then its threshold check.
         void loseFree(float share, int near, const GameConfig& c) {
