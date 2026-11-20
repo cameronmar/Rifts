@@ -892,6 +892,7 @@ void Renderer::render() {
             // mages in plain clothes, a little violet.
             // (debug gfx bits for timing: 8 no ally weapons, 16 no ally gear or heads, 32 no allies)
             const int allyOff = debugGfxOff_.load();
+            auto allyStart = std::chrono::steady_clock::now();
             // The three nearest the player in full dress; the rest in torso and
             // legs only (each piece is a draw, and seven fully dressed allies
             // cost ~10 ms on the test phone).
@@ -937,6 +938,7 @@ void Renderer::render() {
                 if (!a.mage && !a.down() && longswordModel_ && !(allyOff & 8))
                     drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
             }
+            frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
 
         }
 
@@ -1011,7 +1013,7 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms) | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << std::endl;
         frameStats_ = FrameStats{};
     }

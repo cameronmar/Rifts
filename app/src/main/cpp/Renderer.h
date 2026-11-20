@@ -464,7 +464,7 @@ private:
     // Frame-time profiling, accumulated in render() and logged as a "PERF:"
     // line every 120 frames (frame/draw/skinning/swap averages).
     struct FrameStats {
-        double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0;
+        double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0, allyMs = 0;   // allyMs: CPU time drawing allies
         int frames = 0;
         double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0;
     };
