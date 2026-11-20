@@ -254,6 +254,16 @@
    "polys": 6000,
    "prompt": "A memorial wall of stacked fieldstone with a timber cap, dozens of broken iron slave collars and snapped chains nailed and hung across its face, a few candles and small offerings on a ledge at its foot",
    "style": "_town_style"
+  },
+  "town_research_hall": {
+   "size": [
+    8,
+    7,
+    6
+   ],
+   "polys": 7000,
+   "prompt": "A scholars' research hall: a two-storey timber hall with a fieldstone ground floor and a steep shingle roof, a row of tall shuttered windows, a small round observatory turret with a brass telescope on one corner, a reading porch with a long table of books, scrolls and maps under an awning, a chalkboard on an easel",
+   "style": "_town_style"
   }
  },
  "_town_style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, muted earthy colours, new-built but rough, a frontier settlement on the open steppe raised by freed captives from timber, sod, fieldstone and felt salvaged from a nomad war-horde, no people, no animals, no ground plane, no text."
