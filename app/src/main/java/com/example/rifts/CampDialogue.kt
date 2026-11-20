@@ -111,6 +111,10 @@ class CampDialogue(
         talkButton.visibility = View.GONE
     }
 
+    // A scene the story has moved past (test modes skip ahead) leaves its panel
+    // up until Continue: take it down. One still waiting stays.
+    fun closeStaleScene() { if (talkingTo == SCENE && !sceneWaiting()) close() }
+
     fun close() {
         talkingTo = -1
         panel.visibility = View.GONE

@@ -35,6 +35,9 @@ import androidx.core.content.res.ResourcesCompat
 // Native side: Renderer::getBuildingCard (the build itself) and
 // getSettlementRows (what the building is for; its first row, the build, is
 // skipped here). Buttons send settlementAction().
+// Test modes' free building (Town::gFreeBuilds): the costs are shown but not taken.
+object TestBuild { @Volatile var free = false }
+
 class BuildingScreen(
     context: Context,
     private val sound: (String) -> Unit,
@@ -171,11 +174,12 @@ class BuildingScreen(
         for ((i, k) in costs.withIndex()) {
             val need = k[3].toIntOrNull(); val have = k[4].toIntOrNull()
             val crew = k[1] == "people"
-            val enough = underWay || need == null || have == null || (if (crew) have > 0 else have >= need)
+            val enough = underWay || (TestBuild.free && !crew) || need == null || have == null || (if (crew) have > 0 else have >= need)
             val sub = when {
                 have == null -> k[4]
                 crew -> if (have >= (need ?: 0)) "$have at work" else if (have > 0) "$have at work: slower" else "none at work"
                 underWay -> "paid"
+                TestBuild.free -> "free: test run"
                 else -> "you have $have"
             }
             boxes.addView(costBox(k[1], k[2].uppercase(), k[3], sub, enough),

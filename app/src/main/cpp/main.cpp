@@ -704,6 +704,13 @@ Java_com_example_rifts_MainActivity_getDungeonRows(JNIEnv *env, jobject thiz) {
     return counterStrings(env, r ? r->getDungeonRows() : std::vector<std::string>{});
 }
 
+// Test modes: a territory battle (the first territory, stage 1) with a full band of
+// hired fighters, the battles where allies fight beside the player. Test runs only.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugBandBattle(JNIEnv *env, jobject thiz) {
+    if (Renderer* r = counterRenderer()) r->requestTerritoryBattle(0, false, 0, 1, 0.0f, 5, 2);
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_startDungeonStage(JNIEnv *env, jobject thiz, jint dungeon, jint stage, jint tier, jboolean band) {
     if (Renderer* r = counterRenderer()) r->requestDungeonStage(dungeon, stage, tier, band);

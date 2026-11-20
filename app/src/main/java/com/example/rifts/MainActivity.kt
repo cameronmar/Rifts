@@ -1428,8 +1428,8 @@ class MainActivity : GameActivity() {
         TestMode("Dungeons and the daily board", "Act 1 done: both dungeons open. Fight stages, earn stars, open Hard; " +
             "the daily and weekly board counts as you go.", -25f, 10f, TestTown.NONE,
             "Pick a dungeon and a stage. The pause menu has DUNGEONS and DAILY & WEEKLY.", { openDungeons(UIState.HUD) }),
-        TestMode("Band battle", "Silo Seven's first stage with your band beside you (band battles are top-down).", -25f, 10f, TestTown.NONE,
-            "A band battle.", { startDungeonStage(0, 1, 0, true) }),
+        TestMode("Band battle", "A territory battle with a full band of hired fighters beside you (5 soldiers, 2 mages; top-down).", -25f, 10f, TestTown.NONE,
+            "A band battle.", { debugBandBattle() }),
         TestMode("Horde", "Endless waves on the steppe, to test fights and frame rate.", -25f, 10f, TestTown.NONE,
             "The horde: waves keep coming.", { debugGauntlet() }),
     )
@@ -1464,11 +1464,13 @@ class MainActivity : GameActivity() {
         // done (the collar broken, magic awake), then the kits, then the place.
         h.postDelayed({ debugSkip("a1_pens") }, 7000)
         h.postDelayed({
+            campDialogue.closeStaleScene()
             debugForgeKit()
             debugTownKit()
             repeat(5) { debugLive("shards") }
             if (mode.town != TestTown.NONE) {
                 debugTownFree(true)
+                TestBuild.free = true
                 debugTownSpeed(600f)   // an hour's build in six seconds
                 if (mode.town == TestTown.STANDING) debugTownStart() else debugTownFound()
             }
@@ -2150,6 +2152,7 @@ class MainActivity : GameActivity() {
     private external fun getRankUpSmith(): String
     private external fun getSmithPerks(): Array<String>?
     private external fun getDungeonRows(): Array<String>?
+    private external fun debugBandBattle()
     private external fun startDungeonStage(dungeon: Int, stage: Int, tier: Int, band: Boolean)
     private external fun leaveDungeon()
     private external fun isInDungeon(): Boolean
