@@ -82,7 +82,7 @@ public:
 
     static const char* name(BuildingType t) {
         static const char* kNames[] = {"Hall", "Houses", "Farm", "Mine Works", "Blacksmith", "Trader's Hut",
-                                       "Storehouse", "Healer's Tent", "War Room", "Training Yard", "Collar Wall",
+                                       "Storehouse", "Healer's House", "War Room", "Training Yard", "Collar Room",
                                        "Research Hall"};
         return kNames[(int)t];
     }
@@ -98,33 +98,61 @@ public:
     }
 
     // Where it stands: the downs above the den's head, on the steppe
-    // (StoryData::kSteppe). The Hall is at the centre; the others ring it.
-    static constexpr float kCentreX = -76.0f, kCentreZ = -2.0f, kRingRadius = 13.0f;
+    // (StoryData::kSteppe), laid out on a grid of kCell-metre plots with the
+    // Hall in the middle. The ground is levelled to 40 m; the den's ravine
+    // takes the north-east corner, so nothing stands there. Grid (x east, z north):
+    //
+    //            -3   -2   -1    0    1    2    3
+    //      +2         Ho   Ho
+    //      +1         Ho   Re   WR
+    //       0    Mi   Ho   St   HALL Sm   Fa   Fd
+    //      -1         Ho   He   Tr   Ty   Fd
+    //      -2                   Fd   Fd   Fd
+    //
+    //   Ho cottages (two a plot), Re Research Hall, WR War Room, St Storehouse,
+    //   He Healer, Tr Trader, Sm Smithy, Ty Training Yard, Mi Mine Works (by the
+    //   downs), Fa the farm's barn, Fd wheat fields (two strips a plot, one per farm).
+    //   The Collar Room is a wing of the Hall (its east end).
+    static constexpr float kCentreX = -76.0f, kCentreZ = -2.0f, kCell = 12.0f;
     // The exclusion zone (Renderer::safeZones): nothing hostile comes nearer
-    // the Hall than this. Houses and farms run out from the ring to 30 m.
-    static constexpr float kSanctuaryRadius = 36.0f;
-    // The first ten round the Hall keep their places as buildings are added after them.
-    static constexpr int kRingSlots = 10;
+    // the Hall than this. The grid's far plots reach 42 m.
+    static constexpr float kSanctuaryRadius = 44.0f;
+    struct Cell { int x, z; };
+    static TownPlot cellAt(Cell c) { return {kCentreX + c.x * kCell, kCentreZ + c.z * kCell}; }
     static TownPlot plot(BuildingType t) {
-        if (t == BuildingType::HALL) return {kCentreX, kCentreZ};
-        // The Research Hall stands outside the ring, west-north-west, short of the downs.
-        if (t == BuildingType::RESEARCH_HALL) return {kCentreX - 18.0f, kCentreZ + 6.0f};
-        // The ring starts due east, so the Houses and the Farm (the first two, whose rows run
-        // out to 31 m) head east and south-east: the only open ground that far out. The den's
-        // ravine is to the north-east (its rim 19 m from the Hall), the hand-mined iron veins
-        // are 24 to 36 m south and south-west, and the downs rise 22 m to the west.
-        float a = 1.5707963f + ((int) t - 1) * 6.2831853f / kRingSlots;
-        return {kCentreX + kRingRadius * sinf(a), kCentreZ + kRingRadius * cosf(a)};
+        switch (t) {
+            case BuildingType::HALL:          return cellAt({0, 0});
+            case BuildingType::HOUSES:        return cellAt(kHouseCells[0]);
+            case BuildingType::FARM:          return cellAt({2, 0});
+            case BuildingType::MINE_WORKS:    return cellAt({-3, 0});
+            case BuildingType::BLACKSMITH:    return cellAt({1, 0});
+            case BuildingType::TRADER_HUT:    return cellAt({0, -1});
+            case BuildingType::STOREHOUSE:    return cellAt({-1, 0});
+            case BuildingType::HEALER_TENT:   return cellAt({-1, -1});
+            case BuildingType::WAR_ROOM:      return cellAt({0, 1});
+            case BuildingType::TRAINING_YARD: return cellAt({1, -1});
+            case BuildingType::COLLAR_WALL:   return {kCentreX + 5.5f, kCentreZ};   // the Hall's east wing
+            case BuildingType::RESEARCH_HALL: return cellAt({-1, 1});
+            default:                          return cellAt({0, 0});
+        }
     }
-    // Where the n-th (0-based) house or farm stands: two rows running out
-    // from just beyond the building's plot on the ring, away from the Hall.
+    // Plots the cottages and the fields take, two to a plot.
+    static constexpr Cell kHouseCells[5] = {{-2, 1}, {-1, 2}, {-2, 2}, {-2, 0}, {-2, -1}};
+    static constexpr Cell kFieldCells[5] = {{3, 0}, {2, -1}, {2, -2}, {1, -2}, {0, -2}};
+    // Where the n-th (0-based) cottage or field is: cottages side by side in
+    // their plot, fields as two strips (north and south halves).
     static TownPlot plotOf(BuildingType t, int n) {
-        TownPlot base = plot(t);
-        float dx = base.x - kCentreX, dz = base.z - kCentreZ, len = sqrtf(dx * dx + dz * dz);
-        if (len < 0.01f) return base;
-        dx /= len; dz /= len;
-        float out = 2.0f + (n / 2) * 4.0f, side = (n % 2) ? 2.4f : -2.4f;
-        return {base.x + dx * out - dz * side, base.z + dz * out + dx * side};
+        n = std::clamp(n, 0, kMaxCounted - 1);
+        if (t == BuildingType::HOUSES) { TownPlot c = cellAt(kHouseCells[n / 2]); return {c.x + (n % 2 ? 3.0f : -3.0f), c.z}; }
+        if (t == BuildingType::FARM)   { TownPlot c = cellAt(kFieldCells[n / 2]); return {c.x, c.z + (n % 2 ? -3.0f : 3.0f)}; }
+        return plot(t);
+    }
+    // Every plot of the grid (for the markers that show where to build).
+    static std::vector<Cell> plots() {
+        std::vector<Cell> v = {{0, 0}, {-3, 0}, {1, 0}, {0, -1}, {-1, 0}, {-1, -1}, {0, 1}, {1, -1}, {-1, 1}, {2, 0}};
+        for (auto c : kHouseCells) v.push_back(c);
+        for (auto c : kFieldCells) v.push_back(c);
+        return v;
     }
 
     static bool counted(BuildingType t) { return t == BuildingType::HOUSES || t == BuildingType::FARM; }

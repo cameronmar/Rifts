@@ -131,7 +131,7 @@ public:
             auto wall = [&](float s, float lat, K k) { auto p = Settlement::detail::along(denPath, s, lat); return OreVein{p.x, p.z, k}; };
             return std::vector<OreVein>{
                 wall(20.0f, -9.0f, K::IRON), wall(46.0f, -9.0f, K::IRON),
-                {-80.0f, -26.0f, K::IRON}, {-86.0f, -33.0f, K::IRON}, {-77.0f, -37.0f, K::IRON}, {-91.0f, -22.0f, K::IRON},
+                {-98.0f, -38.0f, K::IRON}, {-106.0f, -31.0f, K::IRON}, {-90.0f, -44.0f, K::IRON}, {-112.0f, -22.0f, K::IRON},   // past the town grid's south-west edge
                 {-20.0f, 70.0f, K::STEEL}, {-12.0f, 78.0f, K::STEEL}, {-27.0f, 82.0f, K::STEEL},
                 {72.0f, -84.0f, K::MANA}, {81.0f, -76.0f, K::MANA}, {64.0f, -91.0f, K::MANA},
             };
@@ -630,7 +630,7 @@ public:
                 { say("Sister Mary", "The Deep. The Anvil road."), tell("She writes it in her ledger, very neatly."), say("Sister Mary", "Then we know where.") });
             // Mining (DRAFT, all of it): the smith's pick, then the seams.
             addSide(side(A, "s_ore", "Ore for the Forge", "The Collar-Smith", "s_iron",
-                    { gather(OreKind::IRON, 6, "Mine iron ore", -83.0f, -30.0f) },
+                    { gather(OreKind::IRON, 6, "Mine iron ore", -101.0f, -34.0f) },   // the veins past the town grid
                     150, 30, {{10, 1}}),
                 { say("The Collar-Smith", "Tribute iron runs out. The ground doesn't."),                                    // DRAFT
                   tell("He hands you a pick, its haft worn dark where other hands held it."),                                // DRAFT
