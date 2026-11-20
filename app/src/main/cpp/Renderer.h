@@ -152,6 +152,11 @@ public:
     std::string onTerritoryBattle(int territory, bool won, bool defend) override;
     // What's happened on the map since last asked (the Broker's moves, reports): the HUD shows it.
     std::vector<std::string> territoryPoll();
+    // Kill / trial / collar (FateSystem.h): "name|option,option,..." while a verdict waits, else "".
+    std::string pendingFate();
+    // The player's verdict: "1|message" or "0|why not".
+    std::string chooseFate(const std::string& choice);
+    void onBossDefeated(const std::string& id, const std::string& name) override;
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     // Test runs: what a town needs that the forge kit doesn't give (components,

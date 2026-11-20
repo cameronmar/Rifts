@@ -50,6 +50,8 @@ struct GameConfig {
     float orderSoftening = 0.5f, killBribeResist = 0.10f, killPledgePenalty = 0.10f;
     int trialGold = 500; float trialHours = 24;
     float collarDrainPerCollar = 0.01f;
+    int collarSoldiers = 5;          // placeholder: what a collared enemy pledges
+    float releaseComeback = 0.3f;    // placeholder: chance a released enemy comes back on you (later stories)
     // research
     int researchSlot2BuildingLevel = 3, researchDailyWage = 200;
     // alts and New Game Plus
@@ -100,6 +102,7 @@ struct GameConfig {
         killBribeResist = ch.value("killBribeResist", killBribeResist); killPledgePenalty = ch.value("killPledgePenalty", killPledgePenalty);
         trialGold = ch.value("trialGold", trialGold); trialHours = ch.value("trialHours", trialHours);
         collarDrainPerCollar = ch.value("collarDrainPerCollar", collarDrainPerCollar);
+        collarSoldiers = ch.value("collarSoldiers", collarSoldiers); releaseComeback = ch.value("releaseComeback", releaseComeback);
         auto re = sec("research"); researchSlot2BuildingLevel = re.value("slot2BuildingLevel", researchSlot2BuildingLevel);
         researchDailyWage = re.value("dailyWage", researchDailyWage);
         auto ng = sec("ngplus");   carrySlots = ng.value("carrySlots", carrySlots); goldPerSlot = ng.value("goldPerSlot", goldPerSlot);

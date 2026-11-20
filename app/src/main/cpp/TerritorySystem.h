@@ -86,7 +86,7 @@ namespace Territory {
         // The player's whole strength: the band, pledges, hires, less the fallen.
         Force playerWorld(const GameConfig& c) const {
             Force f{c.startSoldiers, c.startMages};
-            for (const auto& p : pledged_) { Force g = pledgeOf(p, c); f.soldiers += g.soldiers; f.mages += g.mages; }
+            for (const auto& p : pledged_) { Force g = pledgeOf(p, c); f.soldiers += (int) (g.soldiers * pledgeMult_); f.mages += (int) (g.mages * pledgeMult_); }
             f.soldiers += hired_.soldiers - lost_.soldiers;
             f.mages += hired_.mages - lost_.mages;
             f.soldiers = std::max(0, f.soldiers); f.mages = std::max(0, f.mages);
@@ -130,6 +130,8 @@ namespace Territory {
             return changed;
         }
         void hire(int soldiers, int mages) { hired_.soldiers += soldiers; hired_.mages += mages; }
+        // Kills make pledges come slower (FateSystem.h); set by the owner each tick.
+        void setPledgeMult(float m) { pledgeMult_ = std::clamp(m, 0.0f, 1.0f); }
 
         // --- time ---
         // Reports arrive, the Broker's counters land. Returns lines for the log.
@@ -407,6 +409,7 @@ namespace Territory {
         }
 
     private:
+        float pledgeMult_ = 1.0f;
         std::vector<Run> runs_;
         Force hired_, lost_, brokerReserve_;
         std::set<std::string> pledged_;

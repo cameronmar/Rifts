@@ -141,6 +141,21 @@ Java_com_example_rifts_MainActivity_getTerritoryRows(JNIEnv *env, jobject thiz) 
     return toStringArray(env, rows);
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_pendingFate(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->pendingFate() : std::string();
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_chooseFate(JNIEnv *env, jobject thiz, jstring jchoice) {
+    const char *c = env->GetStringUTFChars(jchoice, 0);
+    std::string choice = c;
+    env->ReleaseStringUTFChars(jchoice, c);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->chooseFate(choice) : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
 JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_territoryPoll(JNIEnv *env, jobject thiz) {
     std::vector<std::string> rows;

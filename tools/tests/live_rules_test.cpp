@@ -9,6 +9,7 @@
 #include "GameConfig.h"
 #include "TerritorySystem.h"
 #include "VillainDirector.h"
+#include "FateSystem.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -274,6 +275,49 @@ int main() {
         }
         CHECK(!labelled);
         Titles::revoke("fast_intel"); Titles::revoke("against_all_odds");
+    }
+
+
+    // --- Kill, trial or collar (FateSystem.h) ---
+    {
+        GameConfig g;
+        long long t0 = 1795000000;
+        Fate::Book b;
+        CHECK(b.options(false, false, false).size() == 3);
+        CHECK(b.options(true, true, false).size() == 5);
+        CHECK(!b.choose(Fate::Choice::KILL, t0, g, Order::WARDEN, false, true, false).ok);   // nobody waiting
+        b.await("a", "Osric Dell", 0);
+        CHECK(!b.choose(Fate::Choice::GUARD, t0, g, Order::WARDEN, false, true, false).ok);  // not a Templar
+        auto k = b.choose(Fate::Choice::KILL, t0, g, Order::WARDEN, false, true, false);
+        CHECK(k.ok && b.feared == 1 && !b.pending.active);
+        CHECK(b.bribeResist(g) > 0.09f && b.pledgeMult(g, false) < 0.91f);
+        CHECK(b.pledgeMult(g, true) > b.pledgeMult(g, false));   // a Templar's kill costs fewer pledges
+        // Trial: Sentinel halves the cost and the time.
+        CHECK(Fate::Book::trialGold(g, false) == 500 && Fate::Book::trialGold(g, true) == 250);
+        b.await("b", "Bennet Crale", 1);
+        auto tr = b.choose(Fate::Choice::TRIAL, t0, g, Order::SENTINEL, false, false, true);
+        CHECK(tr.ok && tr.goldCost == 250 && b.just == 1 && b.trust == 1 && b.trials.size() == 1);
+        CHECK(b.resolveTrials(t0 + 11 * 3600).empty());
+        CHECK(b.resolveTrials(t0 + 12 * 3600).size() == 1 && b.trials.empty());
+        // Collar: the wall, the count, the soldiers; never softened.
+        b.await("c", "Jory Kell", 5);
+        auto co = b.choose(Fate::Choice::COLLAR, t0, g, Order::TEMPLAR, true, true, true);
+        CHECK(co.ok && b.collarCount == 1 && b.likeHim == 1 && b.collarWall.size() == 1 && co.collarSoldiers == g.collarSoldiers);
+        // The orders' fourth options.
+        b.await("d", "Tom Arlow", 3);
+        auto rel = b.choose(Fate::Choice::RELEASE, t0, g, Order::WARDEN, false, true, false);
+        CHECK(rel.ok && rel.flag == "ex_enemy_d");
+        b.await("e", "Linnet Grieve", 4);
+        CHECK(b.choose(Fate::Choice::EXPOSE, t0, g, Order::SENTINEL, false, false, true).exposeRegion);
+        // Saved and restored.
+        b.await("f", "Harl Teague", 8);
+        std::string s = b.serialize();
+        Fate::Book back; back.deserialize(s);
+        CHECK(back.serialize() == s && back.pending.active && back.collarWall[0] == "Jory Kell");
+        // Collar drain once the heart exists.
+        Territory::System sys; sys.reset(t0, g);
+        float full = sys.playerEffective(g, 10, false);
+        CHECK(sys.playerEffective(g, 10, true) < full);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

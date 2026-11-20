@@ -208,6 +208,8 @@ namespace Villain {
         }
 
         int striking() const { return strike_; }
+        // Kills make held territories resist bribes (FateSystem.h); set by the owner each tick.
+        void setBribeResist(float r) { bribeResist_ = std::clamp(r, 0.0f, 0.95f); }
         int movesMade() const { return nextId_ - 1; }
         const std::vector<Lead>& leads() const { return leads_; }
         long long nextMoveAt() const { return nextMoveAt_; }
@@ -261,6 +263,7 @@ namespace Villain {
         int nextId_ = 1;
         std::vector<Lead> leads_;
         int strike_ = -1;   // the lead whose battle is on (not saved: a battle doesn't survive a restart)
+        float bribeResist_ = 0.0f;
 
         static long long hours(float h) { return (long long) (h * 3600.0f); }
         static std::string name(int i) { return i >= 0 && i < Territory::count() ? Territory::all()[i].name : "?"; }
@@ -363,6 +366,11 @@ namespace Villain {
                     }
                     l.target = pickVictim(routes, sys, c);
                     if (l.target < 0) return false;
+                    // A held territory may refuse the Broker's bribe.
+                    if (sys.run(l.target).state == Territory::State::HELD && unit() < bribeResist_) {
+                        a.news.push_back("The Broker tried to buy bandits near " + name(l.target) + ". Nobody would take his money.");
+                        return true;
+                    }
                     l.quest = freeBanditQuest(l.target, flags);
                     l.expires = now + hours(24 * 365);
                     sys.editRun(l.target).route = false;

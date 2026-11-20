@@ -783,6 +783,8 @@ protected:
     // A territory battle ended: the owner updates the campaign and returns
     // "TITLE|line" for the result card.
     virtual std::string onTerritoryBattle(int territory, bool won, bool defend) { return "BATTLE OVER|"; }
+    // A dungeon's boss beaten for the first time: the owner asks the player its fate (FateSystem.h).
+    virtual void onBossDefeated(const std::string& id, const std::string& name) {}
     std::atomic<bool> autoTrack_{false}, autoArrived_{false};
     float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
     int autoSide_ = 1;

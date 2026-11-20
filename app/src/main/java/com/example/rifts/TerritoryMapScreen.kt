@@ -109,6 +109,7 @@ class TerritoryMapScreen(
         news = all.filter { it.startsWith("N|") }.map { it.substring(2) }
         villain = all.firstOrNull { it.startsWith("V|") }?.split("|") ?: listOf()
         leads = all.filter { it.startsWith("L|") }.mapNotNull { r -> r.split("|").takeIf { it.size >= 12 } }
+        fates = all.firstOrNull { it.startsWith("F|") }?.split("|") ?: listOf()
         val pS = world[1]; val pM = world[2]; val pE = world[3].toInt(); val bS = world[4]; val bM = world[5]; val bE = world[6].toInt()
         val held = world[7]; val share = (world[8].toFloatOrNull() ?: 0f) * 100
         counters.text = "You: $pS soldiers, ${mages(pM)} = $pE strength  ·  The Broker: $bS soldiers, ${mages(bM)} = $bE\n" +
@@ -128,12 +129,14 @@ class TerritoryMapScreen(
     private var timerView: TextView? = null
     private var villain = listOf<String>()
     private var leads = listOf<List<String>>()
+    private var fates = listOf<String>()
 
     // What the panel shows, without the seconds that tick (so a rebuild only happens on a real change).
     private fun key(): String {
         val t = terr.firstOrNull { it.index == selected } ?: return ""
         return t.f.filterIndexed { i, _ -> i != 9 }.joinToString("|") + t.timer.coerceIn(-1L, 1L) + world.joinToString("|") + news.joinToString("|") +
-            villain.filterIndexed { i, _ -> i != 1 }.joinToString("|") + leads.joinToString("|") { l -> l.filterIndexed { i, _ -> i != 8 }.joinToString(",") }
+            villain.filterIndexed { i, _ -> i != 1 }.joinToString("|") + leads.joinToString("|") { l -> l.filterIndexed { i, _ -> i != 8 }.joinToString(",") } +
+            fates.take(7).joinToString("|") + (fates.getOrNull(7)?.split(";")?.filter { it.isNotEmpty() }?.size ?: 0)
     }
 
     private fun fillDetail() {
@@ -201,9 +204,20 @@ class TerritoryMapScreen(
             add(m3, "MOVE NOW", "movenow")
             add(m3, if (villain.getOrNull(2) == "1") "TOBIN: ON" else "TOBIN: OFF", "tobin")
             add(m3, if (villain.getOrNull(3) == "1") "HEART: ON" else "HEART: OFF", "heart")
+            add(row(), "FATE (A VERDICT FOR THIS ONE)", "fate")
         }
         villain.getOrNull(1)?.toLongOrNull()?.let { s ->
             detail.addView(text("The Broker moves again in ${s / 3600} h ${(s % 3600) / 60} min", 10f, R.color.rifts_text).apply { setPadding(0, px(8), 0, 0) })
+        }
+        // Verdicts (FateSystem.h): F|feared|just|likeHim|collars|trust|wall|trials
+        if (fates.size >= 8) {
+            detail.addView(text("VERDICTS", 10f, R.color.rifts_gold).apply { setPadding(0, px(10), 0, 0) })
+            detail.addView(text("Feared ${fates[1]}  ·  Just ${fates[2]}  ·  Liked ${fates[3]}  ·  Collars ${fates[4]}  ·  Free Cities trust ${fates[5]}", 10f, R.color.rifts_text))
+            if (fates[6].isNotEmpty()) detail.addView(text("Collar wall: " + fates[6].replace(";", ", "), 10f, R.color.rifts_text))
+            for (tr in fates[7].split(";").filter { it.contains("@") }) {
+                val (who, secs) = tr.split("@").let { it[0] to (it[1].toLongOrNull() ?: 0L) }
+                detail.addView(text("On trial: $who (${secs / 3600} h ${(secs % 3600) / 60} min left)", 10f, R.color.rifts_text))
+            }
         }
         if (news.isNotEmpty()) {
             detail.addView(text("NEWS", 10f, R.color.rifts_gold).apply { setPadding(0, px(10), 0, 0) })

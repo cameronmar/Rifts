@@ -6162,6 +6162,10 @@ void Renderer::territoryTickLocked() {
     auto& sys = player_->territory();
     auto news = [this](const std::string& s) { territoryNewsLocked(s); };
     if (sys.notePledges(flags, c)) news("Freed captives pledge themselves to you");
+    auto& book = player_->fates();
+    sys.setPledgeMult(book.pledgeMult(c, player_->knowsOrder(Order::TEMPLAR)));
+    player_->villain().setBribeResist(book.bribeResist(c));
+    for (const auto& who : book.resolveTrials(authority().nowSeconds())) news("The trial of " + who + " is over. Justice was seen to be done.");
     float intel = Titles::has("fast_intel") ? 1.0f - c.fastIntel : 1.0f;
     for (const auto& line : sys.update(now, c, flags, intel)) news(line);
     applyVillainAsk(player_->villain().update(now, sys, c, flags), story_, news);
@@ -6188,7 +6192,8 @@ std::vector<std::string> Renderer::getTerritoryRows() {
     using namespace Territory;
     Force pw = sys.playerWorld(c), bw = sys.brokerWorld(), free = sys.playerFree(c);
     std::stringstream w;
-    w << "W|" << pw.soldiers << "|" << pw.mages << "|" << (int) sys.playerEffective(c, 0, false) << "|" << bw.soldiers << "|" << bw.mages
+    const auto& book = player_->fates();
+    w << "W|" << pw.soldiers << "|" << pw.mages << "|" << (int) sys.playerEffective(c, book.collarCount, flags.count("player_heart") > 0) << "|" << bw.soldiers << "|" << bw.mages
       << "|" << (int) bw.effective(c) << "|" << sys.heldCount() << "|" << sys.heldShare() << "|" << free.soldiers << "|" << free.mages
       << "|" << player_->getGold() << "|" << c.minFinaleShare << "|" << c.marshalShare;
     rows.push_back(w.str());
@@ -6230,6 +6235,14 @@ std::vector<std::string> Renderer::getTerritoryRows() {
                        "|" + std::to_string(l.via) + "|" + std::to_string(l.usual) + "|" + std::to_string(l.reported) + "|" +
                        std::to_string(l.move == Villain::Move::BANDITS ? -1LL : std::max(0LL, l.expires - now)) + "|" + (l.inside ? "1" : "0") + "|" +
                        (Villain::Director::skull(l, sys, c) ? "1" : "0") + "|" + (vd.striking() == l.id ? "1" : "0"));
+    }
+    // F|feared|just|likeHim|collars|trust|collar wall (;)|trials (name@seconds;)
+    {
+        std::string wall, trials;
+        for (const auto& n : book.collarWall) wall += (wall.empty() ? "" : ";") + n;
+        for (const auto& t : book.trials) trials += (trials.empty() ? "" : ";") + t.name + "@" + std::to_string(std::max(0LL, t.resolveAt - now));
+        rows.push_back("F|" + std::to_string(book.feared) + "|" + std::to_string(book.just) + "|" + std::to_string(book.likeHim) + "|" +
+                       std::to_string(book.collarCount) + "|" + std::to_string(book.trust) + "|" + wall + "|" + trials);
     }
     for (const auto& n : territoryNews_) rows.push_back("N|" + n);
     return rows;
@@ -6304,6 +6317,9 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
             auto va = player_->villain().fire((Villain::Move) std::clamp(a, 0, (int) Villain::Move::COUNT - 1), now, sys, c, story_.flagsSnapshot());
             applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
             o = {va.ok, va.ok ? std::string("Debug: ") + Villain::moveName((Villain::Move) a) : va.message};
+        } else if (action == "fate") {   // debug: this territory's sub-lieutenant awaits a verdict
+            player_->fates().await(all()[i].id, all()[i].subLieutenant, i);
+            o = {true, "Debug: " + all()[i].subLieutenant + " awaits your verdict"};
         } else if (action == "quickhold") {   // debug: this territory taken and garrisoned at once (20 soldiers hired for it)
             sys.hire(20, 1);
             Run& r = sys.editRun(i);
@@ -6364,6 +6380,7 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
             authority().recordBattleResult(br);
             sys.casualties(t, alliesDown(false), alliesDown(true), false, c);
             if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * dungeon_.roster);
+            if (won) player_->fates().await(all()[t].id, all()[t].subLieutenant, t);
             for (const auto& ti : va.titles) out += std::string("\nTitle: ") + Titles::name(ti);
         }
         if (gold > 0) player_->addGold(gold, "territory battle");
@@ -6385,6 +6402,7 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
         br.enemyStrengthLost = won ? enemy : 0;
         authority().recordBattleResult(br);
         if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * br.rosterSize);
+        if (won && !defend) player_->fates().await(all()[t].id, all()[t].subLieutenant, t);   // kill, trial or collar
         territoryNews_.push_back(name + (won ? (defend ? " held" : " taken") : (defend ? ": the defence failed" : ": the attack failed")));
         while (territoryNews_.size() > 6) territoryNews_.pop_front();
     }
@@ -6396,4 +6414,61 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
                     "\n+" + std::to_string(gold) + " gold";
     return std::string("DEFEATED|") + name + ": you lost a share of the men pledged there." +
            (state == std::string("ENEMY") ? " The Broker holds it again." : "");
+}
+
+// --- Kill, trial or collar (FateSystem.h, docs/TERRITORY_BRIEF.md section 7) ---
+
+void Renderer::onBossDefeated(const std::string& id, const std::string& name) {
+    if (!player_) return;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    player_->fates().await("boss_" + id, name, -1);
+}
+
+std::string Renderer::pendingFate() {
+    if (!player_) return "";
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    const auto& book = player_->fates();
+    if (!book.pending.active) return "";
+    std::string opts;
+    for (auto ch : book.options(player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), player_->knowsOrder(Order::SENTINEL)))
+        opts += (opts.empty() ? "" : ",") + std::string(Fate::choiceName(ch));
+    const GameConfig& c = authority().config();
+    bool sentinel = player_->knowsOrder(Order::SENTINEL);
+    return book.pending.name + "|" + opts + "|" + std::to_string(Fate::Book::trialGold(c, sentinel)) + "|" +
+           std::to_string((int) Fate::Book::trialHours(c, sentinel));
+}
+
+std::string Renderer::chooseFate(const std::string& choice) {
+    using namespace Territory;
+    if (!player_) return "0|No character";
+    Fate::Choice ch;
+    if (!Fate::parse(choice, ch)) return "0|Unknown choice";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    std::string message, flag;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& book = player_->fates();
+        bool sentinel = player_->knowsOrder(Order::SENTINEL);
+        if (ch == Fate::Choice::TRIAL && player_->getGold() < Fate::Book::trialGold(c, sentinel))
+            return "0|A trial needs " + std::to_string(Fate::Book::trialGold(c, sentinel)) + " gold";
+        int t = book.pending.territory;
+        auto o = book.choose(ch, now, c, player_->getOrder(), player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), sentinel);
+        if (!o.ok) return "0|" + o.message;
+        if (o.goldCost > 0) player_->spendGold(o.goldCost, "trial");
+        auto& sys = player_->territory();
+        if (o.collarSoldiers > 0) sys.hire(o.collarSoldiers, 0);   // the collared work for you
+        if (o.fortify > 0 && t >= 0) sys.editRun(t).fortify += o.fortify;
+        if (o.exposeRegion && t >= 0)
+            for (int i = 0; i < count(); ++i)
+                if (all()[i].regionId == all()[t].regionId) sys.editRun(i).broker.soldiers = (int) (sys.run(i).broker.soldiers * 0.9f);
+        flag = o.flag;
+        message = o.message;
+        territoryNewsLocked(message);
+        aout << "FATE: " << choice << " -> " << message << " (feared " << book.feared << ", just " << book.just << ", like " << book.likeHim
+             << ", collars " << book.collarCount << ")" << std::endl;
+    }
+    if (!flag.empty()) story_.setFlag(flag);
+    requestAutosave();
+    return "1|" + message;
 }

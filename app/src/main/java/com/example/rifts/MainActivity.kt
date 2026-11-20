@@ -1757,6 +1757,9 @@ class MainActivity : GameActivity() {
                             Toast.makeText(this@MainActivity, lines.joinToString("\n"), Toast.LENGTH_LONG).show()
                         }
                     }
+                    // A defeated leader awaits a verdict (FateSystem.h): asked once back in play.
+                    if (fateDialog == null && currentUIState == UIState.HUD && !dungeonScreen.resultShowing())
+                        pendingFate().takeIf { it.isNotEmpty() }?.let { showFateDialog(it) }
                     if (takeAutoArrived()) Toast.makeText(this@MainActivity, "You've reached the waypoint", Toast.LENGTH_SHORT).show()
                     refreshAutoButton()
                 }
@@ -1950,6 +1953,35 @@ class MainActivity : GameActivity() {
     private external fun getTerritoryRows(): Array<String>?
     private external fun territoryAction(index: Int, action: String, a: Int, b: Int): String
     private external fun territoryPoll(): Array<String>?
+    private external fun pendingFate(): String
+    private external fun chooseFate(choice: String): String
+    private var fateDialog: android.app.AlertDialog? = null
+
+    // Kill, trial or collar (docs/TERRITORY_BRIEF.md section 7). `pending` is
+    // "name|option,option|trial gold|trial hours"; the orders held add a fourth option.
+    private fun showFateDialog(pending: String) {
+        val f = pending.split("|")
+        val name = f.getOrNull(0) ?: return
+        val opts = f.getOrNull(1)?.split(",")?.filter { it.isNotEmpty() } ?: return
+        val gold = f.getOrNull(2) ?: "?"; val hours = f.getOrNull(3) ?: "?"
+        val label = mapOf(
+            "kill" to "Kill (feared)",
+            "trial" to "Put on trial: $gold gold, $hours h (just)",
+            "collar" to "Collar (they work for you; the name goes on the wall)",
+            "guard" to "Stand guard (Templar)",
+            "release" to "Let them go (Warden)",
+            "expose" to "Expose them (Sentinel)")
+        setWorldPaused(true)
+        fateDialog = android.app.AlertDialog.Builder(this)
+            .setTitle("The fate of $name")
+            .setItems(opts.map { label[it] ?: it }.toTypedArray()) { _, which ->
+                val r = chooseFate(opts[which])
+                Toast.makeText(this, r.substringAfter("|"), Toast.LENGTH_LONG).show()
+            }
+            .setCancelable(false)
+            .setOnDismissListener { fateDialog = null; setWorldPaused(false) }
+            .show()
+    }
     private var territoryPollTick = 0
 
     // The live systems' debug panel (debug builds; docs/TERRITORY_BRIEF.md

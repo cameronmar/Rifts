@@ -21,7 +21,7 @@
   "title": { "againstAllOdds": 0.05, "fastIntel": 0.25 },
   "choice": {
     "orderSoftening": 0.5, "killBribeResist": 0.10, "killPledgePenalty": 0.10,
-    "trialGold": 500, "trialHours": 24, "collarDrainPerCollar": 0.01
+    "trialGold": 500, "trialHours": 24, "collarDrainPerCollar": 0.01, "collarSoldiers": 5, "releaseComeback": 0.3
   },
   "research": { "slot2BuildingLevel": 3, "dailyWage": 200 },
   "ngplus": { "carrySlots": 5, "goldPerSlot": 5000 }

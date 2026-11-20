@@ -2925,6 +2925,8 @@ void Simulation::finishDungeonStage() {
     player_->addOverallExperience(xp, "dungeon stage");
     playSfx(SFX_QUEST);
     bool nextOpen = r.stage < Dungeons::kStages || (r.tier == 0 && pr.best[0] >= Dungeons::kStages);
+    if (first && r.stage == Dungeons::kStages && r.tier == 0)
+        onBossDefeated(Dungeons::all()[r.dungeon].id, Dungeons::all()[r.dungeon].boss.name);
     aout << "--- DUNGEON: stage " << r.stage << " cleared, " << stars << " stars, " << (int) r.time << " s (par " << (int) r.plan.par
          << "), +" << p.gold << " gold, +" << (int) xp << " XP" << (first ? ", first clear" : "") << " ---" << std::endl;
     // A rank trial goes straight on to the next stage, with a breath between.
