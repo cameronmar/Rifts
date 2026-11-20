@@ -603,7 +603,17 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     }
 }
 
+void Simulation::noteThreat(const EnemyFighter& e) {
+    Threat t{e.pos, e.yawDeg, kOrcReach * e.size, -1.0f};
+    if (e.brain.ai == EnemyAI::Attack && !e.brain.strikeDone && !e.anim.oneShot.empty()) {
+        float impact = e.skel ? e.skel->clipDuration(e.anim.oneShot) * kOrcImpactFraction : 0.5f;
+        if (impact > 0.0f) t.windup = std::clamp(e.anim.oneShotTime / impact, 0.0f, 1.0f);
+    }
+    threats_.push_back(t);
+}
+
 void Simulation::updateEnemies(float deltaTime) {
+    threats_.clear();
     const SkeletalModel* eSkel = currentEnemySkeletal();
     bool fighting = state_ == GameState::COMBAT && currentMonster_ && player_ && !playerDying_;
     bool engagedActive = fighting && !isMonsterDying_;
@@ -614,6 +624,7 @@ void Simulation::updateEnemies(float deltaTime) {
     if (engagedActive) {
         EnemyFighter e{*currentMonster_, enemyPos_, enemyYawDeg_, enemyAnim_, enemyBrain_, monsterHitTimer_, eSkel, engagedSize(), true};
         updateEnemyBrain(e, deltaTime, parryOpen);
+        noteThreat(e);
         enemyMoving = e.moving;
         enemyRunning = e.running;
         enemyPos_.x += enemyKnock_.x * deltaTime;
@@ -639,7 +650,7 @@ void Simulation::updateEnemies(float deltaTime) {
                 continue;
             }
             EnemyFighter e{*m.monster, m.pos, m.yawDeg, m.anim, m.brain, m.hitFlash, kind.skel, kind.size, false};
-            if (fighting) updateEnemyBrain(e, deltaTime, parryOpen);
+            if (fighting) { updateEnemyBrain(e, deltaTime, parryOpen); noteThreat(e); }
             advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime);
         }
         squadMonsters_.erase(std::remove_if(squadMonsters_.begin(), squadMonsters_.end(),

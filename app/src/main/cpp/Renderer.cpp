@@ -651,6 +651,7 @@ void Renderer::render() {
             drawSiloInside(viewProjection);
             if (!inSilo_) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
+            drawTelegraphs(viewProjection);
             if (!inSilo_) props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
@@ -999,6 +1000,7 @@ void Renderer::render() {
             right = rl > 1e-5f ? Vector3{right.x / rl, 0.0f, right.z / rl} : Vector3{1, 0, 0};
             Vector3 up = {right.y * f.z - right.z * f.y, right.z * f.x - right.x * f.z, right.x * f.y - right.y * f.x};
             spellFx_.draw(viewProjection, right, up);
+            drawThreatMarkers(viewProjection);
             shader_->activate();
         }
 
@@ -1826,6 +1828,134 @@ void Renderer::drawFootShadows(const float* viewProj) {
     shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);
+}
+
+namespace {
+    // A flat quad (-1..1 in x and z, v along +z) carrying `px`.
+    std::unique_ptr<Model> flatQuad(std::vector<uint8_t>& px, int size) {
+        std::vector<Vertex> v = {{Vector3{-1, 0, -1}, Vector2{0, 0}, Vector3{0, 1, 0}}, {Vector3{1, 0, -1}, Vector2{1, 0}, Vector3{0, 1, 0}},
+                                 {Vector3{-1, 0, 1}, Vector2{0, 1}, Vector3{0, 1, 0}}, {Vector3{1, 0, 1}, Vector2{1, 1}, Vector3{0, 1, 0}}};
+        return std::make_unique<Model>(std::move(v), std::vector<Index>{0, 2, 1, 1, 2, 3}, TextureAsset::createFromPixels(px, size, size));
+    }
+    float smooth01(float a, float b, float x) { float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+}
+
+void Renderer::drawTelegraphs(const float* viewProj) {
+    if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty()) return;
+    if (!telegraphQuad_) {
+        // A wedge 110 degrees wide along +z from the centre, with a bright rim.
+        constexpr int S = 128;
+        constexpr float kHalfAngle = 55.0f * 3.14159265f / 180.0f;
+        std::vector<uint8_t> px(S * S * 4, 0);
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dz * dz), a = fabsf(atan2f(dx, dz));
+                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * (1.0f - smooth01(kHalfAngle - 0.04f, kHalfAngle, a)) * smooth01(0.08f, 0.16f, r);
+                float rim = std::max(smooth01(0.86f, 0.95f, r), smooth01(kHalfAngle - 0.14f, kHalfAngle - 0.03f, a));
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
+                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+            }
+        telegraphQuad_ = flatQuad(px, S);
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    auto wedge = [&](const Threat& t, float radius, float alpha) {
+        float model[16], mvp[16];
+        Utility::buildModelMatrix(model, {t.pos.x, groundHeight(t.pos.x, t.pos.z) + 0.04f, t.pos.z}, {0, t.yawDeg, 0}, {radius, 1.0f, radius});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
+        shader_->drawModel(*telegraphQuad_);
+    };
+    for (const auto& t : threats_) {
+        if (t.windup < 0.0f) continue;
+        float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
+        if (dx * dx + dz * dz > 30.0f * 30.0f) continue;
+        // The reach, faint; then the swing filling it, bright in its last moments (the parry).
+        float late = smooth01(0.75f, 0.95f, t.windup);
+        wedge(t, t.reach, 0.22f + 0.2f * late);
+        wedge(t, t.reach * std::max(0.15f, t.windup), 0.45f + 0.45f * late);
+    }
+    shader_->setEmissive(0.0f);
+    shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::drawThreatMarkers(const float* viewProj) {
+    if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty() || !player_) return;
+    if (!markerQuad_) {
+        // An arrowhead pointing along +v, dark-edged so it reads on any ground.
+        constexpr int S = 64;
+        std::vector<uint8_t> px(S * S * 4, 0);
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                // Triangle: tip at dz 0.85, base at dz -0.7 (with a notch), half-width 0.75 at the base.
+                float half = 0.75f * (0.85f - dz) / 1.55f;
+                float notch = -0.7f + 0.35f * (1.0f - fabsf(dx) / 0.75f);
+                float edge = std::min({half - fabsf(dx), 0.85f - dz, dz - notch});
+                float a = smooth01(-0.02f, 0.04f, edge);
+                float core = smooth01(0.07f, 0.12f, edge);
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = (uint8_t) (40 + 200 * core); p[1] = (uint8_t) (20 + 40 * core); p[2] = (uint8_t) (18 + 22 * core);
+                p[3] = (uint8_t) (a * 255.0f);
+            }
+        markerQuad_ = flatQuad(px, S);
+    }
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    const float aspect = vp[3] > 0 ? (float) vp[2] / (float) vp[3] : 1.0f;
+    const float pulse = 0.5f + 0.5f * sinf(fmodf(std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count(), 1000.0f) * 9.0f);
+    const GLboolean culling = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    constexpr float kMarkerRange = 35.0f;
+    for (const auto& t : threats_) {
+        float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist > kMarkerRange) continue;
+        // Where it is on screen (its chest); out of view: off the edges or behind the eye.
+        const float p[4] = {t.pos.x, t.pos.y + 1.2f, t.pos.z, 1.0f};
+        float c[4];
+        for (int r = 0; r < 4; r++) c[r] = viewProj[r] * p[0] + viewProj[4 + r] * p[1] + viewProj[8 + r] * p[2] + viewProj[12 + r] * p[3];
+        float nx, ny;
+        if (c[3] > 0.05f) {
+            nx = c[0] / c[3]; ny = c[1] / c[3];
+            if (fabsf(nx) < 0.97f && fabsf(ny) < 0.95f) continue;   // in view
+        } else {
+            nx = -c[0]; ny = -c[1];   // behind: the other way
+        }
+        float len = sqrtf(nx * nx * aspect * aspect + ny * ny);
+        if (len < 1e-4f) continue;
+        float ux = nx * aspect / len, uy = ny / len;   // the direction on screen (square units)
+        // On a box just inside the edges.
+        const float bx = 0.92f * aspect, by = 0.86f;
+        float k = std::min(bx / std::max(fabsf(ux), 1e-4f), by / std::max(fabsf(uy), 1e-4f));
+        float cx = ux * k / aspect, cy = uy * k;
+        // Nearer is bigger; a swing coming is bigger still and pulses.
+        float near = 1.0f - std::clamp((dist - 4.0f) / (kMarkerRange - 4.0f), 0.0f, 1.0f);
+        float s = 0.045f + 0.035f * near + (t.windup >= 0.0f ? 0.02f * pulse : 0.0f);
+        float alpha = 0.55f + 0.35f * near + (t.windup >= 0.0f ? 0.1f : 0.0f);
+        // Local +z along the direction: (sin, cos) of the screen angle.
+        float sn = ux, cs = uy;
+        float m[16] = {cs * s / aspect, -sn * s, 0, 0,   0, 0, 0, 0,   sn * s / aspect, cs * s, 0, 0,   cx, cy, 0, 1};
+        shader_->setProjectionMatrix(m);
+        shader_->setTintColor(1.0f, 1.0f, 1.0f, std::min(1.0f, alpha));
+        shader_->drawModel(*markerQuad_);
+    }
+    shader_->setEmissive(0.0f);
+    shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    if (culling) glEnable(GL_CULL_FACE);
 }
 
 // The engaged enemy's lock-on marker: a softly pulsing gold ring on the

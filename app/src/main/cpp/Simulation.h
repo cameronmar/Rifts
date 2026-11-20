@@ -423,6 +423,17 @@ protected:
         bool running = false;
     };
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
+    // Every enemy fighting this frame, for the camera's aids (docs/CAMERA.md): the
+    // telegraph on the ground while it winds up a swing, and the marker at the
+    // screen's edge when it's out of view. Rebuilt by updateEnemies().
+    struct Threat {
+        Vector3 pos;
+        float yawDeg = 0.0f;
+        float reach = 0.0f;     // its swing lands inside this
+        float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
+    };
+    std::vector<Threat> threats_;
+    void noteThreat(const EnemyFighter& e);
     void updateEnemies(float deltaTime);
     // Enemy cards on screen (EnemyCards.h).
     int movesetInHand() const;

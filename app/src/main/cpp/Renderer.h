@@ -788,6 +788,12 @@ private:
     std::vector<float> popupData_;
     void drawLockOnRing(const float* viewProj, float timeSeconds);
     void drawFootShadows(const float* viewProj);
+    // The camera's aids (docs/CAMERA.md), from threats_: a red wedge on the ground
+    // in front of an enemy winding up a swing, filling out to its reach and flaring
+    // at the parry moment; and red arrows at the screen's edge toward enemies out of view.
+    void drawTelegraphs(const float* viewProj);
+    void drawThreatMarkers(const float* viewProj);
+    std::unique_ptr<Model> telegraphQuad_, markerQuad_;
 public:
     std::vector<float> getDamagePopups() {
         std::lock_guard<std::mutex> lock(popupMutex_);
