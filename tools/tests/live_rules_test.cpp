@@ -12,6 +12,7 @@
 #include "FateSystem.h"
 #include "ResearchSystem.h"
 #include "Services.h"
+#include "Alts.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -382,6 +383,54 @@ int main() {
         LocalAuthority& la = localAuthority();
         la.debugSetCrafted(la.config().craftDailyCap - 1);
         CHECK(la.requestCraft(1) && !la.requestCraft(1));
+    }
+
+    // Alts (section 9): five slots, an armour set is one, gold one capped at 5000;
+    // carried gear scales to the new level and grows back with it.
+    {
+        GameConfig cfg;
+        auto armour = [](Slot sl, ArmorClass c) { auto i = std::make_shared<Item>("Vanguard piece", sl); i->setArmorClass(c); i->getStats().defense = 40; return i; };
+        auto sword = std::make_shared<Item>("Longsword", Slot::HAND_R);
+        sword->getStats().rawDamage = 100; sword->getStats().attack = 20; sword->getStats().durability = 70;
+        std::vector<CarryPick> picks = {
+            {{sword}, 0},
+            {{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::LEG_L, ArmorClass::HEAVY), armour(Slot::HEAD, ArmorClass::HEAVY)}, 0},
+            {{}, 5000},
+        };
+        CHECK(Alts::check(picks, cfg).empty());
+        auto five = picks;
+        five.push_back({{std::make_shared<Item>("Ring", Slot::FINGER_L1)}, 0});
+        five.push_back({{std::make_shared<Item>("Amulet", Slot::NECKLACE)}, 0});
+        CHECK(Alts::check(five, cfg).empty());
+        auto six = five;
+        six.push_back({{std::make_shared<Item>("Earring", Slot::EARRING_L)}, 0});
+        CHECK(!Alts::check(six, cfg).empty());                                                    // a sixth slot
+        CHECK(!Alts::check({{{}, 5001}}, cfg).empty());                                            // over the gold cap
+        CHECK(!Alts::check({{{}, 100}, {{}, 100}}, cfg).empty());                                  // gold twice
+        CHECK(!Alts::check({{{sword, armour(Slot::TORSO, ArmorClass::HEAVY)}, 0}}, cfg).empty());  // a sword in a set
+        CHECK(!Alts::check({{{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::TORSO, ArmorClass::HEAVY)}, 0}}, cfg).empty());
+        CHECK(!Alts::check({{{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::HEAD, ArmorClass::LIGHT)}, 0}}, cfg).empty());
+        CHECK(!Alts::check({{{sword}, 0}, {{sword}, 0}}, cfg).empty());                            // the same item twice
+
+        auto got = Alts::carry(picks, 20, 1, cfg);
+        CHECK(got.items.size() == 4 && got.gold == 5000);
+        auto& s1 = got.items[0];
+        CHECK(s1->getScaledToLevel() == 20 && s1->getStats().rawDamage == 5.0f && s1->getStats().durability == 70.0f);
+        CHECK(sword->getStats().rawDamage == 100.0f && sword->getScaledToLevel() == 0);           // the giver's own is untouched
+        CHECK(Alts::carry(five, 20, 1, cfg).items.size() == 6);
+        // Saved and loaded scaled, then grown back.
+        auto back = Item::deserialize(s1->serialize());
+        CHECK(back && back->getScaledToLevel() == 20 && back->getStats().rawDamage == 5.0f);
+        back->scaleFor(10);
+        CHECK(back->getStats().rawDamage == 50.0f && back->getStats().attack == 10.0f);
+        back->scaleFor(20);
+        CHECK(back->getScaledToLevel() == 0 && back->getStats().rawDamage == 100.0f);
+        CHECK(back->serialize() == sword->serialize());
+        // An old save's item (no scaling field) loads unscaled.
+        std::string old = sword->serialize();
+        old = old.substr(0, old.rfind('#'));
+        auto oldItem = Item::deserialize(old);
+        CHECK(oldItem && oldItem->getScaledToLevel() == 0 && oldItem->getStats().rawDamage == 100.0f);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

@@ -10,7 +10,7 @@ OUT="${TMPDIR:-$HERE}"
 BAT="$OUT/host_test.bat"
 cat > "$BAT" <<B
 @echo off
-call "$(cygpath -w "$VS")\vcvars64.bat" >nul
+call "$(cygpath -w "$VS")\\vcvars64.bat" >nul 2>&1
 cd /d "$(cygpath -w "$OUT")"
 cl /nologo /std:c++17 /EHsc /O1 /utf-8 /wd4244 /wd4267 /wd4305 /I "$(cygpath -w "$HERE/host")" /I "$(cygpath -w "$HERE/../../app/src/main/cpp")" "$(cygpath -w "$HERE/live_rules_test.cpp")" /Fe:live_rules_test.exe >host_build.log 2>&1
 if errorlevel 1 (type host_build.log & exit /b 1)

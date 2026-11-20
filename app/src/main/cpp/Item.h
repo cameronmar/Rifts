@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <algorithm>
 #include "MagicSystem.h"
 
 enum class Slot {
@@ -81,6 +82,31 @@ public:
     int getTemperFails() const { return temperFails_; }
     void setTemper(int tier, int rank, int fails) { temperTier_ = tier; temperRank_ = rank; temperFails_ = fails; }
 
+    // Carried to an alt (Alts.h; docs/TERRITORY_BRIEF.md section 9): the
+    // item keeps its full stats aside and shows them scaled to the wearer's
+    // level, growing back with it until full at scaledToLevel (the level of
+    // the character it came from). 0: not scaled.
+    int getScaledToLevel() const { return scaledToLevel_; }
+    void carryTo(int fromLevel, int level) {
+        if (scaledToLevel_ == 0) full_ = stats_;
+        scaledToLevel_ = std::max(scaledToLevel_, fromLevel);
+        scaleFor(level);
+    }
+    void scaleFor(int level) {
+        if (scaledToLevel_ <= 0) return;
+        float durability = stats_.durability;   // wear is the item's own, not scaled
+        stats_ = full_;
+        if (level >= scaledToLevel_) scaledToLevel_ = 0;
+        else {
+            float f = std::max(1, level) / (float) scaledToLevel_;
+            for (float* v : {&stats_.attack, &stats_.defense, &stats_.intelligence, &stats_.constitution, &stats_.dexterity,
+                             &stats_.luck, &stats_.rawDamage, &stats_.blockChanceBonus, &stats_.resistBonus, &stats_.pierce,
+                             &stats_.hitChanceBonus})
+                *v *= f;
+        }
+        stats_.durability = std::min(durability, stats_.maxDurability);
+    }
+
     std::vector<std::string>& getSockets() { return sockets_; }
     std::vector<std::string>& getMagicAttributes() { return magicAttributes_; }
 
@@ -101,12 +127,7 @@ public:
     std::string serialize() const {
         std::stringstream ss;
         ss << name_ << "#" << (int)slot_ << "#" << (int)rank_ << "#" << (int)weaponType_ << "#"
-           << stats_.attack << "," << stats_.defense << "," << stats_.intelligence << ","
-           << stats_.constitution << "," << stats_.dexterity << "," << stats_.luck << ","
-           << stats_.rawDamage << "," << stats_.weight << "," << stats_.blockChanceBonus << ","
-           << stats_.resistBonus << "," << stats_.pierce << "," << stats_.hitChanceBonus << ","
-           << stats_.recoveryMultiplier << "," << stats_.uniqueness << "," << stats_.lookScore << ","
-           << stats_.durability << "," << stats_.maxDurability << "#";
+           << statsText(stats_) << "#";
         for (size_t i = 0; i < sockets_.size(); ++i) {
             if (i > 0) ss << ",";
             ss << sockets_[i];
@@ -118,6 +139,8 @@ public:
         }
         ss << "#" << (int)armorClass_ << "#" << (int)weaponKind_;
         ss << "#" << temperTier_ << "," << temperRank_ << "," << temperFails_;
+        ss << "#" << scaledToLevel_;
+        if (scaledToLevel_ > 0) ss << "," << statsText(full_);
         return ss.str();
     }
 
@@ -131,20 +154,7 @@ public:
         auto item = std::make_shared<Item>(fields[0], (Slot)std::stoi(fields[1]), (EquipmentRank)std::stoi(fields[2]));
         item->weaponType_ = (WeaponType)std::stoi(fields[3]);
 
-        if (fields.size() > 4) {
-            std::stringstream statsStream(fields[4]);
-            std::string val;
-            float* targets[] = {
-                &item->stats_.attack, &item->stats_.defense, &item->stats_.intelligence,
-                &item->stats_.constitution, &item->stats_.dexterity, &item->stats_.luck,
-                &item->stats_.rawDamage, &item->stats_.weight, &item->stats_.blockChanceBonus,
-                &item->stats_.resistBonus, &item->stats_.pierce, &item->stats_.hitChanceBonus,
-                &item->stats_.recoveryMultiplier, &item->stats_.uniqueness, &item->stats_.lookScore,
-                &item->stats_.durability, &item->stats_.maxDurability
-            };
-            int i = 0;
-            while (std::getline(statsStream, val, ',') && i < 17) *targets[i++] = std::stof(val);
-        }
+        if (fields.size() > 4) readStats(fields[4], item->stats_);
 
         if (fields.size() > 5 && !fields[5].empty()) {
             std::stringstream socketStream(fields[5]);
@@ -173,11 +183,40 @@ public:
             for (int i = 0; i < 3 && std::getline(temperStream, val, ','); ++i) values[i] = std::stoi(val);
             item->setTemper(values[0], values[1], values[2]);
         }
+        // Older saves carry nothing scaled.
+        if (fields.size() > 10 && !fields[10].empty()) {
+            size_t comma = fields[10].find(',');
+            item->scaledToLevel_ = std::stoi(fields[10].substr(0, comma));
+            if (item->scaledToLevel_ > 0 && comma != std::string::npos) readStats(fields[10].substr(comma + 1), item->full_);
+            else item->scaledToLevel_ = 0;
+        }
 
         return item;
     }
 
 private:
+    static std::string statsText(const ItemStats& t) {
+        std::stringstream ss;
+        ss << t.attack << "," << t.defense << "," << t.intelligence << ","
+           << t.constitution << "," << t.dexterity << "," << t.luck << ","
+           << t.rawDamage << "," << t.weight << "," << t.blockChanceBonus << ","
+           << t.resistBonus << "," << t.pierce << "," << t.hitChanceBonus << ","
+           << t.recoveryMultiplier << "," << t.uniqueness << "," << t.lookScore << ","
+           << t.durability << "," << t.maxDurability;
+        return ss.str();
+    }
+    static void readStats(const std::string& text, ItemStats& t) {
+        std::stringstream statsStream(text);
+        std::string val;
+        float* targets[] = {
+            &t.attack, &t.defense, &t.intelligence, &t.constitution, &t.dexterity, &t.luck,
+            &t.rawDamage, &t.weight, &t.blockChanceBonus, &t.resistBonus, &t.pierce, &t.hitChanceBonus,
+            &t.recoveryMultiplier, &t.uniqueness, &t.lookScore, &t.durability, &t.maxDurability
+        };
+        int i = 0;
+        while (std::getline(statsStream, val, ',') && i < 17) *targets[i++] = std::stof(val);
+    }
+
     std::string name_;
     Slot slot_;
     EquipmentRank rank_;
@@ -188,6 +227,8 @@ private:
     int temperFails_ = 0;
     ArmorClass armorClass_ = ArmorClass::NONE;
     ItemStats stats_;
+    int scaledToLevel_ = 0;
+    ItemStats full_;   // the stats at full strength while scaled
     int maxSockets_;
     std::vector<std::string> sockets_;
     std::vector<std::string> magicAttributes_;

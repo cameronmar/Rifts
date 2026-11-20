@@ -804,12 +804,21 @@ public:
         RewardRequest r; r.xp = amount * kTestXpMult; r.reason = reason;
         if (!authority().grantReward(r)) return;
         experience_ += amount * kTestXpMult;
+        int before = level_;
         while (experience_ >= getXPRequiredForLevel(level_)) {
             experience_ -= getXPRequiredForLevel(level_);
             level_++;
             skillPoints_ += kSkillPointsPerLevel;
             attributePoints_ += kAttributePointsPerLevel;
         }
+        if (level_ != before) growCarriedGear();
+    }
+    // Gear an alt was given (Alts.h) grows back towards full with its level.
+    void growCarriedGear() {
+        bool any = false;
+        for (auto& [slot, item] : equipment_) if (item && item->getScaledToLevel() > 0) { item->scaleFor(level_); any = true; }
+        for (auto& item : inventory_) if (item && item->getScaledToLevel() > 0) { item->scaleFor(level_); any = true; }
+        if (any) recalculateStats();
     }
     float getExperience() const { return experience_; }
     float getXPToNextLevel() const { return getXPRequiredForLevel(level_); }
