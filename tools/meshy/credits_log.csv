@@ -318,3 +318,13 @@ time,endpoint,task_id,label,status,credits
 2026-11-20 19:18,/v1/image-to-3d,01a1f7cc-7558-73b1-a5f2-b572b7ef0f3b,model,SUCCEEDED,15
 2026-11-20 19:20,/v1/image-to-3d,01a1f7cc-6754-776c-8eec-ad707a44b001,model,SUCCEEDED,15
 2026-11-20 20:48,/v1/image-to-3d,01a1f823-e65c-7355-a00b-6b21746476a4,model,SUCCEEDED,15
+2026-11-20 21:18,/v1/image-to-image,01a1f83f-3251-70d2-91d1-addbb762e047,table_1.png,SUCCEEDED,9
+2026-11-20 21:18,/v1/image-to-image,01a1f83f-3250-7551-a8ef-4f3031fec311,table_3.png,SUCCEEDED,9
+2026-11-20 21:18,/v1/image-to-image,01a1f83f-3228-7288-8e57-61b384506a64,table_2.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-965f-70c4-a520-cc354b19d8c4,icon_dungeons.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-8f1f-71b8-9539-96ec4d21d5c7,icon_research.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-b792-7522-a1e9-fdde72bc8010,icon_guild.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-9ee0-714c-b9e2-993c513fecdb,icon_board.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-a6a8-77e9-92ed-04374d11d196,icon_missions.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-8766-7065-a796-5d0591d63f64,icon_territories.png,SUCCEEDED,9
+2026-11-20 21:19,/v1/image-to-image,01a1f840-b4ed-7500-a90b-8d0eb0a70165,icon_rank.png,SUCCEEDED,9

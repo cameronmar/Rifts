@@ -305,19 +305,19 @@ class MainActivity : GameActivity() {
             sound = { sfx.play(it) })
         root.addView(dungeonScreen.view)
         // The daily and weekly board (BoardScreen.kt).
-        boardScreen = BoardScreen(this, rows = { getBoardRows() }, close = { switchUI(UIState.PAUSED) })
+        boardScreen = BoardScreen(this, rows = { getBoardRows() }, close = { switchUI(boardBack) })
         root.addView(boardScreen.view)
         // The territory map (TerritoryMapScreen.kt): a takeover or defence goes to the arena.
         territoryScreen = TerritoryMapScreen(this, rows = { getTerritoryRows() },
             act = { i, action, a, b -> territoryAction(i, action, a, b) },
             debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
             toBattle = { switchUI(UIState.HUD) },
-            close = { switchUI(UIState.HUD) })
+            close = { switchUI(modeBack) })
         root.addView(territoryScreen.view)
         // The Research Hall (ResearchScreen.kt).
         researchScreen = ResearchScreen(this, rows = { getResearchRows() }, act = { a, id, slot -> researchAction(a, id, slot) },
             debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
-            close = { switchUI(UIState.HUD) })
+            close = { switchUI(modeBack) })
         root.addView(researchScreen.view)
         // Over everything: a stage's result, and the banner for a finished task (QuestRewards.kt).
         root.addView(dungeonScreen.result)
@@ -386,7 +386,11 @@ class MainActivity : GameActivity() {
         setWorldPaused(state != UIState.HUD && state != UIState.DIALOGUE && state != UIState.CREATOR)
         runOnUiThread {
             if (state == UIState.SKILL_CATEGORIES && previous != state) refreshSkillWeb()
-            if (state == UIState.FORTRESS_HQ && previous != state) refreshHqHeader()
+            if (state == UIState.FORTRESS_HQ && previous != state) {
+                // The table opens on a station, its panel up and its icon in the beam.
+                if (hqSelected.isEmpty()) selectHqStation(hqStations[0].id)
+                refreshHqHeader()
+            }
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
             characterView.visibility = if (state == UIState.CHARACTER) View.VISIBLE else View.GONE
             forgeView.visibility = if (state == UIState.FORGE) View.VISIBLE else View.GONE
@@ -470,58 +474,50 @@ class MainActivity : GameActivity() {
     }
 
     // --- Fortress HQ: Sanctum Prime's command table ---
+    // One menu for the running of the war: the territory campaign and its
+    // research, the dungeons, the daily board, rank, missions and the guild,
+    // as stations round the holo projector (HoloTable.kt). Mines and Squad
+    // are gone: the town's Mine Works and the territory troops do their work.
 
-    // The six holo stations, as fractions of the command-table art
-    // (hq_command.jpg, 1536x1024): left, top, right, bottom.
-    private data class HqStation(val id: String, val title: String, val box: FloatArray)
     private val hqStations = listOf(
-        HqStation("dungeons", "Dungeon Stages", floatArrayOf(395f, 205f, 560f, 425f)),
-        HqStation("guild", "Guild Hall", floatArrayOf(680f, 130f, 845f, 365f)),
-        HqStation("mines", "Mines", floatArrayOf(950f, 205f, 1110f, 430f)),
-        HqStation("missions", "Missions", floatArrayOf(360f, 485f, 560f, 715f)),
-        HqStation("rank", "Rank & Honours", floatArrayOf(665f, 575f, 860f, 790f)),
-        HqStation("squad", "Squad", floatArrayOf(960f, 490f, 1160f, 715f)),
+        HoloTable.Station("territories", "Territories", R.drawable.hq_icon_territories),
+        HoloTable.Station("research", "Research", R.drawable.hq_icon_research),
+        HoloTable.Station("dungeons", "Dungeons", R.drawable.hq_icon_dungeons),
+        HoloTable.Station("board", "Daily Board", R.drawable.hq_icon_board),
+        HoloTable.Station("rank", "Rank", R.drawable.hq_icon_rank),
+        HoloTable.Station("missions", "Missions", R.drawable.hq_icon_missions),
+        HoloTable.Station("guild", "Guild", R.drawable.hq_icon_guild),
     )
-    private val hqHotspots = HashMap<String, View>()
+    private lateinit var holoTable: HoloTable
     private var hqSelected = ""
+    // Where the screens the HQ opens go back to (the HQ, or wherever else they were opened from).
+    private var boardBack = UIState.PAUSED
+    private var modeBack = UIState.HUD
 
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
         fortressHqView.findViewById<Button>(R.id.btn_hq_journal).setOnClickListener { openJournal(UIState.FORTRESS_HQ) }
         fortressHqView.findViewById<Button>(R.id.btn_hq_settlement).setOnClickListener { goToSettlement() }
         val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
-        for (st in hqStations) {
-            val spot = View(this)
-            spot.isClickable = true
-            spot.contentDescription = st.title
-            spot.setOnClickListener { selectHqStation(st.id) }
-            layer.addView(spot, FrameLayout.LayoutParams(1, 1))
-            hqHotspots[st.id] = spot
-        }
-        // The whole command table is shown below the header, in the space
-        // left of the station panel; the stations' boxes follow the art.
+        holoTable = HoloTable(this) { id -> sfx.play("coin"); selectHqStation(id) }
+        holoTable.setStations(hqStations)
+        layer.addView(holoTable, FrameLayout.LayoutParams(-1, -1))
+        // The whole table is shown in the space left of the station panel;
+        // the stations follow the art.
         val art = fortressHqView.findViewById<ImageView>(R.id.hq_backdrop)
         art.scaleType = ImageView.ScaleType.MATRIX
         art.addOnLayoutChangeListener { v, l, tp, r, b, _, _, _, _ ->
             val w = (r - l).toFloat(); val h = (b - tp).toFloat()
             if (w <= 0f || h <= 0f) return@addOnLayoutChangeListener
             val dpx = resources.displayMetrics.density
-            val top = 62f * dpx
-            val scale = (h - top) / 1024f
-            val area = w - 320f * dpx
-            val ox = maxOf(0f, (area - 1536f * scale) / 2f)
-            val oy = top
+            val area = w - 316f * dpx
+            // Fill the height, centred in the space left of the panel (the room's sides may crop).
+            val scale = maxOf(h / HoloTable.ART_H, area / HoloTable.ART_W * 0.92f)
+            val ox = (area - HoloTable.ART_W * scale) / 2f
+            val oy = (h - HoloTable.ART_H * scale) / 2f + 18f * dpx
             v.post {
                 art.imageMatrix = android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(ox, oy) }
-                for (st in hqStations) {
-                    val spot = hqHotspots[st.id] ?: continue
-                    val lp = spot.layoutParams as FrameLayout.LayoutParams
-                    lp.leftMargin = (ox + st.box[0] * scale).toInt()
-                    lp.topMargin = (oy + st.box[1] * scale).toInt()
-                    lp.width = ((st.box[2] - st.box[0]) * scale).toInt()
-                    lp.height = ((st.box[3] - st.box[1]) * scale).toInt()
-                    spot.layoutParams = lp
-                }
+                holoTable.setArt(scale, ox, oy)
             }
         }
     }
@@ -538,11 +534,9 @@ class MainActivity : GameActivity() {
     }
 
     private fun selectHqStation(id: String) {
+        val st = hqStations.firstOrNull { it.id == id } ?: return
+        if (hqSelected != id) holoTable.select(id)
         hqSelected = id
-        val st = hqStations.first { it.id == id }
-        for ((sid, spot) in hqHotspots) {
-            spot.setBackgroundResource(if (sid == id) R.drawable.hq_card_glow else 0)
-        }
         val panel = fortressHqView.findViewById<View>(R.id.hq_panel)
         fortressHqView.findViewById<View>(R.id.hq_hint).visibility = View.GONE
         if (panel.visibility != View.VISIBLE) {
@@ -557,13 +551,25 @@ class MainActivity : GameActivity() {
         fun act(label: String?, run: (() -> Unit)?) {
             action.visibility = if (label == null) View.GONE else View.VISIBLE
             action.text = label ?: ""
-            action.setOnClickListener { run?.invoke(); refreshHqHeader() }
+            action.setOnClickListener { run?.invoke(); if (currentUIState == UIState.FORTRESS_HQ) refreshHqHeader() }
         }
         when (id) {
+            "territories" -> {
+                content.text = "The campaign map: every territory of the season, who holds it, and what is known of it.\n\nScout, pledge, hire troops and take ground from the Broker, then hold it against his counterattacks. The two strength counters show where the war stands."
+                act("OPEN THE MAP") { modeBack = UIState.FORTRESS_HQ; territoryScreen.show(); switchUI(UIState.TERRITORY) }
+            }
+            "research" -> {
+                content.text = "The Research Hall's studies: the Forge, Casting and the network.\n\nEach study takes gold and real time, and its researchers draw a daily wage. Unpaid, they stop and keep their progress."
+                act("OPEN THE HALL") { modeBack = UIState.FORTRESS_HQ; researchScreen.show(); switchUI(UIState.RESEARCH) }
+            }
             "dungeons" -> {
                 content.text = "Each act's dungeon, ten stages deep. Clear a stage to open the next; stage 5 ends with its captain, stage 10 with its boss. Clear all ten for Hard.\n\nStars for clearing, for never dropping below half health, and for beating par." +
                     if (isRankTrialUnlocked()) "\n\nYour order has called you to trial: stages back to back until you reach the score your rank demands." else ""
                 act("OPEN DUNGEONS") { openDungeons(UIState.FORTRESS_HQ) }
+            }
+            "board" -> {
+                content.text = "The daily and weekly tasks, and the chests they fill.\n\nCome back day after day for a streak and better chests."
+                act("OPEN THE BOARD") { boardBack = UIState.FORTRESS_HQ; boardScreen.show(); switchUI(UIState.BOARD) }
             }
             "guild" -> {
                 val guildName = getGuildName()
@@ -575,10 +581,8 @@ class MainActivity : GameActivity() {
                     act(null, null)
                 }
             }
-            "mines" -> { content.text = hqText(getMinesInfoText()); act("HIRE IRON MINER") { hireIronMiner() } }
             "missions" -> { content.text = hqText(getMissionsInfoText()); act("DISPATCH MISSION") { dispatchFirstMission() } }
             "rank" -> { content.text = hqText(getRankInfoText()); act("QUARTERMASTER") { showShop(0) } }
-            "squad" -> { content.text = hqText(getSquadInfoText()); act("RECRUIT") { recruitTestSquadMember() } }
         }
     }
 
@@ -1148,7 +1152,7 @@ class MainActivity : GameActivity() {
         pauseView.findViewById<Button>(R.id.btn_pause_settings).setOnClickListener { showSettings() }
         pauseView.findViewById<Button>(R.id.btn_pause_style).setOnClickListener { showFightingStyle() }
         pauseView.findViewById<Button>(R.id.btn_pause_dungeons).setOnClickListener { openDungeons(UIState.PAUSED) }
-        pauseView.findViewById<Button>(R.id.btn_pause_board).setOnClickListener { boardScreen.show(); switchUI(UIState.BOARD) }
+        pauseView.findViewById<Button>(R.id.btn_pause_board).setOnClickListener { boardBack = UIState.PAUSED; boardScreen.show(); switchUI(UIState.BOARD) }
         pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
         pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
     }
@@ -1579,11 +1583,7 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("skills", "SKILLS", "The skill web", click(R.id.btn_open_skills)),
             LionMenu.Entry("forge", "FORGE", "Smelt, forge, trade", click(R.id.btn_open_forge)),
             LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
-            LionMenu.Entry("dungeons", "DUNGEONS", "Stages and trials", { openDungeons(UIState.HUD) }),
-            LionMenu.Entry("board", "DAILY & WEEKLY", "Tasks and chests", { boardScreen.show(); switchUI(UIState.BOARD) }),
-            LionMenu.Entry("territory", "TERRITORIES", "The campaign map", { territoryScreen.show(); switchUI(UIState.TERRITORY) }),
-            LionMenu.Entry("research", "RESEARCH", "The hall's studies", { researchScreen.show(); switchUI(UIState.RESEARCH) }),
-            LionMenu.Entry("hq", "HEADQUARTERS", "The command table", { switchUI(UIState.FORTRESS_HQ) }),
+            LionMenu.Entry("hq", "HEADQUARTERS", "Territories, research, dungeons", { switchUI(UIState.FORTRESS_HQ) }),
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
             LionMenu.Entry("debug", "DEBUG", "Live systems test panel", { showLiveDebug() }) {
@@ -2357,9 +2357,9 @@ class MainActivity : GameActivity() {
                 UIState.RANK_UP -> { if (!rankUp.back()) openForgeCraft(); return true }
                 UIState.COUNTER -> { if (!counter.back()) switchUI(counterBack); return true }
                 UIState.DUNGEONS -> { switchUI(dungeonBack); return true }
-                UIState.BOARD -> { switchUI(UIState.PAUSED); return true }
-                UIState.TERRITORY -> { switchUI(UIState.HUD); return true }
-                UIState.RESEARCH -> { switchUI(UIState.HUD); return true }
+                UIState.BOARD -> { switchUI(boardBack); return true }
+                UIState.TERRITORY -> { switchUI(modeBack); return true }
+                UIState.RESEARCH -> { switchUI(modeBack); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

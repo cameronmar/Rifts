@@ -16,7 +16,7 @@
         android:layout_height="match_parent"
         android:contentDescription="Command table"
         android:scaleType="centerCrop"
-        android:src="@drawable/hq_command" />
+        android:src="@drawable/hq_table" />
 
     <FrameLayout
         android:id="@+id/hq_hotspots"
@@ -114,7 +114,7 @@
         android:paddingTop="4dp"
         android:paddingRight="12dp"
         android:paddingBottom="4dp"
-        android:text="Tap a station on the command table"
+        android:text="Tap a station on the holo table"
         android:textColor="@color/rifts_text"
         android:textSize="12sp" />
 
