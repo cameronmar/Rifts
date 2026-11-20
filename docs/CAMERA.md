@@ -42,6 +42,11 @@ Separate from the view: a player can pick any preset with any view the preset al
 
 Today's Settings already has the first pieces: Shadows on or off, Smooth 60 fps (off holds 30) and Lower resolution (three-quarter render scale, HUD stays sharp). See [DEMO.md](DEMO.md), "Graphics".
 
+## Built (coder note, 20 Nov 2026)
+
+- Top-down and close third person are in; the choice is a Graphics checkbox for now (it becomes a three-way pick when first person lands). Third person is offered on every phone today, not only on High: the presets aren't built yet.
+- Turning the close view: drag on any open part of the screen. Soft lock-on keeps working in it.
+
 ## Open questions
 
 - Is first person available on every preset, or only Medium and High?

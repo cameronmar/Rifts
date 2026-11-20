@@ -34,7 +34,8 @@ public:
     // of centre, with the generic depth program (position attribute, uMVP).
     void drawShadows(const float* lightVP, Vector3 centre, float range, GLuint program, GLint uMVP, GLint aPos) const;
     // Pushes a ground position out of any solid prop it overlaps.
-    void collide(Vector3& pos, float radius) const;
+    // below: only things whose top is above this height (the close camera passes over low stakes and walls).
+    void collide(Vector3& pos, float radius, float below = -1e9f) const;
     size_t instanceCount() const { return instances_.size(); }
 
 private:

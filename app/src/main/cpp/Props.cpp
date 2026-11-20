@@ -343,10 +343,11 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void Props::collide(Vector3& pos, float radius) const {
+void Props::collide(Vector3& pos, float radius, float below) const {
     for (const auto& in : instances_) {
         if (in.kind >= (int) kinds_.size() || in.hidden) continue;
         const Kind& kind = kinds_[in.kind];
+        if (in.y + kind.height * in.scale < below) continue;
         if (kind.building) {
             // A box turned by the piece's yaw: into its frame, out of the box, back.
             float s = kind.height / 2.0f * in.scale;

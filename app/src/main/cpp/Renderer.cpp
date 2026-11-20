@@ -417,7 +417,8 @@ void Renderer::render() {
     Vector3 enemyGroundedPos = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z};
     float toEnemyX = enemyGroundedPos.x - playerGroundedPos.x;
     float toEnemyZ = enemyGroundedPos.z - playerGroundedPos.z;
-    if (state_ == GameState::COMBAT && currentMonster_ &&
+    const bool third = thirdPerson();
+    if (state_ == GameState::COMBAT && currentMonster_ && !third &&
         toEnemyX * toEnemyX + toEnemyZ * toEnemyZ <= kCombatFramingRange * kCombatFramingRange) {
         camFocus.x += toEnemyX * kCombatFramingLean;
         camFocus.z += toEnemyZ * kCombatFramingLean;
@@ -443,11 +444,25 @@ void Renderer::render() {
     // Camera turn: in a fight it swings round behind the player to look at
     // the target; out of one it eases back to the default view.
     {
+        // Drags on the open screen (handleInput) turn and tilt the close view.
+        float odx = orbitDX_.exchange(0.0f), ody = orbitDY_.exchange(0.0f);
+        // Switching to the close view, it starts behind the character (forward is (sin yaw, cos yaw)).
+        if (third && viewBlend_ <= 0.0f && !creatorMode_)
+            camYawRad_ = remainderf(playerYawDeg_ * (3.14159265f / 180.0f) + 3.14159265f, 6.2831853f);
+        if (third && (odx != 0.0f || ody != 0.0f)) {
+            // The world follows the finger: a drag right turns the view right, a drag down looks up.
+            constexpr float kOrbitPerPixel = 0.004f;
+            camYawRad_ = remainderf(camYawRad_ - odx * kOrbitPerPixel, 6.2831853f);
+            camPitch_ = std::clamp(camPitch_ - ody * kOrbitPerPixel * 0.7f, 0.05f, 0.95f);
+            orbitHold_ = 1.5f;   // the lock-on waits before it swings back
+        }
+        orbitHold_ = std::max(0.0f, orbitHold_ - deltaTime);
         float want = camYawRad_;
         bool engaged = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !inSubMap_;
         float ex = playerGroundedPos.x - enemyPos_.x, ez = playerGroundedPos.z - enemyPos_.z;
-        if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
-        else if (state_ != GameState::COMBAT) want = 0.0f;
+        if (third && orbitHold_ > 0.0f) want = camYawRad_;
+        else if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
+        else if (state_ != GameState::COMBAT && !third) want = 0.0f;
         float diff = remainderf(want - camYawRad_, 6.2831853f);
         camYawRad_ = remainderf(camYawRad_ + diff * std::min(1.0f, kCameraTurnRate * deltaTime), 6.2831853f);
     }
@@ -455,7 +470,7 @@ void Renderer::render() {
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
                        cameraFocus_.y + kCameraFollowOffset.y,
                        cameraFocus_.z - kCameraFollowOffset.x * sy + kCameraFollowOffset.z * cy};
-    if (float z = debugCamZoom_.load(); z < 0.999f && !creatorMode_) {
+    if (float z = debugCamZoom_.load(); z < 0.999f && !creatorMode_ && !third) {
         // Debug close-up: the eye drawn in toward a point at chest height.
         Vector3 at = {cameraFocus_.x, cameraFocus_.y + 1.2f, cameraFocus_.z};
         camEye = {at.x + (camEye.x - at.x) * z, at.y + (camEye.y - at.y) * z, at.z + (camEye.z - at.z) * z};
@@ -463,6 +478,31 @@ void Renderer::render() {
     }
     // Never inside a hill behind the player (the mountains at the edges).
     camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
+    // Close third person (docs/CAMERA.md): over the right shoulder, a few metres
+    // back, orbiting with the player's drags; eased in and out of the top-down view.
+    viewBlend_ = third ? std::min(1.0f, viewBlend_ + deltaTime * 2.5f) : std::max(0.0f, viewBlend_ - deltaTime * 2.5f);
+    if (viewBlend_ > 0.0f && !creatorMode_) {
+        constexpr float kShoulderDistance = 4.2f, kShoulderHeight = 1.55f, kShoulderSide = 0.85f;
+        float b = smoothStep(viewBlend_);
+        Vector3 right = {cy, 0.0f, -sy};
+        Vector3 at = {cameraFocus_.x + right.x * kShoulderSide, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * kShoulderSide};
+        float cp = cosf(camPitch_), sp = sinf(camPitch_);
+        Vector3 back = {sy * cp, sp, cy * cp};
+        // Pulled in front of walls and trunks between the shoulder and the eye.
+        float reach = kShoulderDistance;
+        for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
+            Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
+            props_.collide(q, 0.25f, p.y);
+            if (inSilo_) siloCollide(q, 0.3f);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
+        }
+        Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
+        eye3.y = std::max(eye3.y, groundHeight(eye3.x, eye3.z) + 0.5f);
+        camEye = {camEye.x + (eye3.x - camEye.x) * b, camEye.y + (eye3.y - camEye.y) * b, camEye.z + (eye3.z - camEye.z) * b};
+        Vector3 tgt = {cameraFocus_.x + (at.x - cameraFocus_.x) * b, cameraFocus_.y + (at.y - cameraFocus_.y) * b,
+                       cameraFocus_.z + (at.z - cameraFocus_.z) * b};
+        camera_->setTarget(tgt);
+    }
     if (creatorMode_) {
         // Character creator: a close, level view from the front, the
         // character standing right of centre (the creator's panels are on
@@ -5905,6 +5945,11 @@ void Renderer::handleTap(float x, float y) {
     }
 }
 
+// Close third person when picked, except in band battles (top-down only) and the creator.
+bool Renderer::thirdPerson() const {
+    return cameraView_.load() == 1 && allies_.empty() && !creatorMode_;
+}
+
 void Renderer::handleInput() {
     // handle all queued inputs
     auto *inputBuffer = android_app_swap_input_buffers(app_);
@@ -5919,15 +5964,47 @@ void Renderer::handleInput() {
         auto pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
                 >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
 
+        const bool third = thirdPerson();
         switch (action & AMOTION_EVENT_ACTION_MASK) {
             case AMOTION_EVENT_ACTION_DOWN:
             case AMOTION_EVENT_ACTION_POINTER_DOWN:
             {
                 float x = GameActivityPointerAxes_getX(&motionEvent.pointers[pointerIndex]);
                 float y = GameActivityPointerAxes_getY(&motionEvent.pointers[pointerIndex]);
-                handleTap(x, y);
+                if (!third) { handleTap(x, y); break; }
+                // Close view: a touch on the open screen may be a drag that
+                // turns the camera; it counts as a tap only if it doesn't move.
+                if (orbitPointer_ < 0) {
+                    orbitPointer_ = motionEvent.pointers[pointerIndex].id;
+                    orbitLastX_ = orbitDownX_ = x; orbitLastY_ = orbitDownY_ = y;
+                    orbitDragged_ = false;
+                }
                 break;
             }
+            case AMOTION_EVENT_ACTION_MOVE:
+                for (uint32_t p = 0; p < motionEvent.pointerCount; p++) {
+                    if (motionEvent.pointers[p].id != orbitPointer_) continue;
+                    float x = GameActivityPointerAxes_getX(&motionEvent.pointers[p]);
+                    float y = GameActivityPointerAxes_getY(&motionEvent.pointers[p]);
+                    if (fabsf(x - orbitDownX_) + fabsf(y - orbitDownY_) > 14.0f) orbitDragged_ = true;
+                    if (orbitDragged_) {
+                        orbitDX_.store(orbitDX_.load() + (x - orbitLastX_));
+                        orbitDY_.store(orbitDY_.load() + (y - orbitLastY_));
+                    }
+                    orbitLastX_ = x; orbitLastY_ = y;
+                }
+                break;
+            case AMOTION_EVENT_ACTION_UP:
+            case AMOTION_EVENT_ACTION_POINTER_UP:
+            case AMOTION_EVENT_ACTION_CANCEL:
+                if (orbitPointer_ >= 0 && ((action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_CANCEL ||
+                                           (action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_UP ||
+                                           motionEvent.pointers[pointerIndex].id == orbitPointer_)) {
+                    if (!orbitDragged_ && (action & AMOTION_EVENT_ACTION_MASK) != AMOTION_EVENT_ACTION_CANCEL)
+                        handleTap(orbitDownX_, orbitDownY_);
+                    orbitPointer_ = -1;
+                }
+                break;
             default: break;
         }
     }

@@ -117,6 +117,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             i.getStringExtra("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }   // --es stick "0,-1": the stick held there ("0,0" lets go)
                 ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
+            if (i.hasExtra("camview")) setCameraView(i.getIntExtra("camview", 0))   // --ei camview 1: close third person (0 top-down), not saved
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
             if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
@@ -1163,17 +1164,19 @@ class MainActivity : GameActivity() {
     private fun applySettings() {
         val p = settingsPrefs()
         setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
+        setCameraView(if (p.getBoolean("cam3p", false)) 1 else 0)
     }
     private fun showSettings() {
         val p = settingsPrefs()
         val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)",
-            "Lower resolution (a little faster, softer: the world drawn at three quarters)")
-        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
+            "Lower resolution (a little faster, softer: the world drawn at three quarters)",
+            "Close third-person camera (over the shoulder; drag the open screen to turn it. Band battles stay top-down)")
+        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false), p.getBoolean("cam3p", false))
         android.app.AlertDialog.Builder(this)
             .setTitle("Graphics")
             .setMultiChoiceItems(names, on) { _, which, checked -> on[which] = checked }
             .setPositiveButton("Done") { _, _ ->
-                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).apply()
+                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).putBoolean("cam3p", on[3]).apply()
                 applySettings()
             }
             .setNegativeButton("Back", null)
@@ -1917,6 +1920,7 @@ class MainActivity : GameActivity() {
     private external fun storyDemoEnded(): Boolean
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
+    private external fun setCameraView(view: Int)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onAttackHold(down: Boolean)
     private external fun setGreatswordStyle(style: Int)

@@ -1310,6 +1310,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCamZoom(JNIEnv *env, jobject thiz, jfloat z) { Renderer::debugCamZoom_.store(std::clamp((float) z, 0.1f, 1.0f)); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setCameraView(JNIEnv *env, jobject thiz, jint view) { Renderer::cameraView_.store(std::clamp((int) view, 0, 1)); }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTough(JNIEnv *env, jobject thiz, jboolean on) { Renderer::debugTough(on); }
 
 JNIEXPORT void JNICALL

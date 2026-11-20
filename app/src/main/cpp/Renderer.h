@@ -185,6 +185,10 @@ public:
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
+    // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
+    // battles are top-down whatever is picked. Drags on the open screen orbit it.
+    inline static std::atomic<int> cameraView_{0};
+    inline static std::atomic<float> orbitDX_{0.0f}, orbitDY_{0.0f};   // window pixels dragged since the last frame
     // The player's graphics settings (MainActivity's Graphics dialog).
     inline static std::atomic<bool> settingShadows_{true};
     inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
@@ -397,6 +401,13 @@ public:
     // What spells look like (see SpellFx.h).
     SpellFx spellFx_;
     void handleTap(float x, float y);
+    // Close third person: pitch above the horizon, the eased switch between views,
+    // and a pause on the lock-on's swing after the player turns the camera by hand.
+    float camPitch_ = 0.32f, viewBlend_ = 0.0f, orbitHold_ = 0.0f;
+    int orbitPointer_ = -1;
+    float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
+    bool orbitDragged_ = false;
+    bool thirdPerson() const;
 
 
     std::string monsterDisplayName() const;
