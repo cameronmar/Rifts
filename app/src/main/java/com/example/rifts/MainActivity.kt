@@ -1399,33 +1399,45 @@ class MainActivity : GameActivity() {
         )
     }
 
-    // --- TEST MODES (debug builds): straight into a game mode ----------------
-    // The title screen's TEST MODES button opens a menu of the game's modes.
-    // Picking one makes a throwaway character with everything that mode
-    // needs and puts them where it happens, without playing the opening.
-    // Nothing a test run does is ever saved. A new mode is one more entry
-    // in testModes.
-    private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val townClock: Float,
-                           val townStanding: Boolean, val hint: String, val smithy: Boolean = false, val dungeons: Boolean = false)
+    // --- TEST MODES (debug builds): mode select -------------------------------
+    // The title screen's TEST MODES button opens a mode select. Picking a mode
+    // makes a throwaway character (Act 1 done, the forge kit, 20000 gold) and
+    // puts them where that mode is played, set up to test it at once: the
+    // settlement with free building and a fast clock, the smithy, the HQ's war
+    // map, the Research Hall, a dungeon, a band battle or the horde. Nothing a
+    // test run does is ever saved. A new mode is one more entry in testModes.
+    // Town (Town::plot): the Hall at -76,-2 on a 12 m grid; the smithy one plot east.
+    private enum class TestTown { NONE, FOUNDED, STANDING }
+    private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val town: TestTown,
+                           val hint: String, val then: (MainActivity.() -> Unit)? = null)
     private val testModes = listOf(
-        TestMode("Town and forge", "A town already standing: Hall, houses, farms, mine, blacksmith, trader, 12 people at work. " +
-            "Build more, set labour, smelt, and use the forge. An hour's build takes a minute.", -76f, 4.5f, 60f, true,
-            "Your town. Walk up to a building and tap the button named for it. The Blacksmith has the forge."),
-        TestMode("Found a town from nothing", "The empty site, to found a settlement and build it from the first stake.", -76f, 3.5f, 60f, false,
-            "Tap FOUND A SETTLEMENT, then walk to each plot to build on it."),
-        // The same town, straight into its Blacksmith's shopfront (SmithyScreen).
-        TestMode("Forge and weapon rank-ups", "Inside the settlement's smithy with every bar, coal, iron ore, mana stones and gold. " +
-            "Smelt at the smelter, trade at the counter, forge by hand or auto at the forge, and rank a weapon up.", -79.1f, -11.5f, 60f, true,
-            "The smithy. Tap the smelter, the counter or the forge. Outside, the Blacksmith's button brings you back in.", smithy = true),
-        TestMode("Dungeon stages and the daily board", "Act 1 done: both dungeons open (Silo Seven and the Arms Wagons). " +
-            "Fight stages solo or as a band, earn stars, open Hard. The daily and weekly board counts as you go.", -25f, 10f, 60f, false,
-            "Pick a dungeon and a stage. The pause menu has DUNGEONS and DAILY & WEEKLY.", dungeons = true),
+        TestMode("Settlement", "Your town just founded, on the Hall square. Building is free and a build's hour takes six seconds: " +
+            "walk to a plot and build.", -76f, -9f, TestTown.FOUNDED,
+            "Your settlement. Walk to a plot marker and tap BUILD. Building is free; set builders at the Hall."),
+        TestMode("Settlement, built up", "A working town (Hall 2, houses, farms, mine, smithy, trader, Research Hall, 12 people). " +
+            "Building is free and fast. Level things up, set labour, smelt.", -76f, -9f, TestTown.STANDING,
+            "Your town. Walk up to a building and tap the button named for it. Building is free."),
+        TestMode("Forge", "Straight into the smithy with every bar, coal, ore, mana stones and gold. " +
+            "Smelt, trade at the counter, forge by hand or auto, rank a weapon up.", -64f, -8f, TestTown.STANDING,
+            "The smithy. Tap the smelter, the counter or the forge.", { openSmithy() }),
+        TestMode("Territory", "The HQ's war map: scout, pledge, hire troops, take ground from the Broker and hold it. " +
+            "20000 gold and 50 Creation Shards.", -76f, -9f, TestTown.STANDING,
+            "The territory map.", { modeBack = UIState.FORTRESS_HQ; territoryScreen.show(); switchUI(UIState.TERRITORY) }),
+        TestMode("Research", "The Research Hall's studies (Forge, Casting, the network), with gold for wages.", -76f, -9f, TestTown.STANDING,
+            "The Research Hall.", { modeBack = UIState.FORTRESS_HQ; researchScreen.show(); switchUI(UIState.RESEARCH) }),
+        TestMode("Dungeons and the daily board", "Act 1 done: both dungeons open. Fight stages, earn stars, open Hard; " +
+            "the daily and weekly board counts as you go.", -25f, 10f, TestTown.NONE,
+            "Pick a dungeon and a stage. The pause menu has DUNGEONS and DAILY & WEEKLY.", { openDungeons(UIState.HUD) }),
+        TestMode("Band battle", "Silo Seven's first stage with your band beside you (band battles are top-down).", -25f, 10f, TestTown.NONE,
+            "A band battle.", { startDungeonStage(0, 1, 0, true) }),
+        TestMode("Horde", "Endless waves on the steppe, to test fights and frame rate.", -25f, 10f, TestTown.NONE,
+            "The horde: waves keep coming.", { debugGauntlet() }),
     )
     private var testRun = false
 
     private fun showTestModes() {
         android.app.AlertDialog.Builder(this)
-            .setTitle("Test modes (nothing is saved)")
+            .setTitle("Mode select (test runs: nothing is saved)")
             .setItems(testModes.map { it.name.uppercase() + ":  " + it.about }.toTypedArray()) { _, which -> startTestMode(testModes[which]) }
             .setNegativeButton("Back", null)
             .show()
@@ -1454,15 +1466,18 @@ class MainActivity : GameActivity() {
         h.postDelayed({
             debugForgeKit()
             debugTownKit()
-            debugTownSpeed(mode.townClock)
-            if (mode.townStanding) debugTownStart()
+            repeat(5) { debugLive("shards") }
+            if (mode.town != TestTown.NONE) {
+                debugTownFree(true)
+                debugTownSpeed(600f)   // an hour's build in six seconds
+                if (mode.town == TestTown.STANDING) debugTownStart() else debugTownFound()
+            }
         }, 8200)
         h.postDelayed({
             debugTeleport(mode.x, mode.z)
             Toast.makeText(this, mode.hint + " Nothing is saved.", Toast.LENGTH_LONG).show()
         }, 9200)
-        if (mode.smithy) h.postDelayed({ openSmithy() }, 10200)
-        if (mode.dungeons) h.postDelayed({ openDungeons(UIState.HUD) }, 10200)
+        mode.then?.let { run -> h.postDelayed({ run() }, 10200) }
     }
 
     // The slot this character saves to (SaveSlots: 1 is the old single save).
@@ -1900,6 +1915,8 @@ class MainActivity : GameActivity() {
     private external fun debugForgeFate(fate: Int)
     private external fun debugTownKit()
     private external fun debugTownStart()
+    private external fun debugTownFound()
+    private external fun debugTownFree(on: Boolean)
     private external fun debugTownSpeed(scale: Float)
     private external fun debugSpend()
     private external fun debugGauntlet()

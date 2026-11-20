@@ -172,6 +172,8 @@ public:
     inline static std::atomic<bool> debugTownKitPending_{false};
     static void debugTownStart() { debugTownStartPending_.store(true); }   // a town already standing
     inline static std::atomic<bool> debugTownStartPending_{false};
+    static void debugTownFound() { debugTownFoundPending_.store(true); }   // the town founded, nothing built yet
+    inline static std::atomic<bool> debugTownFoundPending_{false};
     // Balance runs (debug builds): spends every attribute point evenly over
     // Attack, Constitution and Dexterity, and skill points down the
     // One-Handed line, as a fighter would.

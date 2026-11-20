@@ -560,6 +560,7 @@ bool Character::foundSettlement() {
 std::string Character::whyCannotBuild(BuildingType type) const {
     std::string why = town_.whyCannotBuild(type, currentRank_);
     if (!why.empty()) return why;
+    if (Town::gFreeBuilds) return "";   // test runs
     BuildCost cost = Town::costFor(type, town_.level(type) + 1);
     if (gold_ < cost.gold) return "Not enough gold";
     if (getMetalCount(cost.metal) < cost.metalCount) return std::string("Not enough ") + Town::metalName(cost.metal) + " bars";
@@ -571,6 +572,7 @@ bool Character::startTownBuild(BuildingType type) {
     updateTown();
     if (!whyCannotBuild(type).empty()) return false;
     BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    if (Town::gFreeBuilds) cost = BuildCost{};   // test runs: nothing to pay
     if (!spendGold(cost.gold, "town build")) return false;
     metals_[cost.metal] -= cost.metalCount;
     componentCount_ -= cost.components;
@@ -582,6 +584,7 @@ bool Character::startTownBuild(BuildingType type) {
 bool Character::cancelTownBuild(BuildingType type) {
     updateTown(); // a build that has already finished can't be cancelled
     if (!town_.cancelBuild(type)) return false;
+    if (Town::gFreeBuilds) return true;   // nothing was paid
     BuildCost cost = Town::costFor(type, town_.level(type) + 1);
     addGold(cost.gold, "build refund");
     metals_[cost.metal] += cost.metalCount;

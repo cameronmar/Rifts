@@ -1256,6 +1256,12 @@ Java_com_example_rifts_MainActivity_debugTownKit(JNIEnv *env, jobject thiz) { Re
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTownStart(JNIEnv *env, jobject thiz) { Renderer::debugTownStart(); }
 
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownFound(JNIEnv *env, jobject thiz) { Renderer::debugTownFound(); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownFree(JNIEnv *env, jobject thiz, jboolean on) { Town::gFreeBuilds = on; }
+
 // The town's clock, for test runs (Town::gTimeScale): 1 is real time.
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTownSpeed(JNIEnv *env, jobject thiz, jfloat scale) { Town::gTimeScale = scale < 1.0f ? 1.0f : scale; }

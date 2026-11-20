@@ -244,6 +244,7 @@ void Renderer::render() {
         aout << "DEBUG: spent points" << std::endl;
     }
     if (debugTownStartPending_.exchange(false)) player_->debugStartTown();
+    if (debugTownFoundPending_.exchange(false)) player_->foundSettlement();
     if (debugTownKitPending_.exchange(false)) {
         DropResult parts{};
         parts.componentCount = 400;

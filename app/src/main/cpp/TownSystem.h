@@ -79,6 +79,8 @@ public:
     // Test runs only (the title screen's TEST MODES): the town's clock runs
     // this many times faster, so a day's build takes minutes. 1 in real play.
     inline static float gTimeScale = 1.0f;
+    // Test runs only: building costs nothing (no gold, bars or components).
+    inline static bool gFreeBuilds = false;
 
     static const char* name(BuildingType t) {
         static const char* kNames[] = {"Hall", "Houses", "Farm", "Mine Works", "Blacksmith", "Trader's Hut",
