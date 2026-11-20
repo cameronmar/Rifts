@@ -27,6 +27,8 @@ public:
     void setWorld(int zone);
     // Hides the pieces whose goneAfter quest is complete.
     void refreshGates(const std::function<bool(const std::string&)>& questDone);
+    // How far up each rising piece (Placed::rising) is built, 0..1, from its id.
+    void refreshRise(const std::function<float(const std::string&)>& fraction);
     // Props standing between the camera and its focus are left out, so a
     // tree never hides the player.
     void draw(const float* viewProj, Vector3 cameraFocus, Vector3 cameraEye) const;
@@ -53,6 +55,8 @@ private:
         int gate = -1;          // index into gates_: gone once that quest is done (-1 = always there)
         int showGate = -1;      // index into gates_: only there once that quest is done
         bool hidden = false;
+        int riseGate = -1;      // index into gates_: a building going up (Placed::rising)
+        float rise = 1.0f;      // how much of it stands, 0..1
     };
     void scatter();
     std::vector<Kind> kinds_;
@@ -61,6 +65,11 @@ private:
     int zone_ = -1;
     GLuint program_ = 0;
     GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uModel_ = -1, uTex_ = -1;
+    // Rising pieces: the same shader cut off above a height (its own program, so
+    // the discard doesn't cost every other prop the GPU's early depth test).
+    GLuint riseProgram_ = 0;
+    GLint rPos_ = -1, rUV_ = -1, rNormal_ = -1, rViewProj_ = -1, rModel_ = -1, rTex_ = -1, rClipY_ = -1;
+    std::vector<size_t> rising_;   // indices of the rising instances
 };
 
 #endif //RIFTS_PROPS_H

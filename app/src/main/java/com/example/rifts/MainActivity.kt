@@ -1406,24 +1406,24 @@ class MainActivity : GameActivity() {
     // settlement with free building and a fast clock, the smithy, the HQ's war
     // map, the Research Hall, a dungeon, a band battle or the horde. Nothing a
     // test run does is ever saved. A new mode is one more entry in testModes.
-    // Town (Town::plot): the Hall at -76,-2 on a 12 m grid; the smithy one plot east.
+    // Town (Town::plot): the Hall at -140,-10 on a 24 m grid; the smithy one step east.
     private enum class TestTown { NONE, FOUNDED, STANDING }
     private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val town: TestTown,
                            val hint: String, val then: (MainActivity.() -> Unit)? = null)
     private val testModes = listOf(
         TestMode("Settlement", "Your town just founded, on the Hall square. Building is free and a build's hour takes six seconds: " +
-            "walk to a plot and build.", -76f, -9f, TestTown.FOUNDED,
+            "walk to a plot and build.", -140f, -17f, TestTown.FOUNDED,
             "Your settlement. Walk to a plot marker and tap BUILD. Building is free; set builders at the Hall."),
         TestMode("Settlement, built up", "A working town (Hall 2, houses, farms, mine, smithy, trader, Research Hall, 12 people). " +
-            "Building is free and fast. Level things up, set labour, smelt.", -76f, -9f, TestTown.STANDING,
+            "Building is free and fast. Level things up, set labour, smelt.", -140f, -17f, TestTown.STANDING,
             "Your town. Walk up to a building and tap the button named for it. Building is free."),
         TestMode("Forge", "Straight into the smithy with every bar, coal, ore, mana stones and gold. " +
-            "Smelt, trade at the counter, forge by hand or auto, rank a weapon up.", -64f, -8f, TestTown.STANDING,
+            "Smelt, trade at the counter, forge by hand or auto, rank a weapon up.", -116f, -16f, TestTown.STANDING,
             "The smithy. Tap the smelter, the counter or the forge.", { openSmithy() }),
         TestMode("Territory", "The HQ's war map: scout, pledge, hire troops, take ground from the Broker and hold it. " +
-            "20000 gold and 50 Creation Shards.", -76f, -9f, TestTown.STANDING,
+            "20000 gold and 50 Creation Shards.", -140f, -17f, TestTown.STANDING,
             "The territory map.", { modeBack = UIState.FORTRESS_HQ; territoryScreen.show(); switchUI(UIState.TERRITORY) }),
-        TestMode("Research", "The Research Hall's studies (Forge, Casting, the network), with gold for wages.", -76f, -9f, TestTown.STANDING,
+        TestMode("Research", "The Research Hall's studies (Forge, Casting, the network), with gold for wages.", -140f, -17f, TestTown.STANDING,
             "The Research Hall.", { modeBack = UIState.FORTRESS_HQ; researchScreen.show(); switchUI(UIState.RESEARCH) }),
         TestMode("Dungeons and the daily board", "Act 1 done: both dungeons open. Fight stages, earn stars, open Hard; " +
             "the daily and weekly board counts as you go.", -25f, 10f, TestTown.NONE,

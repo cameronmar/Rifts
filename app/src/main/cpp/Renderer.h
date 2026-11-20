@@ -229,7 +229,7 @@ public:
     // --- The map, the compass and the quest journal (UI thread) ----------
     // The ground's colour map (Terrain::copyMap) with the settlements'
     // pieces stamped on; false until the terrain exists.
-    bool mapImage(std::vector<int32_t>& out, float& halfExtent, int& version);
+    bool mapImage(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version);
     std::vector<uint8_t> mapFog();
     // Markers, refreshed by the render thread a few times a second:
     //   "P|x|z|yawDeg" you, "E|x|z" a monster, "N|x|z|name|marker(0 1 ! 2 ?)"
@@ -311,6 +311,12 @@ public:
     bool settlementAction(int action, int arg);
     int nearbyTownPlot();                // BuildingType index of the plot in reach, or -1 (the HUD's TOWN button)
     bool townGate(const std::string& id);   // Settlement.h's "town:" piece gates
+    float townRise(const std::string& id);  // a rising piece's build progress ("town:R:b:n")
+    // The builders at work on every level going up near the player (swinging a
+    // pick at the plot's edge), as many as the build's share of the crew, up to three.
+    void drawTownWorkers(const float* viewProj);
+    std::vector<float> workerJointMatrices_;
+    float workerClock_ = 0.0f;
     // One rank-up attempt on the equipped weapon (WeaponTempering.h).
     // "1|message" on a rank-up, "0|message" on a failed attempt or a refusal,
     // "2|message" on a critical fail (ranks lost).

@@ -132,7 +132,7 @@ void Simulation::step(float deltaTime) {
             handlePlayerDeath();
         }
     }
-    player_->getMap().setZone(worldZone_, Terrain::meshHalfExtent());
+    player_->getMap().setZone(worldZone_, Terrain::meshHalfExtent(), Terrain::meshCentreX());
     player_->getMap().updateFog(playerPos_);
     if ((autosaveTimer_ += deltaTime) >= kAutosaveSeconds) { autosaveTimer_ = 0.0f; requestAutosave(); }
     if (player_->getLevel() > lastKnownPlayerLevel_) {
@@ -3220,14 +3220,15 @@ void Simulation::beginCrossfade(CharacterAnimState& st) {
 }
 
 bool Simulation::isPlayerWithinMapBounds(float worldX, float worldZ) const {
-    return fabsf(worldX) <= worldHalfExtent() && fabsf(worldZ) <= worldHalfExtent();
+    const auto a = Terrain::playArea();
+    return worldX >= a.minX && worldX <= a.maxX && fabsf(worldZ) <= a.halfZ;
 }
 
 void Simulation::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
-    const float kLimit = worldHalfExtent() - kClampInset;
-    pos.x = std::max(-kLimit, std::min(pos.x, kLimit));
-    pos.z = std::max(-kLimit, std::min(pos.z, kLimit));
+    const auto a = Terrain::playArea();
+    pos.x = std::max(a.minX + kClampInset, std::min(pos.x, a.maxX - kClampInset));
+    pos.z = std::max(-a.halfZ + kClampInset, std::min(pos.z, a.halfZ - kClampInset));
 }
 
 bool Simulation::heldMatrix(const SkeletalModel& skel, const std::vector<float>& jointMatrices,

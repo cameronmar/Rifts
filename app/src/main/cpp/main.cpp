@@ -410,7 +410,7 @@ Java_com_example_rifts_MainActivity_getFogOfWar(JNIEnv *env, jobject thiz) {
     return nullptr;
 }
 
-// The map: [version, half extent] then the ARGB pixels (Terrain::kMapRes^2);
+// The map: [version, half extent, centre x] (x100) then the ARGB pixels (Terrain::kMapRes^2);
 // null until the ground exists or when `known` is already the version.
 JNIEXPORT jintArray JNICALL
 Java_com_example_rifts_MainActivity_getMapImage(JNIEnv *env, jobject thiz, jint known) {
@@ -418,12 +418,12 @@ Java_com_example_rifts_MainActivity_getMapImage(JNIEnv *env, jobject thiz, jint 
     auto *r = reinterpret_cast<Renderer *>(g_pApp->userData);
     if (known != 0 && known == Terrain::mapVersion()) return nullptr;
     std::vector<int32_t> px;
-    float half = 0; int version = 0;
-    if (!r->mapImage(px, half, version)) return nullptr;
-    jintArray out = env->NewIntArray((jsize) px.size() + 2);
-    jint head[2] = {version, (jint) lroundf(half * 100.0f)};
-    env->SetIntArrayRegion(out, 0, 2, head);
-    env->SetIntArrayRegion(out, 2, (jsize) px.size(), reinterpret_cast<const jint *>(px.data()));
+    float half = 0, centreX = 0; int version = 0;
+    if (!r->mapImage(px, half, centreX, version)) return nullptr;
+    jintArray out = env->NewIntArray((jsize) px.size() + 3);
+    jint head[3] = {version, (jint) lroundf(half * 100.0f), (jint) lroundf(centreX * 100.0f)};
+    env->SetIntArrayRegion(out, 0, 3, head);
+    env->SetIntArrayRegion(out, 3, (jsize) px.size(), reinterpret_cast<const jint *>(px.data()));
     return out;
 }
 

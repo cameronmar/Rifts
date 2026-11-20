@@ -64,6 +64,9 @@ struct Placed {
     std::string goneAfter;   // quest id: the piece is gone once it's complete (the broken east wall)
     float lift = 0.0f;       // metres above the ground (sacks on a wagon bed)
     std::string shownAfter;  // quest id: only there once it's complete (the beasts in the raid)
+    // A building going up ("town:R:<building>:<level>"): there only while that level is
+    // being built, drawn from the ground up to the build's progress (Props::refreshRise).
+    std::string rising;
 };
 
 struct Spot { float x, z; };
@@ -124,6 +127,9 @@ struct ZoneWorld {
     Spot wake;                // where you come to in the hub (after the opening, a death)
     std::vector<Ravine> ravines;
     std::vector<Stand> stands;    // story people placed by name; the rest ring the hub fire
+    // Extra play area west of -playHalfExtent (the steppe's settlement ground):
+    // the play area is x in [-(half + westExtra), half], z in [-half, half].
+    float westExtra = 0.0f;
 };
 
 namespace detail {
@@ -398,11 +404,12 @@ namespace detail {
     //   town:founded      the settlement exists
     //   town:L:<b>:<n>    building b is at level n or more
     //   town:B:<b>        building b has a level under way
+    //   town:R:<b>:<n>    building b is going up to level n (a rising piece: Placed::rising)
     inline Place freeGround() {
         const float cx = Town::kCentreX, cz = Town::kCentreZ;
-        // Level out to 40 m: the grid's plots run to 36 m.
-        Place p{"", "Settlement", cx, cz, 52.0f, 0.3f, {}, {}, {}};
-        p.flatCore = 0.77f;
+        // Level out to about 80 m: the grid's plots run to 78 m.
+        Place p{"", "Settlement", cx, cz, 92.0f, 0.3f, {}, {}, {}};
+        p.flatCore = 0.88f;
         auto add = [&](int piece, float x, float z, float yaw, float scale, const std::string& shown, const std::string& gone) {
             Placed q{piece, x, z, yaw, scale, gone};
             q.shownAfter = shown;
@@ -411,6 +418,12 @@ namespace detail {
             float slab = piece == TOWN_PLOT ? 0.45f : piece == TOWN_WHEAT ? 0.6f : piece == TOWN_YARD ? 0.65f : 0.0f;
             q.lift = -slab * scale;
             p.pieces.push_back(q);
+        };
+        // The same piece rising out of the ground while its first level (or, for
+        // cottages and fields, the n-th) is built: more of it shows as the build goes on.
+        auto rise = [&](int piece, float x, float z, float yaw, float scale, int b, int n) {
+            add(piece, x, z, yaw, scale, "", "");
+            p.pieces.back().rising = "town:R:" + std::to_string(b) + ":" + std::to_string(n);
         };
         // Facing the Hall, but square to the grid (a quarter turn at a time),
         // so a building on a corner plot keeps inside it.
@@ -441,19 +454,23 @@ namespace detail {
                 for (int n = 0; n < Town::kMaxCounted; n++) {
                     TownPlot q = Town::plotOf((BuildingType) b, n);
                     add(TOWN_HOUSE, q.x, q.z, square(atan2f(cx - q.x, cz - q.z)), 1.0f, level + std::to_string(n + 1), "");
+                    rise(TOWN_HOUSE, q.x, q.z, square(atan2f(cx - q.x, cz - q.z)), 1.0f, b, n + 1);
                 }
                 continue;
             }
             if (b == (int) BuildingType::FARM) {
                 // The barn with the first farm, and a wheat field for every farm.
                 add(TOWN_FARM, o.x, o.z, yaw, 1.0f, level + "1", "");
+                rise(TOWN_FARM, o.x, o.z, yaw, 1.0f, b, 1);
                 for (int n = 0; n < Town::kMaxCounted; n++) {
                     TownPlot q = Town::plotOf((BuildingType) b, n);
                     add(TOWN_WHEAT, q.x, q.z, 0.0f, 1.0f, level + std::to_string(n + 1), "");
+                    if (n > 0) rise(TOWN_WHEAT, q.x, q.z, 0.0f, 1.0f, b, n + 1);   // (the first comes with the barn)
                 }
                 continue;
             }
             add(kLook[b], o.x, o.z, yaw, kLevelScale[0], level + "1", level + "3");
+            if (b != 0) rise(kLook[b], o.x, o.z, yaw, kLevelScale[0], b, 1);   // (founding raises the Hall at once)
             add(kLook[b], o.x, o.z, yaw, kLevelScale[1], level + "3", level + "5");
             add(kLook[b], o.x, o.z, yaw, kLevelScale[2], level + "5", "");
         }
@@ -530,6 +547,7 @@ inline const ZoneWorld& forZone(int zone) {
         // and Ennis's while they talk (yours, the third, is just north).
         ZoneWorld w{World::STEPPE, 100.0f, den.hub, {cx + 31.5f, cz + 6.5f}, "a1_raid",
                     {-48.0f, -58.0f}, {}, {}};
+        w.westExtra = 125.0f;   // the settlement's ground (Town::kCentreX): west to -225
         w.places.push_back(detail::horizonCamp(cx, cz));
         w.places.push_back(detail::armsWagons(-48.0f, -58.0f));
         // The Pens' gate (horizonCamp's pens, north side).

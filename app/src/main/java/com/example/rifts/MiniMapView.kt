@@ -25,7 +25,7 @@ import kotlin.math.sin
 // people with their ! and ?, quest beacons, the tracked objective (gold).
 class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     interface Source {
-        fun image(known: Int): IntArray?   // [version, half*100, pixels...] or null when unchanged
+        fun image(known: Int): IntArray?   // [version, half*100, centreX*100, pixels...] or null when unchanged
         fun fog(): ByteArray?
         fun markers(): Array<String>?
     }
@@ -38,6 +38,7 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var base: Bitmap? = null
     private var baseVersion = 0
     private var half = 100f
+    private var centreX = 0f   // the map's middle (a zone grown west sits off 0)
     private var lastImageFetch = 0L
     private var fogBmp: Bitmap? = null
     private var markers: List<List<String>> = emptyList()
@@ -68,13 +69,14 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         // then, for the pieces the story takes away or brings (a cage, a wall).
         val stale = now - lastImageFetch > 8000
         src.image(if (stale) 0 else baseVersion)?.let { a ->
-            if (a.size > 2) {
-                val n = Math.sqrt((a.size - 2).toDouble()).toInt()
+            if (a.size > 3) {
+                val n = Math.sqrt((a.size - 3).toDouble()).toInt()
                 val b = base?.takeIf { it.width == n } ?: Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-                b.setPixels(a, 2, n, 0, 0, n, n)
+                b.setPixels(a, 3, n, 0, 0, n, n)
                 base = b
                 baseVersion = a[0]
                 half = a[1] / 100f
+                centreX = a[2] / 100f
             }
             lastImageFetch = now
         }
@@ -111,7 +113,7 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         if (full) {
             val side = min(area.width(), area.height() - 30f * dp)
             scale = side / (2f * (half - 14f))   // the edge past the play area's hills mostly cropped
-            ox = 0f; oz = 0f
+            ox = centreX; oz = 0f
         } else {
             scale = min(area.width(), area.height()) / (2f * kDockedRadius)
             ox = playerX; oz = playerZ
@@ -124,7 +126,7 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         canvas.save()
         canvas.clipRect(area)
         canvas.drawColor(Color.rgb(10, 10, 14))
-        val worldRect = RectF(sx(-half), sy(-half), sx(half), sy(half))
+        val worldRect = RectF(sx(centreX - half), sy(-half), sx(centreX + half), sy(half))
         base?.let { canvas.drawBitmap(it, null, worldRect, bmpPaint) }
         fogBmp?.let { canvas.drawBitmap(it, null, worldRect, bmpPaint) }
 

@@ -982,6 +982,7 @@ void Renderer::render() {
                     drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
             }
             frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
+            drawTownWorkers(viewProjection);
 
         }
 
@@ -2237,8 +2238,81 @@ bool Renderer::townGate(const std::string& id) {
     int building = atoi(id.c_str() + 7);
     if (building < 0 || building >= Town::kBuildingCount) return false;
     if (id[5] == 'B') return town.isBuilding((BuildingType) building);
+    if (id[5] == 'R') {
+        auto c = id.find(':', 7);
+        return c != std::string::npos && town.isBuilding((BuildingType) building) &&
+               town.level((BuildingType) building) + 1 == atoi(id.c_str() + c + 1);
+    }
     auto colon = id.find(':', 7);
     return id[5] == 'L' && colon != std::string::npos && town.level((BuildingType) building) >= atoi(id.c_str() + colon + 1);
+}
+
+float Renderer::townRise(const std::string& id) {
+    if (!player_ || id.size() < 8) return 1.0f;
+    int building = atoi(id.c_str() + 7);
+    if (building < 0 || building >= Town::kBuildingCount) return 1.0f;
+    return player_->getTown().buildFraction((BuildingType) building);
+}
+
+void Renderer::drawTownWorkers(const float* viewProj) {
+    if (!player_ || inSilo_ || story_.zone() != StoryData::kSteppe) return;
+    const Town& town = player_->getTown();
+    if (!town.founded()) return;
+    int builds = 0;
+    for (int b = 0; b < Town::kBuildingCount; ++b) builds += town.isBuilding((BuildingType) b) ? 1 : 0;
+    if (builds == 0) return;
+    workerClock_ += frameDeltaTime_;
+    const int crew = std::min(3, town.labour(Town::BUILDERS) / builds + (town.labour(Town::BUILDERS) % builds ? 1 : 0));
+    if (crew <= 0) return;   // no builders: the work stands still
+    constexpr float kWorkerDrawDistance = 48.0f;
+    const Vector4 tint = {1, 1, 1, 1};
+    int k = 0;
+    for (int b = 0; b < Town::kBuildingCount; ++b) {
+        auto t = (BuildingType) b;
+        if (!town.isBuilding(t)) continue;
+        // The one going up: a counted building's n-th piece, or the plot.
+        TownPlot o = Town::counted(t) ? Town::plotOf(t, town.level(t)) : Town::plot(t);
+        float dx = o.x - playerPos_.x, dz = o.z - playerPos_.z;
+        if (dx * dx + dz * dz > kWorkerDrawDistance * kWorkerDrawDistance) { k += crew; continue; }
+        // At the plot's edge on the Hall's side (a cottage's or a field's half-plot nearer in).
+        const float reach = Town::counted(t) ? 3.6f : 5.6f;
+        const float toHall = atan2f(Town::kCentreX - o.x, Town::kCentreZ - o.z);
+        const float base = b == (int) BuildingType::HALL ? 3.14159265f : toHall;
+        for (int w = 0; w < crew; ++w, ++k) {
+            bool female = k % 3 == 1;
+            const SkeletalModel* skel = playerSkeletalFor(female);
+            if (!skel) continue;
+            float a = base + (w - (crew - 1) * 0.5f) * 0.7f;
+            Vector3 pos = {o.x + reach * sinf(a), 0.0f, o.z + reach * cosf(a)};
+            pos.y = groundHeight(pos.x, pos.z);
+            Vector3 rot = {0, atan2f(o.x - pos.x, o.z - pos.z) * 57.2957795f, 0};
+            CharacterAnimState st;
+            st.clip = st.idleClip = "ax_beard_chop";   // the mining swing (Simulation::kMineClip)
+            st.time = workerClock_ * (0.9f + 0.07f * (k % 4)) + 0.61f * k;
+            const auto& heads = playerHeads_[female ? 1 : 0];
+            const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) (k + 2) % heads.size()];
+            if (head && !head->model) head = nullptr;
+            uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+            const SkeletalModel* gear[4];
+            int gearN = 0;
+            for (const auto& g : playerGear_)   // working clothes: shirt and trousers
+                if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                    gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                    hide |= 1u << g.coverBit;
+                }
+            if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+            float bs = playerBodyScale();
+            Vector3 scale = {bs, bs, bs};
+            const SkeletalModel* lodBody = female ? allyBodyFemale_.get() : allyBodyMale_.get();
+            drawSkinned(*skel, st, viewProj, pos, rot, scale, tint, nullptr, &workerJointMatrices_, hide, nullptr, nullptr, lodBody);
+            float modelMatrix[16], mvp[16];
+            Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+            Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+            for (int g = 0; g < gearN; ++g)
+                gpuSkinner_.draw(*gear[g], gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint, 0.0f, 0u, nullptr);
+            if (pickaxeModel_) drawHeld(*skel, workerJointMatrices_, *pickaxeModel_, &st, "RightHand", viewProj, pos, rot, scale, tint);
+        }
+    }
 }
 
 // The plot in reach. Before the town is founded there is one: the Hall's,
@@ -3826,8 +3900,8 @@ std::vector<uint8_t> Renderer::mapFog() {
     return player_->getMap().currentFog();
 }
 
-bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, int& version) {
-    if (!Terrain::copyMap(out, halfExtent, version)) return false;
+bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version) {
+    if (!Terrain::copyMap(out, halfExtent, centreX, version)) return false;
     // The settlements: each piece a dark footprint (gone ones left off).
     constexpr int M = Terrain::kMapRes;
     float px = M / (2.0f * halfExtent);
@@ -3835,7 +3909,7 @@ bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, int& versi
         for (const auto& pc : place.pieces) {
             if (!pc.goneAfter.empty() && story_.bound() && story_.questDone(pc.goneAfter)) continue;
             if (!pc.shownAfter.empty() && (!story_.bound() || !story_.questDone(pc.shownAfter))) continue;
-            int cx = (int) ((pc.x + halfExtent) * px), cz = (int) ((pc.z + halfExtent) * px);
+            int cx = (int) ((pc.x - centreX + halfExtent) * px), cz = (int) ((pc.z + halfExtent) * px);
             int r = std::max(1, (int) (1.6f * pc.scale * px));
             for (int z = cz - r; z <= cz + r; z++)
                 for (int x = cx - r; x <= cx + r; x++) {
@@ -5659,6 +5733,7 @@ void Renderer::syncWorld() {
         gateTimer_ = 0.5f;
         // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
         props_.refreshGates([this](const std::string& id) { return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id); });
+        props_.refreshRise([this](const std::string& id) { return townRise(id); });
         // The places' people go the same way (Hale's cage rolled off, the cages emptied).
         placeFiguresGone_.clear();
         for (const auto& place : Terrain::world().places)

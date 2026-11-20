@@ -27,10 +27,11 @@ public:
     static constexpr float kRevealRadius = 28.0f;   // metres seen round you
 
     // The zone you're in and its map's half extent (Terrain::meshHalfExtent()).
-    void setZone(int zone, float halfExtent) {
+    void setZone(int zone, float halfExtent, float centreX = 0.0f) {
         std::lock_guard<std::mutex> l(mutex_);
         zone_ = zone;
         half_[zone] = halfExtent;
+        centre_[zone] = centreX;
         grid(zone);
     }
 
@@ -52,7 +53,7 @@ public:
         if (h <= 0.0f) return;
         auto& g = grid(zone_);
         float cell = 2.0f * h / GRID_SIZE;
-        int cx = (int) ((playerPos.x + h) / cell), cz = (int) ((playerPos.z + h) / cell);
+        int cx = (int) ((playerPos.x - centreLocked() + h) / cell), cz = (int) ((playerPos.z + h) / cell);
         int r = (int) (kRevealRadius / cell) + 1;
         float r2 = (kRevealRadius / cell) * (kRevealRadius / cell);
         for (int x = cx - r; x <= cx + r; ++x)
@@ -67,7 +68,7 @@ public:
         float h = halfLocked();
         if (h <= 0.0f) return false;
         float cell = 2.0f * h / GRID_SIZE;
-        int gx = (int) ((x + h) / cell), gz = (int) ((z + h) / cell);
+        int gx = (int) ((x - centreLocked() + h) / cell), gz = (int) ((z + h) / cell);
         if (gx < 0 || gx >= GRID_SIZE || gz < 0 || gz >= GRID_SIZE) return false;
         return grid(zone_)[gx * GRID_SIZE + gz] != 0;
     }
@@ -121,12 +122,13 @@ private:
         if (g.empty()) g.assign(GRID_SIZE * GRID_SIZE, 0);
         return g;
     }
+    float centreLocked() const { auto it = centre_.find(zone_); return it == centre_.end() ? 0.0f : it->second; }
     float halfLocked() const { auto it = half_.find(zone_); return it == half_.end() ? 0.0f : it->second; }
 
     inline static std::mutex mutex_;   // static: a Character (holding this) stays copyable
     int zone_ = 0;
     std::map<int, std::vector<uint8_t>> fog_;
-    std::map<int, float> half_;
+    std::map<int, float> half_, centre_;
 };
 
 #endif //RIFTS_MAPSYSTEM_H

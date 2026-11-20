@@ -99,10 +99,12 @@ public:
         return (i >= 0 && i < kMetalTiers) ? kNames[i] : "metal";
     }
 
-    // Where it stands: the downs above the den's head, on the steppe
-    // (StoryData::kSteppe), laid out on a grid of kCell-metre plots with the
-    // Hall in the middle. The ground is levelled to 40 m; the den's ravine
-    // takes the north-east corner, so nothing stands there. Grid (x east, z north):
+    // Where it stands: the steppe's west downs, past the den's ravine (StoryData::kSteppe;
+    // the zone's play area runs west to take it, ZoneWorld::westExtra), laid out on a
+    // grid of kCell-metre steps with the Hall in the middle: each plot is 12 m with a
+    // 12 m lane between (Cameron, 21 Nov 2026: plots spaced out, double the old 12 m
+    // grid). The ground is levelled to about 80 m. The north-east corner is left open,
+    // toward the den. Grid (x east, z north):
     //
     //            -3   -2   -1    0    1    2    3
     //      +2         Ho   Ho
@@ -115,10 +117,11 @@ public:
     //   He Healer, Tr Trader, Sm Smithy, Ty Training Yard, Mi Mine Works (by the
     //   downs), Fa the farm's barn, Fd wheat fields (two strips a plot, one per farm).
     //   The Collar Room is a wing of the Hall (its east end).
-    static constexpr float kCentreX = -76.0f, kCentreZ = -2.0f, kCell = 12.0f;
+    static constexpr float kCentreX = -140.0f, kCentreZ = -10.0f, kCell = 24.0f;
     // The exclusion zone (Renderer::safeZones): nothing hostile comes nearer
-    // the Hall than this. The grid's far plots reach 42 m.
-    static constexpr float kSanctuaryRadius = 44.0f;
+    // the Hall than this. The grid's far plots reach 78 m (clear of the Salt Pan's
+    // fight and the Arms Wagons).
+    static constexpr float kSanctuaryRadius = 82.0f;
     struct Cell { int x, z; };
     static TownPlot cellAt(Cell c) { return {kCentreX + c.x * kCell, kCentreZ + c.z * kCell}; }
     static TownPlot plot(BuildingType t) {
