@@ -328,3 +328,11 @@ time,endpoint,task_id,label,status,credits
 2026-11-20 21:19,/v1/image-to-image,01a1f840-a6a8-77e9-92ed-04374d11d196,icon_missions.png,SUCCEEDED,9
 2026-11-20 21:19,/v1/image-to-image,01a1f840-8766-7065-a796-5d0591d63f64,icon_territories.png,SUCCEEDED,9
 2026-11-20 21:19,/v1/image-to-image,01a1f840-b4ed-7500-a90b-8d0eb0a70165,icon_rank.png,SUCCEEDED,9
+2026-11-20 21:42,/v1/image-to-image,01a1f856-08ab-7320-a06a-8341a57dfd92,icon_character.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-2c32-754d-b660-6123117debe2,icon_hq.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-0c3b-71b8-88c8-3afa2b328747,icon_inventory.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-183b-712a-a357-92676f414953,icon_skills.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-264e-751f-9949-b1ea67b0605b,icon_quests.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-376e-7151-988e-df7f1b9c3f97,icon_portal.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-423c-715f-843c-fbfa4ca61f9e,icon_menu.png,SUCCEEDED,9
+2026-11-20 21:43,/v1/image-to-image,01a1f856-2597-76c6-b8ba-784832b97532,icon_forge.png,SUCCEEDED,9

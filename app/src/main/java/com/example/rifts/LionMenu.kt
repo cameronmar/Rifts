@@ -9,6 +9,7 @@ import android.view.View
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
@@ -27,16 +28,20 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
     private var entries = listOf<Entry>()
     private var badge = false
     private val grid = GridLayout(context).apply { columnCount = 3 }
+    // Each entry's medallion (res/drawable-nodpi/lion_icon_*.png; tools/ui_hq_assets.py).
+    private val icons = mapOf(
+        "character" to R.drawable.lion_icon_character, "inventory" to R.drawable.lion_icon_inventory,
+        "skills" to R.drawable.lion_icon_skills, "forge" to R.drawable.lion_icon_forge,
+        "quests" to R.drawable.lion_icon_quests, "hq" to R.drawable.lion_icon_hq,
+        "portal" to R.drawable.lion_icon_portal, "pause" to R.drawable.lion_icon_menu,
+    )
     private val panel = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(px(12), px(10), px(12), px(12))
-        background = GradientDrawable().apply {
-            setColor(Color.argb(236, 14, 12, 10)); cornerRadius = 10 * dp
-            setStroke((1.6f * dp).toInt(), Color.rgb(222, 180, 92))
-        }
+        setPadding(px(18), px(14), px(18), px(16))
+        setBackgroundResource(R.drawable.ui_panel_small)   // the game's gilded frame
         isClickable = true
         addView(TextView(context).apply {
-            text = "MENU"; textSize = 13f; setTextColor(Color.rgb(236, 196, 104))
+            text = "MENU"; textSize = 14f; setTextColor(Color.rgb(236, 196, 104)); setShadowLayer(4f, 0f, 1f, Color.BLACK)
             typeface = ResourcesCompat.getFont(context, R.font.cinzel) ?: Typeface.DEFAULT_BOLD
             letterSpacing = 0.15f
             setPadding(px(4), 0, 0, px(6))
@@ -53,7 +58,7 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
         visibility = View.GONE
         setBackgroundColor(Color.argb(90, 0, 0, 0))
         setOnClickListener { hide() }
-        addView(panel, FrameLayout.LayoutParams(px(474), -2).apply { leftMargin = px(12); topMargin = px(84) })
+        addView(panel, FrameLayout.LayoutParams(px(526), -2).apply { leftMargin = px(12); topMargin = px(84) })
     }
     // The badge over the lion, added to the HUD's layer by the caller.
     val badgeView: View get() = dot
@@ -82,25 +87,46 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
 
     private fun build() {
         grid.removeAllViews()
-        for (e in entries.filter { it.shown() }) {
+        for ((i, e) in entries.filter { it.shown() }.withIndex()) {
             val lit = badge && e.id == "skills"
             val tile = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(px(10), px(5), px(8), px(5))
-                background = GradientDrawable().apply {
-                    setColor(if (lit) Color.argb(230, 92, 64, 18) else Color.argb(220, 30, 24, 16)); cornerRadius = 6 * dp
-                    setStroke((1.2f * dp).toInt(), if (lit) Color.rgb(255, 214, 110) else Color.argb(180, 170, 136, 70))
+                setPadding(px(5), px(4), px(8), px(4))
+                // Dark iron, lit from above, with a gold edge (brighter when it wants you).
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (lit) intArrayOf(Color.argb(240, 120, 86, 26), Color.argb(240, 62, 40, 10))
+                    else intArrayOf(Color.argb(235, 44, 42, 40), Color.argb(235, 16, 15, 14))).apply {
+                    cornerRadius = 7 * dp
+                    setStroke((1.3f * dp).toInt(), if (lit) Color.rgb(255, 214, 110) else Color.argb(200, 186, 148, 74))
                 }
                 isClickable = true
+                setOnTouchListener { v, ev ->
+                    when (ev.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.95f).scaleY(0.95f).setDuration(70).start()
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> v.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                    }
+                    false
+                }
                 setOnClickListener { view.visibility = View.GONE; paused(false); e.run() }
-                addView(TextView(ctx).apply {
-                    text = e.title; textSize = 12f; setTextColor(Color.rgb(250, 230, 180))
-                    typeface = ResourcesCompat.getFont(ctx, R.font.cinzel) ?: Typeface.DEFAULT_BOLD
-                })
-                addView(TextView(ctx).apply { text = if (lit) "Points to commit" else e.about; textSize = 9f; setTextColor(Color.rgb(196, 182, 156)); maxLines = 1 })
+                icons[e.id]?.let { res ->
+                    addView(ImageView(ctx).apply { setImageResource(res); scaleType = ImageView.ScaleType.FIT_CENTER },
+                        LinearLayout.LayoutParams(px(40), px(40)).apply { rightMargin = px(7) })
+                }
+                addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(ctx).apply {
+                        text = e.title; textSize = 12f; setTextColor(Color.rgb(250, 230, 180)); maxLines = 1
+                        typeface = ResourcesCompat.getFont(ctx, R.font.cinzel) ?: Typeface.DEFAULT_BOLD
+                        setShadowLayer(3f, 0f, 1f, Color.BLACK)
+                    })
+                    addView(TextView(ctx).apply { text = if (lit) "Points to commit" else e.about; textSize = 9f; setTextColor(Color.rgb(196, 182, 156)); maxLines = 1 })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            grid.addView(tile, GridLayout.LayoutParams().apply { width = px(144); height = px(42); setMargins(px(3), px(3), px(3), px(3)) })
+            grid.addView(tile, GridLayout.LayoutParams().apply { width = px(156); height = px(52); setMargins(px(3), px(3), px(3), px(3)) })
+            // They drop in one after another.
+            tile.alpha = 0f; tile.translationY = -10f * dp
+            tile.animate().alpha(1f).translationY(0f).setStartDelay(25L * i).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
         }
     }
 

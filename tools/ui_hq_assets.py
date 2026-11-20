@@ -33,3 +33,28 @@ for f in sorted(os.listdir(SRC)):
     name = "hq_icon_" + f[5:-4] + ".png"
     out.save(os.path.join(OUT, name))
     print(name, out.size)
+
+# The lion menu's medallions ("3D Assets/UI/lion_menu/icon_<id>.png" -> lion_icon_<id>.png):
+# each is a round emblem on a plain ground, cut out with a circle.
+from PIL import ImageDraw, ImageChops
+LION = os.path.join(HERE, "..", "3D Assets", "UI", "lion_menu")
+for f in sorted(os.listdir(LION)):
+    if not f.startswith("icon_"): continue
+    im = Image.open(os.path.join(LION, f)).convert("RGB")
+    ground = Image.new("RGB", im.size, im.getpixel((2, 2)))
+    diff = ImageChops.difference(im, ground).convert("L").point(lambda v: 255 if v > 40 else 0)
+    box = diff.getbbox()
+    side = max(box[2] - box[0], box[3] - box[1])
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    sq = (int(cx - side / 2), int(cy - side / 2), int(cx + side / 2), int(cy + side / 2))
+    im = im.crop(sq)
+    big = 4 * im.size[0]
+    mask = Image.new("L", (big, big), 0)
+    ImageDraw.Draw(mask).ellipse([6, 6, big - 6, big - 6], fill=255)
+    mask = mask.resize(im.size, Image.LANCZOS)
+    out = im.convert("RGBA")
+    out.putalpha(mask)
+    out = out.resize((160, 160), Image.LANCZOS)
+    name = "lion_icon_" + f[5:-4] + ".png"
+    out.save(os.path.join(OUT, name))
+    print(name)
