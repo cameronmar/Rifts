@@ -2325,7 +2325,7 @@ int Renderer::nearbyTownPlot() {
         float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
         return dx * dx + dz * dz < 7.0f * 7.0f ? (int) BuildingType::HALL : -1;
     }
-    const float kReach = 5.0f;
+    const float kReach = 7.0f;   // anywhere on the 12 m plot (the plots are 24 m apart)
     int best = -1;
     float bestDist = kReach * kReach;
     for (int i = 0; i < Town::kBuildingCount; ++i) {

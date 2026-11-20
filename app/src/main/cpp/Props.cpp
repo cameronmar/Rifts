@@ -153,6 +153,9 @@ bool Props::init(AAssetManager* assets) {
                                      : std::string("models/game/settlements/") + sp.file + ".glb";
             kind.height = sp.height;
             kind.building = true;
+            // The ground's own pieces: you walk onto them (a plot is where you stand to build).
+            const int piece = k - BIOME_KINDS;
+            kind.walkOn = piece == Settlement::TOWN_PLOT || piece == Settlement::TOWN_WHEAT || piece == Settlement::TOWN_YARD;
         }
         kind.model = GLBLoader::load(assets, file, 120, 120, 120, true);
         if (!kind.model || kind.model->getVertexCount() > 65535) {
@@ -433,6 +436,7 @@ void Props::collide(Vector3& pos, float radius, float below) const {
         if (in.kind >= (int) kinds_.size() || in.hidden || in.riseGate >= 0) continue;   // (scaffolding: walk through)
         const Kind& kind = kinds_[in.kind];
         if (in.y + kind.height * in.scale < below) continue;
+        if (kind.walkOn) continue;
         if (kind.building) {
             // A box turned by the piece's yaw: into its frame, out of the box, back.
             float s = kind.height / 2.0f * in.scale;

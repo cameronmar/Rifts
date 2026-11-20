@@ -102,6 +102,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("goto")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                 ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
+            if (i.hasExtra("townspeed")) debugTownSpeed(i.getFloatExtra("townspeed", 1f))   // --ef townspeed 20: the town's test clock
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
             if (i.getBooleanExtra("dump", false)) debugDump()
@@ -490,6 +491,7 @@ class MainActivity : GameActivity() {
         HoloTable.Station("guild", "Guild", R.drawable.hq_icon_guild),
     )
     private lateinit var holoTable: HoloTable
+    private var hqDock = listOf<HoloTable.DockItem>()   // the player's own screens (setupUI fills it)
     private var hqSelected = ""
     // Where the screens the HQ opens go back to (the HQ, or wherever else they were opened from).
     private var boardBack = UIState.PAUSED
@@ -497,11 +499,10 @@ class MainActivity : GameActivity() {
 
     private fun setupHQ() {
         fortressHqView.findViewById<Button>(R.id.btn_close_hq).setOnClickListener { switchUI(UIState.HUD) }
-        fortressHqView.findViewById<Button>(R.id.btn_hq_journal).setOnClickListener { openJournal(UIState.FORTRESS_HQ) }
-        fortressHqView.findViewById<Button>(R.id.btn_hq_settlement).setOnClickListener { goToSettlement() }
         val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
         holoTable = HoloTable(this) { id -> sfx.play("coin"); selectHqStation(id) }
         holoTable.setStations(hqStations)
+        holoTable.setDock(hqDock)
         layer.addView(holoTable, FrameLayout.LayoutParams(-1, -1))
         // The whole table is shown in the space left of the station panel;
         // the stations follow the art.
@@ -1595,8 +1596,22 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_switch_target).setOnClickListener { onSwitchTargetClicked() }
 
         // The lion head opens its menu: the screens that used to sit in a row by the map.
-        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener { sfx.play("coin"); lionMenu.toggle() }
+        // The lion head opens the one menu: the HQ's holo table, with the player's own
+        // screens in its dock (setupHQ). (The lion's own menu is no longer shown.)
+        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener { sfx.play("coin"); switchUI(UIState.FORTRESS_HQ) }
         fun click(id: Int) = { hud.findViewById<View>(id).performClick(); Unit }
+        hqDock = listOf(
+            HoloTable.DockItem("character", "Character", R.drawable.lion_icon_character) { switchUI(UIState.HUD); click(R.id.btn_open_character)() },
+            HoloTable.DockItem("inventory", "Inventory", R.drawable.lion_icon_inventory) { switchUI(UIState.HUD); click(R.id.btn_open_inventory)() },
+            HoloTable.DockItem("skills", "Skills", R.drawable.lion_icon_skills) { switchUI(UIState.HUD); click(R.id.btn_open_skills)() },
+            HoloTable.DockItem("forge", "Forge", R.drawable.lion_icon_forge) { switchUI(UIState.HUD); click(R.id.btn_open_forge)() },
+            HoloTable.DockItem("quests", "Quests", R.drawable.lion_icon_quests) { openJournal(UIState.FORTRESS_HQ) },
+            HoloTable.DockItem("settlement", "Settlement", R.drawable.lion_icon_hq) { goToSettlement() },
+            HoloTable.DockItem("portal", "Portal", R.drawable.lion_icon_portal, { btnPortal.visibility == View.VISIBLE }) { switchUI(UIState.HUD); click(R.id.btn_portal)() },
+            HoloTable.DockItem("pause", "Game Menu", R.drawable.lion_icon_menu) { switchUI(UIState.HUD); click(R.id.btn_open_pause)() },
+            HoloTable.DockItem("debug", "Debug", R.drawable.lion_icon_menu, {
+                applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0 }) { switchUI(UIState.HUD); showLiveDebug() },
+        )
         lionMenu.setEntries(listOf(
             LionMenu.Entry("character", "CHARACTER", "Stats, attributes", click(R.id.btn_open_character)),
             LionMenu.Entry("inventory", "INVENTORY", "Pack and gear", click(R.id.btn_open_inventory)),

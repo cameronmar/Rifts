@@ -24,8 +24,13 @@ import kotlin.math.sin
 // pulses running out along it. Tapping a station lights it and projects its
 // icon large in the beam; the caller shows the station's panel. The stations
 // are data (Station), so the menu can change without new art.
+//
+// Along the bottom, the dock: the player's own screens (character, pack,
+// skills...) as a row of holo plates, opened at a tap. With it the table is
+// the game's one menu (Cameron, 21 Nov 2026: the lion head opens it straight).
 class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameLayout(context) {
     class Station(val id: String, val title: String, val icon: Int)
+    class DockItem(val id: String, val title: String, val icon: Int, val shown: () -> Boolean = { true }, val run: () -> Unit)
 
     companion object {
         const val ART_W = 1376f
@@ -36,6 +41,10 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
         private const val RING_X = 470f
         private const val RING_Y = 205f
         private const val RING_CY = 430f
+        // With the dock along the bottom the ring sits higher and flatter.
+        private const val DOCK_RING_Y = 172f
+        private const val DOCK_RING_CY = 392f
+        const val DOCK_H_DP = 58f
     }
 
     private val dp = context.resources.displayMetrics.density
@@ -49,6 +58,8 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
     private var areaW = 0f   // the width the stations must stay inside (0: no limit)
     private var clock = 0f
 
+    private var dockItems = listOf<DockItem>()
+    private val dock = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
     private val beam = ImageView(context).apply { alpha = 0f; scaleType = ImageView.ScaleType.FIT_CENTER }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(90, 200, 255); strokeWidth = 1.6f * dp }
     private val lineGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(60, 60, 170, 255); strokeWidth = 6f * dp }
@@ -73,6 +84,55 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
     init {
         setWillNotDraw(false)
         addView(beam, LayoutParams(1, 1))
+        addView(dock, LayoutParams(-1, (DOCK_H_DP * dp).toInt(), Gravity.BOTTOM).apply {
+            leftMargin = (10 * dp).toInt(); rightMargin = (10 * dp).toInt(); bottomMargin = (6 * dp).toInt()
+        })
+    }
+
+    fun setDock(items: List<DockItem>) {
+        dockItems = items
+        dock.removeAllViews()
+        for (d in items) {
+            val cell = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isClickable = true
+                contentDescription = d.title
+                tag = d.id
+                background = plate(false)
+                setPadding(0, (3 * dp).toInt(), 0, (2 * dp).toInt())
+                setOnClickListener {
+                    background = plate(true)
+                    animate().scaleX(0.92f).scaleY(0.92f).setDuration(70).withEndAction {
+                        animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                        background = plate(false)
+                        d.run()
+                    }.start()
+                }
+                addView(ImageView(context).apply { setImageResource(d.icon); scaleType = ImageView.ScaleType.FIT_CENTER },
+                    LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(TextView(context).apply {
+                    text = d.title.uppercase(); textSize = 8f; gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(226, 236, 244)); letterSpacing = 0.06f
+                    typeface = ResourcesCompat.getFont(context, R.font.cinzel) ?: Typeface.DEFAULT_BOLD
+                    maxLines = 1
+                }, LinearLayout.LayoutParams(-1, -2))
+            }
+            dock.addView(cell, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                leftMargin = (3 * dp).toInt(); rightMargin = (3 * dp).toInt()
+            })
+        }
+        refreshDock()
+        place()
+    }
+
+    // Shows or hides the dock's entries that come and go (the portal).
+    fun refreshDock() {
+        for (i in 0 until dock.childCount) {
+            val v = dock.getChildAt(i)
+            val d = dockItems.firstOrNull { it.id == v.tag } ?: continue
+            v.visibility = if (d.shown()) View.VISIBLE else View.GONE
+        }
     }
 
     fun setStations(list: List<Station>) {
@@ -153,7 +213,9 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
             val a = (Math.PI / 2 + i * 2 * Math.PI / n).toFloat()
             val depth = 0.82f + 0.3f * (sin(a) + 1f) / 2f
             val x = ax(CORE_X + rx * cos(a))
-            val y = ay(RING_CY + RING_Y * sin(a))
+            val ringY = if (dockItems.isEmpty()) RING_Y else DOCK_RING_Y
+            val ringCy = if (dockItems.isEmpty()) RING_CY else DOCK_RING_CY
+            val y = ay(ringCy + ringY * sin(a))
             val w = 176f * artScale * depth
             val h = 150f * artScale * depth
             val c = cards[s.id] ?: continue
@@ -198,6 +260,10 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
         removeCallbacks(ticker)
         if (isShown) {
             post(ticker)
+            refreshDock()
+            // The dock slides up out of the table's edge.
+            dock.translationY = 30f * dp; dock.alpha = 0f
+            dock.animate().translationY(0f).alpha(1f).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
             // The stations rise out of the table.
             for ((i, s) in stations.withIndex()) {
                 val c = cards[s.id] ?: continue
