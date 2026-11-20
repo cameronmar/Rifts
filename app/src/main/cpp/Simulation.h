@@ -497,6 +497,8 @@ protected:
         int look = 0;             // which head
         float swing = 0.0f;       // seconds to the next blow
         float hitFlash = 0.0f;
+        float watch = 0.0f, detour = 0.0f;   // steering round solid things (as EnemyBrain)
+        int detourSide = 1;
         bool down() const { return hp <= 0.0f; }
     };
     std::vector<Ally> allies_;

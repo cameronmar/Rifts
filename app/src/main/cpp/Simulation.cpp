@@ -2722,8 +2722,33 @@ void Simulation::updateAllies(float deltaTime) {
         if (dist > want && a.anim.oneShot.empty()) {
             running = dist > 6.0f;
             float step = std::min((running ? kAllyRun : kAllyWalk) * deltaTime, dist - want * 0.9f);
-            a.pos.x += dx / dist * step;
-            a.pos.z += dz / dist * step;
+            float ux = dx / dist, uz = dz / dist;
+            // Round solid things (the fire pit, a cart), as the enemies go: a few
+            // times a second feel a step ahead and turn up to 150 degrees each way.
+            if ((a.watch += deltaTime) >= 0.25f) {
+                a.watch = 0.0f;
+                auto blocked = [&](float bx, float bz) {
+                    Vector3 p{a.pos.x + bx * 1.2f, 0.0f, a.pos.z + bz * 1.2f}, q = p;
+                    solidsCollide(q, 0.5f);
+                    siloCollide(q, 0.5f);
+                    return (q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z) > 0.02f;
+                };
+                a.detour = 0.0f;
+                if (blocked(ux, uz))
+                    for (int k = 1; k <= 5 && a.detour == 0.0f; ++k)
+                        for (int side : {a.detourSide, -a.detourSide}) {
+                            float ang = 0.5236f * (float) k * (float) side;
+                            float rx = ux * cosf(ang) - uz * sinf(ang), rz = ux * sinf(ang) + uz * cosf(ang);
+                            if (!blocked(rx, rz)) { a.detour = ang; a.detourSide = side; break; }
+                        }
+            }
+            if (a.detour != 0.0f) {
+                float c = cosf(a.detour), sn = sinf(a.detour);
+                float rx = ux * c - uz * sn, rz = ux * sn + uz * c;
+                ux = rx; uz = rz;
+            }
+            a.pos.x += ux * step;
+            a.pos.z += uz * step;
             solidsCollide(a.pos, 0.4f);
             siloCollide(a.pos, 0.4f);
             clampToMapBounds(a.pos);
