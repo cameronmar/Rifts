@@ -1,7 +1,7 @@
 // Prints every placed settlement piece of a story zone, one per line:
 //   piece <name> <x> <z> <yaw> <scale> <goneAfter|->
 // plus the zone's spots and fires, for plan.py to draw. Built with the NDK
-// and run on the phone (there's no desktop compiler here): see plan.sh.
+// and run on the phone (plan.sh), or on the PC with Visual Studio (tools/tests/host.sh shows how).
 #include <cstdio>
 #include <cstdlib>
 #include "Settlement.h"

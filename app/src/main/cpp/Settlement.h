@@ -412,6 +412,9 @@ namespace detail {
             q.lift = -slab * scale;
             p.pieces.push_back(q);
         };
+        // Facing the Hall, but square to the grid (a quarter turn at a time),
+        // so a building on a corner plot keeps inside it.
+        auto square = [](float yaw) { const float q = 1.5707963f; return roundf(yaw / q) * q; };
         // The plot markers.
         for (auto c : Town::plots()) {
             TownPlot o = Town::cellAt(c);
@@ -427,7 +430,7 @@ namespace detail {
         for (int b = 0; b < Town::kBuildingCount; b++) {
             TownPlot o = Town::plot((BuildingType) b);
             // Each faces the Hall (the Hall faces south, down to the trader and the road).
-            float yaw = b == 0 ? 3.14159265f : atan2f(cx - o.x, cz - o.z);
+            float yaw = b == 0 ? 3.14159265f : square(atan2f(cx - o.x, cz - o.z));
             std::string id = std::to_string(b), level = "town:L:" + id + ":";
             // The pile of stores while a level is being built.
             add(CRATES, o.x + 3.0f * cosf(yaw), o.z - 3.0f * sinf(yaw), yaw + 0.4f, 0.8f, "town:B:" + id, "");
@@ -437,7 +440,7 @@ namespace detail {
                 // A cottage for each one built, two to a plot, facing the Hall.
                 for (int n = 0; n < Town::kMaxCounted; n++) {
                     TownPlot q = Town::plotOf((BuildingType) b, n);
-                    add(TOWN_HOUSE, q.x, q.z, atan2f(cx - q.x, cz - q.z), 1.0f, level + std::to_string(n + 1), "");
+                    add(TOWN_HOUSE, q.x, q.z, square(atan2f(cx - q.x, cz - q.z)), 1.0f, level + std::to_string(n + 1), "");
                 }
                 continue;
             }

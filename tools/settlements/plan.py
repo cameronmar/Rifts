@@ -3,7 +3,7 @@ each piece's real footprint (its model's bounds at its height), the fires,
 lanes, the hub/start/dungeon/raid spots. Pieces that go after a quest are
 drawn dashed.
 
-Usage: python plan.py <dump.txt> <out.png> [place-name to zoom on]
+Usage: python plan.py <dump.txt> <out.png> [place-name or "x,z,half" to zoom on]
 """
 import math, os, struct, json, sys
 from PIL import Image, ImageDraw
@@ -18,9 +18,21 @@ COLOURS = {"heart_wagon": (120, 190, 235), "yurt": (150, 120, 90), "hide_tent": 
            "watchtower": (90, 60, 35)}
 
 
+def spec_heights():
+    """Each piece's height from Settlement.h's spec table (the town's are set by town_heights.py)."""
+    import re
+    src = open(os.path.join(HERE, "..", "..", "app", "src", "main", "cpp", "Settlement.h"), encoding="utf-8").read()
+    return {k: float(v) for k, v in re.findall(r'\{"(@?\w+)", ([\d.]+)f\}', src)}
+
+
+HEIGHTS.update(spec_heights())
+
+
 def footprint(name):
     """Half extents (x, z) in metres at the piece's height (as Props normalises)."""
-    b = open(os.path.join(MODELS, name + ".glb"), "rb").read()
+    # '@': a model of its own in models/game/ (the Regal Beasts)
+    path = os.path.join(MODELS, "..", name[1:] + ".glb") if name.startswith("@") else os.path.join(MODELS, name + ".glb")
+    b = open(path, "rb").read()
     n = struct.unpack("<I", b[12:16])[0]
     j = json.loads(b[20:20 + n])
     a = j["accessors"][j["meshes"][0]["primitives"][0]["attributes"]["POSITION"]]
@@ -37,6 +49,8 @@ def main():
     cx, cz, half = 0.0, 0.0, ext
     for x, z, r, name in places:
         if zoom and name == zoom: cx, cz, half = x, z, (r + 6 if r > 0 else 50)
+    if zoom and zoom.count(",") == 2:   # "x,z,half": a square of its own
+        cx, cz, half = map(float, zoom.split(","))
     S = 1400
     px = lambda x: (x - cx + half) / (2 * half) * S
     pz = lambda z: (z - cz + half) / (2 * half) * S
