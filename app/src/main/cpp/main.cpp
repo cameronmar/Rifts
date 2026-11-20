@@ -141,6 +141,22 @@ Java_com_example_rifts_MainActivity_getTerritoryRows(JNIEnv *env, jobject thiz) 
     return toStringArray(env, rows);
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getResearchRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getResearchRows();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_researchAction(JNIEnv *env, jobject thiz, jstring jaction, jstring jid, jint slot) {
+    const char *a = env->GetStringUTFChars(jaction, 0), *i = env->GetStringUTFChars(jid, 0);
+    std::string action = a, id = i;
+    env->ReleaseStringUTFChars(jaction, a); env->ReleaseStringUTFChars(jid, i);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->researchAction(action, id, slot) : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_pendingFate(JNIEnv *env, jobject thiz) {
     std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->pendingFate() : std::string();

@@ -154,6 +154,13 @@ public:
     std::vector<std::string> territoryPoll();
     // Kill / trial / collar (FateSystem.h): "name|option,option,..." while a verdict waits, else "".
     std::string pendingFate();
+    // Research (ResearchSystem.h). Rows:
+    //   S|open slots|max|hall level|slot 2 at hall level|slot3 unlocked|wage|gold
+    //   R|slot|node id|name|progress 0..1|paused|paid seconds left
+    //   N|id|tree|name|about|gold|hours|state (done, busy, open, locked)|needs
+    std::vector<std::string> getResearchRows();
+    // start (id), pay (slot), slot3 (debug toggle). "1|message" or "0|why".
+    std::string researchAction(const std::string& action, const std::string& id, int slot);
     // The player's verdict: "1|message" or "0|why not".
     std::string chooseFate(const std::string& choice);
     void onBossDefeated(const std::string& id, const std::string& name) override;

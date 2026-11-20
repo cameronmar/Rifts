@@ -411,6 +411,7 @@ namespace detail {
             WAR_TOTEM,     // War Room
             PEN_FENCE,     // Training Yard
             PALISADE,      // Collar Wall
+            HIDE_TENT,     // Research Hall (stand-in)
         };
         static const float kLevelScale[3] = {0.85f, 1.05f, 1.3f};   // levels 1-2, 3-4, 5
         for (int b = 0; b < Town::kBuildingCount; b++) {

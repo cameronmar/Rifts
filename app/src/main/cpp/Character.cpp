@@ -606,7 +606,7 @@ int Character::sellFood(int amount) {
 // building; ore and coal in the stores. The War Room, Training Yard and
 // Collar Wall are left as empty plots to build on.
 void Character::debugStartTown() {
-    town_.deserialize("2;" + std::to_string(townNow()) + ";80;2,2,2,1,1,1,1,1,0,0,0;;0,0,0,0,0,0,0;12;0;4,4,4");
+    town_.deserialize("2;" + std::to_string(townNow()) + ";80;2,2,2,1,1,1,1,1,0,0,0,1;;0,0,0,0,0,0,0;12;0;4,4,4");
     ores_[MetalType::IRON] += 120;
     addMetal(MetalType::COAL, 200);
     aout << "DEBUG: a town to start with - hall " << town_.level(BuildingType::HALL) << ", people " << town_.population() << std::endl;

@@ -48,6 +48,7 @@ class MainActivity : GameActivity() {
     private lateinit var dungeonScreen: DungeonScreen
     private lateinit var boardScreen: BoardScreen
     private lateinit var territoryScreen: TerritoryMapScreen
+    private lateinit var researchScreen: ResearchScreen
     private lateinit var rewardBanner: RewardBanner
     private lateinit var lionMenu: LionMenu   // the lion head's menu (LionMenu.kt)
     private var dungeonBack = UIState.PAUSED   // where the dungeon list closes to
@@ -80,7 +81,7 @@ class MainActivity : GameActivity() {
 
     private var attackPressStartTime: Long = 0
 
-    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER, DUNGEONS, BOARD, TERRITORY }
+    enum class UIState { HUD, INVENTORY, CHARACTER, FORGE, DIALOGUE, FORTRESS_HQ, SHOP, SKILLS, START_SCREEN, CREATOR, PAUSED, DEATH, SKILL_CATEGORIES, TREE_VIEW, SUBTREE_PICKER, ENEMY_CARDS, JOURNAL, FORGE_CRAFT, SETTLEMENT, SMITHY, RANK_UP, COUNTER, DUNGEONS, BOARD, TERRITORY, RESEARCH }
 
     // Forge selection state - which material/stone slot is currently tapped,
     // and which tab (Upgrade/Craft) is active. -1 = nothing selected yet.
@@ -313,6 +314,11 @@ class MainActivity : GameActivity() {
             toBattle = { switchUI(UIState.HUD) },
             close = { switchUI(UIState.HUD) })
         root.addView(territoryScreen.view)
+        // The Research Hall (ResearchScreen.kt).
+        researchScreen = ResearchScreen(this, rows = { getResearchRows() }, act = { a, id, slot -> researchAction(a, id, slot) },
+            debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0,
+            close = { switchUI(UIState.HUD) })
+        root.addView(researchScreen.view)
         // Over everything: a stage's result, and the banner for a finished task (QuestRewards.kt).
         root.addView(dungeonScreen.result)
         rewardBanner = RewardBanner(this) { sfx.playEngine(11) }   // Sfx.QUEST
@@ -409,6 +415,8 @@ class MainActivity : GameActivity() {
             boardScreen.view.visibility = if (state == UIState.BOARD) View.VISIBLE else View.GONE
             if (state != UIState.TERRITORY) territoryScreen.hide()
             territoryScreen.view.visibility = if (state == UIState.TERRITORY) View.VISIBLE else View.GONE
+            if (state != UIState.RESEARCH) researchScreen.hide()
+            researchScreen.view.visibility = if (state == UIState.RESEARCH) View.VISIBLE else View.GONE
             if (state != previous) animateMenuOpen(menuViewFor(state))
         }
     }
@@ -424,6 +432,7 @@ class MainActivity : GameActivity() {
         UIState.DUNGEONS -> dungeonScreen.view
         UIState.BOARD -> boardScreen.view
         UIState.TERRITORY -> territoryScreen.view
+        UIState.RESEARCH -> researchScreen.view
         UIState.FORTRESS_HQ -> fortressHqView
         UIState.SKILLS -> skillTreeView
         UIState.START_SCREEN -> startScreenView
@@ -1573,6 +1582,7 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("dungeons", "DUNGEONS", "Stages and trials", { openDungeons(UIState.HUD) }),
             LionMenu.Entry("board", "DAILY & WEEKLY", "Tasks and chests", { boardScreen.show(); switchUI(UIState.BOARD) }),
             LionMenu.Entry("territory", "TERRITORIES", "The campaign map", { territoryScreen.show(); switchUI(UIState.TERRITORY) }),
+            LionMenu.Entry("research", "RESEARCH", "The hall's studies", { researchScreen.show(); switchUI(UIState.RESEARCH) }),
             LionMenu.Entry("hq", "HEADQUARTERS", "The command table", { switchUI(UIState.FORTRESS_HQ) }),
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
@@ -1954,6 +1964,8 @@ class MainActivity : GameActivity() {
     private external fun territoryAction(index: Int, action: String, a: Int, b: Int): String
     private external fun territoryPoll(): Array<String>?
     private external fun pendingFate(): String
+    private external fun getResearchRows(): Array<String>?
+    private external fun researchAction(action: String, id: String, slot: Int): String
     private external fun chooseFate(choice: String): String
     private var fateDialog: android.app.AlertDialog? = null
 
@@ -2347,6 +2359,7 @@ class MainActivity : GameActivity() {
                 UIState.DUNGEONS -> { switchUI(dungeonBack); return true }
                 UIState.BOARD -> { switchUI(UIState.PAUSED); return true }
                 UIState.TERRITORY -> { switchUI(UIState.HUD); return true }
+                UIState.RESEARCH -> { switchUI(UIState.HUD); return true }
                 UIState.SKILL_CATEGORIES -> { switchUI(UIState.HUD); return true }
                 UIState.TREE_VIEW -> { switchUI(treeViewReturnState); return true }
                 UIState.SUBTREE_PICKER -> { switchUI(UIState.SKILL_CATEGORIES); return true }

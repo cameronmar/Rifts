@@ -29,7 +29,9 @@
 
 enum class BuildingType {
     HALL, HOUSES, FARM, MINE_WORKS, BLACKSMITH, TRADER_HUT, STOREHOUSE,
-    HEALER_TENT, WAR_ROOM, TRAINING_YARD, COLLAR_WALL, COUNT
+    HEALER_TENT, WAR_ROOM, TRAINING_YARD, COLLAR_WALL,
+    RESEARCH_HALL,   // timed research (ResearchSystem.h); appended: saves store levels by index
+    COUNT
 };
 
 struct BuildCost {
@@ -80,7 +82,8 @@ public:
 
     static const char* name(BuildingType t) {
         static const char* kNames[] = {"Hall", "Houses", "Farm", "Mine Works", "Blacksmith", "Trader's Hut",
-                                       "Storehouse", "Healer's Tent", "War Room", "Training Yard", "Collar Wall"};
+                                       "Storehouse", "Healer's Tent", "War Room", "Training Yard", "Collar Wall",
+                                       "Research Hall"};
         return kNames[(int)t];
     }
     static const char* jobName(int job) {
@@ -100,13 +103,17 @@ public:
     // The exclusion zone (Renderer::safeZones): nothing hostile comes nearer
     // the Hall than this. Houses and farms run out from the ring to 30 m.
     static constexpr float kSanctuaryRadius = 36.0f;
+    // The first ten round the Hall keep their places as buildings are added after them.
+    static constexpr int kRingSlots = 10;
     static TownPlot plot(BuildingType t) {
         if (t == BuildingType::HALL) return {kCentreX, kCentreZ};
+        // The Research Hall stands outside the ring, west-north-west, short of the downs.
+        if (t == BuildingType::RESEARCH_HALL) return {kCentreX - 18.0f, kCentreZ + 6.0f};
         // The ring starts due east, so the Houses and the Farm (the first two, whose rows run
         // out to 31 m) head east and south-east: the only open ground that far out. The den's
         // ravine is to the north-east (its rim 19 m from the Hall), the hand-mined iron veins
         // are 24 to 36 m south and south-west, and the downs rise 22 m to the west.
-        float a = 1.5707963f + ((int) t - 1) * 6.2831853f / (kBuildingCount - 1);
+        float a = 1.5707963f + ((int) t - 1) * 6.2831853f / kRingSlots;
         return {kCentreX + kRingRadius * sinf(a), kCentreZ + kRingRadius * cosf(a)};
     }
     // Where the n-th (0-based) house or farm stands: two rows running out

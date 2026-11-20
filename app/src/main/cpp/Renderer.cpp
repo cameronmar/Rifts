@@ -2171,6 +2171,7 @@ namespace {
             case BuildingType::WAR_ROOM:      ss << "More missions at once (soon)"; break;
             case BuildingType::TRAINING_YARD: ss << "Bigger squad (soon)"; break;
             case BuildingType::COLLAR_WALL:   ss << "XP bonus (soon)"; break;
+            case BuildingType::RESEARCH_HALL: ss << "Researchers: " << Research::Lab::open(level, false, authority().config()) << " (a third with the permanent unlock)"; break;
             default: break;
         }
         return ss.str();
@@ -2318,7 +2319,8 @@ std::vector<std::string> Renderer::getBuildingCard(int plot) {
     std::vector<std::string> rows;
     if (!player_) return rows;
     static const char* kPicture[Town::kBuildingCount] = {"hall", "houses", "farm", "mine", "blacksmith", "trader", "storehouse",
-                                                         "healer", "war_room", "training_yard", "collar_wall"};
+                                                         "healer", "war_room", "training_yard", "collar_wall",
+                                                         "war_room"};   // the Research Hall: the War Room's picture until it has its own
     player_->updateTown();
     const Town& town = player_->getTown();
     auto n = [](long long v) { return std::to_string(v); };
@@ -6166,7 +6168,8 @@ void Renderer::territoryTickLocked() {
     sys.setPledgeMult(book.pledgeMult(c, player_->knowsOrder(Order::TEMPLAR)));
     player_->villain().setBribeResist(book.bribeResist(c));
     for (const auto& who : book.resolveTrials(authority().nowSeconds())) news("The trial of " + who + " is over. Justice was seen to be done.");
-    float intel = Titles::has("fast_intel") ? 1.0f - c.fastIntel : 1.0f;
+    for (const auto& line : player_->lab().update(authority().nowSeconds())) news(line);
+    float intel = (Titles::has("fast_intel") ? 1.0f - c.fastIntel : 1.0f) * player_->lab().intelMult();
     for (const auto& line : sys.update(now, c, flags, intel)) news(line);
     applyVillainAsk(player_->villain().update(now, sys, c, flags), story_, news);
 }
@@ -6197,7 +6200,7 @@ std::vector<std::string> Renderer::getTerritoryRows() {
       << "|" << (int) bw.effective(c) << "|" << sys.heldCount() << "|" << sys.heldShare() << "|" << free.soldiers << "|" << free.mages
       << "|" << player_->getGold() << "|" << c.minFinaleShare << "|" << c.marshalShare;
     rows.push_back(w.str());
-    rows.push_back("K|" + std::to_string(c.tradeRouteGold) + "|" + std::to_string(c.tradePostGold) + "|" + std::to_string(c.fortifyGold) + "|" +
+    rows.push_back("K|" + std::to_string(c.tradeRouteGold) + "|" + std::to_string((int) (c.tradePostGold * player_->lab().postCostMult())) + "|" + std::to_string(c.fortifyGold) + "|" +
                    std::to_string(c.hireSoldierGold) + "|" + std::to_string(c.hireMageGold) + "|" + std::to_string(c.intelReportsToScout));
     for (const auto& r : regions()) rows.push_back(std::string("R|") + r.id + "|" + r.name + "|" + r.lieutenant);
     for (int i = 0; i < count(); ++i) {
@@ -6264,8 +6267,9 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
             if (player_->getGold() < c.tradeRouteGold) o = needGold(c.tradeRouteGold);
             else if ((o = sys.openRoute(i, now, c)).ok) pay(c.tradeRouteGold, "trade route");
         } else if (action == "post") {
-            if (player_->getGold() < c.tradePostGold) o = needGold(c.tradePostGold);
-            else if ((o = sys.buildPost(i, c)).ok) pay(c.tradePostGold, "trade post");
+            int cost = (int) (c.tradePostGold * player_->lab().postCostMult());   // Front Companies
+            if (player_->getGold() < cost) o = needGold(cost);
+            else if ((o = sys.buildPost(i, c)).ok) pay(cost, "trade post");
         } else if (action == "unseat") {
             o = sys.startUnseating(i);
             for (const auto& q : o.startQuests) story_.startQuest(q);
@@ -6395,6 +6399,7 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
         float enemy = sys.run(t).broker.effective(c);
         sys.casualties(t, alliesDown(false), alliesDown(true), defend, c);   // the allies who fell
         sys.battleResult(t, won, defend, authority().nowSeconds(), c);
+        if (won) sys.editRun(t).shoreUntil += (long long) (player_->lab().shoreUpBonusHours() * 3600.0f);   // Safe Houses
         BattleResult br;
         br.battleId = (int) localAuthority().auditCount() + 1;
         br.territoryId = all()[t].id; br.won = won; br.rosterSize = dungeon_.roster;
@@ -6471,4 +6476,71 @@ std::string Renderer::chooseFate(const std::string& choice) {
     if (!flag.empty()) story_.setFlag(flag);
     requestAutosave();
     return "1|" + message;
+}
+
+// --- Research (ResearchSystem.h, docs/TERRITORY_BRIEF.md section 8) ---
+
+std::vector<std::string> Renderer::getResearchRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    bool slot3;
+    { std::lock_guard<std::mutex> g(accountMutex()); slot3 = account().slot3Unlocked; }
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    auto& lab = player_->lab();
+    int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::RESEARCH_HALL) : 0;
+    int open = Research::Lab::open(hall, slot3, c);
+    rows.push_back("S|" + std::to_string(open) + "|" + std::to_string(Research::kMaxSlots) + "|" + std::to_string(hall) + "|" +
+                   std::to_string(c.researchSlot2BuildingLevel) + "|" + (slot3 ? "1" : "0") + "|" + std::to_string(c.researchDailyWage) + "|" +
+                   std::to_string(player_->getGold()));
+    for (int i = 0; i < Research::kMaxSlots; ++i) {
+        const auto& s = lab.slots[i];
+        const Research::Node* n = Research::find(s.node);
+        rows.push_back("R|" + std::to_string(i) + "|" + s.node + "|" + (n ? n->name : "") + "|" + std::to_string(lab.progress(s)) + "|" +
+                       (s.paused(now) ? "1" : "0") + "|" + std::to_string(std::max(0LL, s.paidThrough - now)));
+    }
+    for (const auto& n : Research::nodes()) {
+        const char* state = lab.done.count(n.id) ? "done" : lab.researching(n.id) ? "busy" : lab.available(n) ? "open" : "locked";
+        const Research::Node* need = *n.needs ? Research::find(n.needs) : nullptr;
+        rows.push_back(std::string("N|") + n.id + "|" + std::to_string((int) n.tree) + "|" + n.name + "|" + n.about + "|" +
+                       std::to_string(n.gold) + "|" + std::to_string((int) n.hours) + "|" + state + "|" + (need ? need->name : ""));
+    }
+    return rows;
+}
+
+std::string Renderer::researchAction(const std::string& action, const std::string& id, int slot) {
+    if (!player_) return "0|No character";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    if (action == "slot3") {   // debug: the permanent third slot (sold later)
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().slot3Unlocked = !account().slot3Unlocked;
+        return std::string("1|Debug: third research slot ") + (account().slot3Unlocked ? "unlocked" : "locked");
+    }
+    bool slot3;
+    { std::lock_guard<std::mutex> g(accountMutex()); slot3 = account().slot3Unlocked; }
+    Research::Outcome o;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& lab = player_->lab();
+        int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::RESEARCH_HALL) : 0;
+        if (action == "start") {
+            const Research::Node* n = Research::find(id);
+            int cost = n ? n->gold + c.researchDailyWage : 0;
+            if (n && player_->getGold() < cost) return "0|Need " + std::to_string(cost) + " gold (the study and a day's wage)";
+            o = lab.start(id, now, Research::Lab::open(hall, slot3, c), c);
+            if (o.ok) player_->spendGold(o.gold, "research");
+        } else if (action == "pay") {
+            if (player_->getGold() < c.researchDailyWage) return "0|Need " + std::to_string(c.researchDailyWage) + " gold";
+            o = lab.pay(slot, now, c);
+            if (o.ok) player_->spendGold(o.gold, "research wage");
+        } else {
+            return "0|Unknown action";
+        }
+        aout << "RESEARCH: " << action << " " << id << slot << " -> " << o.message << std::endl;
+    }
+    if (o.ok) requestAutosave();
+    return std::string(o.ok ? "1|" : "0|") + o.message;
 }

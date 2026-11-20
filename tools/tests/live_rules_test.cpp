@@ -10,6 +10,7 @@
 #include "TerritorySystem.h"
 #include "VillainDirector.h"
 #include "FateSystem.h"
+#include "ResearchSystem.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -318,6 +319,45 @@ int main() {
         Territory::System sys; sys.reset(t0, g);
         float full = sys.playerEffective(g, 10, false);
         CHECK(sys.playerEffective(g, 10, true) < full);
+    }
+
+
+    // --- Research (ResearchSystem.h) ---
+    {
+        GameConfig g;
+        long long t0 = 1795000000;
+        CHECK(Research::Lab::open(0, false, g) == 0 && Research::Lab::open(1, false, g) == 1 && Research::Lab::open(3, false, g) == 2 && Research::Lab::open(3, true, g) == 3);
+        Research::Lab lab;
+        CHECK(!lab.start("forge_2", t0, 1, g).ok);                    // needs forge_1
+        auto st = lab.start("forge_1", t0, 1, g);
+        CHECK(st.ok && st.gold == 600 + g.researchDailyWage);
+        CHECK(!lab.start("cast_1", t0, 1, g).ok);                     // one researcher
+        CHECK(lab.update(t0 + 3 * 3600).empty());
+        CHECK(lab.update(t0 + 4 * 3600).size() == 1 && lab.done.count("forge_1"));
+        // A long study: paid a day, it pauses at 24 h; progress kept; paying resumes it.
+        lab.start("forge_2", t0, 1, g);
+        lab.update(t0 + 20 * 3600);
+        CHECK(lab.done.count("forge_2"));
+        lab.start("forge_3", t0 + 20 * 3600, 1, g);                   // 40 h, paid to t0 + 44 h
+        lab.update(t0 + 50 * 3600);
+        CHECK(lab.slots[0].paused(t0 + 50 * 3600));
+        double at = lab.slots[0].doneSeconds;
+        CHECK(at >= 24 * 3600 - 1 && at <= 24 * 3600 + 1);
+        lab.update(t0 + 70 * 3600);
+        CHECK(lab.slots[0].doneSeconds == at);                         // nothing while unpaid
+        CHECK(lab.pay(0, t0 + 70 * 3600, g).ok);
+        CHECK(!lab.slots[0].paused(t0 + 70 * 3600));
+        CHECK(lab.update(t0 + 85 * 3600).empty());                     // 39 h
+        CHECK(lab.update(t0 + 86 * 3600).size() == 1 && lab.done.count("forge_3"));
+        // Saved mid-study.
+        lab.start("net_intel", t0, 2, g);
+        lab.update(t0 + 3600);
+        std::string s = lab.serialize();
+        Research::Lab back; back.deserialize(s);
+        CHECK(back.serialize() == s);
+        CHECK(lab.intelMult() == 1.0f);
+        lab.update(t0 + 6 * 3600);
+        CHECK(lab.intelMult() < 1.0f);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

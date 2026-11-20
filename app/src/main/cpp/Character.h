@@ -31,6 +31,7 @@
 #include "TerritorySystem.h"
 #include "VillainDirector.h"
 #include "FateSystem.h"
+#include "ResearchSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -147,6 +148,7 @@ public:
     Territory::System& territory() { return territory_; }
     Villain::Director& villain() { return villain_; }
     Fate::Book& fates() { return fates_; }
+    Research::Lab& lab() { return lab_; }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
     // Orders the character fights in: their own, plus any Mary teaches at
@@ -1050,6 +1052,7 @@ public:
         ss << "|terr" << territory_.serialize();   // the territory campaign (TerritorySystem.h)
         ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
         ss << "|fate" << fates_.serialize();       // kill / trial / collar (FateSystem.h)
+        ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
         ss << "|stock" << componentCount_ << ";";
         for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
         ss << ";";
@@ -1156,7 +1159,8 @@ public:
         dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages,
         territory_.reset(authority().nowSeconds(), authority().config());   // nor territories,
         villain_.reset(authority().nowSeconds(), authority().config());     // nor the Broker's moves,
-        fates_ = Fate::Book();                                              // nor verdicts
+        fates_ = Fate::Book();                                              // nor verdicts,
+        lab_ = Research::Lab();                                             // nor research
         ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
@@ -1232,6 +1236,7 @@ public:
             else if (item.rfind("terr", 0) == 0) territory_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("fate", 0) == 0) fates_.deserialize(item.substr(4));
+            else if (item.rfind("lab", 0) == 0) lab_.deserialize(item.substr(3));
             else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
             else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
@@ -1315,6 +1320,7 @@ private:
     Territory::System territory_;
     Villain::Director villain_;
     Fate::Book fates_;
+    Research::Lab lab_;
     std::string payBoard(int kind);   // grants a task's or a chest's reward; returns what it was
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;
