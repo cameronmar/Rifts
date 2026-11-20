@@ -135,6 +135,7 @@ public:
         }
     }
     const std::set<std::string>& flags() const { return flags_; }
+    void clearFlag(const std::string& f) { flags_.erase(f); }   // debug toggles only
 
     // A beat list with the flag conditions applied.
     std::vector<StoryBeat> resolve(const std::vector<StoryBeat>& beats) const {

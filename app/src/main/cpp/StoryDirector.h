@@ -566,6 +566,14 @@ public:
             if (qm_->getQuestStatus(id) == QuestStatus::COMPLETED) out.insert(id);
         return out;
     }
+    // Debug toggles for flags the story will set later (tobin_revealed, player_heart).
+    bool toggleFlag(const std::string& f) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return false;
+        if (qm_->hasFlag(f)) { qm_->clearFlag(f); return false; }
+        qm_->setFlag(f);
+        return true;
+    }
     // A quest nobody offers (the territory map's unseating quests).
     bool startQuest(const std::string& id) {
         std::lock_guard<std::mutex> lock(mutex_);

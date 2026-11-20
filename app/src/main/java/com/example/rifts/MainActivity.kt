@@ -1750,6 +1750,13 @@ class MainActivity : GameActivity() {
                 if (isEngineReady() && currentUIState != UIState.START_SCREEN && currentUIState != UIState.CREATOR) {
                     takeBoardCelebrations()?.takeIf { it.isNotEmpty() }?.let { rewardBanner.add(it) }
                     takeStageResult().takeIf { it.isNotEmpty() }?.let { dungeonScreen.showResult(it) }
+                    // Every 10 s in play: the territory map's news (the Broker's moves, reports) on the HUD.
+                    if (++territoryPollTick >= 40 && currentUIState == UIState.HUD) {
+                        territoryPollTick = 0
+                        territoryPoll()?.takeIf { it.isNotEmpty() }?.let { lines ->
+                            Toast.makeText(this@MainActivity, lines.joinToString("\n"), Toast.LENGTH_LONG).show()
+                        }
+                    }
                     if (takeAutoArrived()) Toast.makeText(this@MainActivity, "You've reached the waypoint", Toast.LENGTH_SHORT).show()
                     refreshAutoButton()
                 }
@@ -1942,6 +1949,8 @@ class MainActivity : GameActivity() {
     private external fun debugLive(cmd: String): String
     private external fun getTerritoryRows(): Array<String>?
     private external fun territoryAction(index: Int, action: String, a: Int, b: Int): String
+    private external fun territoryPoll(): Array<String>?
+    private var territoryPollTick = 0
 
     // The live systems' debug panel (debug builds; docs/TERRITORY_BRIEF.md
     // section 11). Each step of the territory build adds its commands here.

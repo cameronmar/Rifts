@@ -14,6 +14,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
 
     lastUpdateTimestamp_ = authority().nowSeconds();
     territory_.reset(lastUpdateTimestamp_, authority().config());   // a new campaign
+    villain_.reset(lastUpdateTimestamp_, authority().config());
     appearance_.gender = gender == Gender::FEMALE ? Gender::FEMALE : Gender::MALE;
 
     initSkillTrees();

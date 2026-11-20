@@ -2555,6 +2555,8 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
         auto m = std::make_unique<Monster>(w.race, w.cls, level);
         m->setName(w.name);
         if (debugTough_.load()) m->debugToughen(8.0f);
+        // A title's extra damage in a territory battle (Against All Odds): the same as less health.
+        if (dungeon_.on && dungeon_.territory >= 0 && dungeon_.boost > 0.0f) m->debugToughen(1.0f / (1.0f + dungeon_.boost));
         return m;
     };
     // The first of a fresh group is the locked target; the rest fight beside it.
@@ -2666,6 +2668,7 @@ void Simulation::updateDungeon(float deltaTime) {
         beginDungeonStage(ask.dungeon, ask.stage, ask.tier, ask.band, ask.trial);
         dungeon_.territory = ask.territory;
         dungeon_.defend = ask.defend;
+        dungeon_.boost = ask.boost;
         return;
     }
     if (dungeon_.stopPending) {

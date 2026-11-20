@@ -8,6 +8,7 @@
 #include "Account.h"
 #include "GameConfig.h"
 #include "TerritorySystem.h"
+#include "VillainDirector.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -151,7 +152,128 @@ int main() {
         // Unseating quests: two per territory, unique ids.
         auto qs = unseatQuests();
         std::set<std::string> ids; for (auto& q : qs) ids.insert(q.id);
-        CHECK(qs.size() == 44 && ids.size() == 44);
+        CHECK(qs.size() == 22 * 5 && ids.size() == 22 * 5);
+    }
+
+
+    // --- The Broker's moves (VillainDirector.h) ---
+    {
+        using namespace Territory;
+        using Villain::Move;
+        GameConfig g;
+        long long t0 = 1795000000;
+        auto setup = [&](System& sys) {
+            sys.reset(t0, g);
+            sys.hire(60, 4);
+            int m = indexOf("holding_marches");
+            sys.editRun(m).state = State::BATTLE_READY;
+            sys.battleResult(m, true, false, t0, g);   // held, garrisoned
+            sys.editRun(indexOf("drover_tracks")).post = true;
+            sys.editRun(indexOf("drover_tracks")).state = State::SCOUTED;
+        };
+        std::set<std::string> flags;
+        Titles::revoke("fast_intel"); Titles::revoke("against_all_odds");
+
+        // True lead: a card, struck fast and won: taken, and the fast-intel title.
+        System sys; setup(sys);
+        Villain::Director vd; vd.reset(t0, g);
+        auto a = vd.fire(Move::TRUE_LEAD, t0, sys, g, flags);
+        CHECK(a.ok && vd.leads().size() == 1 && vd.leads()[0].real == vd.leads()[0].reported);
+        int lead = vd.leads()[0].id, target = vd.leads()[0].target;
+        CHECK(sys.reachable(target) && sys.run(target).state != State::HELD);
+        auto s = vd.act(lead, 0, t0 + 3600, sys, g);
+        CHECK(s.ok && s.battle == target && vd.striking() == lead);
+        CHECK(!vd.act(lead, 0, t0 + 3600, sys, g).ok);   // one battle at a time
+        auto r = vd.strikeResult(true, t0 + 3600, sys, g, 1000.0f);
+        CHECK(sys.run(target).state == State::HELD);
+        CHECK(std::find(r.titles.begin(), r.titles.end(), "fast_intel") != r.titles.end());
+
+        // False lead: the real garrison is reported x 1.8. Lost: troops lost.
+        System s2; setup(s2);
+        Villain::Director v2; v2.reset(t0, g);
+        CHECK(v2.fire(Move::FALSE_LEAD, t0, s2, g, flags).ok);
+        const auto& fl = v2.leads()[0];
+        CHECK(fl.real == (int) (fl.reported * g.falseLeadMultiplier));
+        int before = s2.playerWorld(g).bodies();
+        CHECK(v2.act(fl.id, 0, t0, s2, g).ok);
+        v2.strikeResult(false, t0, s2, g, 10.0f);
+        CHECK(s2.playerWorld(g).bodies() < before);
+        // Won against more than you had: Against All Odds.
+        System s3; setup(s3);
+        Villain::Director v3; v3.reset(t0, g);
+        v3.fire(Move::FALSE_LEAD, t0, s3, g, flags);
+        v3.act(v3.leads()[0].id, 0, t0 + 20 * 3600, s3, g);
+        auto r3 = v3.strikeResult(true, t0 + 20 * 3600, s3, g, 1.0f);
+        CHECK(std::find(r3.titles.begin(), r3.titles.end(), "against_all_odds") != r3.titles.end());
+        CHECK(std::find(r3.titles.begin(), r3.titles.end(), "fast_intel") == r3.titles.end());   // false lead, and slow
+
+        // Bandits: a route cut, a quest asked for; the quest done reopens it.
+        System s4; setup(s4);
+        Villain::Director v4; v4.reset(t0, g);
+        auto b = v4.fire(Move::BANDITS, t0, s4, g, flags);
+        CHECK(b.ok && b.startQuests.size() == 1);
+        int cut = v4.leads()[0].target;
+        CHECK(!s4.run(cut).route);
+        flags.insert(b.startQuests[0]);
+        v4.update(t0 + 60, s4, g, flags);
+        CHECK(s4.run(cut).route && !v4.leads()[0].open);
+        flags.clear();
+
+        // Sacrifice: the weak target, and a foothold two or more roads away once struck.
+        System s5; setup(s5);
+        Villain::Director v5; v5.reset(t0, g);
+        CHECK(v5.fire(Move::SACRIFICE, t0, s5, g, flags).ok);
+        const auto sl = v5.leads()[0];
+        CHECK(sl.other >= 0 && System::steps(sl.target, sl.other) >= 2);
+        int footBefore = s5.run(sl.other).broker.bodies();
+        v5.act(sl.id, 0, t0, s5, g);
+        auto r5 = v5.strikeResult(true, t0, s5, g, 1000.0f);
+        CHECK(s5.run(sl.target).state == State::HELD && s5.run(sl.other).broker.bodies() > footBefore);
+
+        // Fork: attack A and C is attacked at once; reinforce C and A's window closes.
+        System s6; setup(s6);
+        Villain::Director v6; v6.reset(t0, g);
+        CHECK(v6.fire(Move::FORK, t0, s6, g, flags).ok);
+        const auto fk = v6.leads()[0];
+        CHECK(fk.other == indexOf("holding_marches") && fk.via >= 0);
+        v6.act(fk.id, 0, t0, s6, g);
+        CHECK(s6.run(fk.other).state == State::UNDER_COUNTER || s6.run(fk.other).state == State::ENEMY);
+        System s7; setup(s7);
+        Villain::Director v7; v7.reset(t0, g);
+        v7.fire(Move::FORK, t0, s7, g, flags);
+        int walls = s7.run(v7.leads()[0].other).fortify;
+        CHECK(v7.act(v7.leads()[0].id, 1, t0, s7, g).ok && s7.run(v7.leads()[0].other).fortify == walls + 2 && !v7.leads()[0].open);
+
+        // Charge: not during shore-up; after it, a straight counterattack.
+        System s8; setup(s8);
+        Villain::Director v8; v8.reset(t0, g);
+        auto ch = v8.fire(Move::CHARGE, t0, s8, g, flags);
+        CHECK(ch.ok && s8.run(indexOf("holding_marches")).state == State::HELD);   // fell back to a lead
+        CHECK(v8.fire(Move::CHARGE, t0 + 80 * 3600, s8, g, flags).ok && s8.run(indexOf("holding_marches")).state == State::UNDER_COUNTER);
+
+        // The schedule: every 48 h, at most three caught up after a long gap; saved and restored.
+        System s9; setup(s9);
+        Villain::Director v9; v9.reset(t0, g);
+        v9.update(t0 + 47 * 3600, s9, g, flags);
+        CHECK(v9.leads().empty());
+        v9.update(t0 + 30 * 86400, s9, g, flags);
+        CHECK(v9.movesMade() == 3);
+        CHECK(v9.nextMoveAt() > t0 + 30 * 86400);
+        std::string vs = v9.serialize();
+        Villain::Director back; back.deserialize(vs, t0, g);
+        CHECK(back.serialize() == vs);
+
+        // Tobin: after the reveal, a false lead never says "our man inside".
+        std::set<std::string> revealed = {"tobin_revealed"};
+        bool labelled = false;
+        for (int k = 0; k < 20; ++k) {
+            System sx; setup(sx);
+            Villain::Director vx; vx.reset(t0 + k * 977, g);
+            vx.fire(Move::FALSE_LEAD, t0, sx, g, revealed);
+            if (!vx.leads().empty() && vx.leads()[0].inside) labelled = true;
+        }
+        CHECK(!labelled);
+        Titles::revoke("fast_intel"); Titles::revoke("against_all_odds");
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

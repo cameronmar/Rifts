@@ -133,19 +133,24 @@ namespace Territory {
 
         // --- time ---
         // Reports arrive, the Broker's counters land. Returns lines for the log.
-        std::vector<std::string> update(long long now, const GameConfig& c, const std::set<std::string>& flags) {
+        // `intelMult` shortens the report interval (the fast-intel title). Before
+        // "tobin_revealed" some trader reports are false (a garrison under-reported).
+        std::vector<std::string> update(long long now, const GameConfig& c, const std::set<std::string>& flags, float intelMult = 1.0f) {
+            bool tobin = flags.count("tobin_revealed") > 0;
             std::vector<std::string> out;
             for (int i = 0; i < count(); ++i) {
                 Run& r = runs_[i];
                 const Def& d = all()[i];
                 if (r.state == State::INTEL && r.route) {
-                    if (r.nextReport <= 0) r.nextReport = now + hours(c.intelReportHours);
+                    if (r.nextReport <= 0) r.nextReport = now + hours(c.intelReportHours * intelMult);
                     while (r.nextReport > 0 && now >= r.nextReport && r.reports < 99) {
                         r.reports++;
                         r.lastReported = reportedGarrison(i);
-                        r.nextReport += hours(c.intelReportHours);
-                        out.push_back("Trader report " + std::to_string(r.reports) + " from " + d.name + ": about " +
-                                      std::to_string(r.lastReported) + " men");
+                        if (!tobin && (std::hash<std::string>()(d.id) + r.reports) % 4 == 0) r.lastReported = r.lastReported * 6 / 10;   // a false report
+                        r.nextReport += hours(c.intelReportHours * intelMult);
+                        if (r.reports <= c.intelReportsToScout)   // past that, the figure updates without news
+                            out.push_back("Trader report " + std::to_string(r.reports) + " from " + d.name + ": about " +
+                                          std::to_string(r.lastReported) + " men");
                     }
                 }
                 if (r.state == State::UNSEATING) {
@@ -344,13 +349,6 @@ namespace Territory {
             return {};
         }
 
-    private:
-        std::vector<Run> runs_;
-        Force hired_, lost_, brokerReserve_;
-        std::set<std::string> pledged_;
-
-        static long long hours(float h) { return (long long) (h * 3600.0f); }
-
         // Next to somewhere you hold or have a trade post (or on the steppe, by the den).
         bool reachable(int i) const {
             if (all()[i].regionId == "steppe") return true;
@@ -362,6 +360,47 @@ namespace Territory {
             }
             return false;
         }
+        // Roads between two territories (a large number if there's no way).
+        static int steps(int a, int b) {
+            if (a == b) return 0;
+            std::vector<int> dist(count(), -1);
+            std::vector<int> q{a};
+            dist[a] = 0;
+            for (size_t k = 0; k < q.size(); ++k)
+                for (const auto& n : all()[q[k]].adjacent) {
+                    int j = indexOf(n);
+                    if (j < 0 || dist[j] >= 0) continue;
+                    dist[j] = dist[q[k]] + 1;
+                    if (j == b) return dist[j];
+                    q.push_back(j);
+                }
+            return 1000;
+        }
+        // A failed strike: `share` of the free troops lost, and the same share of
+        // the garrison nearest `near` (the men sent from there), then its threshold check.
+        void loseFree(float share, int near, const GameConfig& c) {
+            Force free = playerFree(c);
+            int ls = (int) std::ceil(free.soldiers * share), lm = (int) std::ceil(free.mages * share);
+            lost_.soldiers += ls; lost_.mages += lm;
+            int best = -1;
+            for (int i = 0; i < count(); ++i)
+                if ((runs_[i].state == State::HELD || runs_[i].state == State::UNDER_COUNTER) && runs_[i].player.any() &&
+                    (best < 0 || steps(near, i) < steps(near, best))) best = i;
+            if (best >= 0) {
+                Run& r = runs_[best];
+                int s = (int) std::ceil(r.player.soldiers * share), m = (int) std::ceil(r.player.mages * share);
+                r.player.soldiers -= s; r.player.mages -= m;
+                lost_.soldiers += s; lost_.mages += m;
+                thresholdCheck(best, c);
+            }
+        }
+
+    private:
+        std::vector<Run> runs_;
+        Force hired_, lost_, brokerReserve_;
+        std::set<std::string> pledged_;
+
+        static long long hours(float h) { return (long long) (h * 3600.0f); }
 
         void thresholdCheck(int i, const GameConfig& c) {
             Run& r = runs_[i];

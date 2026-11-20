@@ -107,6 +107,9 @@ namespace Territory {
     // Bigger garrisons ask for more. Each completes by itself and sets its flag.
     inline std::string questId(const Def& t, int n) { return "terr_" + t.id + "_q" + std::to_string(n); }
     constexpr int kUnseatQuests = 2;
+    // Bandits on a trade route (VillainDirector's bandits move): up to three a territory.
+    constexpr int kBanditQuests = 3;
+    inline std::string banditQuestId(const Def& t, int n) { return "terr_" + t.id + "_bandits" + std::to_string(n); }
     inline std::vector<Quest> unseatQuests() {
         std::vector<Quest> out;
         for (const auto& t : all()) {
@@ -124,6 +127,21 @@ namespace Territory {
                 q.completeFlags.push_back(q.id);
                 q.rewardXP = 40 + t.baseGarrison / 2;
                 q.rewardGold = 60 + t.baseGarrison;
+                out.push_back(q);
+            }
+            for (int n = 0; n < kBanditQuests; ++n) {
+                Quest q;
+                q.id = banditQuestId(t, n);
+                q.type = QuestType::SIDE;
+                q.title = t.name + ": clear the road";
+                q.autoComplete = true;
+                QuestObjective o{ObjectiveType::KILL_RACE, ""};
+                o.value = -1;
+                o.required = 6;
+                o.label = "Defeat the bandits on the road";
+                q.objectives.push_back(o);
+                q.completeFlags.push_back(q.id);
+                q.rewardXP = 30; q.rewardGold = 40;
                 out.push_back(q);
             }
         }

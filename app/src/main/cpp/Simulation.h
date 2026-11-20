@@ -99,10 +99,11 @@ public:
     // A territory's takeover (defend false) or defence battle, fought in the
     // dungeon arena until battle mode exists (docs/TERRITORY_BRIEF.md step 5).
     // Its end goes to onTerritoryBattle, not to the dungeon's progress or pay.
-    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage) {
+    // `boost`: a title's extra damage there (Against All Odds), as enemies with that much less health.
+    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage, float boost = 0.0f) {
         std::lock_guard<std::mutex> l(dungeonMutex_);
         dungeonAsk_ = {true, dungeon, stage, 0, false, false, false};
-        dungeonAsk_.territory = territory; dungeonAsk_.defend = defend;
+        dungeonAsk_.territory = territory; dungeonAsk_.defend = defend; dungeonAsk_.boost = boost;
     }
     // The last stage's outcome, once (the result screen):
     // "won|dungeon|stage|tier|stars|first|gold|xp|stone rank|stones|seconds|next open"
@@ -464,9 +465,10 @@ protected:
         Vector3 returnPos{0, 0, 0};
         int territory = -1;       // a territory battle (TerritorySystem.h): which one
         bool defend = false;
+        float boost = 0.0f;       // a title's extra damage in it
     };
     struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false;
-                        int territory = -1; bool defend = false; };
+                        int territory = -1; bool defend = false; float boost = 0.0f; };
     DungeonRun dungeon_;
     DungeonAsk dungeonAsk_;
     std::mutex dungeonMutex_;

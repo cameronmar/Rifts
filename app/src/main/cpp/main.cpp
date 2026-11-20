@@ -141,6 +141,13 @@ Java_com_example_rifts_MainActivity_getTerritoryRows(JNIEnv *env, jobject thiz) 
     return toStringArray(env, rows);
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_territoryPoll(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->territoryPoll();
+    return toStringArray(env, rows);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_territoryAction(JNIEnv *env, jobject thiz, jint index, jstring jaction, jint a, jint b) {
     const char *c = env->GetStringUTFChars(jaction, 0);

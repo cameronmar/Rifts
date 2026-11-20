@@ -6050,17 +6050,41 @@ std::string Renderer::debugLive(const std::string& cmd) {
 
 // Pledges from the story, then the clock: reports, quests done, counters that
 // landed unanswered. Caller holds territoryMutex_.
+void Renderer::territoryNewsLocked(const std::string& line) {
+    aout << "TERRITORY: " << line << std::endl;
+    territoryNews_.push_back(line);
+    while (territoryNews_.size() > 6) territoryNews_.pop_front();
+    territoryFresh_.push_back(line);
+    if (territoryFresh_.size() > 8) territoryFresh_.erase(territoryFresh_.begin());
+}
+
+// What a villain step asks for: quests started, titles granted, news.
+static void applyVillainAsk(const Villain::Ask& a, StoryDirector& story, const std::function<void(const std::string&)>& news) {
+    for (const auto& q : a.startQuests) story.startQuest(q);
+    for (const auto& t : a.titles) if (Titles::grant(t)) news(std::string("Title earned: ") + Titles::name(t));
+    for (const auto& n : a.news) news(n);
+}
+
 void Renderer::territoryTickLocked() {
     if (!player_) return;
     const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
     auto flags = story_.flagsSnapshot();
     auto& sys = player_->territory();
-    if (sys.notePledges(flags, c)) territoryNews_.push_back("Freed captives pledge themselves to you");
-    for (const auto& line : sys.update(authority().nowSeconds(), c, flags)) {
-        aout << "TERRITORY: " << line << std::endl;
-        territoryNews_.push_back(line);
-    }
-    while (territoryNews_.size() > 6) territoryNews_.pop_front();
+    auto news = [this](const std::string& s) { territoryNewsLocked(s); };
+    if (sys.notePledges(flags, c)) news("Freed captives pledge themselves to you");
+    float intel = Titles::has("fast_intel") ? 1.0f - c.fastIntel : 1.0f;
+    for (const auto& line : sys.update(now, c, flags, intel)) news(line);
+    applyVillainAsk(player_->villain().update(now, sys, c, flags), story_, news);
+}
+
+std::vector<std::string> Renderer::territoryPoll() {
+    std::vector<std::string> out;
+    if (!player_ || creatorMode_) return out;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    out.swap(territoryFresh_);
+    return out;
 }
 
 std::vector<std::string> Renderer::getTerritoryRows() {
@@ -6103,6 +6127,20 @@ std::vector<std::string> Renderer::getTerritoryRows() {
           << "|" << (d.handWritten ? 1 : 0) << "|" << (d.final ? 1 : 0) << "|" << r.fortify << "|" << (reach ? 1 : 0);
         rows.push_back(t.str());
         for (const auto& a : d.adjacent) { int j = indexOf(a); if (j > i) rows.push_back("E|" + std::to_string(i) + "|" + std::to_string(j)); }
+    }
+    // V|seconds to the Broker's next move|tobin revealed|player heart|titles (names, ;-joined)
+    auto& vd = player_->villain();
+    std::string titles;
+    for (const auto& t : Titles::all()) if (Titles::has(t.id)) titles += (titles.empty() ? "" : ";") + std::string(t.name);
+    rows.push_back("V|" + std::to_string(std::max(0LL, vd.nextMoveAt() - now)) + "|" + (flags.count("tobin_revealed") ? "1" : "0") + "|" +
+                   (flags.count("player_heart") ? "1" : "0") + "|" + titles);
+    // L|id|move|target|other|via|usual|reported|seconds left|inside|skull|striking
+    for (const auto& l : vd.leads()) {
+        if (!l.open) continue;
+        rows.push_back("L|" + std::to_string(l.id) + "|" + Villain::moveName(l.move) + "|" + std::to_string(l.target) + "|" + std::to_string(l.other) +
+                       "|" + std::to_string(l.via) + "|" + std::to_string(l.usual) + "|" + std::to_string(l.reported) + "|" +
+                       std::to_string(l.move == Villain::Move::BANDITS ? -1LL : std::max(0LL, l.expires - now)) + "|" + (l.inside ? "1" : "0") + "|" +
+                       (Villain::Director::skull(l, sys, c) ? "1" : "0") + "|" + (vd.striking() == l.id ? "1" : "0"));
     }
     for (const auto& n : territoryNews_) rows.push_back("N|" + n);
     return rows;
@@ -6158,13 +6196,43 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
             BattleResult br; br.territoryId = all()[i].id; br.won = action == "win";
             authority().recordBattleResult(br);
             o = {true, std::string("Debug: battle ") + (br.won ? "won" : "lost")};
+        } else if (action == "lead") {
+            // a = the lead's id, b = the fork's choice (0 attack, 1 reinforce, 2 split)
+            auto va = player_->villain().act(a, b, now, sys, c);
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            o = {va.ok, va.message};
+            if (va.ok && va.battle >= 0) {
+                int stage = std::clamp(1 + (int) (va.battleStrength / 45.0f), 1, 9);
+                requestTerritoryBattle(va.battle, false, 0, stage, va.boost);
+                o.message = va.message + (va.boost > 0 ? " (Against All Odds)" : "");
+                o.battle = -1;   // started here
+                leadBattle_ = true;
+            }
+        } else if (action == "fire") {   // debug: the Broker makes move `a` now
+            auto va = player_->villain().fire((Villain::Move) std::clamp(a, 0, (int) Villain::Move::COUNT - 1), now, sys, c, story_.flagsSnapshot());
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            o = {va.ok, va.ok ? std::string("Debug: ") + Villain::moveName((Villain::Move) a) : va.message};
+        } else if (action == "quickhold") {   // debug: this territory taken and garrisoned at once (20 soldiers hired for it)
+            sys.hire(20, 1);
+            Run& r = sys.editRun(i);
+            r.route = true; r.post = true; r.state = State::BATTLE_READY;
+            sys.battleResult(i, true, false, now, c);
+            o = {true, "Debug: " + all()[i].name + " held"};
+        } else if (action == "movenow") {   // debug: his next scheduled move is due
+            player_->villain().debugMoveNow(now);
+            territoryTickLocked();
+            o = {true, "Debug: the Broker moved"};
+        } else if (action == "tobin" || action == "heart") {   // debug: the story flags these wait on
+            std::string f = action == "tobin" ? "tobin_revealed" : "player_heart";
+            bool on = story_.toggleFlag(f);
+            o = {true, "Debug: " + f + (on ? " set" : " cleared")};
         } else {
             o = {false, "Unknown action " + action};
         }
         aout << "TERRITORY: " << all()[i].name << " " << action << " -> " << (o.ok ? "" : "refused: ") << o.message
              << " (now " << stateName(sys.run(i).state) << ")" << std::endl;
     }
-    if (o.battle) {
+    if (o.battle > 0) {
         // Placeholder until battle mode: a Silo Seven stage sized to the garrison.
         const Run& r = player_->territory().run(i);
         float strength = o.battle == 2 ? r.broker.effective(c) : (float) all()[i].baseGarrison;
@@ -6181,6 +6249,30 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
     const GameConfig& c = authority().config();
     std::string name = all()[t].name;
     int gold = 0;
+    if (leadBattle_) {
+        leadBattle_ = false;
+        std::string out;
+        {
+            std::lock_guard<std::mutex> lock(territoryMutex_);
+            auto& sys = player_->territory();
+            float mine = sys.playerFree(c).effective(c);
+            auto va = player_->villain().strikeResult(won, authority().nowSeconds(), sys, c, mine);
+            std::vector<std::string> fresh;
+            for (const auto& ti : va.titles) if (!Titles::has(ti)) fresh.push_back(ti);
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            va.titles = fresh;   // the card names only titles earned just now
+            BattleResult br;
+            br.battleId = (int) localAuthority().auditCount() + 1;
+            br.territoryId = all()[t].id; br.won = won;
+            authority().recordBattleResult(br);
+            if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter);
+            for (const auto& ti : va.titles) out += std::string("\nTitle: ") + Titles::name(ti);
+        }
+        if (gold > 0) player_->addGold(gold, "territory battle");
+        requestAutosave();
+        if (won) return "TAKEN|" + name + " fell to your strike." + out + "\n+" + std::to_string(gold) + " gold";
+        return "DEFEATED|" + name + " was held more strongly than the lead said. Men were lost.";
+    }
     {
         std::lock_guard<std::mutex> lock(territoryMutex_);
         auto& sys = player_->territory();

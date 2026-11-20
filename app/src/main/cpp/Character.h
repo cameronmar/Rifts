@@ -29,6 +29,7 @@
 #include "Authority.h"
 #include "Account.h"
 #include "TerritorySystem.h"
+#include "VillainDirector.h"
 #include <chrono>
 
 struct DropResult;
@@ -143,6 +144,7 @@ public:
     }
     // The territory campaign. The Renderer guards it (UI and render threads).
     Territory::System& territory() { return territory_; }
+    Villain::Director& villain() { return villain_; }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
     // Orders the character fights in: their own, plus any Mary teaches at
@@ -1044,6 +1046,7 @@ public:
         if (board_.day >= 0) ss << "|board" << board_.serialize();
         ss << "|dng" << Dungeons::serialize(dungeons_);
         ss << "|terr" << territory_.serialize();   // the territory campaign (TerritorySystem.h)
+        ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
         ss << "|stock" << componentCount_ << ";";
         for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
         ss << ";";
@@ -1148,7 +1151,8 @@ public:
         town_ = Town();   // saves from before the settlement have none
         board_ = Board::State();                                  // nor the daily board,
         dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages,
-        territory_.reset(authority().nowSeconds(), authority().config());   // nor territories
+        territory_.reset(authority().nowSeconds(), authority().config());   // nor territories,
+        villain_.reset(authority().nowSeconds(), authority().config());     // nor the Broker's moves
         ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
@@ -1222,6 +1226,7 @@ public:
             else if (item.rfind("board", 0) == 0) board_.load(item.substr(5));
             else if (item.rfind("dng", 0) == 0) dungeons_ = Dungeons::deserialize(item.substr(3));
             else if (item.rfind("terr", 0) == 0) territory_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
+            else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
             else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
@@ -1303,6 +1308,7 @@ private:
     long long boardDayOffset_ = 0;
     std::vector<Dungeons::Progress> dungeons_ = std::vector<Dungeons::Progress>(Dungeons::count());
     Territory::System territory_;
+    Villain::Director villain_;
     std::string payBoard(int kind);   // grants a task's or a chest's reward; returns what it was
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;

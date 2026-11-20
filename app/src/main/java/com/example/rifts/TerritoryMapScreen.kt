@@ -107,10 +107,13 @@ class TerritoryMapScreen(
         terr = all.filter { it.startsWith("T|") }.mapNotNull { r -> r.split("|").takeIf { it.size >= 27 }?.let { T(it) } }
         roads = all.filter { it.startsWith("E|") }.map { it.split("|") }.map { it[1].toInt() to it[2].toInt() }
         news = all.filter { it.startsWith("N|") }.map { it.substring(2) }
+        villain = all.firstOrNull { it.startsWith("V|") }?.split("|") ?: listOf()
+        leads = all.filter { it.startsWith("L|") }.mapNotNull { r -> r.split("|").takeIf { it.size >= 12 } }
         val pS = world[1]; val pM = world[2]; val pE = world[3].toInt(); val bS = world[4]; val bM = world[5]; val bE = world[6].toInt()
         val held = world[7]; val share = (world[8].toFloatOrNull() ?: 0f) * 100
         counters.text = "You: $pS soldiers, ${mages(pM)} = $pE strength  ·  The Broker: $bS soldiers, ${mages(bM)} = $bE\n" +
-            "Held $held of ${terr.size} (${"%.0f".format(share)}%)  ·  free: ${world[9]} soldiers, ${mages(world[10])}  ·  ${world[11]} gold"
+            "Held $held of ${terr.size} (${"%.0f".format(share)}%)  ·  free: ${world[9]} soldiers, ${mages(world[10])}  ·  ${world[11]} gold" +
+            (villain.getOrNull(4)?.takeIf { it.isNotEmpty() }?.let { "  ·  ${it.replace(";", ", ")}" } ?: "")
         tug.share = if (pE + bE > 0) pE.toFloat() / (pE + bE) else 0f
         tug.invalidate()
         if (selected < 0) selected = terr.firstOrNull { it.region == "steppe" }?.index ?: 0
@@ -118,18 +121,27 @@ class TerritoryMapScreen(
         // Rebuilt only when something on it changed (a rebuild mid-tap loses the tap);
         // the countdown ticks in place. A timer reaching 0 changes the buttons (DEFEND).
         val t = terr.firstOrNull { it.index == selected }
-        val key = if (t == null) "" else t.f.filterIndexed { i, _ -> i != 9 }.joinToString("|") + t.timer.coerceIn(-1L, 1L) + world.joinToString("|") + news.joinToString("|")
-        if (key != detailKey) fillDetail() else if (t != null) timerView?.text = timerLine(t)
+        if (key() != detailKey) fillDetail() else if (t != null) timerView?.text = timerLine(t)
     }
 
     private var detailKey = ""
     private var timerView: TextView? = null
+    private var villain = listOf<String>()
+    private var leads = listOf<List<String>>()
+
+    // What the panel shows, without the seconds that tick (so a rebuild only happens on a real change).
+    private fun key(): String {
+        val t = terr.firstOrNull { it.index == selected } ?: return ""
+        return t.f.filterIndexed { i, _ -> i != 9 }.joinToString("|") + t.timer.coerceIn(-1L, 1L) + world.joinToString("|") + news.joinToString("|") +
+            villain.filterIndexed { i, _ -> i != 1 }.joinToString("|") + leads.joinToString("|") { l -> l.filterIndexed { i, _ -> i != 8 }.joinToString(",") }
+    }
 
     private fun fillDetail() {
         detail.removeAllViews()
         timerView = null
         val t = terr.firstOrNull { it.index == selected } ?: return
-        detailKey = t.f.filterIndexed { i, _ -> i != 9 }.joinToString("|") + t.timer.coerceIn(-1L, 1L) + world.joinToString("|") + news.joinToString("|")
+        detailKey = key()
+        fillLeads()
         detail.addView(text(t.name, 15f, R.color.rifts_gold).apply { typeface = cinzel() })
         detail.addView(text((regionNames[t.region] ?: t.region) + "  ·  lieutenant: " + (regionLeads[t.region] ?: "?"), 10f, R.color.rifts_text))
         detail.addView(text(stateLine(t), 12f, R.color.rifts_gold_light).apply { setPadding(0, px(4), 0, px(2)) })
@@ -179,10 +191,70 @@ class TerritoryMapScreen(
             val d = row()
             add(d, "SKIP TIMER", "skip"); add(d, "COUNTER", "counter")
             add(d, "WIN", "win"); add(d, "LOSE", "lose")
+            // The Broker's six moves, fired now (0 false lead .. 5 charge), and the flags they wait on.
+            val m1 = row()
+            add(m1, "FALSE LEAD", "fire", 0); add(m1, "TRUE LEAD", "fire", 1); add(m1, "BANDITS", "fire", 2)
+            val m2 = row()
+            add(m2, "SACRIFICE", "fire", 3); add(m2, "FORK", "fire", 4); add(m2, "CHARGE", "fire", 5)
+            val m3 = row()
+            add(m3, "QUICK HOLD", "quickhold")
+            add(m3, "MOVE NOW", "movenow")
+            add(m3, if (villain.getOrNull(2) == "1") "TOBIN: ON" else "TOBIN: OFF", "tobin")
+            add(m3, if (villain.getOrNull(3) == "1") "HEART: ON" else "HEART: OFF", "heart")
+        }
+        villain.getOrNull(1)?.toLongOrNull()?.let { s ->
+            detail.addView(text("The Broker moves again in ${s / 3600} h ${(s % 3600) / 60} min", 10f, R.color.rifts_text).apply { setPadding(0, px(8), 0, 0) })
         }
         if (news.isNotEmpty()) {
             detail.addView(text("NEWS", 10f, R.color.rifts_gold).apply { setPadding(0, px(10), 0, 0) })
             for (n in news.reversed()) detail.addView(text("· $n", 10f, R.color.rifts_text))
+        }
+    }
+
+    // The Broker's open leads, each a card with its scouting report. True and false
+    // leads look the same; a skull when your free strength is under the usual garrison.
+    // L|id|move|target|other|via|usual|reported|seconds left|inside|skull|striking
+    private fun fillLeads() {
+        if (leads.isEmpty()) return
+        detail.addView(text("LEADS", 10f, R.color.rifts_gold))
+        for (l in leads) {
+            val id = l[1].toInt(); val move = l[2]; val target = l[3].toInt(); val other = l[4].toInt(); val via = l[5].toInt()
+            val name = { i: Int -> terr.getOrNull(i)?.name ?: "?" }
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(8), px(5), px(8), px(6))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(230, 40, 28, 16)); cornerRadius = 6 * dp
+                    setStroke((1.2f * dp).toInt(), Color.rgb(200, 150, 70))
+                }
+                setOnClickListener { selected = target; map.invalidate(); fillDetail() }
+            }
+            val head = when (move) {
+                "bandits" -> "Bandits on the road to ${name(target)}"
+                "sacrifice" -> "Solid intel: ${name(target)}'s sub-lieutenant can be removed"
+                "fork" -> "A contingent left ${name(target)} for ${name(via)}, next to your ${name(other).removePrefix("The ")}"
+                else -> "A lead: ${name(target)} is lightly held"
+            }
+            card.addView(text((if (l[9] == "1") "From our man inside. " else "") + head, 11f, R.color.rifts_gold_light))
+            if (move == "bandits") {
+                card.addView(text("No reports from there until the road is cleared (a quest in your journal).", 10f, R.color.rifts_text))
+            } else {
+                val left = l[8].toLongOrNull() ?: 0L
+                card.addView(text("Usual garrison ${l[6]}  ·  reported ${l[7]}" + (if (l[10] == "1") "  ☠" else "") +
+                    "  ·  window ${left / 3600} h ${(left % 3600) / 60} min", 10f, R.color.rifts_text))
+                // Winning garrisons it from your free troops: say so if they can't reach its threshold.
+                val free = (world.getOrNull(9)?.toIntOrNull() ?: 0) + 3 * (world.getOrNull(10)?.toIntOrNull() ?: 0)
+                val need = terr.getOrNull(target)?.threshold ?: 0
+                if (move != "fork" && free < need) card.addView(text("Your free troops ($free) couldn't hold it (needs $need).", 10f, R.color.rifts_gold))
+                val r = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                card.addView(r, LinearLayout.LayoutParams(-1, px(34)).apply { topMargin = px(4) })
+                fun b(label: String, choice: Int, battle: Boolean) =
+                    r.addView(button(label) { send(target, "lead", id, choice) { if (battle) toBattle() } }, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = px(4) })
+                if (l[11] == "1") card.addView(text("The strike is on.", 10f, R.color.rifts_gold))
+                else if (move == "fork") { b("ATTACK ${name(target).removePrefix("The ").uppercase()}", 0, true); b("REINFORCE", 1, false); b("SPLIT", 2, true) }
+                else b("STRIKE", 0, true)
+            }
+            detail.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
         }
     }
 
@@ -238,7 +310,7 @@ class TerritoryMapScreen(
             cv.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 8 * dp, 8 * dp, bg)
             // Region names, faint, each at its own clear spot (map 0..1, the edges are clear of nodes).
             val anchors = mapOf("coast" to (0.10f to 1.04f), "heartland" to (0.22f to -0.02f), "borderlands" to (0.60f to -0.02f),
-                                "steppe" to (0.86f to 0.62f), "deep" to (0.86f to 1.04f))
+                                "steppe" to (0.87f to -0.02f), "deep" to (0.86f to 1.04f))
             for ((rid, name) in regionNames) {
                 val (ax, ay) = anchors[rid] ?: continue
                 cv.drawText(name.uppercase(), m + ax * (width - 2 * m), m + ay * (height - 2 * m), regionLabel)
@@ -252,7 +324,10 @@ class TerritoryMapScreen(
                 fill.color = colour(t.state)
                 cv.drawCircle(px(t), py(t), if (t.final) r * 1.4f else r, fill)
                 ring.pathEffect = if (t.contested) DashPathEffect(floatArrayOf(4 * dp, 3 * dp), 0f) else null
-                ring.color = if (t.index == selected) Color.rgb(255, 230, 140) else if (t.contested) Color.rgb(240, 90, 60) else Color.argb(200, 30, 24, 16)
+                val lead = leads.any { it[3].toIntOrNull() == t.index }
+                ring.color = if (t.index == selected) Color.rgb(255, 230, 140) else if (lead) Color.rgb(250, 250, 250)
+                             else if (t.contested) Color.rgb(240, 90, 60) else Color.argb(200, 30, 24, 16)
+                if (lead && t.index != selected) ring.pathEffect = DashPathEffect(floatArrayOf(3 * dp, 2 * dp), 0f)
                 ring.strokeWidth = (if (t.index == selected) 3f else 2f) * dp
                 cv.drawCircle(px(t), py(t), (if (t.final) r * 1.4f else r) + 2 * dp, ring)
                 cv.drawText(short(t.name), px(t), py(t) + r + 11 * dp, label)

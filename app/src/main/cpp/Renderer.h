@@ -150,6 +150,8 @@ public:
     // and debug: skip, counter, win, lose. Returns "1|message" or "0|message".
     std::string territoryAction(int index, const std::string& action, int a, int b);
     std::string onTerritoryBattle(int territory, bool won, bool defend) override;
+    // What's happened on the map since last asked (the Broker's moves, reports): the HUD shows it.
+    std::vector<std::string> territoryPoll();
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
     // Test runs: what a town needs that the forge kit doesn't give (components,
@@ -393,6 +395,9 @@ public:
 private:
     std::mutex territoryMutex_;
     std::deque<std::string> territoryNews_;
+    std::vector<std::string> territoryFresh_;   // news not yet shown on the HUD
+    std::atomic<bool> leadBattle_{false};       // the arena fight on is a lead's strike (VillainDirector)
+    void territoryNewsLocked(const std::string& line);
     void territoryTickLocked();
 
     void updateRenderArea();

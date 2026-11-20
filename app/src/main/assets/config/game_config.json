@@ -14,7 +14,8 @@
   "villain": {
     "moveIntervalHours": 48,
     "moveWeights": { "falseLead": 25, "trueLead": 20, "bandits": 20, "sacrifice": 10, "fork": 10, "charge": 15 },
-    "falseLeadMultiplier": 1.8
+    "falseLeadMultiplier": 1.8,
+    "leadWindowHours": 24, "leadFastHours": 6, "leadReportedShare": 0.5, "forkSplitMinFree": 10
   },
   "battle": { "hordePerFighter": 1.0, "rewardPerFighter": 1.0, "allyLossOnDefeat": 0.30 },
   "title": { "againstAllOdds": 0.05, "fastIntel": 0.25 },

@@ -38,6 +38,10 @@ struct GameConfig {
     float moveIntervalHours = 48;
     int wFalseLead = 25, wTrueLead = 20, wBandits = 20, wSacrifice = 10, wFork = 10, wCharge = 15;
     float falseLeadMultiplier = 1.8f;
+    // villain placeholders: how long a lead's window lasts, what counts as striking fast,
+    // how light a lead says the fort is, the free soldiers a fork's split needs
+    float leadWindowHours = 24, leadFastHours = 6, leadReportedShare = 0.5f;
+    int forkSplitMinFree = 10;
     // battle
     float hordePerFighter = 1.0f, rewardPerFighter = 1.0f, allyLossOnDefeat = 0.30f;
     // titles
@@ -82,6 +86,8 @@ struct GameConfig {
         brokerSoldiers = s.value("brokerSoldiers", brokerSoldiers); brokerMages = s.value("brokerMages", brokerMages);
         auto v = sec("villain");   moveIntervalHours = v.value("moveIntervalHours", moveIntervalHours);
         falseLeadMultiplier = v.value("falseLeadMultiplier", falseLeadMultiplier);
+        leadWindowHours = v.value("leadWindowHours", leadWindowHours); leadFastHours = v.value("leadFastHours", leadFastHours);
+        leadReportedShare = v.value("leadReportedShare", leadReportedShare); forkSplitMinFree = v.value("forkSplitMinFree", forkSplitMinFree);
         auto w = v.value("moveWeights", nlohmann::json::object());
         wFalseLead = w.value("falseLead", wFalseLead); wTrueLead = w.value("trueLead", wTrueLead);
         wBandits = w.value("bandits", wBandits); wSacrifice = w.value("sacrifice", wSacrifice);
