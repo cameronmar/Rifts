@@ -483,6 +483,7 @@ void Renderer::render() {
         camera_->setTarget(focus);
     }
     camera_->setPosition(camEye);
+    lastCamEye_ = camEye;
     {
         Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
@@ -868,7 +869,8 @@ void Renderer::render() {
                     Vector3 rot = {0, squadMember.yawDeg, 0};
                     Vector3 scale = {kind.drawScale, kind.drawScale, kind.drawScale};
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
-                                scale, squadTint, nullptr, &enemyJointMatrices_);
+                                scale, squadTint, nullptr, &enemyJointMatrices_, 0u, nullptr, nullptr,
+                                enemyLod(*kind.skel, squadMember.pos));
                     if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
                                               viewProjection, squadMember.pos, rot, scale, squadTint);
                 } else if (const Model* sMesh = orcModel_.get()) {
@@ -4935,6 +4937,26 @@ void Renderer::createModels() {
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
+    enemyLods_.clear();
+    const std::pair<const std::shared_ptr<SkeletalModel>*, const char*> lods[] = {
+        {&orcSkeletalModel_, "orc_footsoldier.glb"}, {&captainSkeletalModel_, "orc_captain.glb"},
+        {&lizardSkeletalModel_, "lizardman.glb"}, {&trollSkeletalModel_, "frost_troll.glb"},
+        {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
+        {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
+        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}};
+    for (const auto& [model, file] : lods)
+        if (*model)
+            if (auto lod = loadLod(assetManager, modelFile(assetManager, file), **model)) enemyLods_[model->get()] = lod;
+}
+
+// Beyond a few metres from the eye an enemy is drawn (and casts its shadow)
+// with its low-detail body; close up (the near camera) it keeps the full one.
+const SkeletalModel* Renderer::enemyLod(const SkeletalModel& full, Vector3 pos) const {
+    constexpr float kEnemyLodNear = 9.0f;
+    auto it = enemyLods_.find(&full);
+    if (it == enemyLods_.end()) return nullptr;
+    float dx = pos.x - lastCamEye_.x, dy = pos.y - lastCamEye_.y, dz = pos.z - lastCamEye_.z;
+    return dx * dx + dy * dy + dz * dz > kEnemyLodNear * kEnemyLodNear ? it->second.get() : nullptr;
 }
 
 /*!

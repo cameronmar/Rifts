@@ -49,6 +49,9 @@
             android:layout_centerVertical="true"
             android:layout_marginLeft="14dp"
             android:layout_toRightOf="@id/hq_title"
+            android:layout_toLeftOf="@+id/hq_gold"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Warden Command"
             android:textColor="@color/rifts_text_dim"
             android:textSize="12sp" />

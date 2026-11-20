@@ -703,6 +703,11 @@ private:
     std::vector<float> allyJointMatrices_;  // reused per ally draw (territory battles)
     // Low-detail bodies for allies (tools/warden/make_lod.py 0.12: ~2k vertices), posed by the full ones.
     std::shared_ptr<SkeletalModel> allyBodyMale_, allyBodyFemale_;
+    // Low-detail enemy bodies (tools/warden/make_lod.py 0.15: ~2.5k vertices, from ~15k),
+    // posed by the full rig. A battle is vertex-bound on the phone's GPU.
+    std::map<const SkeletalModel*, std::shared_ptr<SkeletalModel>> enemyLods_;
+    Vector3 lastCamEye_ = {0, 0, 0};
+    const SkeletalModel* enemyLod(const SkeletalModel& full, Vector3 pos) const;
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.

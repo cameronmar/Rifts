@@ -58,7 +58,7 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
         visibility = View.GONE
         setBackgroundColor(Color.argb(90, 0, 0, 0))
         setOnClickListener { hide() }
-        addView(panel, FrameLayout.LayoutParams(px(526), -2).apply { leftMargin = px(12); topMargin = px(84) })
+        addView(panel, FrameLayout.LayoutParams(px(556), -2).apply { leftMargin = px(12); topMargin = px(84) })
     }
     // The badge over the lion, added to the HUD's layer by the caller.
     val badgeView: View get() = dot
@@ -116,14 +116,16 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
                 addView(LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(ctx).apply {
-                        text = e.title; textSize = 12f; setTextColor(Color.rgb(250, 230, 180)); maxLines = 1
+                        text = e.title; setTextColor(Color.rgb(250, 230, 180)); maxLines = 1
+                        // Long titles (HEADQUARTERS) shrink to fit rather than clip.
+                        setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
                         typeface = ResourcesCompat.getFont(ctx, R.font.cinzel) ?: Typeface.DEFAULT_BOLD
                         setShadowLayer(3f, 0f, 1f, Color.BLACK)
-                    })
-                    addView(TextView(ctx).apply { text = if (lit) "Points to commit" else e.about; textSize = 9f; setTextColor(Color.rgb(196, 182, 156)); maxLines = 1 })
+                    }, LinearLayout.LayoutParams(-1, px(20)))   // autosize needs a fixed box
+                    addView(TextView(ctx).apply { text = if (lit) "Points to commit" else e.about; textSize = 9f; setTextColor(Color.rgb(196, 182, 156)); isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            grid.addView(tile, GridLayout.LayoutParams().apply { width = px(156); height = px(52); setMargins(px(3), px(3), px(3), px(3)) })
+            grid.addView(tile, GridLayout.LayoutParams().apply { width = px(166); height = px(52); setMargins(px(3), px(3), px(3), px(3)) })
             // They drop in one after another.
             tile.alpha = 0f; tile.translationY = -10f * dp
             tile.animate().alpha(1f).translationY(0f).setStartDelay(25L * i).setDuration(180).setInterpolator(DecelerateInterpolator()).start()

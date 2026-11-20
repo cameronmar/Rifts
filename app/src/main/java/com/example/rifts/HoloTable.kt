@@ -46,6 +46,7 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
     private var artScale = 1f
     private var artX = 0f
     private var artY = 0f
+    private var areaW = 0f   // the width the stations must stay inside (0: no limit)
     private var clock = 0f
 
     private val beam = ImageView(context).apply { alpha = 0f; scaleType = ImageView.ScaleType.FIT_CENTER }
@@ -103,8 +104,8 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
     }
 
     // Where the art is drawn in this view (the backdrop's matrix): scale and offset.
-    fun setArt(scale: Float, x: Float, y: Float) {
-        artScale = scale; artX = x; artY = y
+    fun setArt(scale: Float, x: Float, y: Float, visibleW: Float = 0f) {
+        artScale = scale; artX = x; artY = y; areaW = visibleW
         place()
     }
 
@@ -140,10 +141,18 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
     private fun place() {
         if (stations.isEmpty() || artScale <= 0f) return
         val n = stations.size
+        // A narrow screen crops the room's sides: the ring draws in so the
+        // side stations (their cards at full depth) stay on screen.
+        val cardHalf = 176f * 1.12f / 2f
+        var rx = RING_X
+        if (areaW > 0f) {
+            val room = minOf(ax(CORE_X), areaW - ax(CORE_X)) / artScale - cardHalf - 6f
+            rx = rx.coerceAtMost(room.coerceAtLeast(RING_X * 0.6f))
+        }
         for ((i, s) in stations.withIndex()) {
             val a = (Math.PI / 2 + i * 2 * Math.PI / n).toFloat()
             val depth = 0.82f + 0.3f * (sin(a) + 1f) / 2f
-            val x = ax(CORE_X + RING_X * cos(a))
+            val x = ax(CORE_X + rx * cos(a))
             val y = ay(RING_CY + RING_Y * sin(a))
             val w = 176f * artScale * depth
             val h = 150f * artScale * depth

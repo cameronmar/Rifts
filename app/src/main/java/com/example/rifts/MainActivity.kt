@@ -517,7 +517,7 @@ class MainActivity : GameActivity() {
             val oy = (h - HoloTable.ART_H * scale) / 2f + 18f * dpx
             v.post {
                 art.imageMatrix = android.graphics.Matrix().apply { setScale(scale, scale); postTranslate(ox, oy) }
-                holoTable.setArt(scale, ox, oy)
+                holoTable.setArt(scale, ox, oy, area)
             }
         }
     }
@@ -1578,12 +1578,12 @@ class MainActivity : GameActivity() {
         hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener { sfx.play("coin"); lionMenu.toggle() }
         fun click(id: Int) = { hud.findViewById<View>(id).performClick(); Unit }
         lionMenu.setEntries(listOf(
-            LionMenu.Entry("character", "CHARACTER", "Stats and attributes", click(R.id.btn_open_character)),
+            LionMenu.Entry("character", "CHARACTER", "Stats, attributes", click(R.id.btn_open_character)),
             LionMenu.Entry("inventory", "INVENTORY", "Pack and gear", click(R.id.btn_open_inventory)),
             LionMenu.Entry("skills", "SKILLS", "The skill web", click(R.id.btn_open_skills)),
             LionMenu.Entry("forge", "FORGE", "Smelt, forge, trade", click(R.id.btn_open_forge)),
             LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
-            LionMenu.Entry("hq", "HEADQUARTERS", "Territories, research, dungeons", { switchUI(UIState.FORTRESS_HQ) }),
+            LionMenu.Entry("hq", "HEADQUARTERS", "War table, research", { switchUI(UIState.FORTRESS_HQ) }),
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
             LionMenu.Entry("debug", "DEBUG", "Live systems test panel", { showLiveDebug() }) {
