@@ -152,7 +152,7 @@
     9
    ],
    "polys": 9000,
-   "prompt": "A long timber meeting hall with a steep sod-and-thatch roof, heavy log walls on a fieldstone footing, a wide double door under a carved lintel, a plain cloth banner on a pole at the gable, a bell hung beside the door, a small porch with benches",
+   "prompt": "A long low timber longhouse meeting hall, three times as long as it is wide, a steep sod-and-thatch roof running its whole length with crossed gable ends, heavy log walls on a fieldstone footing, a wide double door with a carved lintel in the middle of the long side, a plain cloth banner on a tall pole at one gable, a bell hung beside the door, a small porch with benches",
    "style": "_town_style"
   },
   "town_house": {
@@ -252,7 +252,7 @@
     2
    ],
    "polys": 6000,
-   "prompt": "A memorial wall of stacked fieldstone with a timber cap, dozens of broken iron slave collars and snapped chains nailed and hung across its face, a few candles and small offerings on a ledge at its foot",
+   "prompt": "A freestanding memorial wall, one straight length of stacked fieldstone about head high and four metres long with a narrow timber cap, standing alone with nothing behind it (no hut, no roof, no building), dozens of broken iron slave collars and snapped chains nailed and hung across its face, a few candles and small offerings on a stone ledge at its foot",
    "style": "_town_style"
   },
   "town_research_hall": {
