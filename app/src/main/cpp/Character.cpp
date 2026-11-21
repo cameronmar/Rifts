@@ -540,6 +540,7 @@ void Character::castSpell(const Spell& spell) {
 
 void Character::takeDamage(float amount) {
     currentHealth_ -= amount;
+    if (currentHealth_ < healthFloor_ * maxHealth_) currentHealth_ = healthFloor_ * maxHealth_;
     if (currentHealth_ < 0) currentHealth_ = 0;
 }
 

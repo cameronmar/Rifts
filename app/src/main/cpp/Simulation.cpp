@@ -1310,13 +1310,16 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     // stall it at 1.0 forever and freeze the wave/squad from ever advancing.
     if (!currentMonster_ || isMonsterDying_) return;
 
+    float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = kHitFlashDuration;
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     if (!noFlinch_) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
-    // Add "Damage Text" proxy (a small cube that floats up)
-    activeDamageTexts_.push_back({damage, {enemyPos_.x, enemyPos_.y + 2.5f, enemyPos_.z}, 1.0f, true});
+    // Add "Damage Text" proxy (a small cube that floats up). A story boss at its health
+    // floor (Monster::setHealthFloor) shrugs the blow off: "Blocked" (-3), not a number.
+    float shown = damage > 0.0f && currentMonster_->healthFloor() > 0.0f && hpBefore - currentMonster_->getHealth() <= 0.0f ? -3.0f : damage;
+    activeDamageTexts_.push_back({shown, {enemyPos_.x, enemyPos_.y + 2.5f, enemyPos_.z}, 1.0f, true});
 
     if (!specialEffect.empty()) aout << "COMBAT: " << specialEffect << std::endl;
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
@@ -3109,7 +3112,9 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
     if (!player_ || group.empty()) return;
     state_ = GameState::COMBAT;
     auto make = [&](const EncounterWave& w) {
-        auto m = std::make_unique<Monster>(w.race, w.cls, level);
+        // Skarn comes at your own level every time (StoryData::scalesToPlayer).
+        int lv = StoryData::scalesToPlayer(w.name) && player_ ? std::max(1, player_->getLevel()) : level;
+        auto m = std::make_unique<Monster>(w.race, w.cls, lv);
         m->setName(w.name);
         if (debugTough_.load()) m->debugToughen(8.0f);
         // A title's extra damage in a territory battle (Against All Odds): the same as less health.

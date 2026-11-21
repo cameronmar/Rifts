@@ -845,6 +845,9 @@ public:
     const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
 
     void takeDamage(float amount);
+    // A fight that ends before you fall (the First Beating, STORYBOARD.md A1.4b): health
+    // never drops below this share while it's set. Not saved; the story sets and clears it.
+    void setHealthFloor(float share) { healthFloor_ = share; }
     void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; currentStamina_ = maxStamina_; }
     // Back up by a share of the maximum (never past it).
     void heal(float fraction) {
@@ -1315,6 +1318,7 @@ private:
     float accumulatedChargeDamage_;
     bool ultimateCastThisBattle_;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
+    float healthFloor_ = 0.0f;
     float currentStamina_ = 100.0f, maxStamina_ = 100.0f;
     float magicDamageMult_ = 1.0f, damageReduction_ = 0.0f, staminaCostMult_ = 1.0f;
     int heavyPieces_ = 0, lightPieces_ = 0, mediumPieces_ = 0;

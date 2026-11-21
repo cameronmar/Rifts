@@ -113,6 +113,7 @@ class CampDialogue(
 
     // A scene the story has moved past (test modes skip ahead) leaves its panel
     // up until Continue: take it down. One still waiting stays.
+    fun isOpen() = talkingTo >= 0   // a conversation or scene is on screen
     fun closeStaleScene() { if (talkingTo == SCENE && !sceneWaiting()) close() }
 
     fun close() {

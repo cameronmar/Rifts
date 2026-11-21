@@ -638,6 +638,10 @@ private:
     // A story group: the first is the locked target, the rest its squad;
     // adds (a raid's phases) join the squad without touching the target.
     void spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds);
+    // A story boss leaves the fight alive (Encounter::bossEscapesAt / endsAtPlayer): it and its
+    // pack are gone, and the fight counts as won without the kill (no verdict to give).
+    void storyBossLeaves(const char* why);
+    bool storyBossLeft_ = false;
     void drawStory(const float* viewProj);
     // In the base or the camp: where forging and peaceful business happen.
     bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load() || playerInTown_.load(); }

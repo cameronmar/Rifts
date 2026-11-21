@@ -37,6 +37,12 @@ struct Encounter {
     std::vector<EncounterWave> phaseAdds;  // raids: adds that join at each phase
     bool placed = false;               // a fight at a spot (a beacon there), not where you stand
     float atX = 0.0f, atZ = 0.0f;
+    // A boss that gets away (STORYBOARD.md A1.8, Skarn at the Pens): after the last phase it
+    // breaks off at this share of its health and the fight is won without the kill. 0 = it dies.
+    float bossEscapesAt = 0.0f;
+    // A fight you can't win (A1.4b, the First Beating): the enemy never drops below half its
+    // health, and the fight ends, as won, when yours falls to this share. 0 = an ordinary fight.
+    float endsAtPlayer = 0.0f;
 };
 
 // Ore veins (Simulation::updateMining): worked with the pick the Collar-Smith
@@ -149,6 +155,8 @@ public:
     static std::vector<StoryZone> placeFights(std::vector<StoryZone> z) {
         for (auto& e : z[kSiloLine].encounters)
             if (e.id == "gantry") { e.placed = true; e.atX = 8.0f; e.atZ = -9.0f; }   // in front of the silo row
+        for (auto& e : z[kSteppe].encounters)
+            if (e.id == "the_pens") e.bossEscapesAt = 0.15f;   // Skarn goes over the palisade (A1.8)
         using namespace story;
         using R = MonsterRace;
         using C = MonsterClass;
@@ -192,8 +200,25 @@ public:
             { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 1}, {R::BOUDA, C::ELITE, "Spotted Grin", 1} }, -60.0f, -10.0f,
             { tell("The tracker has her nose to the ground. She looks up, and she grins.") },
             { tell("Spotted Grin's tally board falls in the grass. Every name on it is crossed out but one: yours.") }));
+        // --- The First Beating (STORYBOARD.md A1.4b, BROKER_AND_SKARN.md scene 2): on the arms
+        // road east of the wagon ring. Skarn can't be beaten; it ends with you on your back.
+        {
+            Encounter e = at("skarn_road", "The Tribute Road", { {R::WEREWOLF, C::CAPTAIN, "Skarn Grey-Hide", 1} }, -26.0f, -63.0f,
+                { tell("Haska and the others are scattered down the road, chasing the wagon guards. You're alone when the werewolf in the grey mantle steps out of the grass."),
+                  say("Skarn Grey-Hide", "The Earthborn from the cages. You walk like you think you're free.") },
+                { tell("The fight is short. You end it on your back."),
+                  say("Skarn Grey-Hide", "The Broker wants you whole. Lucky."),
+                  tell("He takes your carbine and slings it across his back."),
+                  say("Skarn Grey-Hide", "Come and get it.") });
+            e.endsAtPlayer = 0.2f;
+            z[kSteppe].encounters.push_back(e);
+        }
         return z;
     }
+
+    // Story enemies who come at your own level wherever you meet them, so every fight with
+    // them feels close (STORYBOARD.md section 5, item 3), instead of the zone's level range.
+    static bool scalesToPlayer(const std::string& name) { return name == "Skarn Grey-Hide"; }
 
     static const std::vector<StoryZone>& zones() {
         using namespace story;
@@ -230,7 +255,13 @@ public:
                 say("Sgt. Rewi", "You grew up above a laundromat."),
                 say("Pvt. Hale", "Next to a farm."),
                 say("Sgt. Rewi", "Across the road from a farm supply store."),
-                say("Pvt. Hale", "Which is basically a farm.") } },
+                say("Pvt. Hale", "Which is basically a farm."),
+                // The intake exchange (Story Bible v2; "the collective" per book canon, 16 Nov). STORYBOARD.md P1.
+                tell("Past the Petersens' boundary, one cottage light is still burning. The family on the back block came over the line from the collective in spring, with two kids and a handcart."),
+                say("Pvt. Hale", "Their eldest turns twelve next month. That's why they ran."),
+                say("You", "Ran from what?"),
+                say("Pvt. Hale", "The intake. The collective takes them at twelve. Says it's so they eat. Family gets a stipend. Nobody ever says where the kid goes."),
+                say("Sgt. Rewi", "Eyes on the line, Corin.") } },
 
             // 1 - Act 1: The Collar --------------------------------------------------------
             { "Act 1: The Collar", "The Horizon Steppe", "The Den", 3, 10,
@@ -256,7 +287,10 @@ public:
                   false,
                   { tell("The resistance hits the camp at moonrise. Every cage in the pens is full."),     // DRAFT
                     say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back.") }, // DRAFT
-                  { tell("Skarn Grey-Hide goes down in the mud of the pens. The cages open, one by one.") }, // DRAFT
+                  { tell("Skarn breaks off at the palisade and goes over it. Your carbine is still across his back."),   // STORYBOARD.md A1.8: he escapes (needs encounter code: break off at his last third)
+                    tell("At the edge of the camp, a closed wagon waits. The man in the fine coat is watching from inside."),
+                    say("The Broker", "Mark it. Earthborn, collar broken, worth watching."),
+                    tell("The wagon is driven off into the dark. The cages open, one by one.") },
                   { say("Skarn Grey-Hide", "Pack! To me!"), tell("Werewolves pour over the palisade.") },  // DRAFT
                   { tell("Skarn tears off his grey mantle. He isn't calling the pack any more.") },       // DRAFT
                   { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1} } },
@@ -352,6 +386,7 @@ public:
                 say("Ennis Marlow", "That. That's it biting."),
                 tell("Mary is watching your hands. She doesn't look surprised."),
                 tell("A bouda walks the line of cages with a tally board, spare collars clinking at her hip. A man in a fine coat walks beside her, buying."),
+                tell("A step behind him walks a werewolf in a mantle of stitched grey hides, one ear missing."),
                 say("The Broker", "This one. Earthborn, and earth-touched. The Deep pays double for those."),
                 say("Pvt. Hale", "Hey. We're a set. You can't split a set."),
                 tell("They roll him away. He twists round to keep you in sight."),
@@ -383,7 +418,7 @@ public:
                 tell("The den is a long ravine with a stream at the bottom. The freed captives sit in groups along the bank. Nobody's collar has come off."),
                 tell("The grey wolf is called Haska. The lion is Ardan. The eldest is an elephant they call Mother Vell."),
                 say("Ardan", "They smell of another world. And listen to their collars. They sing a note I've never heard. They could be leashes."),
-                sayIf("went_back", "Haska", "He went back for the old man. Leashes don't do that."),
+                sayIf("went_back", "Haska", "This one went back for the old man. Leashes don't do that."),
                 sayIf("went_back", "Ardan", "Leashes do whatever they're told."),
                 sayUnless("went_back", "Ardan", "This one ran. Haska had to go back for the old man."),
                 sayUnless("went_back", "Haska", "Everyone runs, the first time."),
@@ -407,7 +442,20 @@ public:
             council.rewardXP = 60;
             v.push_back(council);
 
-            Quest tribute = quest(A, "a1_tribute", "The Arms Tribute", QuestType::MAIN, "Haska", "a1_deliberation",
+            // STORYBOARD.md A1.3b: the carbine comes back from the camp's loot, so Skarn can take it.
+            Quest carbine = scene(A, "a1_carbine", "One Shot Left", "a1_deliberation");
+            carbine.offer = {
+                tell("The bears drag the camp's loot into the den: axes, chains, tally boards, a crate of grain sacks with the Canterbury co-op logo. Your levy carbine is on top."),
+                say("Haska", "This smells of you. And of the fire on the other side."),
+                tell("One charged round is still in the chamber. The rest are gone."),
+                say("Haska", "Is that a weapon?"),
+                say("You", "It was. One shot left."),
+                say("Haska", "Then save it for someone who deserves it.") };
+            carbine.completeFlags = { "has_carbine" };
+            carbine.skipIfStarted = "a1_smith";
+            v.push_back(carbine);
+
+            Quest tribute = quest(A, "a1_tribute", "The Arms Tribute", QuestType::MAIN, "Haska", "a1_carbine",
                 { killRace(R::BEAST_MEN, 6, "Ambush the tribute guards") }, 200, 30);
             tribute.offer = {
                 say("Haska", "The host sends wagons west every week. Arms, it says. Tribute. Nobody's ever looked inside."), // DRAFT
@@ -420,7 +468,22 @@ public:
                 say("Ennis Marlow", "Barzuel's.") };                                                                 // DRAFT
             v.push_back(tribute);
 
-            Quest smith = quest(A, "a1_smith", "The Collar-Smith", QuestType::DUNGEON, "Haska", "a1_tribute",
+            // STORYBOARD.md A1.4b / BROKER_AND_SKARN.md scene 2: the unwinnable fight on the road
+            // (encounter skarn_road, endsAtPlayer), then back to Haska at the den.
+            Quest beating = scene(A, "a1_first_beating", "The First Beating", "a1_tribute",
+                { clear("skarn_road", "Catch up with Haska on the road") });
+            beating.autoComplete = false;
+            beating.turnIn = "Haska";
+            beating.complete = {
+                say("Haska", "You're alive. That's the main thing."),
+                say("You", "He took my carbine."),
+                say("Haska", "Then that's the second thing.") };
+            beating.completeFlags = { "skarn_has_carbine" };
+            beating.rewardXP = 80;
+            beating.skipIfStarted = "a1_smith";   // a save already past it doesn't go back
+            v.push_back(beating);
+
+            Quest smith = quest(A, "a1_smith", "The Collar-Smith", QuestType::DUNGEON, "Haska", "a1_first_beating",
                 { clear("arms_wagons", "Raid the arms wagons"),
                   talkTo("The Collar-Smith", {
                       say("The Collar-Smith", "You want to know who made these? He made us. He banded us first, so we'd never choose to leave. Then he made these."),
@@ -456,17 +519,57 @@ public:
                 say("Ennis Marlow", "The first. You're the first.") }; // DRAFT
             v.push_back(breakIt);
 
-            Quest pens = quest(A, "a1_pens", "The Pens", QuestType::RAID, "Mother Vell", "a1_break",
+            // STORYBOARD.md A1.7: Mother Vell keeps her word, and the world opens (the free-play switch).
+            Quest sleep = scene(A, "a1_where_we_sleep", "Where We Sleep", "a1_break");
+            sleep.offer = {
+                say("Mother Vell", "You kept your side. Now we keep ours."),
+                tell("She hangs your collar on a thorn at the mouth of a side ravine. There are no others there yet."),
+                say("Mother Vell", "That's where we sleep. Now you know."),
+                say("Haska", "It's mostly mud. We were hoping you'd be disappointed."),
+                say("Ardan", "I'd still have waited another week."),
+                say("Haska", "He'd have waited a year."),
+                say("Ardan", "A year, then."),
+                say("Mother Vell", "Hear me, child. You owe us nothing now. The collar's gone, and so is the debt."),
+                say("Mother Vell", "Havenmere is east, past the downs. People make lives there. Some of them even make good ones."),
+                ask("Mother Vell", "Or you stay, and fight, and the pay stays terrible.", {
+                    pick("I'm staying. Hale's out there.", ChoiceTone::FRIENDLY, { "stay_resistance" }, {}),
+                    pick("I need to see Havenmere first.", ChoiceTone::APATHETIC, { "free_path" }, {}),
+                    pick("Can I do both?", ChoiceTone::NONE, { "both_paths" },
+                         { say("Haska", "Both. The Earthborn wants both. I like this one.") }) }),
+                say("Mother Vell", "The chains have held longer than any of us have lived. They'll hold a while longer. Come back when you're ready.") };
+            sleep.completeFlags = { "free_play" };
+            sleep.skipIfStarted = "a1_pens";
+            sleep.rewardXP = 60;
+            v.push_back(sleep);
+
+            Quest pens = quest(A, "a1_pens", "The Pens", QuestType::RAID, "Mother Vell", "a1_where_we_sleep",
                 { clear("the_pens", "Raid: The Pens") }, 600, 80);
             pens.offer = {
                 say("Mother Vell", "One collar broken. Now we know it can be done."),               // DRAFT
                 say("Mother Vell", "The pens hold every captive the host has left. We take them all, tonight.") }; // DRAFT
             pens.waitingLine = "The pens. Tonight.";
             pens.complete = {
+                tell("The cages stand open. Mary walks the line of freed captives with her ledger, counting. When she gets to the end, she goes back and counts them again."),
+                say("Sister Mary", "Forty-three. Nobody left."),
                 tell("Before he goes back to the Deep, the collar-smith stops beside you."),
-                say("The Collar-Smith", "Every collar in Eden hangs on two chains. Nobody's ever seen where they go.") };
-            pens.completeFlags = { "smith_gone" };
+                say("The Collar-Smith", "Every collar in Eden hangs on two chains. Nobody's ever seen where they go."),
+                say("You", "Come with us. You're free."),
+                say("The Collar-Smith", "I'm banded. Nobody in the Deep is free until the bands come off. I'll keep my anvil warm till then."),
+                say("You", "I never asked your name."),
+                say("The Collar-Smith", "Harrow. Nobody's used it in a long time."),
+                tell("He walks west, toward the Anvil Range. He doesn't look back.") };
+            pens.completeFlags = { "smith_gone", "harrow_named" };
             v.push_back(pens);
+
+            // STORYBOARD.md A1.9 / COMPANIONS.md: Tarrow, Haska's sister's son, the beast companion.
+            Quest tarrow = scene(A, "a1_tarrow", "Tarrow", "a1_pens");
+            tarrow.offer = {
+                tell("A young wolf keeps turning up wherever you are: at the stream, at the forge, at the den mouth. He doesn't say anything. He just looks."),
+                say("You", "Can I help you?"),
+                say("Tarrow", "Why do you walk on two legs? It looks slow."),
+                say("Haska", "That's Tarrow. My sister's son. He's decided you're interesting. I'm sorry.") };
+            tarrow.completeFlags = { "tarrow_met" };
+            v.push_back(tarrow);
 
             // --- Mary's test, step 1 (hidden: no marker until the garden) --------------
             Quest thread = quest(A, "mary_thread", "Thread", QuestType::SIDE, "Sister Mary", "a1_deliberation",
@@ -474,6 +577,9 @@ public:
                     say("Haska", "Thread? There was cloth on the wagons we turned over. Take what she needs.") }) }, 50, 0);
             thread.hidden = true;
             thread.blockedByFlag = "mary_closed";
+            // Offered only after two of the three prologue seeds (STORYBOARD.md A-Mary, section 5 item 12).
+            thread.requiresSome = { "templar_p", "sentinel_p", "warden_p" };
+            thread.requiresSomeCount = 2;
             thread.offer = {
                 ask("Sister Mary", "The captives' clothes are in rags. If you come across any blue thread, I could mend them.", {
                     pick("I'll find some.", ChoiceTone::FRIENDLY, {}, { say("Sister Mary", "Thank you.") }),
@@ -503,20 +609,46 @@ public:
                 { say("Pvt. Hale", "The Petersens' dogs have gone quiet. Dogs don't go quiet. Go and look, would you?") },
                 "The header, out in the paddock.",
                 { say("Pvt. Hale", "Prints. Little ones. Huh."), say("Pvt. Hale", "Probably foxes. Big foxes. With shoes.") });
-            addSide(side(P, "s_rounds", "Spilled Rounds", "Sgt. Rewi", "p_six_rounds",
+            // Mary's path, Sentinel seed (STORYBOARD.md, prologue seeds): tell the truth about the missing round.
+            addSide(side(P, "s_rounds", "Count Them Twice", "Sgt. Rewi", "p_six_rounds",
                     { visit("Pick up the spilled rounds", {{0.0f, -12.0f}, {15.0f, -11.0f}, {26.0f, -12.0f}}, {
                         { tell("A charged round in the stubble, its ward jacket still warm.") },
                         { tell("Another, half under a dead kobold's net.") },
-                        { tell("The last one, by seven's ladder. Six again.") } }) },
+                        { tell("Two more by seven's ladder. With the one still in your carbine, that's five.") } }) },
                     60, 15, {{10, 1}}),
                 { say("Sgt. Rewi", "You fired them all, Farmer. Pick up what didn't hit. We don't get more.") },
                 "Rounds, Farmer. Along the row.",
-                { say("Sgt. Rewi", "Good. Count them twice.") });
+                { ask("Sgt. Rewi", "Six, Farmer?", {
+                    pick("Five. I lost one in the dark.", ChoiceTone::NONE, { "sentinel_p" },
+                         { say("Sgt. Rewi", "Then that's one on my name I'll have to explain to the depot."),
+                           say("Sgt. Rewi", "Next time, count them twice.") }),
+                    pick("Six, Sarge.", ChoiceTone::NONE, {},
+                         { say("Sgt. Rewi", "Good."),
+                           tell("At the depot door, Mary writes something in her ledger.") }) }) });
             addSide(side(P, "s_door", "Bar the Door", "Sister Mary", "p_six_rounds",
                     { clear("depot_door", "Hold the depot door") }, 80, 15, {{0, 1}}),
                 { say("Sister Mary", "They'll come for the papers. I'd rather they didn't."), say("Sister Mary", "Stand at the door with me.") },
                 "The door, please.",
                 { say("Sister Mary", "Thank you. Nobody ever thinks to guard the paperwork.") });
+            v.back().completeFlags = { "templar_p" };   // Mary's path, Templar seed
+            // Mary's path, Warden seed (STORYBOARD.md): keep the back block family out of the patrol log.
+            // TODO(coder): place the cottage gate spot; (44, 36) is a guess near the Petersens' header.
+            addSide(side(P, "s_backblock", "The Back Block", "Pvt. Hale", "",
+                    { visit("Check the light on the back block", {{44.0f, 36.0f}}, {{
+                        tell("The cottage gate opens as you pass. A man in a farm coat steps out, keeping his voice down."),
+                        say("Back Block Father", "You're levy. You keep a log, don't you? Of who's out here?"),
+                        say("You", "The sergeant does."),
+                        say("Back Block Father", "The Trust reads those logs. They've got our name from the other side. If it's in your book, they'll send the van."),
+                        say("Back Block Father", "Please. We're not here.") }}) },
+                    40, 10, {}),
+                { say("Pvt. Hale", "There's still a light on at the back block. Go and see they're all right? I'll cover the line.") },
+                "The cottage past the Petersens' boundary.",
+                { ask("Sgt. Rewi", "Anything on the back block, Farmer?", {
+                    pick("Nothing, Sarge.", ChoiceTone::NONE, { "warden_p" }, {}),
+                    pick("A family. They came over the line.", ChoiceTone::NONE, {},
+                         { tell("Rewi writes it in the patrol log."),
+                           tell("Behind you, the cottage light goes out.") }) }) });
+            v.back().turnIn = "Sgt. Rewi";
 
             // Act 1.
             addSide(side(A, "s_sage", "Steppe Sage", "Tamsin", "a1_deliberation",

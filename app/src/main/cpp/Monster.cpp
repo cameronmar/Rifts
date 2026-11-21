@@ -26,5 +26,6 @@ float Monster::afterDefense(float raw) const {
 
 void Monster::takeDamage(float amount) {
     currentHealth_ -= amount;
+    if (currentHealth_ < healthFloor_ * maxHealth_) currentHealth_ = healthFloor_ * maxHealth_;
     if (currentHealth_ < 0) currentHealth_ = 0;
 }

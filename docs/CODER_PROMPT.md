@@ -79,6 +79,10 @@ Full spec: Systems Design doc, section "Living in Eden". Start this after the ca
 
 Keep a shop day to about 10 minutes so it fits a phone session.
 
+## Story
+
+- Story content lives in `docs/STORYBOARD.md` (the master: seven acts, every scene and line) and `docs/story/` (the Broker and Skarn, companions, romances, side quests, banter, NPC chatter, the Expansion Plan). Section 5 of the storyboard is your story task list.
+
 ## How to work
 
 - Ask Cameron before deleting files or making big structural changes.

@@ -66,6 +66,11 @@ struct Quest {
     std::string prereq;           // quest id that must be COMPLETED first
     std::string requiresFlag;     // story flag needed before it's offered
     std::string blockedByFlag;    // the quest fails (or is never offered) once this is set
+    std::vector<std::string> requiresSome;   // ...and at least requiresSomeCount of these flags
+    int requiresSomeCount = 0;               // (Mary's thread: two of the three prologue seeds)
+    // A step added to the story after saves exist: a save that has already started this
+    // later quest counts it as done (its flags set) instead of playing it out of order.
+    std::string skipIfStarted;
     std::vector<QuestObjective> objectives;
     std::vector<StoryBeat> offer;     // played on accept
     std::vector<StoryBeat> complete;  // played on turn-in
@@ -117,7 +122,9 @@ public:
         return q.status == QuestStatus::NOT_STARTED &&
                (q.prereq.empty() || getQuestStatus(q.prereq) == QuestStatus::COMPLETED) &&
                (q.requiresFlag.empty() || hasFlag(q.requiresFlag)) &&
-               (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag));
+               (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag)) &&
+               (q.requiresSomeCount <= 0 || (int) std::count_if(q.requiresSome.begin(), q.requiresSome.end(),
+                    [&](const std::string& f) { return hasFlag(f); }) >= q.requiresSomeCount);
     }
 
     // --- Story flags: choices that pay off later (saved with the quests) ---
@@ -371,6 +378,14 @@ public:
                 else if (i < (int)it->second.objectives.size()) it->second.objectives[i].progress = v;
                 ++i;
             }
+        }
+        for (auto& id : order_) {   // steps added since the save was made (skipIfStarted)
+            Quest& q = quests_[id];
+            if (q.status != QuestStatus::NOT_STARTED || q.skipIfStarted.empty() ||
+                getQuestStatus(q.skipIfStarted) == QuestStatus::NOT_STARTED) continue;
+            q.status = QuestStatus::COMPLETED;
+            for (const auto& f : q.completeFlags) setFlag(f);
+            aout << "QUEST: " << q.title << " counted as done (the save is past it)" << std::endl;
         }
     }
 

@@ -38,6 +38,10 @@ public:
     const std::string& getName() const { return name_; }
     void setName(const std::string& name) { name_ = name; }
     void debugToughen(float k) { maxHealth_ *= k; currentHealth_ *= k; }   // debug builds' test aid
+    // A story boss that mustn't die here (STORYBOARD.md: Skarn escapes the Pens and can't be
+    // beaten on the tribute road): no blow takes it below this share of its health.
+    void setHealthFloor(float share) { healthFloor_ = share; }
+    float healthFloor() const { return healthFloor_; }
 
 private:
     std::string name_;
@@ -45,6 +49,7 @@ private:
     MonsterClass class_;
     int level_;
     float maxHealth_, currentHealth_, damage_, defense_, xpReward_, resistAll_;
+    float healthFloor_ = 0.0f;
 };
 
 #endif //RIFTS_MONSTER_H

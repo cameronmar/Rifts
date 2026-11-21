@@ -5733,9 +5733,35 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
         hudFlashTimer_.store(2.5f);
     }
     spawnGroup(group, adds, storyLevel());
+    // A boss that mustn't die in this fight: no blow takes it below its floor.
+    if (const Encounter* e = StoryData::encounter(story_.zone(), story_.encounterId());
+        e && !adds && currentMonster_ && story_.lastWave()) {
+        storyBossLeft_ = false;
+        float floor = e->endsAtPlayer > 0.0f ? 0.5f : e->bossEscapesAt > 0.0f ? 0.05f : 0.0f;
+        currentMonster_->setHealthFloor(floor);
+    }
+}
+
+void Renderer::storyBossLeaves(const char* why) {
+    if (currentMonster_) {
+        for (int i = 0; i < 30; ++i) {
+            Vector3 vel = {(float) (rand() % 100 - 50) / 20.0f, (float) (rand() % 100) / 25.0f, (float) (rand() % 100 - 50) / 20.0f};
+            fx({FxEvent::DUST, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.6f, enemyPos_.z}, vel});
+        }
+        aout << "STORY: " << currentMonster_->getName() << " " << why << std::endl;
+    }
+    currentMonster_.reset();
+    isMonsterDying_ = false;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    state_ = GameState::BASE;
+    storyBossLeft_ = true;
 }
 
 void Renderer::updateStory(float deltaTime) {
+    // The First Beating: you can't fall in a fight that ends with you on your back.
+    const Encounter* storyEnc = story_.bound() && !hordeMode_ && !dungeon_.inside && story_.inEncounter()
+        ? StoryData::encounter(story_.zone(), story_.encounterId()) : nullptr;
+    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer : 0.0f);
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
@@ -5793,8 +5819,21 @@ void Renderer::updateStory(float deltaTime) {
         // A raid boss calls its pack at two-thirds and one-third health.
         if (currentMonster_ && !isMonsterDying_ && story_.lastWave() &&
             currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN) {
-            auto adds = story_.bossHealth(currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth()));
+            float share = currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth());
+            auto adds = story_.bossHealth(share);
             if (!adds.empty()) spawnStoryGroup(adds, true);
+            // Skarn at the Pens: after tearing off his mantle he breaks off and goes over the palisade.
+            if (storyEnc && storyEnc->bossEscapesAt > 0.0f && story_.phase() >= 3 && share <= storyEnc->bossEscapesAt) {
+                storyBossLeaves("breaks off and escapes");
+                return;
+            }
+        }
+        // The First Beating ends when you're down to its share of your health.
+        if (storyEnc && storyEnc->endsAtPlayer > 0.0f && player_ &&
+            player_->getHealthPercent() / 100.0f <= storyEnc->endsAtPlayer + 0.005f) {
+            playerVelocity_ = {0, 0, 0};
+            storyBossLeaves("ends the fight; you're on your back");
+            return;
         }
         return;
     }
@@ -5803,6 +5842,11 @@ void Renderer::updateStory(float deltaTime) {
         int index = 0;
         if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
         else {
+            // A dungeon or raid boss that fell (not one that got away) awaits your verdict:
+            // kill, trial or collar (FateSystem.h; STORYBOARD.md: after every boss).
+            if (storyEnc && storyEnc->kind != EncounterKind::FIGHT && !storyBossLeft_ && !storyEnc->waves.empty())
+                onBossDefeated(storyEnc->id, storyEnc->waves.back().name);
+            storyBossLeft_ = false;
             // Won: what's left of the fight (a boss's pack) breaks and runs,
             // and a breather before the field stirs.
             std::lock_guard<std::mutex> lock(squadMutex_);

@@ -1805,7 +1805,9 @@ class MainActivity : GameActivity() {
                         }
                     }
                     // A defeated leader awaits a verdict (FateSystem.h): asked once back in play.
-                    if (fateDialog == null && currentUIState == UIState.HUD && !dungeonScreen.resultShowing())
+                    // Not over a scene's lines: the verdict waits until the story panel has closed.
+                    if (fateDialog == null && currentUIState == UIState.HUD && !dungeonScreen.resultShowing() &&
+                        !campDialogue.isOpen() && !storySceneWaiting())
                         pendingFate().takeIf { it.isNotEmpty() }?.let { showFateDialog(it) }
                     if (takeAutoArrived()) Toast.makeText(this@MainActivity, "You've reached the waypoint", Toast.LENGTH_SHORT).show()
                     refreshAutoButton()
