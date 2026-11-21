@@ -1,5 +1,6 @@
 #include "Services.h"
 #include "Renderer.h"
+#include "DungeonHall.h"
 #include "MaryTest.h"
 #include "ForgeCraft.h"
 #include "Lighting.h"
@@ -520,7 +521,7 @@ void Renderer::render() {
         for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
             Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
             props_.collide(q, 0.25f, p.y);
-            if (inSilo_) siloCollide(q, 0.3f);
+            if (indoors()) siloCollide(q, 0.3f);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
         }
         Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
@@ -614,7 +615,7 @@ void Renderer::render() {
     }
 
     if (Lighting::gLook.fixedSky) bg_color = {Lighting::gLook.sky[0], Lighting::gLook.sky[1], Lighting::gLook.sky[2]};
-    if (inSilo_) bg_color = {0.01f, 0.01f, 0.012f};   // nothing outside silo seven's walls
+    if (indoors()) bg_color = {0.01f, 0.01f, 0.012f};   // nothing outside silo seven's (or a hall's) walls
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -666,7 +667,7 @@ void Renderer::render() {
         // This frame's light (Lighting.h): the zone's look (silo seven's room
         // has its own), the camera, fog into the sky colour, the fires and
         // spells near the player.
-        Lighting::gLook = inSilo_ ? Lighting::kSiloInside : Lighting::gWorldLook;
+        Lighting::gLook = indoors() ? Lighting::kSiloInside : Lighting::gWorldLook;
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
         }
@@ -675,7 +676,7 @@ void Renderer::render() {
         Lighting::invert(viewProjection, Lighting::gFrame.invViewProj);
         Lighting::gFrame.eye[0] = camEye.x; Lighting::gFrame.eye[1] = camEye.y; Lighting::gFrame.eye[2] = camEye.z;
         Lighting::gFrame.fogCol[0] = bg_color.x; Lighting::gFrame.fogCol[1] = bg_color.y; Lighting::gFrame.fogCol[2] = bg_color.z;
-        Lighting::gFrame.fogScale = (creatorMode_ || inSilo_) ? 0.0f : 1.0f;
+        Lighting::gFrame.fogScale = (creatorMode_ || indoors()) ? 0.0f : 1.0f;
         gatherLights(animClock(frameStart));
         if (debugGfxOff_.load() & 2) Lighting::gFrame.points = 0;
         if (debugGfxOff_.load() & 4) Lighting::gFrame.fogScale = 0.0f;
@@ -688,12 +689,13 @@ void Renderer::render() {
             shader_->activate();
         } else if (terrain_.ready()) {
             // Inside silo seven the room is the whole world: no field outside it.
-            if (!inSilo_) terrain_.draw(viewProjection);
+            if (!indoors()) terrain_.draw(viewProjection);
             drawSiloInside(viewProjection);
-            if (!inSilo_) terrain_.drawWater(viewProjection, animClock(frameStart));
+            drawDungeonHall(viewProjection);
+            if (!indoors()) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
-            if (!inSilo_) props_.draw(viewProjection, cameraFocus_, camEye);
+            if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
@@ -898,7 +900,12 @@ void Renderer::render() {
             }
         }
 
-        if (!creatorMode_) { drawPersistent_ = true; drawCamp(viewProjection); drawStory(viewProjection); drawPersistent_ = false; }
+        if (!creatorMode_) {
+            drawPersistent_ = true;
+            if (inHall_) { drawVeins(viewProjection); drawHallDrops(viewProjection); }   // underground: the hall's ore and loot only
+            else { drawCamp(viewProjection); drawStory(viewProjection); }
+            drawPersistent_ = false;
+        }
         if (creatorMode_) {
             // Only the character in the creator.
         } else if (state_ == GameState::BASE) {
@@ -1055,7 +1062,7 @@ void Renderer::render() {
                     drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
             }
             frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
-            drawTownWorkers(viewProjection);
+            if (!inHall_) drawTownWorkers(viewProjection);
 
         }
 
@@ -2503,7 +2510,7 @@ float Renderer::townRise(const std::string& id) {
 }
 
 void Renderer::drawTownWorkers(const float* viewProj) {
-    if (!player_ || inSilo_ || story_.zone() != StoryData::kSteppe) return;
+    if (!player_ || indoors() || story_.zone() != StoryData::kSteppe) return;
     const Town& town = player_->getTown();
     if (!town.founded()) return;
     int builds = 0;
@@ -6109,6 +6116,7 @@ std::vector<std::string> Renderer::campDialogue(int npc, int option) {
 //
 // (syncWorld, below, swaps the ground for each story zone.)
 float Renderer::groundHeight(float worldX, float worldZ) const {
+    if (inHall_) return 0.0f;                 // a dungeon's hall has a flat floor (DungeonHall.h)
     return Terrain::height(worldX, worldZ);   // the same function the ground mesh is built from
 }
 
@@ -6209,7 +6217,7 @@ void Renderer::shadowPass(Vector3 camEye) {
     frameStats_.casters += shadow_.staticCount() + gpuSkinner_.shadowCasts();
     frameStats_.casterVerts += shadow_.staticVerts();
     int off = debugGfxOff_.load();
-    bool props = !inSilo_ && !creatorMode_ && !(off & 8);
+    bool props = !indoors() && !creatorMode_ && !(off & 8);
     if (!props) {
         // The creator (the key turns with the camera) and silo seven: a fresh box every frame.
         shadow_.aim(centre, Lighting::gLook.sunDir, kRadius, creatorMode_ ? 8.0f : 70.0f);
@@ -6242,7 +6250,7 @@ void Renderer::shadowPass(Vector3 camEye) {
     glActiveTexture(GL_TEXTURE0);
     std::copy(shadow_.textureMatrix(), shadow_.textureMatrix() + 16, Lighting::gFrame.shadowMat);
     Lighting::gFrame.shadowTexel = shadow_.texel();
-    Lighting::gFrame.shadowOn = inSilo_ ? 0.0f : 1.0f;
+    Lighting::gFrame.shadowOn = indoors() ? 0.0f : 1.0f;
     frameStats_.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -6303,7 +6311,16 @@ bool Renderer::drawCreatorBackdrop() {
 void Renderer::gatherLights(float clock) {
     auto flick = [&](float seed) { return 0.86f + 0.08f * sinf(clock * 9.1f + seed) + 0.06f * sinf(clock * 15.7f + seed * 1.7f); };
     auto within = [&](float x, float z, float r) { float dx = x - playerPos_.x, dz = z - playerPos_.z; return dx * dx + dz * dz < r * r; };
-    if (!creatorMode_) {
+    if (!creatorMode_ && inHall_) {
+        // The hall's torches, two to a room (build_hall.py), flickering; Lighting keeps the nearest.
+        static const float kTorchZ[] = {37.15f, 50.85f, 15.15f, 28.85f, -6.85f, 6.85f, -28.85f, -15.15f, -56.85f, -35.15f};
+        for (int t = 0; t < 10; t++) {
+            if (!within(0.0f, kTorchZ[t], 30.0f)) continue;
+            float i = 1.6f * flick((float) t * 3.1f);
+            Lighting::offer(0.0f, 2.6f, kTorchZ[t] + (kTorchZ[t] > 0 ? 0.0f : 0.0f), 11.0f, 1.0f * i, 0.58f * i, 0.24f * i);
+        }
+    }
+    if (!creatorMode_ && !inHall_) {
         int k = 0;
         for (const auto& place : Terrain::world().places) {
             for (const auto& f : place.fires) {
@@ -6380,6 +6397,7 @@ void Renderer::updateSiloInside() {
 }
 
 void Renderer::siloCollide(Vector3& pos, float radius) const {
+    if (inHall_) { DungeonHall::collide(pos, radius, 0.0f, 0.0f); return; }   // the hall's walls
     if (!inSilo_) return;
     const auto& in = Settlement::kSiloInside;
     float dx = pos.x - in.x, dz = pos.z - in.z, d = sqrtf(dx * dx + dz * dz), lim = kSiloRoomR - radius;
@@ -6417,6 +6435,46 @@ void Renderer::drawSiloInside(const float* viewProj) {
     shader_->drawModel(*siloInside_);
     glDisable(GL_CULL_FACE);
     shader_->setEmissive(0.0f);
+}
+
+// A dungeon's hall (DungeonHall.h; tools/dungeons/build_hall.py): Silo Seven's concrete under the silo,
+// the Arms Wagons' stone vault. Drawn like silo seven's inside: a cut-away, a little self-lit.
+void Renderer::drawDungeonHall(const float* viewProj) {
+    if (!inHall_) return;
+    int theme = dungeon_.dungeon == 0 ? 0 : 1;
+    if (!hallModels_[theme] && !hallTried_[theme]) {
+        hallTried_[theme] = true;
+        hallModels_[theme] = GLBLoader::load(app_->activity->assetManager,
+            theme == 0 ? "models/game/settlements/dungeon_silo.glb" : "models/game/settlements/dungeon_vault.glb", 120, 120, 120, false);
+        if (!hallModels_[theme]) aout << "DUNGEON: no hall model" << std::endl;
+    }
+    if (!hallModels_[theme]) return;
+    float modelMatrix[16], mvp[16], normalMat[9];
+    Utility::buildModelMatrix(modelMatrix, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    normalMatrixOf(modelMatrix, normalMat);
+    shader_->activate();
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(1, 1, 1, 1);
+    shader_->setEmissive(0.22f);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    shader_->drawModel(*hallModels_[theme]);
+    glDisable(GL_CULL_FACE);
+    shader_->setEmissive(0.0f);
+}
+
+// Loot on a hall's floor: a small mana crystal turning slowly, glowing gold, until it's walked over.
+void Renderer::drawHallDrops(const float* viewProj) {
+    const Model* m = veinModels_[2].get();
+    if (!m) return;
+    float s = kPlayerDrawScale * 0.35f / 1.8f;
+    for (const auto& d : hallDrops_) {
+        float bob = 0.15f + 0.08f * sinf(d.t * 3.0f);
+        renderModel(*m, viewProj, {d.pos.x, d.pos.y + bob, d.pos.z}, {0, d.t * 90.0f, 0}, {s, s, s}, {1.4f, 1.15f, 0.6f, 1.0f});
+        spellFx_.castGlow(Element::LIGHT, 0, {d.pos.x, d.pos.y + 0.5f, d.pos.z}, {d.pos.x, d.pos.y, d.pos.z}, frameDeltaTime_);
+    }
 }
 
 void Renderer::handleTap(float x, float y) {

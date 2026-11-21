@@ -710,6 +710,10 @@ private:
     // The levy carbine (STORYBOARD.md A1.3b/A1.4b): on the player's back once recovered
     // (has_carbine), then on Skarn's (skarn_has_carbine). Bow convention, BowBack/CarbineBack.
     std::shared_ptr<Model> carbineModel_;
+    std::shared_ptr<Model> hallModels_[2];
+    bool hallTried_[2] = {false, false};
+    void drawDungeonHall(const float* viewProj);
+    void drawHallDrops(const float* viewProj);
     static void mirrorLeftHand(SkeletalModel& body);
     void drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                          Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);

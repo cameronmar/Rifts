@@ -51,6 +51,7 @@ class DungeonScreen(
     private val tabs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val ladder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val info = text("", 12f, R.color.rifts_gold_light)
+    private val board = text("", 11f, R.color.rifts_text)   // this stage's best scores on this phone
     private val startBtn = button("START") { go() }
     private val trialBtn = button("RANK TRIAL") { sound("coin"); trial() }
     private val leaveBtn = button("LEAVE STAGE") { sound("coin"); leave(); close() }
@@ -82,6 +83,7 @@ class DungeonScreen(
         right.addView(about, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         right.addView(tabs, LinearLayout.LayoutParams(-1, px(36)).apply { topMargin = px(6) })
         right.addView(ladder, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
+        right.addView(board, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
         foot.addView(startBtn, LinearLayout.LayoutParams(px(120), px(40)))
@@ -136,12 +138,16 @@ class DungeonScreen(
             }
             ladder.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        val pulls = 2 + (stage - 1) / 3
+        // The hall (docs/DUNGEON_HALLS.md): a room per pull, at most four, then a boss in the arena.
+        val pulls = minOf(4, 2 + (stage - 1) / 3)
         val level = d.lo + (d.hi - d.lo) * (stage - 1) / 9 + (if (tier == 1) 6 else 0)
-        val par = 35 * pulls
-        val boss = when { stage == 10 -> " · the boss"; stage == 5 -> " · the captain"; else -> "" }
+        val par = 35 * pulls + 45
+        val boss = when { stage == 10 -> "the dungeon's boss"; stage >= 5 -> "a captain"; else -> "an elite" }
+        val top = Scores.top(ctx, d.index, tier, stage)
+        board.text = if (top.isEmpty()) "Best scores: none yet. Score = speed against par, less the damage you take."
+            else "Best scores:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
         info.text = if (!d.open) "Opens at level ${d.unlock}"
-            else "Stage $stage · $pulls pulls$boss · enemies level $level · par ${par / 60}:${"%02d".format(par % 60)}" +
+            else "Stage $stage · $pulls rooms, then $boss · enemies level $level · par ${par / 60}:${"%02d".format(par % 60)}" +
                 if (band) "\nBand: a bigger warband and half again the gold. Bandmates join when companions arrive; for now you hold all four places." else ""
         startBtn.isEnabled = d.open
         startBtn.alpha = if (d.open) 1f else 0.5f
@@ -299,11 +305,15 @@ class DungeonScreen(
                 val d = f[1].toInt(); val n = f[2].toInt(); val t = f[3].toInt(); val stars = f[4].toInt()
                 val first = f[5] == "1"; val gold = f[6]; val xp = f[7]; val stoneRank = f[8].toInt(); val stones = f[9].toInt()
                 val secs = f[10].toInt(); val nextOpen = f[11] == "1"; val bandRun = f.getOrNull(12) == "1"
+                val score = f.getOrNull(13)?.toIntOrNull(); val dmg = f.getOrNull(14)?.toIntOrNull() ?: 0; val maxHp = f.getOrNull(15)?.toIntOrNull() ?: 1
+                val rank = if (score != null) Scores.record(ctx, d, t, n, Scores.Entry(score, secs, dmg, maxHp, System.currentTimeMillis())) else 0
                 resultTitle.text = if (n == 10) "BOSS DEFEATED" else "STAGE $n CLEARED"
                 resultLine.text = (names[d] ?: "") + (if (t == 1) " (Hard)" else "") + "  ·  ${secs / 60}:${"%02d".format(secs % 60)}" +
                     (if (first) "  ·  first clear" else "") + "\nStars: cleared · never below half health · beat par"
                 val stoneName = listOf("Common", "Uncommon", "Rare", "Legendary").getOrNull(stoneRank)
-                resultPay.text = "+$gold gold   +$xp XP" + (if (stones > 0 && stoneName != null) "   +$stones $stoneName mana stone" else "")
+                resultPay.text = "+$gold gold   +$xp XP" + (if (stones > 0 && stoneName != null) "   +$stones $stoneName mana stone" else "") +
+                    (if (score != null) "\nSCORE ${"%,d".format(score)}" + (if (rank == 1) "  ·  NEW BEST" else if (rank > 0) "  ·  #$rank on this phone" else "") +
+                        "\nDamage taken $dmg (${dmg * 100 / maxOf(1, maxHp)}% of your health)" else "")
                 for (i in 0..2) {
                     val s = BigStar(ctx, i < stars)
                     s.scaleX = 0f; s.scaleY = 0f
@@ -385,5 +395,27 @@ class DungeonScreen(
     private fun px(v: Int) = (v * dp).toInt()
     private fun text(s: String, size: Float, color: Int) = TextView(ctx).apply {
         text = s; textSize = size; setTextColor(ContextCompat.getColor(ctx, color))
+    }
+}
+
+// The dungeons' leaderboard (docs/DUNGEON_HALLS.md): the ten best scores of each stage, on this phone, kept
+// apart from the save. An online board waits for the server (BUILD_ORDER step 16).
+object Scores {
+    class Entry(val score: Int, val secs: Int, val damage: Int, val maxHp: Int, val at: Long)
+    private fun key(d: Int, tier: Int, stage: Int) = "d${d}_t${tier}_s$stage"
+    fun top(ctx: Context, d: Int, tier: Int, stage: Int): List<Entry> {
+        val raw = ctx.getSharedPreferences("rifts_scores", Context.MODE_PRIVATE).getString(key(d, tier, stage), "") ?: ""
+        return raw.split(";").mapNotNull { e ->
+            val f = e.split(",")
+            if (f.size < 5) null else Entry(f[0].toIntOrNull() ?: return@mapNotNull null, f[1].toIntOrNull() ?: 0,
+                f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 1, f[4].toLongOrNull() ?: 0L)
+        }.sortedByDescending { it.score }
+    }
+    // Adds a run; returns its place (1 = the best), or 0 if it didn't make the ten.
+    fun record(ctx: Context, d: Int, tier: Int, stage: Int, e: Entry): Int {
+        val all = (top(ctx, d, tier, stage) + e).sortedByDescending { it.score }.take(10)
+        ctx.getSharedPreferences("rifts_scores", Context.MODE_PRIVATE).edit()
+            .putString(key(d, tier, stage), all.joinToString(";") { "${it.score},${it.secs},${it.damage},${it.maxHp},${it.at}" }).apply()
+        return all.indexOf(e) + 1
     }
 }

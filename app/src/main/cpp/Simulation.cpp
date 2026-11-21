@@ -1,6 +1,7 @@
 // The game's rules (see Simulation.h). Moved out of Renderer.cpp for
 // BUILD_ORDER.md step 2: nothing here draws.
 #include "Simulation.h"
+#include "DungeonHall.h"
 #include "AndroidOut.h"
 #include "CombatSystem.h"
 #include "EnemyCards.h"
@@ -761,7 +762,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         // An archer keeps its distance: it backs off when the player comes close and
                         // only fights hand to hand when cornered (docs/ENEMY_ROLES.md).
                         brain.ready = std::max(brain.ready, 9.0f);
-                        if (dist < 2.2f) brain.move = Move::Engage;
+                        if (dist < 3.0f) brain.move = Move::Engage;   // cornered (a wall at its back): it fights
                         else if (dist < 6.0f && brain.retreat <= 0.0f) { brain.retreat = 1.4f; brain.move = Move::Retreat; }
                         else brain.move = Move::Hold;
                     } else if (foe) {
@@ -1457,7 +1458,8 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
     }
 
     auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel());
-    player_->addLoot(drops);
+    if (inHall_ && dungeon_.on) hallDrops_.push_back({{pos.x, groundHeight(pos.x, pos.z), pos.z}, drops});   // on the floor: walk over it
+    else player_->addLoot(drops);
     player_->incrementKills();
     story_.onKill((int) monster.getRace(), monster.getName());
     // The Horde's kinds count as Beast Men too ("Ambush the tribute guards").
@@ -3483,6 +3485,8 @@ void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool t
     dungeon_.lowest = 1.0f;
     dungeon_.gap = 1.5f;
     dungeon_.phase = 0;
+    dungeon_.damage = 0.0f;
+    dungeon_.lastHp = -1.0f;
     // Into the arena: the story steps aside until they come out.
     story_.abandonEncounter();
     fieldPackActive_ = false;
@@ -3500,6 +3504,7 @@ void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool t
     // Each stage chosen from the result card starts whole; a trial's chain only gets its breath (finishDungeonStage).
     if (fresh || !trial) player_->restoreAll();
     { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_.clear(); }
+    if (inHall_) enterHall();   // the next stage (or a rank trial's) starts back at the door
     aout << "--- DUNGEON: " << Dungeons::all()[d].name << " stage " << dungeon_.stage << (dungeon_.tier ? " (Hard)" : "")
          << (band ? " band" : " solo") << ", " << dungeon_.plan.pulls.size() << " pulls, level " << dungeon_.plan.level << " ---" << std::endl;
 }
@@ -3517,6 +3522,8 @@ void Simulation::updateDungeon(float deltaTime) {
         if (dungeon_.on) return;   // one stage at a time
         beginDungeonStage(ask.dungeon, ask.stage, ask.tier, ask.band, ask.trial);
         dungeon_.territory = ask.territory;
+        if (ask.territory < 0) { if (!inHall_) enterHall(); }
+        else dungeon_.plan = Dungeons::stage(dungeon_.dungeon, dungeon_.stage, dungeon_.tier, dungeon_.band, dungeon_.extra, false);
         dungeon_.defend = ask.defend;
         dungeon_.boost = ask.boost;
         allies_.clear();
@@ -3553,16 +3560,24 @@ void Simulation::updateDungeon(float deltaTime) {
     }
     dungeon_.time += deltaTime;
     dungeon_.lowest = std::min(dungeon_.lowest, player_->getHealthPercent() / 100.0f);
+    {
+        float hp = player_->getHealth();
+        if (dungeon_.lastHp >= 0.0f && hp < dungeon_.lastHp) dungeon_.damage += dungeon_.lastHp - hp;
+        dungeon_.lastHp = hp;
+    }
+    updateHallDrops(deltaTime);
     const auto& pulls = dungeon_.plan.pulls;
     // The boss calls its adds at two-thirds and one-third health.
-    if (dungeon_.plan.bossStage && dungeon_.pull == (int) pulls.size() && currentMonster_ && !isMonsterDying_ &&
-        currentMonster_->getMonsterClass() >= MonsterClass::COMMANDER) {
+    bool bossUp = dungeon_.plan.bossPull ? currentMonster_ && currentMonster_->getMonsterClass() >= MonsterClass::ELITE
+                                         : dungeon_.plan.bossStage && currentMonster_ && currentMonster_->getMonsterClass() >= MonsterClass::COMMANDER;
+    if ((dungeon_.plan.bossStage || dungeon_.plan.bossPull) && dungeon_.pull == (int) pulls.size() && bossUp && !isMonsterDying_) {
         float f = currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth());
-        int want = f < 0.34f ? 2 : f < 0.67f ? 1 : 0;
+        int want = dungeon_.plan.bossStage ? (f < 0.34f ? 2 : f < 0.67f ? 1 : 0) : (f < 0.5f ? 1 : 0);
         const auto& d = Dungeons::all()[dungeon_.dungeon];
         while (dungeon_.phase < want) {
             dungeon_.phase++;
             EncounterWave add = d.adds;
+            if (!dungeon_.plan.bossStage) add.count = std::min(add.count, 2);   // a lesser boss calls fewer
             if (dungeon_.band) add.count *= 2;
             spawnGroup({add}, true, dungeon_.plan.level);
             hudFlash_.store(7);
@@ -3573,7 +3588,26 @@ void Simulation::updateDungeon(float deltaTime) {
     if ((dungeon_.gap -= deltaTime) > 0.0f) return;
     if (dungeon_.pull < (int) pulls.size()) {
         spawnGroup(pulls[dungeon_.pull], false, dungeon_.plan.level);
-        squadAlerted_ = true;   // a dungeon's pull comes straight at you, wherever it gathered
+        if (inHall_) {
+            // In the hall each pull waits in its own room (the boss in the arena) until you come in.
+            bool boss = dungeon_.plan.bossPull && dungeon_.pull == (int) pulls.size() - 1;
+            Vector3 at = boss ? DungeonHall::kBossAt : DungeonHall::kPullAt[std::min(dungeon_.pull, DungeonHall::kPullRooms - 1)];
+            enemyPos_ = {at.x, groundHeight(at.x, at.z), at.z};
+            enemyYawDeg_ = 0.0f;   // facing the way in
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            int n = (int) squadMonsters_.size(), i = 0;
+            for (auto& m : squadMonsters_) {
+                float a = 6.2831853f * (float) i++ / (float) std::max(1, n) + 0.4f;
+                m.pos = {at.x + sinf(a) * 2.6f, 0.0f, at.z + cosf(a) * 2.0f};
+                DungeonHall::collide(m.pos, 0.6f, 0.0f, 0.0f);
+                m.pos.y = groundHeight(m.pos.x, m.pos.z);
+                m.yawDeg = 0.0f;
+            }
+            squadAlerted_ = false;
+            if (boss) aout << "--- DUNGEON: the boss waits in the arena ---" << std::endl;
+        } else {
+            squadAlerted_ = true;   // a dungeon's pull comes straight at you, wherever it gathered
+        }
         dungeon_.pull++;
         dungeon_.gap = 1.5f;
         return;
@@ -3592,7 +3626,13 @@ void Simulation::finishDungeonStage() {
         setStageResult("terr|1|" + onTerritoryBattle(t, true, r.defend));
         return;
     }
+    collectHallDrops();   // whatever still lies on the floor
     int stars = 1 + (r.lowest >= 0.5f ? 1 : 0) + (r.time <= r.plan.par ? 1 : 0);
+    // The score (docs/DUNGEON_HALLS.md): par over your time (at most double), divided by one plus the
+    // health you lost as a share of your whole. Fast and unhurt scores high.
+    float maxHp = std::max(1.0f, player_->getMaxHealth());
+    float pace = std::clamp(r.plan.par / std::max(1.0f, r.time), 0.25f, 2.0f);
+    int score = (int) std::lround(10000.0f * pace / (1.0f + r.damage / maxHp));
     Dungeons::Progress& pr = player_->dungeonProgress(r.dungeon);
     bool first = r.extra == 0 && r.stage > pr.best[r.tier];
     if (r.extra == 0) {
@@ -3623,8 +3663,47 @@ void Simulation::finishDungeonStage() {
     }
     std::stringstream ss;
     ss << "won|" << r.dungeon << "|" << r.stage << "|" << r.tier << "|" << stars << "|" << (first ? 1 : 0) << "|" << p.gold << "|"
-       << (int) xp << "|" << p.stoneRank << "|" << p.stones << "|" << (int) r.time << "|" << (nextOpen ? 1 : 0) << "|" << (r.band ? 1 : 0);
+       << (int) xp << "|" << p.stoneRank << "|" << p.stones << "|" << (int) r.time << "|" << (nextOpen ? 1 : 0) << "|" << (r.band ? 1 : 0)
+       << "|" << score << "|" << (int) std::lround(r.damage) << "|" << (int) std::lround(maxHp);
+    aout << "--- DUNGEON: score " << score << " (" << (int) r.time << " s, par " << (int) r.plan.par << ", " << (int) r.damage
+         << " damage of " << (int) maxHp << ") ---" << std::endl;
     setStageResult(ss.str());
+}
+
+// Into the dungeon's hall: just inside the door, facing north up the rooms (DungeonHall.h).
+void Simulation::enterHall() {
+    inHall_ = true;
+    hallDrops_.clear();
+    playerPos_ = {DungeonHall::kStart.x, groundHeight(DungeonHall::kStart.x, DungeonHall::kStart.z), DungeonHall::kStart.z};
+    playerVelocity_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false;
+    playerYawDeg_ = yawDegFromDirection(0.0f, -1.0f);
+    veinsZone_ = -2;   // the veins whole again
+    aout << "--- DUNGEON: into the hall of " << Dungeons::all()[dungeon_.dungeon].name << " ---" << std::endl;
+}
+
+// Drops on the hall's floor: walked over, they're yours.
+void Simulation::updateHallDrops(float deltaTime) {
+    if (!player_) return;
+    for (auto it = hallDrops_.begin(); it != hallDrops_.end();) {
+        it->t += deltaTime;
+        float dx = it->pos.x - playerPos_.x, dz = it->pos.z - playerPos_.z;
+        if (it->t > 0.6f && dx * dx + dz * dz < 1.5f * 1.5f) {
+            player_->addLoot(it->loot);
+            playSfx(SFX_COIN);
+            for (int i = 0; i < 8; ++i)
+                fx({FxEvent::LOOT_GOLD, {it->pos.x, it->pos.y + 0.4f, it->pos.z}, {(rand() % 100 - 50) / 40.0f, 2.0f + (rand() % 100) / 50.0f, (rand() % 100 - 50) / 40.0f}});
+            aout << "LOOT: picked up " << it->loot.gold << " gold, " << it->loot.stoneCount << " stones" << std::endl;
+            it = hallDrops_.erase(it);
+        } else ++it;
+    }
+}
+
+void Simulation::collectHallDrops() {
+    if (!player_) return;
+    for (const auto& d : hallDrops_) player_->addLoot(d.loot);
+    if (!hallDrops_.empty()) aout << "LOOT: " << hallDrops_.size() << " drops gathered at the clear" << std::endl;
+    hallDrops_.clear();
 }
 
 // Out of the arena, back where they came in.
@@ -3633,6 +3712,8 @@ void Simulation::leaveDungeon() {
     if (rankTrialActive_) endRankTrial(false);
     dungeon_.inside = false;
     dungeon_.on = false;
+    inHall_ = false;
+    hallDrops_.clear();
     allies_.clear();
     currentMonster_.reset();
     isMonsterDying_ = false;
@@ -3760,6 +3841,8 @@ void Simulation::handlePlayerDeath() {
         currentMonster_ = nullptr;
         { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
         dungeon_.inside = false;
+        inHall_ = false;
+        hallDrops_.clear();   // what lay on the floor stays there
         state_ = GameState::BASE;
         playerPos_ = dungeon_.returnPos;
         playerVelocity_ = {0, 0, 0};
@@ -4108,7 +4191,7 @@ void Simulation::flashNotice(const std::string& line) {
 }
 
 void Simulation::updateMining(float deltaTime) {
-    int zone = storyBoundTo_ ? story_.zone() : -1;
+    int zone = inHall_ ? StoryData::kDungeonHall : storyBoundTo_ ? story_.zone() : -1;
     const auto& vs = StoryData::veins(zone);
     // Strong Back (Novice 5): a vein takes one swing fewer.
     int hits = kVeinHits - (player_ && player_->miningPerk(0, 5) ? 1 : 0);

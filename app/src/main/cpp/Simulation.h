@@ -31,6 +31,7 @@
 #include "StoryDirector.h"
 #include "WorldSystem.h"
 #include "DungeonStages.h"
+#include "LootSystem.h"
 
 enum class GameState { BASE, COMBAT };
 
@@ -304,6 +305,15 @@ protected:
     bool fieldPackActive_ = false;   // the fight on now is a roaming pack, not the story's
 
     bool inSilo_ = false;
+    // In a dungeon's hall (DungeonHall.h): the stage is fought underground, room by room.
+    bool inHall_ = false;
+    bool indoors() const { return inSilo_ || inHall_; }
+    // What the dead drop in a hall, lying where they fell until it's walked over (or the stage clears).
+    struct HallDrop { Vector3 pos; DropResult loot; float t = 0.0f; };
+    std::vector<HallDrop> hallDrops_;
+    void enterHall();
+    void updateHallDrops(float deltaTime);
+    void collectHallDrops();
     float outOfCombat_ = 0.0f;   // seconds since the last fight ended (health comes back)
 
     // Where the off (left) hand is in the world, for spells to leave from.
@@ -571,6 +581,7 @@ protected:
         int pull = 0;             // pulls sent so far
         float time = 0.0f, lowest = 1.0f, gap = 0.0f;
         int phase = 0;            // the boss's calls made (0..2)
+        float damage = 0.0f, lastHp = -1.0f;   // health lost this stage (the score)
         Vector3 returnPos{0, 0, 0};
         int territory = -1;       // a territory battle (TerritorySystem.h): which one
         bool defend = false;

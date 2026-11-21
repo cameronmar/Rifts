@@ -871,6 +871,7 @@ public:
         return true;
     }
     bool isDead() const { return currentHealth_ <= 0.0f; }
+    float getHealth() const { return currentHealth_; }
 
     StatusEffectManager& getEffects() { return effects_; }
     int getLevel() const { return level_; }

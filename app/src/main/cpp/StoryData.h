@@ -119,6 +119,7 @@ class StoryData {
 public:
     static constexpr int kSiloLine = 0;
     static constexpr int kSteppe = 1;
+    static constexpr int kDungeonHall = 90;   // not a story zone: the dungeons' halls (DungeonHall.h), for their ore
 
     static const StoryZone* zone(int i) {
         const auto& z = zones();
@@ -142,6 +143,9 @@ public:
                 {72.0f, -84.0f, K::MANA}, {81.0f, -76.0f, K::MANA}, {64.0f, -91.0f, K::MANA},
             };
         }();
+        // Inside a dungeon's hall (DungeonHall.h, origin 0,0): one vein in each room's alcove.
+        static const std::vector<OreVein> kHallVeins = {{9.0f, 22.0f, OreKind::IRON}, {9.0f, 0.0f, OreKind::STEEL}, {-9.0f, -22.0f, OreKind::MANA}};
+        if (zoneIndex == kDungeonHall) return kHallVeins;
         return zoneIndex == kSteppe ? kSteppeVeins : kNone;
     }
 
