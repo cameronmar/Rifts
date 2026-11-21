@@ -67,6 +67,7 @@ uniform vec3 uViewDir;
 // left, a cool fill from the other side, a highlight), 0 = the world's
 // soft light below. uKeyDir / uFillDir are world-space directions to the lights.
 uniform float uHero;
+uniform float uGrain;   // skin grain: the head only (setGrain)
 uniform vec3 uKeyDir;
 uniform vec3 uFillDir;
 // Character-creation colours: uRegionMap marks skin (r), hair (g) and eyes
@@ -80,6 +81,15 @@ uniform vec4 uEyeColor;
 
 uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
+
+// Skin's fine grain for creator close-ups (Cameron, 22 Nov: "blurry skin"): value noise in the texture's
+// UVs at about a pore's size on a face, highp so the hash holds up on mediump GPUs.
+highp float grainHash(highp vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+highp float grain(highp vec2 p) {
+    highp vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(grainHash(i), grainHash(i + vec2(1.0, 0.0)), f.x), mix(grainHash(i + vec2(0.0, 1.0)), grainHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 
 vec3 repaint(vec3 c, float weight, vec4 target, float luma) {
     if (target.w <= 0.0) return c;   // keep the texture's own colour
@@ -103,6 +113,12 @@ void main() {
         skin = m.r;
         eye = m.b;
     }
+    if (uHero * uGrain > 0.0 && skin > 0.01) {
+        // Skin's tone isn't flat up close: a faint mottling at two sizes.
+        highp vec2 q = fragUV * 140.0;
+        float mot = grain(q) * 0.6 + grain(q * 3.1) * 0.4;
+        c.rgb *= 1.0 + (mot - 0.5) * 0.08 * skin * uHero * uGrain;
+    }
     // At play distance dark gear would merge into one black shape: lift the
     // darks so its folds and plates still read (close-ups keep them deep).
     c.rgb = mix(c.rgb, sqrt(c.rgb), 0.35 * (1.0 - uHero));
@@ -114,6 +130,13 @@ void main() {
         // At a figure's size on screen skin keeps a third of the map's bumps
         // (they only read as grime); in a close-up nearly all of them.
         m.xy *= uNormalStrength * (1.0 - skin * mix(0.65, 0.15, uHero));
+        if (uHero * uGrain > 0.0 && skin > 0.01) {
+            // Pores and fine creases: the grain's slope tips the normal a little (close-ups only).
+            highp vec2 q = fragUV * 520.0;
+            float g0 = grain(q), gx = grain(q + vec2(0.4, 0.0)), gy = grain(q + vec2(0.0, 0.4));
+            float g2 = grain(q * 2.7), g2x = grain(q * 2.7 + vec2(0.4, 0.0)), g2y = grain(q * 2.7 + vec2(0.0, 0.4));
+            m.xy += (vec2(g0 - gx, g0 - gy) * 0.3 + vec2(g2 - g2x, g2 - g2y) * 0.15) * skin * uHero * uGrain;
+        }
         n = normalize(t * m.x + b * m.y + n * m.z);
     }
     // Soft light - same as the static shader in Renderer.cpp. Skin wraps
@@ -263,6 +286,7 @@ bool GpuSkinner::init() {
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
     uViewDir_ = glGetUniformLocation(p, "uViewDir");
     uHero_ = glGetUniformLocation(p, "uHero");
+    uGrain_ = glGetUniformLocation(p, "uGrain");
     uKeyDir_ = glGetUniformLocation(p, "uKeyDir");
     uFillDir_ = glGetUniformLocation(p, "uFillDir");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
@@ -517,6 +541,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     if (uViewDir_ != -1) glUniform3f(uViewDir_, viewDir_.x, viewDir_.y, viewDir_.z);
     if (uHero_ != -1) {
         glUniform1f(uHero_, hero_);
+        glUniform1f(uGrain_, grain_);
         glUniform3f(uKeyDir_, keyDir_.x, keyDir_.y, keyDir_.z);
         glUniform3f(uFillDir_, fillDir_.x, fillDir_.y, fillDir_.z);
     }

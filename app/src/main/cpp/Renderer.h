@@ -198,6 +198,7 @@ public:
     // always sharp). Settings' "Lower resolution" draws at 0.75: in the den it
     // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
     inline static std::atomic<float> settingRenderScale_{1.0f};
+    inline static std::atomic<float> creatorScale_{1.5f};   // the creator's supersampling (updateRenderArea): 2400x1080 on a 1600x720 screen
     int nativeW_ = 0, nativeH_ = 0;   // the window's own size
     float appliedScale_ = 1.0f;
     // Surface pixels to window pixels (taps in, popups out).

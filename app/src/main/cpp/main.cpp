@@ -1336,6 +1336,8 @@ Java_com_example_rifts_MainActivity_debugGfx(JNIEnv *env, jobject thiz, jint off
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugRenderScale(JNIEnv *env, jobject thiz, jfloat s) { Renderer::settingRenderScale_.store(s); }
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugCreatorScale(JNIEnv *env, jobject thiz, jfloat s) { Renderer::creatorScale_.store(s); }
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_setGraphics(JNIEnv *env, jobject thiz, jboolean shadows, jboolean fps60, jboolean lowRes) {

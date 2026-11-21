@@ -55,6 +55,8 @@ public:
     // it over the world light; key and fill are unit world-space directions
     // towards the lights.
     void setHeroLight(float amount, Vector3 key, Vector3 fill) { hero_ = amount; keyDir_ = key; fillDir_ = fill; }
+    // Skin grain in close-ups: 1 for the head (its UVs are face-sized), 0 for everything else.
+    void setGrain(float g) { grain_ = g; }
 
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
               Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
@@ -100,9 +102,10 @@ private:
     GLint uNormalMat_ = -1;
     float normalMat_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     GLint uViewDir_ = -1;
-    GLint uHero_ = -1, uKeyDir_ = -1, uFillDir_ = -1;
+    GLint uHero_ = -1, uKeyDir_ = -1, uFillDir_ = -1, uGrain_ = -1;
     Vector3 viewDir_ = {0, -0.5f, -0.85f};
     float hero_ = 0.0f;
+    float grain_ = 0.0f;
     Vector3 keyDir_ = {-0.45f, 0.55f, 0.70f};
     Vector3 fillDir_ = {0.8f, 0.1f, 0.6f};
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;

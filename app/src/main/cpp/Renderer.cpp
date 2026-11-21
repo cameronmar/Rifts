@@ -758,8 +758,10 @@ void Renderer::render() {
                     Utility::buildModelMatrix(modelMatrix, playerRenderPos, playerRot, drawScale);
                     Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
                     GpuSkinner::Recolor headRecolor = playerRecolor(true);
+                    gpuSkinner_.setGrain(1.0f);   // pores on the face in close-ups (not the body: its UVs span the figure)
                     gpuSkinner_.draw(*head->model, gpuBones_, mvp, pSkel->normOrigin(), pSkel->normScale(), playerTint,
                                      0.0f, 0u, &headRecolor);
+                    gpuSkinner_.setGrain(0.0f);
                 }
                 drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
@@ -4791,9 +4793,14 @@ void Renderer::updateRenderArea() {
     // The render scale: the window's buffers shrink and the compositor
     // stretches them back (the EGL surface follows after the next swap).
     float want = std::clamp(settingRenderScale_.load(), 0.5f, 1.0f);
+    // The character creator draws at 1.5x the screen's resolution and the compositor scales it down
+    // (supersampling, 1.5x: 2x fell to 24 fps in the face close-up): its edges and skin come out finer
+    // (Cameron, 22 Nov: "jagged edges, blurry skin"). `--ef creatorscale` tries others.
+    if (creatorMode_) want = std::clamp(creatorScale_.load(), 1.0f, 2.0f);
     if (app_->window && nativeW_ > 0 && fabsf(want - appliedScale_) > 0.01f) {
         int w = std::max(1, (int) (nativeW_ * want)), h = std::max(1, (int) (nativeH_ * want));
-        ANativeWindow_setBuffersGeometry(app_->window, want >= 0.99f ? 0 : w, want >= 0.99f ? 0 : h, 0);
+        bool native = want >= 0.99f && want <= 1.01f;
+        ANativeWindow_setBuffersGeometry(app_->window, native ? 0 : w, native ? 0 : h, 0);
         appliedScale_ = want;
         aout << "GFX: render scale " << want << " (" << w << "x" << h << " of " << nativeW_ << "x" << nativeH_ << ")" << std::endl;
     }
