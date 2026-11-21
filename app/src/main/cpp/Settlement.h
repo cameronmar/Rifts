@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include "TownSystem.h"
 
 namespace Settlement {
 
@@ -26,6 +27,9 @@ enum Piece {
     PEN_FENCE, FIREPIT, HIDE_RACK, WAR_TOTEM, CRATES, WATCHTOWER, TALLY_TABLE, SACKS,
     SILO, DEPOT, LEVY_POST, HEADER,
     BEAST_WOLF, BEAST_LION, BEAST_ELEPHANT, BEAST_BEAR,   // the Regal Beasts in scenes (models/game/, not settlements/)
+    // Free Ground's own buildings (stone cottage style; tools/settlements pieces.json town_*)
+    TOWN_HALL, TOWN_HOUSE, TOWN_FARM, TOWN_WHEAT, TOWN_MINE, TOWN_SMITHY, TOWN_TRADER, TOWN_STORE,
+    TOWN_HEALER, TOWN_WAR_ROOM, TOWN_YARD, TOWN_RESEARCH, TOWN_PLOT,
     PIECE_COUNT
 };
 
@@ -45,6 +49,11 @@ inline const PieceSpec& spec(int p) {
         {"crates", 1.6f}, {"watchtower", 8.0f}, {"tally_table", 1.4f}, {"sacks", 1.0f},
         {"silo", 17.0f}, {"depot", 5.5f}, {"levy_post", 3.2f}, {"header", 4.2f},
         {"@haska", 1.75f}, {"@ardan", 2.4f}, {"@vell", 5.2f}, {"@bear", 2.5f},   // '@': models/game/<name>.glb
+        // TOWN_HEIGHTS (set from each model's bounds for its footprint on the grid; tools/settlements/town_heights.py)
+        {"town_hall", 7.57f}, {"town_house", 4.48f}, {"town_farm", 4.76f}, {"town_wheat_field", 1.72f}, {"town_mine", 4.69f},
+        {"town_smithy", 8.26f}, {"town_trader", 8.21f}, {"town_storehouse", 9.07f}, {"town_healer", 8.02f}, {"town_war_room", 8.74f},
+        {"town_training_yard", 3.42f}, {"town_research_hall", 9.24f}, {"town_plot", 1.85f},
+        // END_TOWN_HEIGHTS
     };
     return k[p];
 }
@@ -55,6 +64,9 @@ struct Placed {
     std::string goneAfter;   // quest id: the piece is gone once it's complete (the broken east wall)
     float lift = 0.0f;       // metres above the ground (sacks on a wagon bed)
     std::string shownAfter;  // quest id: only there once it's complete (the beasts in the raid)
+    // A building going up ("town:R:<building>:<level>"): there only while that level is
+    // being built, drawn from the ground up to the build's progress (Props::refreshRise).
+    std::string rising;
 };
 
 struct Spot { float x, z; };
@@ -98,6 +110,9 @@ struct Place {
     std::vector<Spot> fires;  // lit fire pits (the renderer adds the flames)
     std::vector<Spot> lanes;  // trodden paths: pairs of end points
     std::vector<Figure> people;   // who sits about the place (posed, not spoken to)
+    // How much of flatRadius is dead level (the rest eases back into the land).
+    // A town that builds out to its edge wants most of it; a camp can sit in a dip.
+    float flatCore = 0.55f;
 };
 
 // One zone's ground and the places on it.
@@ -112,6 +127,9 @@ struct ZoneWorld {
     Spot wake;                // where you come to in the hub (after the opening, a death)
     std::vector<Ravine> ravines;
     std::vector<Stand> stands;    // story people placed by name; the rest ring the hub fire
+    // Extra play area west of -playHalfExtent (the steppe's settlement ground):
+    // the play area is x in [-(half + westExtra), half], z in [-half, half].
+    float westExtra = 0.0f;
 };
 
 namespace detail {
@@ -377,6 +395,88 @@ namespace detail {
         return d;
     }
 
+    // Free Ground: the player's own settlement (TownSystem.h), on the downs
+    // above the den's head, laid out on the town's grid (Town::plot / plotOf).
+    // Every plot shows its marker (raked earth in a ring of stones) so the
+    // player can see where to build; the Hall's shows before the town is
+    // founded. Pieces are hidden until the town says otherwise: their gates
+    // are "town:" ids the Renderer answers from the character's Town.
+    //   town:founded      the settlement exists
+    //   town:L:<b>:<n>    building b is at level n or more
+    //   town:B:<b>        building b has a level under way
+    //   town:R:<b>:<n>    building b is going up to level n (a rising piece: Placed::rising)
+    inline Place freeGround() {
+        const float cx = Town::kCentreX, cz = Town::kCentreZ;
+        // Level out to about 80 m: the grid's plots run to 78 m.
+        Place p{"", "Settlement", cx, cz, 92.0f, 0.3f, {}, {}, {}};
+        p.flatCore = 0.88f;
+        auto add = [&](int piece, float x, float z, float yaw, float scale, const std::string& shown, const std::string& gone) {
+            Placed q{piece, x, z, yaw, scale, gone};
+            q.shownAfter = shown;
+            // The plot, the fields and the yard stand on a slab of earth
+            // (the Meshy base): sunk to its top so they lie flat on the ground.
+            float slab = piece == TOWN_PLOT ? 0.45f : piece == TOWN_WHEAT ? 0.6f : piece == TOWN_YARD ? 0.65f : 0.0f;
+            q.lift = -slab * scale;
+            p.pieces.push_back(q);
+        };
+        // The same piece rising out of the ground while its first level (or, for
+        // cottages and fields, the n-th) is built: more of it shows as the build goes on.
+        auto rise = [&](int piece, float x, float z, float yaw, float scale, int b, int n) {
+            add(piece, x, z, yaw, scale, "", "");
+            p.pieces.back().rising = "town:R:" + std::to_string(b) + ":" + std::to_string(n);
+        };
+        // Facing the Hall, but square to the grid (a quarter turn at a time),
+        // so a building on a corner plot keeps inside it.
+        auto square = [](float yaw) { const float q = 1.5707963f; return roundf(yaw / q) * q; };
+        // The plot markers.
+        for (auto c : Town::plots()) {
+            TownPlot o = Town::cellAt(c);
+            add(TOWN_PLOT, o.x, o.z, 0.0f, 1.0f, c.x == 0 && c.z == 0 ? "" : "town:founded", "");
+        }
+        static const int kLook[Town::kBuildingCount] = {
+            TOWN_HALL, TOWN_HOUSE, TOWN_FARM, TOWN_MINE, TOWN_SMITHY, TOWN_TRADER, TOWN_STORE,
+            TOWN_HEALER, TOWN_WAR_ROOM, TOWN_YARD,
+            -1,             // the Collar Room: a wing of the Hall, nothing of its own
+            TOWN_RESEARCH,
+        };
+        static const float kLevelScale[3] = {0.9f, 1.0f, 1.1f};   // levels 1-2, 3-4, 5 (the plots are 12 m)
+        for (int b = 0; b < Town::kBuildingCount; b++) {
+            TownPlot o = Town::plot((BuildingType) b);
+            // Each faces the Hall (the Hall faces south, down to the trader and the road).
+            float yaw = b == 0 ? 3.14159265f : square(atan2f(cx - o.x, cz - o.z));
+            std::string id = std::to_string(b), level = "town:L:" + id + ":";
+            // The pile of stores while a level is being built.
+            add(CRATES, o.x + 3.0f * cosf(yaw), o.z - 3.0f * sinf(yaw), yaw + 0.4f, 0.8f, "town:B:" + id, "");
+            add(SACKS, o.x - 3.0f * cosf(yaw), o.z + 3.0f * sinf(yaw), yaw + 1.9f, 0.8f, "town:B:" + id, "");
+            if (kLook[b] < 0) continue;
+            if (b == (int) BuildingType::HOUSES) {
+                // A cottage for each one built, two to a plot, facing the Hall.
+                for (int n = 0; n < Town::kMaxCounted; n++) {
+                    TownPlot q = Town::plotOf((BuildingType) b, n);
+                    add(TOWN_HOUSE, q.x, q.z, square(atan2f(cx - q.x, cz - q.z)), 1.0f, level + std::to_string(n + 1), "");
+                    rise(TOWN_HOUSE, q.x, q.z, square(atan2f(cx - q.x, cz - q.z)), 1.0f, b, n + 1);
+                }
+                continue;
+            }
+            if (b == (int) BuildingType::FARM) {
+                // The barn with the first farm, and a wheat field for every farm.
+                add(TOWN_FARM, o.x, o.z, yaw, 1.0f, level + "1", "");
+                rise(TOWN_FARM, o.x, o.z, yaw, 1.0f, b, 1);
+                for (int n = 0; n < Town::kMaxCounted; n++) {
+                    TownPlot q = Town::plotOf((BuildingType) b, n);
+                    add(TOWN_WHEAT, q.x, q.z, 0.0f, 1.0f, level + std::to_string(n + 1), "");
+                    if (n > 0) rise(TOWN_WHEAT, q.x, q.z, 0.0f, 1.0f, b, n + 1);   // (the first comes with the barn)
+                }
+                continue;
+            }
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[0], level + "1", level + "3");
+            if (b != 0) rise(kLook[b], o.x, o.z, yaw, kLevelScale[0], b, 1);   // (founding raises the Hall at once)
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[1], level + "3", level + "5");
+            add(kLook[b], o.x, o.z, yaw, kLevelScale[2], level + "5", "");
+        }
+        return p;
+    }
+
     // The Arms Wagons: the host's arms-tribute wagons, drawn up in a ring
     // for the night on the road west (the Act 1 dungeon).
     inline Place armsWagons(float cx, float cz) {
@@ -447,11 +547,13 @@ inline const ZoneWorld& forZone(int zone) {
         // and Ennis's while they talk (yours, the third, is just north).
         ZoneWorld w{World::STEPPE, 100.0f, den.hub, {cx + 31.5f, cz + 6.5f}, "a1_raid",
                     {-48.0f, -58.0f}, {}, {}};
+        w.westExtra = 125.0f;   // the settlement's ground (Town::kCentreX): west to -225
         w.places.push_back(detail::horizonCamp(cx, cz));
         w.places.push_back(detail::armsWagons(-48.0f, -58.0f));
         // The Pens' gate (horizonCamp's pens, north side).
         w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
         w.places.push_back(den.place);
+        w.places.push_back(detail::freeGround());
         w.wake = den.wake;
         w.ravines.push_back(den.ravine);
         w.stands = den.stands;

@@ -18,10 +18,17 @@ uniform mat4 uViewProj;
 uniform mat4 uModel;
 out vec2 vUV;
 out vec3 vNormal;
+#ifdef RISE
+out highp float vWorldY;
+#endif
 void main() {
     vUV = inUV;
     vNormal = mat3(uModel) * inNormal;
-    gl_Position = uViewProj * uModel * vec4(inPosition, 1.0);
+    highp vec4 w = uModel * vec4(inPosition, 1.0);
+#ifdef RISE
+    vWorldY = w.y;
+#endif
+    gl_Position = uViewProj * w;
     passWorld(vNormal);
 }
 )vertex";
@@ -33,8 +40,17 @@ in vec3 vNormal;
 uniform sampler2D uTex;
 uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
+#ifdef RISE
+in highp float vWorldY;
+uniform highp float uClipY;   // nothing above this yet
+#endif
 void main() {
     vec3 c = texture(uTex, vUV).rgb;
+#ifdef RISE
+    if (vWorldY > uClipY) discard;
+    // Fresh timber along the line being built.
+    c = mix(c, vec3(0.62, 0.47, 0.30), (1.0 - smoothstep(0.0, 0.35, uClipY - vWorldY)) * 0.75);
+#endif
     vec3 n = normalize(vNormal);
     // Soft light (Lighting.h).
     float wrap = sunWrap(n, 0.4);
@@ -82,8 +98,31 @@ void main() {
     constexpr int kKindCount = BIOME_KINDS + Settlement::PIECE_COUNT;
 }
 
+namespace {
+    // "#define RISE" after the #version line.
+    std::string withRise(const std::string& s) { size_t nl = s.find('\n'); return s.substr(0, nl + 1) + "#define RISE\n" + s.substr(nl + 1); }
+}
+
 bool Props::init(AAssetManager* assets) {
     std::string vsrc = Lighting::withVertex(kVertex), fsrc = Lighting::withFragment(kFragment);
+    {
+        GLuint rv = compileStage(GL_VERTEX_SHADER, withRise(vsrc).c_str()), rf = compileStage(GL_FRAGMENT_SHADER, withRise(fsrc).c_str());
+        if (rv && rf) {
+            riseProgram_ = glCreateProgram();
+            glAttachShader(riseProgram_, rv);
+            glAttachShader(riseProgram_, rf);
+            glLinkProgram(riseProgram_);
+            rPos_ = glGetAttribLocation(riseProgram_, "inPosition");
+            rUV_ = glGetAttribLocation(riseProgram_, "inUV");
+            rNormal_ = glGetAttribLocation(riseProgram_, "inNormal");
+            rViewProj_ = glGetUniformLocation(riseProgram_, "uViewProj");
+            rModel_ = glGetUniformLocation(riseProgram_, "uModel");
+            rTex_ = glGetUniformLocation(riseProgram_, "uTex");
+            rClipY_ = glGetUniformLocation(riseProgram_, "uClipY");
+        }
+        if (rv) glDeleteShader(rv);
+        if (rf) glDeleteShader(rf);
+    }
     GLuint vs = compileStage(GL_VERTEX_SHADER, vsrc.c_str()), fs = compileStage(GL_FRAGMENT_SHADER, fsrc.c_str());
     if (!vs || !fs) return false;
     program_ = glCreateProgram();
@@ -114,6 +153,9 @@ bool Props::init(AAssetManager* assets) {
                                      : std::string("models/game/settlements/") + sp.file + ".glb";
             kind.height = sp.height;
             kind.building = true;
+            // The ground's own pieces: you walk onto them (a plot is where you stand to build).
+            const int piece = k - BIOME_KINDS;
+            kind.walkOn = piece == Settlement::TOWN_PLOT || piece == Settlement::TOWN_WHEAT || piece == Settlement::TOWN_YARD;
         }
         kind.model = GLBLoader::load(assets, file, 120, 120, 120, true);
         if (!kind.model || kind.model->getVertexCount() > 65535) {
@@ -156,6 +198,7 @@ void Props::setWorld(int zone) {
     zone_ = zone;
     instances_.clear();
     gates_.clear();
+    rising_.clear();
     if (kinds_.empty()) return;   // laid out once the models are in
     // The settlements, as placed.
     for (const auto& place : Terrain::world().places) {
@@ -170,6 +213,7 @@ void Props::setWorld(int zone) {
             };
             if (!pc.goneAfter.empty()) in.gate = gateFor(pc.goneAfter);
             if (!pc.shownAfter.empty()) { in.showGate = gateFor(pc.shownAfter); in.hidden = true; }
+            if (!pc.rising.empty()) { in.riseGate = gateFor(pc.rising); in.hidden = true; in.rise = 0.0f; rising_.push_back(instances_.size()); }
             instances_.push_back(in);
         }
     }
@@ -183,11 +227,14 @@ void Props::scatter() {
     const bool steppe = Terrain::world().world == Settlement::World::STEPPE;
     const bool farm = Terrain::world().world == Settlement::World::FARM;
     constexpr float kCell = 4.0f;
-    const float reach = Terrain::meshHalfExtent() - 6.0f;
+    const float reach = Terrain::meshHalfExtent() - 6.0f, x0 = Terrain::meshCentreX() - reach;
+    // Not far past the play area (a zone with westExtra has a wide rim north and south).
+    const auto area = Terrain::playArea();
     int cells = (int) (2 * reach / kCell);
     for (int j = 0; j < cells; j++) {
         for (int i = 0; i < cells; i++) {
-            float x = -reach + (i + rnd01(i, j, 1)) * kCell, z = -reach + (j + rnd01(i, j, 2)) * kCell;
+            float x = x0 + (i + rnd01(i, j, 1)) * kCell, z = -reach + (j + rnd01(i, j, 2)) * kCell;
+            if (fabsf(z) > area.halfZ + 30.0f || x < area.minX - 30.0f || x > area.maxX + 30.0f) continue;
             if (Terrain::clearing(x, z) > 0.05f) continue;
             if (Terrain::ravine(x, z) > 0.2f) continue;   // a den's floor is kept for its people
             float h = Terrain::height(x, z);
@@ -254,10 +301,19 @@ void Props::refreshGates(const std::function<bool(const std::string&)>& questDon
     for (auto& in : instances_)
         if (in.gate >= 0 || in.showGate >= 0)
             in.hidden = (in.gate >= 0 && gone[in.gate]) || (in.showGate >= 0 && !gone[in.showGate]);
+    for (size_t i : rising_) instances_[i].hidden = !gone[instances_[i].riseGate];
+}
+
+void Props::refreshRise(const std::function<float(const std::string&)>& fraction) {
+    for (size_t i : rising_) {
+        Instance& in = instances_[i];
+        if (!in.hidden) in.rise = std::clamp(fraction(gates_[in.riseGate]), 0.0f, 1.0f);
+    }
 }
 
 void Props::contextLost() {
     program_ = 0;
+    riseProgram_ = 0;
     for (auto& k : kinds_) { k.vbo = k.ibo = 0; }
     kinds_.clear();   // models' textures belonged to the old context too
 }
@@ -274,7 +330,7 @@ void Props::drawShadows(const float* lightVP, Vector3 centre, float range, GLuin
         glVertexAttribPointer(aPos, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (const void*) 0);
         float reach = range + kind.height * 1.5f;
         for (const auto& in : instances_) {
-            if (in.kind != k || in.hidden) continue;
+            if (in.kind != k || in.hidden || in.riseGate >= 0) continue;   // (a rising piece casts none)
             float dx = in.x - centre.x, dz = in.z - centre.z;
             if (dx * dx + dz * dz > reach * reach) continue;
             float s = kind.height / 2.0f * in.scale, c = cosf(in.yaw) * s, n = sinf(in.yaw) * s;
@@ -315,7 +371,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (sizeof(Vector3) + sizeof(Vector2)));
         const float range = kind.building ? kBuildingRange : kDrawRange;
         for (const auto& in : instances_) {
-            if (in.kind != k || in.hidden) continue;
+            if (in.kind != k || in.hidden || in.riseGate >= 0) continue;
             float dx = in.x - focus.x, dz = in.z - focus.z;
             if (dx * dx + dz * dz > range * range) continue;
             // Cutaway: tall props near the ground line from the focus back
@@ -338,15 +394,49 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         }
     }
     glDisableVertexAttribArray(aPos_); glDisableVertexAttribArray(aUV_); glDisableVertexAttribArray(aNormal_);
+    // Buildings going up: cut off at the height the build has reached.
+    bool any = false;
+    for (size_t i : rising_) any |= !instances_[i].hidden;
+    if (any && riseProgram_) {
+        glUseProgram(riseProgram_);
+        Lighting::apply(riseProgram_);
+        glUniformMatrix4fv(rViewProj_, 1, GL_FALSE, viewProj);
+        glUniform1i(rTex_, 0);
+        glEnableVertexAttribArray(rPos_); glEnableVertexAttribArray(rUV_); glEnableVertexAttribArray(rNormal_);
+        for (size_t i : rising_) {
+            const Instance& in = instances_[i];
+            if (in.hidden) continue;
+            const Kind& kind = kinds_[in.kind];
+            if (!kind.model || !kind.vbo) continue;
+            float dx = in.x - focus.x, dz = in.z - focus.z;
+            if (dx * dx + dz * dz > kBuildingRange * kBuildingRange) continue;
+            glBindTexture(GL_TEXTURE_2D, kind.model->getTexture().getTextureID());
+            glBindBuffer(GL_ARRAY_BUFFER, kind.vbo);
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, kind.ibo);
+            const GLsizei stride = sizeof(Vertex);
+            glVertexAttribPointer(rPos_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) 0);
+            glVertexAttribPointer(rUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) sizeof(Vector3));
+            glVertexAttribPointer(rNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (sizeof(Vector3) + sizeof(Vector2)));
+            // A footing shows from the start; the rest follows the build.
+            glUniform1f(rClipY_, in.y + kind.height * in.scale * (0.04f + 0.96f * in.rise));
+            float s = kind.height / 2.0f * in.scale, c = cosf(in.yaw) * s, n = sinf(in.yaw) * s;
+            const float m[16] = {c, 0, -n, 0,  0, s, 0, 0,  n, 0, c, 0,  in.x, in.y, in.z, 1};
+            glUniformMatrix4fv(rModel_, 1, GL_FALSE, m);
+            glDrawElements(GL_TRIANGLES, kind.indexCount, GL_UNSIGNED_SHORT, (const void*) 0);
+        }
+        glDisableVertexAttribArray(rPos_); glDisableVertexAttribArray(rUV_); glDisableVertexAttribArray(rNormal_);
+    }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-void Props::collide(Vector3& pos, float radius) const {
+void Props::collide(Vector3& pos, float radius, float below) const {
     for (const auto& in : instances_) {
-        if (in.kind >= (int) kinds_.size() || in.hidden) continue;
+        if (in.kind >= (int) kinds_.size() || in.hidden || in.riseGate >= 0) continue;   // (scaffolding: walk through)
         const Kind& kind = kinds_[in.kind];
+        if (in.y + kind.height * in.scale < below) continue;
+        if (kind.walkOn) continue;
         if (kind.building) {
             // A box turned by the piece's yaw: into its frame, out of the box, back.
             float s = kind.height / 2.0f * in.scale;

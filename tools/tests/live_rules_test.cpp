@@ -1,0 +1,448 @@
+// Unit tests for the live systems' rules headers (docs/TERRITORY_BRIEF.md).
+// Build and run on the phone with tools/tests/run.sh. Prints PASS/FAIL lines
+// and exits non-zero on any failure.
+
+#include <cstdio>
+#include <string>
+#include "Authority.h"
+#include "Account.h"
+#include "GameConfig.h"
+#include "TerritorySystem.h"
+#include "VillainDirector.h"
+#include "FateSystem.h"
+#include "ResearchSystem.h"
+#include "Services.h"
+#include "Alts.h"
+
+static int failures = 0;
+#define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
+
+int main() {
+    LocalAuthority& a = localAuthority();
+    long long wall = 1795000000;   // a fixed clock
+    a.wallClock = [&] { return wall; };
+    a.reset();
+
+    // Config: defaults hold the (C) values; a partial json changes only its keys.
+    GameConfig c;
+    CHECK(c.rosterCap == 8 && c.craftDailyCap == 50 && c.listingsPerHour == 4 && c.marshalShare == 0.80f);
+    CHECK(c.load(R"({"territory":{"shoreUpHours":10},"villain":{"moveWeights":{"fork":3}}})"));
+    CHECK(c.shoreUpHours == 10 && c.wFork == 3 && c.wCharge == 15 && c.craftDailyCap == 50);
+    CHECK(!GameConfig().load("not json"));
+
+    // Grants and spends are logged; negatives are refused.
+    RewardRequest r; r.gold = 50; r.reason = "loot";
+    CHECK(a.grantReward(r));
+    RewardRequest bad; bad.gold = -5; bad.reason = "cheat";
+    CHECK(!a.grantReward(bad));
+    CHECK(a.spendCurrency(Currency::GOLD, 20, "shop"));
+    CHECK(!a.spendCurrency(Currency::GOLD, -1, "shop"));
+    CHECK(a.auditCount() == 4);
+
+    // Craft cap: 50 a local day, then refused, then open again the next day.
+    CHECK(a.requestCraft(49));
+    CHECK(a.requestCraft(1));
+    CHECK(!a.requestCraft(1));
+    CHECK(a.craftedToday() == 50);
+    a.debugAdvance(86400);
+    CHECK(a.craftedToday() == 0);
+    CHECK(a.requestCraft(1));
+
+    // Market: 4 listings in a rolling hour.
+    for (int i = 0; i < 4; ++i) { CHECK(a.requestMarketListing()); wall += 60; }
+    CHECK(!a.requestMarketListing());
+    wall += 3600 - 4 * 60 + 1;   // the first listing is now an hour old
+    CHECK(a.requestMarketListing());
+
+    // Purchase-rate flag: past 100 in a minute is logged, never refused.
+    bool allOk = true;
+    for (int i = 0; i < 105; ++i) allOk &= a.spendCurrency(Currency::GOLD, 1, "spam");
+    CHECK(allOk);
+    CHECK(a.purchaseFlags() == 5);
+
+    // nowSeconds = wall clock + fast-forward.
+    CHECK(a.nowSeconds() == wall + 86400);
+
+    // The account round-trips, the authority's state inside it.
+    account().shards = 30; account().forgeLevel = 4; account().titles = {"against_all_odds"}; account().slot3Unlocked = true;
+    long long seq = a.auditCount(), off = a.debugOffset();
+    int crafted = a.craftedToday();
+    std::string saved = account().serialize();
+    account().deserialize("");
+    CHECK(account().shards == 0 && a.auditCount() == 0 && a.debugOffset() == 0);
+    account().deserialize(saved);
+    CHECK(account().shards == 30 && account().forgeLevel == 4 && account().titles.count("against_all_odds") && account().slot3Unlocked);
+    CHECK(a.auditCount() == seq && a.debugOffset() == off);
+    CHECK(a.recent(1).size() == 1 && a.recent(1)[0].seq == seq);
+    CHECK(a.craftedToday() == crafted);
+
+    // Reasons can't break the save's separators.
+    RewardRequest odd; odd.gold = 1; odd.reason = "a|b;c^d";
+    a.grantReward(odd);
+    std::string s2 = account().serialize();
+    account().deserialize(s2);
+    CHECK(a.recent(1)[0].what == "grant 1g (abcd)");
+
+
+    // --- Territories (TerritorySystem.h) ---
+    {
+        using namespace Territory;
+        GameConfig g;
+        long long t0 = 1795000000;
+        System sys; sys.reset(t0, g);
+        CHECK(count() == 22);
+        int marches = indexOf("holding_marches"), millbrook = indexOf("millbrook"), havenmere = indexOf("havenmere_exchange");
+        CHECK(sys.run(marches).state == State::INTEL && sys.run(millbrook).state == State::UNSCOUTED);
+        // Every road goes both ways; the five region links exist.
+        bool symmetric = true;
+        for (const auto& d : all()) for (const auto& a : d.adjacent) {
+            const auto& o = all()[indexOf(a)].adjacent;
+            if (std::find(o.begin(), o.end(), d.id) == o.end()) symmetric = false;
+        }
+        CHECK(symmetric);
+        CHECK(!sys.openRoute(havenmere, t0, g).ok);   // too far
+        std::set<std::string> flags;
+        // Reports every 6 h: 3 by 18 h, then the post.
+        CHECK(!sys.buildPost(marches, g).ok);
+        sys.update(t0 + 18 * 3600, g, flags);
+        CHECK(sys.run(marches).reports == 3);
+        CHECK(sys.buildPost(marches, g).ok && sys.run(marches).state == State::SCOUTED);
+        CHECK(sys.openRoute(millbrook, t0, g).ok);   // next to the post now
+        auto o = sys.startUnseating(marches);
+        CHECK(o.ok && o.startQuests.size() == 2 && sys.run(marches).state == State::UNSEATING);
+        flags.insert(o.startQuests[0]);
+        sys.update(t0 + 19 * 3600, g, flags);
+        CHECK(sys.run(marches).state == State::UNSEATING);
+        flags.insert(o.startQuests[1]);
+        sys.update(t0 + 19 * 3600, g, flags);
+        CHECK(sys.run(marches).state == State::BATTLE_READY && sys.takeIt(marches).battle == 1);
+        sys.hire(20, 0);   // the start force alone (12 + a mage) is under the threshold
+        int brokerBefore = sys.brokerWorld().bodies();
+        sys.battleResult(marches, true, false, t0 + 20 * 3600, g);
+        CHECK(sys.run(marches).state == State::HELD && sys.heldCount() == 1);
+        CHECK(sys.brokerWorld().bodies() < brokerBefore);
+        CHECK(sys.localEffective(marches, g) >= all()[marches].threshold);
+        // Shore-up blocks the counter for 72 h, then it comes.
+        CHECK(!sys.announceCounter(marches, t0 + 21 * 3600, g).ok);
+        CHECK(sys.announceCounter(marches, t0 + 93 * 3600, g).ok && sys.run(marches).state == State::UNDER_COUNTER);
+        CHECK(sys.contested(marches));
+        CHECK(!sys.defend(marches, t0 + 93 * 3600).ok);   // not landed yet
+        CHECK(sys.defend(marches, t0 + 106 * 3600).battle == 2);
+        sys.battleResult(marches, true, true, t0 + 106 * 3600, g);
+        CHECK(sys.run(marches).state == State::HELD && !sys.contested(marches));
+        // Save and reload keep every state and timer.
+        std::string saved = sys.serialize();
+        System back; back.deserialize(saved, t0, g);
+        CHECK(back.serialize() == saved);
+        // A counter that's lost, with the garrison thinned under the threshold, flips it.
+        sys.announceCounter(marches, t0 + 200 * 3600, g);
+        sys.station(marches, -1000, -1000, g);   // strip it
+        CHECK(sys.run(marches).state == State::ENEMY);
+        CHECK(sys.reenter(marches, t0 + 201 * 3600, g).ok && sys.run(marches).state == State::SCOUTED);   // the post stands
+        // Unanswered counters are decided by strength after the grace.
+        int north = indexOf("north_downs");
+        sys.editRun(north).state = State::HELD; sys.editRun(north).player = {200, 10};
+        sys.announceCounter(north, t0, g, true);
+        sys.update(t0 + (long long) ((g.counterWarningHours + g.counterAutoResolveHours) * 3600) + 1, g, flags);
+        CHECK(sys.run(north).state == State::HELD);
+        // Pledges count once.
+        std::set<std::string> f2 = {"a1_pens"};
+        int before = sys.playerWorld(g).soldiers;
+        CHECK(sys.notePledges(f2, g) && !sys.notePledges(f2, g));
+        CHECK(sys.playerWorld(g).soldiers == before + g.pensFreedSoldiers);
+        // A save from before territories: a new campaign, the steppe in intel.
+        System fresh; fresh.deserialize("", t0, g);
+        CHECK(fresh.run(marches).state == State::INTEL && fresh.heldCount() == 0);
+        // Unseating quests: two per territory, unique ids.
+        auto qs = unseatQuests();
+        std::set<std::string> ids; for (auto& q : qs) ids.insert(q.id);
+        CHECK(qs.size() == 22 * 5 && ids.size() == 22 * 5);
+    }
+
+
+    // --- The Broker's moves (VillainDirector.h) ---
+    {
+        using namespace Territory;
+        using Villain::Move;
+        GameConfig g;
+        long long t0 = 1795000000;
+        auto setup = [&](System& sys) {
+            sys.reset(t0, g);
+            sys.hire(60, 4);
+            int m = indexOf("holding_marches");
+            sys.editRun(m).state = State::BATTLE_READY;
+            sys.battleResult(m, true, false, t0, g);   // held, garrisoned
+            sys.editRun(indexOf("drover_tracks")).post = true;
+            sys.editRun(indexOf("drover_tracks")).state = State::SCOUTED;
+        };
+        std::set<std::string> flags;
+        Titles::revoke("fast_intel"); Titles::revoke("against_all_odds");
+
+        // True lead: a card, struck fast and won: taken, and the fast-intel title.
+        System sys; setup(sys);
+        Villain::Director vd; vd.reset(t0, g);
+        auto a = vd.fire(Move::TRUE_LEAD, t0, sys, g, flags);
+        CHECK(a.ok && vd.leads().size() == 1 && vd.leads()[0].real == vd.leads()[0].reported);
+        int lead = vd.leads()[0].id, target = vd.leads()[0].target;
+        CHECK(sys.reachable(target) && sys.run(target).state != State::HELD);
+        auto s = vd.act(lead, 0, t0 + 3600, sys, g);
+        CHECK(s.ok && s.battle == target && vd.striking() == lead);
+        CHECK(!vd.act(lead, 0, t0 + 3600, sys, g).ok);   // one battle at a time
+        auto r = vd.strikeResult(true, t0 + 3600, sys, g, 1000.0f);
+        CHECK(sys.run(target).state == State::HELD);
+        CHECK(std::find(r.titles.begin(), r.titles.end(), "fast_intel") != r.titles.end());
+
+        // False lead: the real garrison is reported x 1.8. Lost: troops lost.
+        System s2; setup(s2);
+        Villain::Director v2; v2.reset(t0, g);
+        CHECK(v2.fire(Move::FALSE_LEAD, t0, s2, g, flags).ok);
+        const auto& fl = v2.leads()[0];
+        CHECK(fl.real == (int) (fl.reported * g.falseLeadMultiplier));
+        int before = s2.playerWorld(g).bodies();
+        CHECK(v2.act(fl.id, 0, t0, s2, g).ok);
+        v2.strikeResult(false, t0, s2, g, 10.0f);
+        CHECK(s2.playerWorld(g).bodies() < before);
+        // Won against more than you had: Against All Odds.
+        System s3; setup(s3);
+        Villain::Director v3; v3.reset(t0, g);
+        v3.fire(Move::FALSE_LEAD, t0, s3, g, flags);
+        v3.act(v3.leads()[0].id, 0, t0 + 20 * 3600, s3, g);
+        auto r3 = v3.strikeResult(true, t0 + 20 * 3600, s3, g, 1.0f);
+        CHECK(std::find(r3.titles.begin(), r3.titles.end(), "against_all_odds") != r3.titles.end());
+        CHECK(std::find(r3.titles.begin(), r3.titles.end(), "fast_intel") == r3.titles.end());   // false lead, and slow
+
+        // Bandits: a route cut, a quest asked for; the quest done reopens it.
+        System s4; setup(s4);
+        Villain::Director v4; v4.reset(t0, g);
+        auto b = v4.fire(Move::BANDITS, t0, s4, g, flags);
+        CHECK(b.ok && b.startQuests.size() == 1);
+        int cut = v4.leads()[0].target;
+        CHECK(!s4.run(cut).route);
+        flags.insert(b.startQuests[0]);
+        v4.update(t0 + 60, s4, g, flags);
+        CHECK(s4.run(cut).route && !v4.leads()[0].open);
+        flags.clear();
+
+        // Sacrifice: the weak target, and a foothold two or more roads away once struck.
+        System s5; setup(s5);
+        Villain::Director v5; v5.reset(t0, g);
+        CHECK(v5.fire(Move::SACRIFICE, t0, s5, g, flags).ok);
+        const auto sl = v5.leads()[0];
+        CHECK(sl.other >= 0 && System::steps(sl.target, sl.other) >= 2);
+        int footBefore = s5.run(sl.other).broker.bodies();
+        v5.act(sl.id, 0, t0, s5, g);
+        auto r5 = v5.strikeResult(true, t0, s5, g, 1000.0f);
+        CHECK(s5.run(sl.target).state == State::HELD && s5.run(sl.other).broker.bodies() > footBefore);
+
+        // Fork: attack A and C is attacked at once; reinforce C and A's window closes.
+        System s6; setup(s6);
+        Villain::Director v6; v6.reset(t0, g);
+        CHECK(v6.fire(Move::FORK, t0, s6, g, flags).ok);
+        const auto fk = v6.leads()[0];
+        CHECK(fk.other == indexOf("holding_marches") && fk.via >= 0);
+        v6.act(fk.id, 0, t0, s6, g);
+        CHECK(s6.run(fk.other).state == State::UNDER_COUNTER || s6.run(fk.other).state == State::ENEMY);
+        System s7; setup(s7);
+        Villain::Director v7; v7.reset(t0, g);
+        v7.fire(Move::FORK, t0, s7, g, flags);
+        int walls = s7.run(v7.leads()[0].other).fortify;
+        CHECK(v7.act(v7.leads()[0].id, 1, t0, s7, g).ok && s7.run(v7.leads()[0].other).fortify == walls + 2 && !v7.leads()[0].open);
+
+        // Charge: not during shore-up; after it, a straight counterattack.
+        System s8; setup(s8);
+        Villain::Director v8; v8.reset(t0, g);
+        auto ch = v8.fire(Move::CHARGE, t0, s8, g, flags);
+        CHECK(ch.ok && s8.run(indexOf("holding_marches")).state == State::HELD);   // fell back to a lead
+        CHECK(v8.fire(Move::CHARGE, t0 + 80 * 3600, s8, g, flags).ok && s8.run(indexOf("holding_marches")).state == State::UNDER_COUNTER);
+
+        // The schedule: every 48 h, at most three caught up after a long gap; saved and restored.
+        System s9; setup(s9);
+        Villain::Director v9; v9.reset(t0, g);
+        v9.update(t0 + 47 * 3600, s9, g, flags);
+        CHECK(v9.leads().empty());
+        v9.update(t0 + 30 * 86400, s9, g, flags);
+        CHECK(v9.movesMade() == 3);
+        CHECK(v9.nextMoveAt() > t0 + 30 * 86400);
+        std::string vs = v9.serialize();
+        Villain::Director back; back.deserialize(vs, t0, g);
+        CHECK(back.serialize() == vs);
+
+        // Tobin: after the reveal, a false lead never says "our man inside".
+        std::set<std::string> revealed = {"tobin_revealed"};
+        bool labelled = false;
+        for (int k = 0; k < 20; ++k) {
+            System sx; setup(sx);
+            Villain::Director vx; vx.reset(t0 + k * 977, g);
+            vx.fire(Move::FALSE_LEAD, t0, sx, g, revealed);
+            if (!vx.leads().empty() && vx.leads()[0].inside) labelled = true;
+        }
+        CHECK(!labelled);
+        Titles::revoke("fast_intel"); Titles::revoke("against_all_odds");
+    }
+
+
+    // --- Kill, trial or collar (FateSystem.h) ---
+    {
+        GameConfig g;
+        long long t0 = 1795000000;
+        Fate::Book b;
+        CHECK(b.options(false, false, false).size() == 3);
+        CHECK(b.options(true, true, false).size() == 5);
+        CHECK(!b.choose(Fate::Choice::KILL, t0, g, Order::WARDEN, false, true, false).ok);   // nobody waiting
+        b.await("a", "Osric Dell", 0);
+        CHECK(!b.choose(Fate::Choice::GUARD, t0, g, Order::WARDEN, false, true, false).ok);  // not a Templar
+        auto k = b.choose(Fate::Choice::KILL, t0, g, Order::WARDEN, false, true, false);
+        CHECK(k.ok && b.feared == 1 && !b.pending.active);
+        CHECK(b.bribeResist(g) > 0.09f && b.pledgeMult(g, false) < 0.91f);
+        CHECK(b.pledgeMult(g, true) > b.pledgeMult(g, false));   // a Templar's kill costs fewer pledges
+        // Trial: Sentinel halves the cost and the time.
+        CHECK(Fate::Book::trialGold(g, false) == 500 && Fate::Book::trialGold(g, true) == 250);
+        b.await("b", "Bennet Crale", 1);
+        auto tr = b.choose(Fate::Choice::TRIAL, t0, g, Order::SENTINEL, false, false, true);
+        CHECK(tr.ok && tr.goldCost == 250 && b.just == 1 && b.trust == 1 && b.trials.size() == 1);
+        CHECK(b.resolveTrials(t0 + 11 * 3600).empty());
+        CHECK(b.resolveTrials(t0 + 12 * 3600).size() == 1 && b.trials.empty());
+        // Collar: the wall, the count, the soldiers; never softened.
+        b.await("c", "Jory Kell", 5);
+        auto co = b.choose(Fate::Choice::COLLAR, t0, g, Order::TEMPLAR, true, true, true);
+        CHECK(co.ok && b.collarCount == 1 && b.likeHim == 1 && b.collarWall.size() == 1 && co.collarSoldiers == g.collarSoldiers);
+        // The orders' fourth options.
+        b.await("d", "Tom Arlow", 3);
+        auto rel = b.choose(Fate::Choice::RELEASE, t0, g, Order::WARDEN, false, true, false);
+        CHECK(rel.ok && rel.flag == "ex_enemy_d");
+        b.await("e", "Linnet Grieve", 4);
+        CHECK(b.choose(Fate::Choice::EXPOSE, t0, g, Order::SENTINEL, false, false, true).exposeRegion);
+        // Saved and restored.
+        b.await("f", "Harl Teague", 8);
+        std::string s = b.serialize();
+        Fate::Book back; back.deserialize(s);
+        CHECK(back.serialize() == s && back.pending.active && back.collarWall[0] == "Jory Kell");
+        // Collar drain once the heart exists.
+        Territory::System sys; sys.reset(t0, g);
+        float full = sys.playerEffective(g, 10, false);
+        CHECK(sys.playerEffective(g, 10, true) < full);
+    }
+
+
+    // --- Research (ResearchSystem.h) ---
+    {
+        GameConfig g;
+        long long t0 = 1795000000;
+        CHECK(Research::Lab::open(0, false, g) == 0 && Research::Lab::open(1, false, g) == 1 && Research::Lab::open(3, false, g) == 2 && Research::Lab::open(3, true, g) == 3);
+        Research::Lab lab;
+        CHECK(!lab.start("forge_2", t0, 1, g).ok);                    // needs forge_1
+        auto st = lab.start("forge_1", t0, 1, g);
+        CHECK(st.ok && st.gold == 600 + g.researchDailyWage);
+        CHECK(!lab.start("cast_1", t0, 1, g).ok);                     // one researcher
+        CHECK(lab.update(t0 + 3 * 3600).empty());
+        CHECK(lab.update(t0 + 4 * 3600).size() == 1 && lab.done.count("forge_1"));
+        // A long study: paid a day, it pauses at 24 h; progress kept; paying resumes it.
+        lab.start("forge_2", t0, 1, g);
+        lab.update(t0 + 20 * 3600);
+        CHECK(lab.done.count("forge_2"));
+        lab.start("forge_3", t0 + 20 * 3600, 1, g);                   // 40 h, paid to t0 + 44 h
+        lab.update(t0 + 50 * 3600);
+        CHECK(lab.slots[0].paused(t0 + 50 * 3600));
+        double at = lab.slots[0].doneSeconds;
+        CHECK(at >= 24 * 3600 - 1 && at <= 24 * 3600 + 1);
+        lab.update(t0 + 70 * 3600);
+        CHECK(lab.slots[0].doneSeconds == at);                         // nothing while unpaid
+        CHECK(lab.pay(0, t0 + 70 * 3600, g).ok);
+        CHECK(!lab.slots[0].paused(t0 + 70 * 3600));
+        CHECK(lab.update(t0 + 85 * 3600).empty());                     // 39 h
+        CHECK(lab.update(t0 + 86 * 3600).size() == 1 && lab.done.count("forge_3"));
+        // Saved mid-study.
+        lab.start("net_intel", t0, 2, g);
+        lab.update(t0 + 3600);
+        std::string s = lab.serialize();
+        Research::Lab back; back.deserialize(s);
+        CHECK(back.serialize() == s);
+        CHECK(lab.intelMult() == 1.0f);
+        lab.update(t0 + 6 * 3600);
+        CHECK(lab.intelMult() < 1.0f);
+    }
+
+
+    // --- Server stubs (Services.h) ---
+    {
+        auto& h = Services::hub();
+        CHECK(h.band.members().size() == 3 && h.band.pledgedFighters(8).size() == 2 && !h.band.canSplit());
+        CHECK(!h.market.list({"sword", 100}) && h.market.browse().empty());
+        int granted = 0;
+        h.store.grant = [&](int n) { granted += n; };
+        CHECK(h.store.purchase("shards_100") && granted == 100);
+        CHECK(!h.store.purchase("shards_x") && !h.store.purchase("nothing"));
+        CHECK(h.integrity.clean());
+        h.integrity.note("input_timing", "50 taps at 20 ms");
+        h.integrity.note("weather", "nice");
+        CHECK(h.integrity.wouldFlag.size() == 1);
+        h.leaderboard.submit("stages", "A", 10); h.leaderboard.submit("stages", "B", 30); h.leaderboard.submit("stages", "A", 40);
+        auto top = h.leaderboard.top("stages", 1);
+        CHECK(top.size() == 1 && top[0].first == "A" && top[0].second == 40);
+        // The daily craft cap through the debug setter.
+        LocalAuthority& la = localAuthority();
+        la.debugSetCrafted(la.config().craftDailyCap - 1);
+        CHECK(la.requestCraft(1) && !la.requestCraft(1));
+    }
+
+    // Alts (section 9): five slots, an armour set is one, gold one capped at 5000;
+    // carried gear scales to the new level and grows back with it.
+    {
+        GameConfig cfg;
+        auto armour = [](Slot sl, ArmorClass c) { auto i = std::make_shared<Item>("Vanguard piece", sl); i->setArmorClass(c); i->getStats().defense = 40; return i; };
+        auto sword = std::make_shared<Item>("Longsword", Slot::HAND_R);
+        sword->getStats().rawDamage = 100; sword->getStats().attack = 20; sword->getStats().durability = 70;
+        std::vector<CarryPick> picks = {
+            {{sword}, 0},
+            {{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::LEG_L, ArmorClass::HEAVY), armour(Slot::HEAD, ArmorClass::HEAVY)}, 0},
+            {{}, 5000},
+        };
+        CHECK(Alts::check(picks, cfg).empty());
+        auto five = picks;
+        five.push_back({{std::make_shared<Item>("Ring", Slot::FINGER_L1)}, 0});
+        five.push_back({{std::make_shared<Item>("Amulet", Slot::NECKLACE)}, 0});
+        CHECK(Alts::check(five, cfg).empty());
+        auto six = five;
+        six.push_back({{std::make_shared<Item>("Earring", Slot::EARRING_L)}, 0});
+        CHECK(!Alts::check(six, cfg).empty());                                                    // a sixth slot
+        CHECK(!Alts::check({{{}, 5001}}, cfg).empty());                                            // over the gold cap
+        CHECK(!Alts::check({{{}, 100}, {{}, 100}}, cfg).empty());                                  // gold twice
+        CHECK(!Alts::check({{{sword, armour(Slot::TORSO, ArmorClass::HEAVY)}, 0}}, cfg).empty());  // a sword in a set
+        CHECK(!Alts::check({{{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::TORSO, ArmorClass::HEAVY)}, 0}}, cfg).empty());
+        CHECK(!Alts::check({{{armour(Slot::TORSO, ArmorClass::HEAVY), armour(Slot::HEAD, ArmorClass::LIGHT)}, 0}}, cfg).empty());
+        CHECK(!Alts::check({{{sword}, 0}, {{sword}, 0}}, cfg).empty());                            // the same item twice
+
+        // Giving is permanent: the items leave the giver's pack, the gold its purse.
+        std::vector<std::shared_ptr<Item>> pack;
+        for (const auto& p : five) for (const auto& it : p.items) pack.push_back(it);
+        auto spare = std::make_shared<Item>("Dagger", Slot::HAND_L);
+        pack.push_back(spare);
+        const std::string swordBefore = sword->serialize();
+        int purse = 4000;
+        CHECK(!Alts::transfer(picks, pack, purse, 20, 1, cfg).error.empty() && purse == 4000 && pack.size() == 7);   // not enough gold: nothing moves
+        purse = 6000;
+        auto got = Alts::transfer(picks, pack, purse, 20, 1, cfg);
+        CHECK(got.error.empty() && got.items.size() == 4 && got.gold == 5000);
+        CHECK(purse == 1000 && pack.size() == 3);                                                 // ring, amulet, dagger stay
+        CHECK(std::find(pack.begin(), pack.end(), sword) == pack.end() && got.items[0] == sword); // the same item, moved
+        CHECK(!Alts::transfer({{{sword}, 0}}, pack, purse, 20, 1, cfg).error.empty());            // gone: can't be given twice
+        auto& s1 = got.items[0];
+        CHECK(s1->getScaledToLevel() == 20 && s1->getStats().rawDamage == 5.0f && s1->getStats().durability == 70.0f);
+        // Saved and loaded scaled, then grown back.
+        auto back = Item::deserialize(s1->serialize());
+        CHECK(back && back->getScaledToLevel() == 20 && back->getStats().rawDamage == 5.0f);
+        back->scaleFor(10);
+        CHECK(back->getStats().rawDamage == 50.0f && back->getStats().attack == 10.0f);
+        back->scaleFor(20);
+        CHECK(back->getScaledToLevel() == 0 && back->getStats().rawDamage == 100.0f);
+        CHECK(back->serialize() == swordBefore);
+        // An old save's item (no scaling field) loads unscaled.
+        std::string old = swordBefore;
+        old = old.substr(0, old.rfind('#'));
+        auto oldItem = Item::deserialize(old);
+        CHECK(oldItem && oldItem->getScaledToLevel() == 0 && oldItem->getStats().rawDamage == 100.0f);
+    }
+
+    std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);
+    return failures ? 1 : 0;
+}

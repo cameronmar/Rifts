@@ -17,13 +17,23 @@
 namespace Terrain {
     // The mesh runs past the play area (ZoneWorld::playHalfExtent) so the
     // world's edge is seen rising beyond it.
-    constexpr int kGridCells = 128;          // per side: 129^2 vertices, 32k triangles
+    // Cells per side: about 2 m each (playHalfExtent 100 -> 128). Bigger zones get
+    // more (meshCells()), at most kMaxGridCells (16-bit indices).
+    constexpr int kGridCells = 128;
+    constexpr int kMaxGridCells = 200;
+    int meshCells();
 
     // The ground for a story zone. The mesh has to be rebuilt after a change
     // (Mesh::init again, with the GL context current).
     void setWorld(int zone);
     const Settlement::ZoneWorld& world();
+    // The mesh (and the map) is a square of +-meshHalfExtent() round x = meshCentreX(), z = 0,
+    // covering the play area (a rectangle when the zone has westExtra) and its rim.
     float meshHalfExtent();
+    float meshCentreX();
+    // The play area: x in [minX, maxX], z in [-halfZ, halfZ].
+    struct PlayArea { float minX, maxX, halfZ; };
+    PlayArea playArea();
 
     float height(float x, float z);
 
@@ -48,7 +58,7 @@ namespace Terrain {
     // `version` changes with each new world, so the UI fetches it once.
     constexpr int kMapRes = 512;
     int mapVersion();
-    bool copyMap(std::vector<int32_t>& out, float& halfExtent, int& version);
+    bool copyMap(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version);
 
     // The ground on the GPU: static buffers, a baked colour map and a tiled
     // detail texture blended in by its own small shader (lit like the rest).

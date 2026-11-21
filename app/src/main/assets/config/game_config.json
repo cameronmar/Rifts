@@ -1,0 +1,28 @@
+{
+  "_note": "Free Ground live-systems config (docs/TERRITORY_BRIEF.md section 2). Values marked (C) in the brief are Cameron's and locked: roster.cap, endgame.marshalShare, market.*, craft.dailyCap, boost.*. Everything else is a placeholder to tune.",
+  "roster": { "cap": 8 },
+  "endgame": { "marshalShare": 0.80, "minFinaleShare": 0.40, "cornerShare": 1.00 },
+  "market": { "listingsPerHour": 4, "purchaseFlagPerMinute": 100 },
+  "craft": { "dailyCap": 50 },
+  "boost": { "paidArmourSet": 0.05, "bandItemMin": 0.01, "bandItemMax": 0.02 },
+  "strength": { "mageWeight": 3.0, "soldierWeight": 1.0, "startSoldiers": 12, "startMages": 1, "pensFreedSoldiers": 25, "brokerSoldiers": 3000, "brokerMages": 180 },
+  "territory": {
+    "shoreUpHours": 72, "counterWarningHours": 12, "intelReportHours": 6, "intelReportsToScout": 3,
+    "tradeRouteGold": 300, "tradePostGold": 1200, "fortifyGold": 500, "fortifyStrength": 10,
+    "hireSoldierGold": 150, "hireMageGold": 600, "counterForceShare": 0.8, "counterAutoResolveHours": 2, "garrisonMageShare": 0.1
+  },
+  "villain": {
+    "moveIntervalHours": 48,
+    "moveWeights": { "falseLead": 25, "trueLead": 20, "bandits": 20, "sacrifice": 10, "fork": 10, "charge": 15 },
+    "falseLeadMultiplier": 1.8,
+    "leadWindowHours": 24, "leadFastHours": 6, "leadReportedShare": 0.5, "forkSplitMinFree": 10
+  },
+  "battle": { "hordePerFighter": 1.0, "rewardPerFighter": 1.0, "allyLossOnDefeat": 0.30 },
+  "title": { "againstAllOdds": 0.05, "fastIntel": 0.25 },
+  "choice": {
+    "orderSoftening": 0.5, "killBribeResist": 0.10, "killPledgePenalty": 0.10,
+    "trialGold": 500, "trialHours": 24, "collarDrainPerCollar": 0.01, "collarSoldiers": 5, "releaseComeback": 0.3
+  },
+  "research": { "slot2BuildingLevel": 3, "dailyWage": 200 },
+  "ngplus": { "carrySlots": 5, "goldPerSlot": 5000 }
+}

@@ -20,10 +20,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Every skill tree on one interactive web: the trees' chains radiate from a
- * central emblem, grouped by category (the four elements' three branches,
- * the weapon chains, the utility chains), tier rings spun between them like
- * a spider's web. Drag to pan, pinch (or double-tap) to zoom, tap a node to
+ * Every skill tree on one interactive web: each chain (a tree's branch, or a
+ * weapon or utility skill) is a straight spoke from the central emblem, every
+ * spoke the same angle from the next. Categories (the four elements, weapons,
+ * utility) sit side by side, marked by a coloured arc and a label; tier rings
+ * are spun across the spokes like a spider's web. Drag to pan, pinch (or double-tap) to zoom, tap a node to
  * select it. Node icons come from assets/icons/skills/<slug>.png, falling
  * back to the skill's initials.
  */
@@ -48,14 +49,16 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         private set
 
     private var categories: List<Category> = emptyList()
-    private val hubs = mutableListOf<Triple<Category, Float, Float>>()
+    // Each category's angular span (from, to, in radians) for its arc and label.
+    private val spans = mutableListOf<Triple<Category, Float, Float>>()
     private val density = resources.displayMetrics.density
     private fun d(v: Float) = v * density
 
     // Web layout, in web units (dp-like; scaled by `scale` on screen).
     private val ringBase = 330f
     private val ringStep = 120f
-    private val hubRadius = 170f
+    private val hubRadius = 200f         // the categories' arcs and labels
+    private val emblemRadius = 70f
     private val nodeRadius = 30f
 
     private var scale = 0.45f
@@ -83,13 +86,13 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     private fun layoutWeb() {
-        hubs.clear()
-        val units = categories.sumOf { it.chains.size } + categories.size // one gap per category
-        val step = (2 * Math.PI / max(1, units)).toFloat()
-        var at = -Math.PI.toFloat() / 2f // start at the top
+        spans.clear()
+        // One equal slice of the circle per chain, categories side by side.
+        val total = max(1, categories.sumOf { it.chains.size })
+        val step = (2 * Math.PI / total).toFloat()
+        var at = -Math.PI.toFloat() / 2f - step * (categories.firstOrNull()?.chains?.size ?: 1) / 2f + step / 2f
         for (cat in categories) {
-            at += step * 0.5f
-            val first = at
+            val from = at - step / 2f
             for (chain in cat.chains) {
                 for (n in chain) {
                     val r = ringBase + n.tier * ringStep
@@ -98,9 +101,7 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
                 }
                 at += step
             }
-            val mid = (first + at - step) / 2f
-            hubs.add(Triple(cat, cos(mid) * hubRadius, sin(mid) * hubRadius))
-            at += step * 0.5f
+            spans.add(Triple(cat, from, at - step / 2f))
         }
     }
 
@@ -109,9 +110,11 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         if (!fitted && w > 0 && h > 0) {
-            // Start with the whole web in view.
-            val outer = ringBase + 4 * ringStep + nodeRadius * 2
-            scale = min(w, h) / (2f * outer * density)
+            // Start with the whole web in view, centred in the space under the screen's header bar.
+            val header = 70f * density
+            val outer = ringBase + 5 * ringStep + nodeRadius * 2
+            scale = min(w.toFloat(), h - header) / (2f * outer * density)
+            panY = header / 2f
             fitted = true
         }
     }
@@ -123,32 +126,39 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         webPaint.color = Color.argb(70, 227, 184, 92)
         val cx = toScreenX(0f)
         val cy = toScreenY(0f)
-        for (t in 0..4) canvas.drawCircle(cx, cy, (ringBase + t * ringStep) * s, webPaint)
+        for (t in 0..5) canvas.drawCircle(cx, cy, (ringBase + t * ringStep) * s, webPaint)
         canvas.drawCircle(cx, cy, hubRadius * s, webPaint)
 
-        // Spokes: centre -> category hub -> each chain, then along the chain.
-        for ((cat, hx, hy) in hubs) {
-            webPaint.color = withAlpha(cat.color, 150)
-            webPaint.strokeWidth = max(1.5f, 3f * s)
-            canvas.drawLine(cx, cy, toScreenX(hx), toScreenY(hy), webPaint)
-            for (chain in cat.chains) {
-                val first = chain.minByOrNull { it.tier } ?: continue
-                lit(webPaint, cat.color, first.unlocked, s)
-                canvas.drawLine(toScreenX(hx), toScreenY(hy), toScreenX(first.x), toScreenY(first.y), webPaint)
-                val sorted = chain.sortedBy { it.tier }
-                for (i in 1 until sorted.size) {
-                    lit(webPaint, cat.color, sorted[i].unlocked, s)
-                    canvas.drawLine(toScreenX(sorted[i - 1].x), toScreenY(sorted[i - 1].y),
-                        toScreenX(sorted[i].x), toScreenY(sorted[i].y), webPaint)
-                }
+        // Category arcs, just inside the first ring, with a short gap at each end.
+        val arcR = hubRadius * s
+        for ((cat, from, to) in spans) {
+            webPaint.color = withAlpha(cat.color, 170)
+            webPaint.strokeWidth = max(2f, 5f * s)
+            val gap = 0.035f
+            canvas.drawArc(RectF(cx - arcR, cy - arcR, cx + arcR, cy + arcR),
+                Math.toDegrees((from + gap).toDouble()).toFloat(), Math.toDegrees((to - from - 2 * gap).toDouble()).toFloat(), false, webPaint)
+        }
+
+        // Spokes: every chain straight out from the emblem through its nodes.
+        for (cat in categories) for (chain in cat.chains) {
+            val sorted = chain.sortedBy { it.tier }
+            val first = sorted.firstOrNull() ?: continue
+            val len = max(1f, hypot(first.x, first.y))
+            lit(webPaint, cat.color, first.unlocked, s)
+            canvas.drawLine(toScreenX(first.x / len * emblemRadius), toScreenY(first.y / len * emblemRadius),
+                toScreenX(first.x), toScreenY(first.y), webPaint)
+            for (i in 1 until sorted.size) {
+                lit(webPaint, cat.color, sorted[i].unlocked, s)
+                canvas.drawLine(toScreenX(sorted[i - 1].x), toScreenY(sorted[i - 1].y),
+                    toScreenX(sorted[i].x), toScreenY(sorted[i].y), webPaint)
             }
         }
 
         // Centre emblem.
         fill.color = Color.parseColor("#1B1B24")
-        canvas.drawCircle(cx, cy, 70f * s, fill)
+        canvas.drawCircle(cx, cy, emblemRadius * s, fill)
         // The socket ring's centre is solid, so it goes under the icon.
-        drawSocket(canvas, cx, cy, 70f * s)
+        drawSocket(canvas, cx, cy, emblemRadius * s)
         val emblem = iconFile("center_emblem")
         if (emblem != null) drawIconDisc(canvas, emblem, cx, cy, 54f * s)
         else {
@@ -157,22 +167,25 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             canvas.drawText("RIFTS", cx, cy + 9f * s, text)
         }
 
-        // Category hubs and labels.
-        for ((cat, hx, hy) in hubs) {
-            val x = toScreenX(hx)
-            val y = toScreenY(hy)
-            fill.color = withAlpha(cat.color, 230)
-            val hubIcon = iconFile("element_" + cat.name.lowercase())
-            if (hubIcon != null) {
-                canvas.drawCircle(x, y, 24f * s, fill)
-                drawIconDisc(canvas, hubIcon, x, y, 22f * s)
-            } else canvas.drawCircle(x, y, 14f * s, fill)
-            // Label just outside the hub, along its spoke, so neighbouring
-            // categories' labels don't run into each other.
-            val len = max(1f, hypot(hx, hy))
-            text.color = Color.parseColor("#F4DDA0")
-            text.textSize = max(8f * density, 18f * s)
-            canvas.drawText(cat.name.uppercase(), toScreenX(hx * (1f + 62f / len)), toScreenY(hy * (1f + 62f / len)) + 6f * s, text)
+        // Category labels, on a dark plate over the middle of each arc.
+        for ((cat, from, to) in spans) {
+            val mid = (from + to) / 2f
+            val lx = toScreenX(cos(mid) * (hubRadius + 46f))
+            val ly = toScreenY(sin(mid) * (hubRadius + 46f))
+            text.textSize = max(8f * density, 17f * s)
+            val label = cat.name.uppercase()
+            val w = text.measureText(label) / 2f + 8f * s
+            val icon = iconFile("element_" + cat.name.lowercase())
+            val iconR = if (icon != null) 11f * s else 0f
+            fill.color = Color.argb(200, 16, 15, 20)
+            canvas.drawRoundRect(RectF(lx - w - iconR * 2, ly - 14f * s, lx + w, ly + 10f * s), 8f * s, 8f * s, fill)
+            if (icon != null) {
+                fill.color = withAlpha(cat.color, 230)
+                canvas.drawCircle(lx - w - iconR + 4f * s, ly - 2f * s, iconR, fill)
+                drawIconDisc(canvas, icon, lx - w - iconR + 4f * s, ly - 2f * s, iconR * 0.92f)
+            }
+            text.color = withAlpha(cat.color, 255)
+            canvas.drawText(label, lx, ly + 4f * s, text)
         }
 
         // Nodes.
@@ -180,8 +193,9 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     }
 
     private fun lit(p: Paint, color: Int, unlocked: Boolean, s: Float) {
-        p.color = if (unlocked) withAlpha(color, 220) else Color.argb(90, 120, 120, 130)
-        p.strokeWidth = max(1.5f, (if (unlocked) 3.5f else 2f) * s)
+        // Locked spokes stay plainly visible (grey), so every node reads as joined to the centre.
+        p.color = if (unlocked) withAlpha(color, 230) else Color.argb(150, 130, 128, 140)
+        p.strokeWidth = max(1.5f, (if (unlocked) 3.5f else 2.2f) * s)
     }
 
     private fun drawNode(canvas: Canvas, n: Node, color: Int, s: Float) {
@@ -245,7 +259,9 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
     private fun initials(name: String) =
         name.split(" ", "-").filter { it.isNotEmpty() && it[0].isUpperCase() }.take(2).joinToString("") { it.take(1) }
 
+    // The Legendary ranks have no pictures of their own yet: the Grand Master's stands in.
     private fun iconFor(name: String): Bitmap? = iconFile(slug(name))
+        ?: if (name.startsWith("Legendary ")) iconFile(slug("Grand Master " + name.removePrefix("Legendary "))) else null
 
     private fun iconFile(file: String): Bitmap? = icons.getOrPut(file) {
         try {

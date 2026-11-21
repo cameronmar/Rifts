@@ -73,7 +73,7 @@ namespace {
 
     // Flat ground at the land's own level: the wilds' fight clearings, the
     // steppe's settlements.
-    struct Clearing { float x, z, r, level; };
+    struct Clearing { float x, z, r, level = 0.0f, core = 0.55f; };   // core: the share of r that is dead level
     std::vector<Clearing> gClearings;
     const Settlement::ZoneWorld* gClearingsFor = nullptr;
     const std::vector<Clearing>& clearings() {
@@ -82,7 +82,7 @@ namespace {
             gClearings.clear();
             if (openLand()) {
                 for (const auto& p : world().places)
-                    if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius});
+                    if (p.flatRadius > 0) gClearings.push_back({p.x, p.z, p.flatRadius, 0.0f, p.flatCore});
                 gClearings.push_back({world().dungeon.x, world().dungeon.z, 8.0f});
             } else {
                 gClearings = {{0, 0, 15}, {-22, -25, 10}, {22, 25, 10}, {25, -8, 9}, {-25, 10, 9}};
@@ -186,7 +186,11 @@ namespace {
             float reach = spread + 40.0f;   // lanes run out past the wall
             if (dx * dx + dz * dz > reach * reach) continue;
             float d = sqrtf(dx * dx + dz * dz);
-            if (p.flatRadius > 0) t = std::max(t, p.trampled * (1.0f - sstep(p.flatRadius * 0.8f, p.flatRadius, d)));
+            if (p.flatRadius > 0) {
+                // Worn as far as the level ground goes (a town's wide apron eases out past it, unworn).
+                float worn = p.flatCore > 0.56f ? p.flatRadius * p.flatCore : p.flatRadius;
+                t = std::max(t, p.trampled * (1.0f - sstep(worn * 0.8f, worn, d)));
+            }
             for (size_t i = 0; i + 1 < p.lanes.size(); i += 2)
                 t = std::max(t, 1.0f - sstep(1.6f, 3.2f, distToSegment(x, z, p.lanes[i], p.lanes[i + 1])));
             if (d > spread) continue;
@@ -323,21 +327,24 @@ void main() {
 namespace {
     std::mutex gMapMutex;
     std::vector<int32_t> gMap;
-    float gMapHalf = 0.0f;
+    float gMapHalf = 0.0f, gMapCentreX = 0.0f;
     int gMapVersion = 0;
 }
 
 namespace Terrain {
     int mapVersion() { std::lock_guard<std::mutex> l(gMapMutex); return gMapVersion; }
-    bool copyMap(std::vector<int32_t>& out, float& halfExtent, int& version) {
+    bool copyMap(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version) {
         std::lock_guard<std::mutex> l(gMapMutex);
         if (gMap.empty()) return false;
-        out = gMap; halfExtent = gMapHalf; version = gMapVersion;
+        out = gMap; halfExtent = gMapHalf; centreX = gMapCentreX; version = gMapVersion;
         return true;
     }
     void setWorld(int zone) { gWorld = &Settlement::forZone(zone); }
     const Settlement::ZoneWorld& world() { return ::world(); }
-    float meshHalfExtent() { return ::world().playHalfExtent + 24.0f; }
+    float meshHalfExtent() { return ::world().playHalfExtent + ::world().westExtra * 0.5f + 24.0f; }
+    float meshCentreX() { return -::world().westExtra * 0.5f; }
+    PlayArea playArea() { const auto& w = ::world(); return {-(w.playHalfExtent + w.westExtra), w.playHalfExtent, w.playHalfExtent}; }
+    int meshCells() { return std::min(kMaxGridCells, std::max(kGridCells, (int) (meshHalfExtent() / 124.0f * kGridCells + 0.5f))); }
 
     Biome biome(float x, float z) {
         if (openLand()) return {1.0f, 0.0f, 0.0f};   // grassland: the forest's share of everything
@@ -384,12 +391,15 @@ namespace Terrain {
         float h = baseHeight(x, z);
         for (const auto& c : clearings()) {
             float d = sqrtf((x - c.x) * (x - c.x) + (z - c.z) * (z - c.z));
-            if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * 0.55f, c.r, d));
+            if (d < c.r) h = mix(h, c.level, 1.0f - sstep(c.r * c.core, c.r, d));
         }
         float ax = fabsf(x), az = fabsf(z);
         if (openLand()) {
             // Low downs past the play area: the steppe's horizon, not a wall.
-            const float edge = ::world().playHalfExtent;
+            // (A rectangle when the zone has westExtra: x measured from its middle,
+            // less the extra half-width, so the rim keeps the same shape.)
+            const float edge = ::world().playHalfExtent, wx = ::world().westExtra * 0.5f;
+            ax = std::max(0.0f, fabsf(x + wx) - wx);
             float e = powf(powf(ax, 6) + powf(az, 6), 1.0f / 6.0f) + fbm(x * 0.03f, z * 0.03f, 45, 2) * 6.0f;
             float m = sstep(edge - 2.0f, edge + 20.0f, e);
             if (m > 0) h += m * (9.0f + 7.0f * fbm(x * 0.04f, z * 0.04f, 47, 3));
@@ -423,12 +433,12 @@ namespace Terrain {
         uDetail_ = glGetUniformLocation(program_, "uDetail");
 
         // The mesh: heights on a grid, normals from neighbours.
-        constexpr int N = kGridCells + 1;
-        const float H = meshHalfExtent(), step = 2 * H / kGridCells;
+        const int G = meshCells(), N = G + 1;
+        const float H = meshHalfExtent(), step = 2 * H / G, X0 = meshCentreX() - H;
         const bool isSteppe = openLand(), isFarm = farm();
         std::vector<float> hs(N * N);
         for (int j = 0; j < N; j++)
-            for (int i = 0; i < N; i++) hs[j * N + i] = height(-H + i * step, -H + j * step);
+            for (int i = 0; i < N; i++) hs[j * N + i] = height(X0 + i * step, -H + j * step);
         auto at = [&](int i, int j) { return hs[std::clamp(j, 0, N - 1) * N + std::clamp(i, 0, N - 1)]; };
         std::vector<float> verts;   // pos3 uv2 normal3
         verts.reserve(N * N * 8);
@@ -436,15 +446,15 @@ namespace Terrain {
             for (int i = 0; i < N; i++) {
                 float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * step), dz = (at(i, j + 1) - at(i, j - 1)) / (2 * step);
                 float l = sqrtf(dx * dx + 1 + dz * dz);
-                verts.insert(verts.end(), {-H + i * step, at(i, j), -H + j * step,
-                                           (float) i / kGridCells, (float) j / kGridCells,
+                verts.insert(verts.end(), {X0 + i * step, at(i, j), -H + j * step,
+                                           (float) i / G, (float) j / G,
                                            -dx / l, 1 / l, -dz / l});
             }
         }
         std::vector<GLushort> idx;
-        idx.reserve(kGridCells * kGridCells * 6);
-        for (int j = 0; j < kGridCells; j++) {
-            for (int i = 0; i < kGridCells; i++) {
+        idx.reserve(G * G * 6);
+        for (int j = 0; j < G; j++) {
+            for (int i = 0; i < G; i++) {
                 GLushort a = j * N + i, b = a + 1, c = a + N, d = c + 1;
                 idx.insert(idx.end(), {a, c, b, b, c, d});
             }
@@ -478,8 +488,8 @@ namespace Terrain {
         const Rgb bed{0.16f, 0.15f, 0.12f}, bedLight{0.30f, 0.28f, 0.23f};
         for (int py = 0; py < T; py++) {
             for (int pxi = 0; pxi < T; pxi++) {
-                float gx = (pxi + 0.5f) / T * kGridCells, gz = (py + 0.5f) / T * kGridCells;
-                float x = -H + gx * step, z = -H + gz * step;
+                float gx = (pxi + 0.5f) / T * G, gz = (py + 0.5f) / T * G;
+                float x = X0 + gx * step, z = -H + gz * step;
                 float h = sampleH(gx, gz);
                 float slope = sqrtf(powf((sampleH(gx + 0.5f, gz) - sampleH(gx - 0.5f, gz)) / step, 2) +
                                     powf((sampleH(gx, gz + 0.5f) - sampleH(gx, gz - 0.5f)) / step, 2));
@@ -568,6 +578,7 @@ namespace Terrain {
             std::lock_guard<std::mutex> l(gMapMutex);
             gMap.swap(m);
             gMapHalf = H;
+            gMapCentreX = meshCentreX();
             gMapVersion++;
         }
 
@@ -621,7 +632,7 @@ namespace Terrain {
                 dx /= l; dz /= l;
                 float nx = -dz, nz = dx;   // left
                 float cx = (a.x + b.x) / 2 + nx * r.streamOffset, cz = (a.z + b.z) / 2 + nz * r.streamOffset;
-                if (fabsf(cx) > H || fabsf(cz) > H) break;
+                if (fabsf(cx - meshCentreX()) > H || fabsf(cz) > H) break;
                 float y = ravineAt(c, cx, cz).floor - 0.08f;
                 for (int k = -1; k <= 1; k++)
                     verts.insert(verts.end(), {cx + nx * halfW * k, y, cz + nz * halfW * k, s, (float) k});

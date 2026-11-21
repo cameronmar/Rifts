@@ -32,6 +32,23 @@
         android:textSize="14sp"
         android:visibility="gone" />
 
+    <!-- By a plot in the player's settlement (Renderer::nearbyTownPlotLabel): the
+         button is named for the plot ("Farm"), and opens the work to do there. -->
+    <Button
+        android:id="@+id/camp_town"
+        android:layout_width="wrap_content"
+        android:minWidth="96dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:layout_height="44dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="22dp"
+        android:background="@drawable/pause_row_button_primary"
+        android:text="Town"
+        android:textColor="@color/rifts_gold_light"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/camp_panel"
         android:layout_width="520dp"

@@ -47,7 +47,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:background="@drawable/tab_active"
-                    android:text="UPGRADE"
+                    android:text="RANK UP"
                     android:textColor="#F4DDA0"
                     android:textStyle="bold" />
 
@@ -246,9 +246,19 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="18dp"
                     android:background="@drawable/btn_fantasy"
-                    android:text="UPGRADE"
+                    android:text="STRIKE THE STEEL"
                     android:textColor="@color/rifts_text"
                     android:textStyle="bold" />
+
+                <!-- The same attempt without the anvil: Smithing and Luck alone decide. -->
+                <Button
+                    android:id="@+id/btn_upgrade_auto"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:background="@drawable/btn_fantasy"
+                    android:text="AUTO RANK UP"
+                    android:textColor="@color/rifts_text" />
             </LinearLayout>
 
             <Button

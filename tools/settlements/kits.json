@@ -1,0 +1,591 @@
+{
+ "_kits": {
+  "drover": {
+   "style": "Single game building or asset, isolated on a plain light grey background, three-quarter view from slightly above, whole object in frame, stylised realistic with hand-painted textures, muted earthy colours lifted by cream felt, red-painted wood, horsehair tassels and brass fittings, wind-worn but well kept, belongs to the human horse-clans who ride with a nomadic beast-men war-horde on a cold open steppe (Mongol and Kazakh feel), no people, no animals, no ground plane, no text.",
+   "places": ["The Drover Camps", "Ulan Ford", "Kharan Well", "Skerry (lost; abandoned versions)"],
+   "why": "The horde's human riders: a moving felt tent town, the best-fed on the steppe, plus Ulan Ford's winter crossing and market and Kharan Well's hereditary well-keepers (Atlas: Open Steppe, Drover Camps, villages that serve a Judge). Adds only what the 16 horde-camp pieces lack."
+  },
+  "frostcoast": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, cold muted greys, tar-black timber, grey fieldstone, turf roofs, whalebone and hoarfrost, salt-stained and hungry, a northern fishing port on a windswept steppe coast under an occupying beast-men garrison, no people, no animals, no ground plane, no text.",
+   "places": ["Frostharbour", "Frostmere"],
+   "why": "Ice in the harbour half the year; fish, seal, whale, ice pits and smokehouses; a horde garrison is 'the collar' (Atlas: Frostharbour, Frostmere)."
+  },
+  "heartland": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, warm honey-coloured stone, oak half-timbering, slate and red clay tile roofs, patches of bright painted colour from many guilds and quarters, busy, lived-in and weathered, the free human cities and farm villages of a temperate heartland, no people, no animals, no ground plane, no text.",
+   "places": ["Havenmere", "Orenhal", "Brightwater", "Rushford", "Marrowdale", "Harrowgate", "Lark's Rest", "Southwold", "Emberlea (lost)", "Duskwater (lost)"],
+   "why": "Human stone-and-timber cities and villages: Havenmere's twelve quarters each with its own watch, walled crossroads Orenhal and its aqueduct, river-fortress Brightwater ringed by refugee camps, and the free farm and river villages (Atlas: settlements)."
+  },
+  "stillwood": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, dark seasoned timber, clean grey stone and slate, muted moss greens and greys, everything neat, symmetrical and in its place, quiet and watchful, a human town and forest villages deep in an ancient old-growth forest where time moves slowly, no people, no animals, no ground plane, no text.",
+   "places": ["Lowmarch", "Gloamstead", "Oakhollow", "Pinecrest"],
+   "why": "Zadkiel's human towns: polite, orderly, listening; the List read aloud each season; Gloamstead's road inns, Oakhollow's charcoal and honey, Pinecrest's trappers (Atlas: Stillwood, Lowmarch, villages)."
+  },
+  "caelharan": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, flawless white limestone and pale marble, silver and pale gold fittings, slender elven arches, carved leaf and clock-dial motifs, tall and regal, pristine and cold like a museum, the white citadel of an elven people above an ancient forest, no people, no animals, no ground plane, no text.",
+   "places": ["The Citadel of Hours"],
+   "why": "Zadkiel's seat: a Minas Tirith-style white citadel, tier on tier above the canopy, the Chronal Heart at its summit, every bell ringing at once (Atlas, map seat p)."
+  },
+  "anvil": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, dark basalt and soot-blackened stone, riveted iron and dull bronze plate, copper pipes and steam vents, orange furnace glow, slag and grime, squat, heavy, utilitarian and grimly orderly, built by a dwarfish forge-people under a warm volcanic mountain range, no people, no animals, no ground plane, no text.",
+   "places": ["Emberdeep", "Ashgate", "Tallow", "Cinderhithe"],
+   "why": "Barzuel's Deep: smoke vents, rail cuts, slag terraces and gate towns on the surface, stone halls and steam under it; the ideal carved over every gate with the ration lines beneath (Atlas: Anvil Range, Ashgate, Emberdeep; map: Emberdeep is the seat, Ashgate its gate town)."
+  },
+  "selvara": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, red and dark tropical hardwoods, palm thatch and clay tile, rope and brass, bright dyed cloth in indigo, saffron and crimson, rain-darkened and lush, an open, loud, rich west-coast rain-forest port town, no people, no animals, no ground plane, no text.",
+   "places": ["Selvara", "Greyfen"],
+   "why": "Warm, wet free port: every roof drains to a cistern, yards build most coastal hulls, the Harbour Moot rules; Greyfen's reed-and-peat marsh village trades to it (Atlas: Selvara, Greyfen)."
+  },
+  "saltreach": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, salt-bleached whitewashed plaster, pale limestone, dark tarred stilts and timber, reed thatch and terracotta, sun-faded linen awnings, white salt crust, humid and mercantile, the warm lake-harbour and river-delta trading towns of the south, no people, no animals, no ground plane, no text.",
+   "places": ["Saltreach", "Caldor", "Tessel", "Fenmarch"],
+   "why": "Saltreach's white salt pans and Atlantean factor's house; Caldor's delta of canals and warehouses on stilts; Tessel and Fenmarch rice, reed and fish villages (Atlas: settlements)."
+  },
+  "dryheart": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, ochre and sand mudbrick and adobe, palm-trunk beams, flat roofs, faded woven shade cloths, dry thorn brush, dusty and sun-baked, oasis villages on the edge of an arid interior, no people, no animals, no ground plane, no text.",
+   "places": ["Thornwick", "Wellspring"],
+   "why": "Caravan country: Wellspring's date palms and caravan masters, Thornwick's guarded deep well inside a grown thorn hedge (Atlas: Dry Heart, villages)."
+  },
+  "sanctuary": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, pale blue-grey stone and silvered weathered timber on broad floating platforms, oversized doors and ramps built for elephants and bears, faded resistance-blue cloth, calm, clean and bright in thin mountain light, a floating refuge city on a high cold plateau lake, no people, no animals, no ground plane, no text.",
+   "places": ["Sanctuary", "The Veilfall"],
+   "why": "Remiel's floating city: humans and Regal Beasts on one council, streets wide enough for an elephant and quiet enough to hear the water; the only way in is behind the Veilfall (Atlas: Veil Heights, Sanctuary, Veilfall)."
+  },
+  "atlantis": {
+   "style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, banded white, black and red stone, bronze and orichalcum fittings, columns, domes and marine carvings, sea-blue banners, austere, proud and pious, an ancient human island kingdom of concentric rings of land and water, no people, no animals, no ground plane, no text.",
+   "places": ["Atlantis"],
+   "why": "Plato's design made real: rings of land and water cut by one canal, ships in every ring, a keep on the inner island, ruled in practice by the church (Atlas: Atlantis; map key a)."
+  },
+  "garden": {
+   "style": "Single game building or ruin, isolated on a plain light grey background, three-quarter view from slightly above, whole object in frame, stylised realistic with hand-painted textures, ancient pale gold angel-built stone, overgrown with fruit vines and orchard blossom whose colours are all present but drained and greyed like a painting left in a cellar, faint violet-black dark light seeping from cracks, beautiful and dead, no people, no animals, no ground plane, no text.",
+   "places": ["The Garden", "The Seat of Creation (map: Lucifer's Seat)", "Elyion's Forge", "Garden Heights", "The Causeway", "Ashby Cross (lost)"],
+   "why": "Where everything broke: the orchards still fruit and nobody gathers it; Lucifer sits the empty throne; the Forge stands stripped with its anvil cracked; old angel road stones on the Causeway (Atlas: the Garden and the dark)."
+  }
+ },
+ "pieces": {
+  "drover_clan_yurt": {
+   "kit": "drover",
+   "size": [10, 6, 10],
+   "polys": 9000,
+   "prompt": "A large chieftain's yurt of thick cream-white felt over a red-painted wooden lattice, a high domed roof with a carved wooden crown ring and smoke hole, a red-and-gold painted double door, woven patterned bands wrapped around the walls, horsehair standards on tall poles either side of the door, a felt porch canopy on spears",
+   "priority": 1
+  },
+  "drover_horse_corral": {
+   "kit": "drover",
+   "size": [10, 2, 8],
+   "polys": 4000,
+   "prompt": "An empty horse corral of straight peeled poles lashed with rawhide in a rough oval, a split-log water trough, a heap of hay, a rail hung with saddles, bridles and felt saddle blankets, a rope gate tied shut",
+   "priority": 1
+  },
+  "drover_market_stall": {
+   "kit": "drover",
+   "size": [4, 3, 3],
+   "polys": 3500,
+   "prompt": "A winter market stall: a felt-roofed frame of lashed poles over a plank trestle, piled with folded furs, rolled hides and horse tack, a hanging bundle of fox pelts, a brass brazier beside it, a carved wooden chest at the back",
+   "priority": 1
+  },
+  "drover_winter_lodge": {
+   "kit": "drover",
+   "size": [12, 4, 6],
+   "polys": 6000,
+   "prompt": "A long winter lodge half sunk into the ground: low fieldstone walls banked with earth, a heavy sod roof on log rafters, a felt-curtained door at the end down three steps, two clay chimneys, firewood and dried meat racks stacked along the wall",
+   "priority": 1
+  },
+  "drover_ford_landing": {
+   "kit": "drover",
+   "size": [8, 3, 6],
+   "polys": 4500,
+   "prompt": "A river ford landing: a short plank jetty on log piles, a flat log ferry raft tied alongside, a thick guide rope running out from a stout post into the water, tall marker poles with horsehair tassels, a small brushwood windbreak shelter with a bench",
+   "priority": 1
+  },
+  "drover_well_head": {
+   "kit": "drover",
+   "size": [5, 5, 4],
+   "polys": 4000,
+   "prompt": "A deep steppe well: a waist-high ring of old fitted stones, a heavy timber A-frame with a wooden windlass and coiled rope, two leather buckets, a long hollowed-log watering trough beside it, a stone slab lid leaning against the ring, faded ribbons tied to the frame",
+   "priority": 1
+  },
+  "drover_well_house": {
+   "kit": "drover",
+   "size": [8, 4, 6],
+   "polys": 5000,
+   "prompt": "A well-keeper family's permanent house: thick mud-and-stone walls with a flat sod roof, a small felt-covered side room, a carved wooden door painted red, a wattle goat pen and a barley store of clay jars against the wall, a stone bench by the door",
+   "priority": 1
+  },
+  "frostcoast_cottage": {
+   "kit": "frostcoast",
+   "size": [6, 4, 5],
+   "polys": 5000,
+   "prompt": "A low fisher's cottage of grey fieldstone with a thick turf roof weighed down by ropes and stones, a tarred plank door, one small shuttered window, nets drying on a pole frame by the wall, a stack of lobster pots and an upturned rowing boat beside it",
+   "priority": 2
+  },
+  "frostcoast_harbour_house": {
+   "kit": "frostcoast",
+   "size": [8, 8, 6],
+   "polys": 6500,
+   "prompt": "A tall two-storey harbour house of tar-black timber on a fieldstone ground floor, a steep shingled roof, an outside stair to the upper door, a hoist beam over a loft door, barrels of fish oil and a whale jawbone arch over the yard gate",
+   "priority": 2
+  },
+  "frostcoast_smokehouse": {
+   "kit": "frostcoast",
+   "size": [7, 5, 5],
+   "polys": 5000,
+   "prompt": "A fish smokehouse: a windowless plank shed blackened by smoke with louvred vents along the roof ridge, a low stone firebox at one end, racks of split fish hanging under an open lean-to, stacked driftwood, a narrow back door",
+   "priority": 2
+  },
+  "frostcoast_pier": {
+   "kit": "frostcoast",
+   "size": [12, 3, 4],
+   "polys": 4500,
+   "prompt": "A straight section of timber harbour pier on thick tarred pilings crusted with ice, heavy mooring posts with coiled rope, a small hand crane with a hook, a rope ladder down one side, fish crates stacked at the end",
+   "priority": 2
+  },
+  "frostcoast_ice_house": {
+   "kit": "frostcoast",
+   "size": [6, 3.5, 6],
+   "polys": 4000,
+   "prompt": "An ice store: a low round stone dome half buried in an earth mound, a heavy insulated wooden door in a short stone passage, straw packed around the entrance, blocks of cut harbour ice stacked on a sledge outside, ice saws leaning on the wall",
+   "priority": 2
+  },
+  "frostcoast_garrison_tower": {
+   "kit": "frostcoast",
+   "size": [8, 12, 8],
+   "polys": 9000,
+   "prompt": "A squat square stone harbour tower taken over by a beast-men garrison: rough fieldstone walls, a crenellated top with a hide-roofed lookout, crude timber hoardings bolted on, grey-and-red wolf banners and wolf skulls hung over the barred door, a cage and a heap of seized fish barrels by the wall",
+   "priority": 2
+  },
+  "heartland_cottage": {
+   "kit": "heartland",
+   "size": [6, 5, 5],
+   "polys": 5000,
+   "prompt": "A small village cottage of rough honey-coloured stone with oak-framed gable ends, a thatched roof, a stone chimney, a painted plank door and two small windows with shutters, a bench and a water butt by the door, a herb bed against the wall",
+   "priority": 2
+  },
+  "heartland_townhouse": {
+   "kit": "heartland",
+   "size": [6, 11, 7],
+   "polys": 6500,
+   "prompt": "A narrow three-storey town house, stone ground floor with a shop front and wooden shutters, jettied oak-timbered upper floors with leaded windows, a steep red clay tile roof with a dormer, a painted hanging shop sign bracket without lettering, flower boxes",
+   "priority": 2
+  },
+  "heartland_inn": {
+   "kit": "heartland",
+   "size": [12, 9, 9],
+   "polys": 8000,
+   "prompt": "A large roadside inn of stone and oak timber framing, two storeys and an L-shaped stable wing round a cobbled yard, a slate roof with two chimneys, a wide arched carriage entrance, a painted picture sign of a ship on an iron bracket, barrels and a horse trough in the yard",
+   "priority": 2
+  },
+  "heartland_market_stall": {
+   "kit": "heartland",
+   "size": [3.5, 3, 2.5],
+   "polys": 3000,
+   "prompt": "A city market stall: a wooden frame with a striped canvas awning, a sloped plank counter piled with baskets of fruit, bolts of cloth and copper pots, a hanging balance scale, crates stacked behind",
+   "priority": 2
+  },
+  "heartland_warehouse": {
+   "kit": "heartland",
+   "size": [12, 8, 9],
+   "polys": 6500,
+   "prompt": "A merchant warehouse of heavy stone with tall arched loading doors, a timber hoist beam and pulley over a loft door, a slate roof, barrels, bales and crates stacked outside, a painted guild mark of a ship's wheel on the wall",
+   "priority": 2
+  },
+  "heartland_wall": {
+   "kit": "heartland",
+   "size": [8, 9, 3],
+   "polys": 4000,
+   "prompt": "A straight section of city wall of large dressed honey-coloured stone blocks, a crenellated wall-walk with a wooden hoarding roof along part of it, arrow slits, buttressed and weathered, ivy at the base",
+   "priority": 2
+  },
+  "heartland_wall_tower": {
+   "kit": "heartland",
+   "size": [6, 14, 6],
+   "polys": 6000,
+   "prompt": "A round city wall tower of dressed stone, three storeys tall with arrow slits, a crenellated top under a conical red tile roof, a long coloured pennant on the roof spike, wall stubs on two sides ready to join wall sections",
+   "priority": 2
+  },
+  "heartland_gatehouse": {
+   "kit": "heartland",
+   "size": [14, 14, 8],
+   "polys": 10000,
+   "prompt": "A great city gatehouse: twin square stone towers flanking a tall wide arched gateway big enough for an elephant, heavy oak doors bound in iron standing open, a raised portcullis, a covered wall-walk joining the towers, carved lion heads over the arch, banners in several colours",
+   "priority": 2
+  },
+  "heartland_watch_house": {
+   "kit": "heartland",
+   "size": [6, 7, 6],
+   "polys": 5000,
+   "prompt": "A small quarter watch house of stone and timber, a squat two-storey block with a little bell cupola, a barred window and a stout door, a rack of halberds and a lantern post outside, a bright quarter banner and a painted door in the same colour",
+   "priority": 2
+  },
+  "heartland_river_quay": {
+   "kit": "heartland",
+   "size": [12, 3, 6],
+   "polys": 5000,
+   "prompt": "A section of stone river quay with worn steps down to the water, iron mooring rings and stone bollards, a wooden treadwheel crane with a hook, a moored flat river barge loaded with grain sacks, crates and coiled rope on the quayside",
+   "priority": 2
+  },
+  "heartland_watermill": {
+   "kit": "heartland",
+   "size": [10, 8, 9],
+   "polys": 7000,
+   "prompt": "A stone watermill with a large wooden undershot waterwheel on one side in a stone mill race, a timber upper floor with a hoist door, a thatched roof, millstones leaning by the door, flour sacks on a cart",
+   "priority": 2
+  },
+  "heartland_bridge": {
+   "kit": "heartland",
+   "size": [16, 6, 5],
+   "polys": 6000,
+   "prompt": "A three-arched stone river bridge of honey-coloured stone with low parapets, triangular cutwaters on the piers, a small shrine niche with a lantern at the centre, worn cobbles on the deck",
+   "priority": 2
+  },
+  "heartland_refugee_shelter": {
+   "kit": "heartland",
+   "size": [5, 3, 4],
+   "polys": 4000,
+   "prompt": "A makeshift refugee shelter built against a broken handcart: layered patched blankets and sailcloth over salvaged planks and poles, a rope line of hanging washing, a small stone cooking ring, a pile of bundles and a water jar, a strip of faded blue cloth tied to a pole",
+   "priority": 2
+  },
+  "heartland_concord_hall": {
+   "kit": "heartland",
+   "size": [24, 18, 24],
+   "polys": 12000,
+   "prompt": "A grand twelve-sided civic hall of honey-coloured stone with a tall copper-green dome, twelve arched doors each under a different bright painted banner, a colonnade around the base, a lantern cupola on top, wide steps on every side",
+   "priority": 2
+  },
+  "heartland_aqueduct_head": {
+   "kit": "heartland",
+   "size": [20, 14, 8],
+   "polys": 11000,
+   "prompt": "The fortified head of an old stone aqueduct: a run of tall weathered stone arches carrying a water channel into a square stone cistern house with a gated sluice, crude timber watch platforms and grey wolf-skull banners bolted on by an occupying garrison, a heavy barred door",
+   "priority": 2
+  },
+  "stillwood_cottage": {
+   "kit": "stillwood",
+   "size": [6, 5, 5],
+   "polys": 5000,
+   "prompt": "A tidy forest cottage of dark squared logs on a clean grey stone footing, a steep slate roof, a perfectly centred door between two matching shuttered windows, a swept stone path, a neatly stacked woodpile, beehives in a row by the wall",
+   "priority": 3
+  },
+  "stillwood_waystation_inn": {
+   "kit": "stillwood",
+   "size": [12, 8, 9],
+   "polys": 8000,
+   "prompt": "A forest road waystation inn of dark timber on grey stone, two storeys with a long covered gallery, a stable block with matching doors, a slate roof with twin chimneys, a carved owl above the door, a mounting block and a lantern post",
+   "priority": 3
+  },
+  "stillwood_charcoal_kiln": {
+   "kit": "stillwood",
+   "size": [6, 3.5, 6],
+   "polys": 4000,
+   "prompt": "A charcoal burner's site: a domed earth-and-turf charcoal clamp with a small vent on top, a neat stack of cut logs, a rough bark-roofed lean-to with tools, baskets of finished charcoal in a row",
+   "priority": 3
+  },
+  "stillwood_list_board": {
+   "kit": "stillwood",
+   "size": [3, 5, 2],
+   "polys": 3000,
+   "prompt": "A village proclamation post: a tall carved grey timber board under a small slate roof, pinned with blank parchment sheets and sealed with wax, a little bronze bell hung from a bracket beside it, a stone step in front",
+   "priority": 3
+  },
+  "stillwood_trapper_cabin": {
+   "kit": "stillwood",
+   "size": [6, 4.5, 5],
+   "polys": 5000,
+   "prompt": "A trapper's log cabin in snowy taiga, rough round logs, a low pole-and-bark roof with snow on it, a fur-stretching frame and steel traps hung on the wall, a raised log cache on stilts beside it, a pair of snowshoes by the door",
+   "priority": 3
+  },
+  "stillwood_bell_tower": {
+   "kit": "stillwood",
+   "size": [6, 16, 6],
+   "polys": 7000,
+   "prompt": "A tall square town clock and bell tower of grey stone and dark timber, a large plain clock face with brass hands and no numerals on each side, an open bell chamber with a bronze bell, a slate spire, a small arched door at the base",
+   "priority": 3
+  },
+  "caelharan_wall": {
+   "kit": "caelharan",
+   "size": [8, 10, 3],
+   "polys": 4500,
+   "prompt": "A straight section of tall white citadel wall of smooth fitted stone, a slender crenellated parapet with leaf-shaped merlons, a thin band of carved clock-dial rosettes along the top, silver-capped buttresses",
+   "priority": 3
+  },
+  "caelharan_tower": {
+   "kit": "caelharan",
+   "size": [6, 18, 6],
+   "polys": 7000,
+   "prompt": "A slender round white stone tower with tall narrow arched windows, a balcony ring near the top, a pointed silver-grey roof with a pale gold finial, wall stubs on two sides to join wall sections",
+   "priority": 3
+  },
+  "caelharan_gate": {
+   "kit": "caelharan",
+   "size": [12, 15, 7],
+   "polys": 9000,
+   "prompt": "A tall white citadel gate: a pointed arch between two slender white towers, great doors of pale wood sheathed in silver with a carved sun-dial and leaf pattern, closed, white banners with silver trim hung either side",
+   "priority": 3
+  },
+  "caelharan_hall": {
+   "kit": "caelharan",
+   "size": [14, 12, 10],
+   "polys": 9000,
+   "prompt": "An elegant elven noble house of white stone, two tiers stepping back under curved silver roofs, a colonnaded front with slender columns, tall arched windows, a balcony garden of clipped trees in white planters, every detail symmetrical",
+   "priority": 3
+  },
+  "caelharan_summit": {
+   "kit": "caelharan",
+   "size": [24, 30, 24],
+   "polys": 12000,
+   "prompt": "The summit of a white tiered citadel: three stacked circular white stone tiers with silver-roofed bell towers at the corners, crowned by an open domed pavilion of slender columns where a great glowing pale amber crystal floats above a ring of carved clock dials, gold hands set in the floor around it",
+   "priority": 3
+  },
+  "anvil_forge_gate": {
+   "kit": "anvil",
+   "size": [18, 16, 8],
+   "polys": 11000,
+   "prompt": "A massive gate cut into a dark basalt cliff face: a square-headed portal with huge riveted bronze doors, a long carved stone lintel band of angular runic glyphs, squat warden towers either side with iron hoods, rail tracks running in under the gate, a row of iron railings for a queue along the wall below",
+   "priority": 2
+  },
+  "anvil_tenement": {
+   "kit": "anvil",
+   "size": [8, 9, 6],
+   "polys": 6000,
+   "prompt": "A grim worker tenement block of soot-blackened stone, three storeys of identical small windows, iron balconies on brackets, copper steam pipes running up the walls into a shared chimney, a numbered iron plate without lettering by the door, washing hung between the balconies",
+   "priority": 2
+  },
+  "anvil_ration_hall": {
+   "kit": "anvil",
+   "size": [14, 8, 10],
+   "polys": 8000,
+   "prompt": "A long stone ration hall with a riveted iron roof, a row of barred serving hatches along the front under an iron awning, iron queue railings in front of the hatches, grain sacks and bread crates stacked by a side door, a squat steam chimney",
+   "priority": 2
+  },
+  "anvil_smoke_vent": {
+   "kit": "anvil",
+   "size": [5, 12, 5],
+   "polys": 4000,
+   "prompt": "A tall stone smoke vent rising out of bare rock, banded with riveted iron rings, a glowing orange grate at its base, a hooded iron cowl on top trailing soot, a ladder and a small iron service platform halfway up",
+   "priority": 2
+  },
+  "anvil_rail_trestle": {
+   "kit": "anvil",
+   "size": [12, 6, 4],
+   "polys": 6000,
+   "prompt": "A section of narrow iron rail on a heavy timber and iron trestle over a rocky cut, two squat iron ore wagons on the rails heaped with dark ore and coal, a hand-lever brake post, a lantern on a pole",
+   "priority": 2
+  },
+  "anvil_terrace_farm": {
+   "kit": "anvil",
+   "size": [10, 4, 8],
+   "polys": 6000,
+   "prompt": "Stepped stone terraces of dark soil planted with rows of root crops, copper pipes from a steaming rock vent snaking along each terrace wall to warm the beds, a small iron tool shed, baskets of turnips at the bottom step",
+   "priority": 2
+  },
+  "anvil_warden_tower": {
+   "kit": "anvil",
+   "size": [6, 11, 6],
+   "polys": 6000,
+   "prompt": "A squat octagonal gate-warden tower of dark stone sheathed in riveted iron plate, narrow horizontal window slits, a heavy bronze door, a halberd rack beside it, a brazier glowing on the flat roof behind an iron parapet",
+   "priority": 2
+  },
+  "anvil_quay_crane": {
+   "kit": "anvil",
+   "size": [10, 12, 8],
+   "polys": 8000,
+   "prompt": "A steam crane on a stone river quay: a riveted iron jib on a turntable over a boiler house with a tall chimney, chains and a hook holding a crated siege engine part, iron mooring bollards, crates of machine parts stacked under a tarpaulin",
+   "priority": 3
+  },
+  "anvil_forge_heart_hall": {
+   "kit": "anvil",
+   "size": [24, 20, 24],
+   "polys": 12000,
+   "prompt": "A vast underground forge hall: an octagon of dark stone pillars banded in bronze, rings of anvils and furnaces around a deep central pit where a great molten red-orange crystal hangs in a cradle of chains and bronze arms, steam pipes and chimneys rising into darkness, iron walkways round the pit",
+   "priority": 3
+  },
+  "selvara_house": {
+   "kit": "selvara",
+   "size": [7, 7, 6],
+   "polys": 5500,
+   "prompt": "A raised hardwood house on stilts, red-brown plank walls with louvred shutters, a deep palm-thatch roof with wide eaves draining into a big wooden rain cistern, a ladder-stair to a shaded veranda hung with saffron and indigo cloth, pots of plants under the floor",
+   "priority": 2
+  },
+  "selvara_moot_hall": {
+   "kit": "selvara",
+   "size": [18, 14, 14],
+   "polys": 11000,
+   "prompt": "A grand harbour guild hall of dark hardwood on a stone base, tiered curved clay-tile roofs with carved dragon-prow eaves, a wide colonnaded veranda of carved columns, ship figureheads mounted at the corners, crimson and saffron banners, a brass ship's bell at the steps",
+   "priority": 2
+  },
+  "selvara_shipyard": {
+   "kit": "selvara",
+   "size": [20, 9, 8],
+   "polys": 10000,
+   "prompt": "A shipyard slipway: a half-built wooden ship's hull with exposed ribs on a timber cradle sloping toward the water, scaffolding along both sides, a palm-thatch work shed, stacks of red hardwood planks, rope coils and a steaming plank-bending trough",
+   "priority": 2
+  },
+  "selvara_pier": {
+   "kit": "selvara",
+   "size": [12, 3, 4],
+   "polys": 4500,
+   "prompt": "A section of hardwood dock pier on tall pilings, rope railings, carved mooring posts, a small thatched shade shelter at the end, crates of spices and bolts of dyed cloth waiting on the boards",
+   "priority": 2
+  },
+  "selvara_reed_hut": {
+   "kit": "selvara",
+   "size": [5, 4.5, 5],
+   "polys": 4000,
+   "prompt": "A marsh hut of bundled reeds and peat on short stilts over muddy water, a high-peaked reed roof, a narrow plank walkway to the door, eel traps and fish nets hung on poles, a flat reed boat tied below, stacked peat bricks",
+   "priority": 3
+  },
+  "saltreach_house": {
+   "kit": "saltreach",
+   "size": [7, 6, 6],
+   "polys": 5000,
+   "prompt": "A whitewashed two-storey lakeshore house with a flat roof terrace under a faded linen awning, small deep-set windows with blue-grey shutters, an outside stair, salt-crusted lower walls, terracotta pots and a hanging net on the terrace",
+   "priority": 2
+  },
+  "saltreach_stilt_warehouse": {
+   "kit": "saltreach",
+   "size": [12, 9, 8],
+   "polys": 7000,
+   "prompt": "A delta warehouse raised on dark tarred stilts over a canal, plank walls under a steep reed-thatch roof, a wide loading door with a hoist beam over a moored flat boat, rice sacks and grain baskets on the landing, a ladder down to the water",
+   "priority": 2
+  },
+  "saltreach_canal_bridge": {
+   "kit": "saltreach",
+   "size": [10, 4, 4],
+   "polys": 4000,
+   "prompt": "A humped single-arch canal bridge of pale limestone with low whitewashed parapets, worn steps up each side, iron mooring rings set in the abutments, a lantern post at the crown",
+   "priority": 2
+  },
+  "saltreach_salt_works": {
+   "kit": "saltreach",
+   "size": [14, 4, 10],
+   "polys": 6000,
+   "prompt": "A salt works: a grid of shallow square evaporation pans edged with low clay walls, glittering white salt crust, a wooden rake shed with a reed roof, conical heaps of white salt, a wooden sluice gate and a wheelbarrow",
+   "priority": 2
+  },
+  "saltreach_factor_house": {
+   "kit": "saltreach",
+   "size": [16, 12, 12],
+   "polys": 11000,
+   "prompt": "A foreign trading house on a waterfront: a severe two-storey building of banded white, black and red stone with bronze-clad doors, a columned portico, a counting hall with tall shuttered windows, a private stone jetty, sea-blue banners with a ringed-island emblem",
+   "priority": 2
+  },
+  "dryheart_house": {
+   "kit": "dryheart",
+   "size": [6, 4.5, 6],
+   "polys": 4500,
+   "prompt": "A flat-roofed ochre mudbrick house with rounded corners, palm-trunk beam ends sticking out of the walls, a roof terrace with a woven shade cloth, a small blue-painted wooden door, clay water jars in a niche, a few date baskets by the step",
+   "priority": 3
+  },
+  "dryheart_caravanserai": {
+   "kit": "dryheart",
+   "size": [20, 8, 20],
+   "polys": 10000,
+   "prompt": "A square caravanserai of mudbrick around an open courtyard, thick walls with a tall arched gateway and wooden doors, corner towers with slit windows, arcaded stalls inside the court, a well in the centre, bales and saddlebags stacked under the arches",
+   "priority": 3
+  },
+  "dryheart_oasis_well": {
+   "kit": "dryheart",
+   "size": [8, 6, 8],
+   "polys": 6000,
+   "prompt": "An oasis well: a stone well head with a wooden shadoof lever and leather bucket, a stone basin feeding narrow irrigation channels into a small walled garden plot, two date palms, a guard's shade shelter of palm fronds",
+   "priority": 3
+  },
+  "dryheart_thorn_hedge": {
+   "kit": "dryheart",
+   "size": [6, 3, 2],
+   "polys": 3500,
+   "prompt": "A straight section of dense grown thorn hedge, tangled grey-green thorny branches woven and staked into a living wall, dry dead branches piled along the foot, a few small white flowers",
+   "priority": 3
+  },
+  "sanctuary_terrace_house": {
+   "kit": "sanctuary",
+   "size": [12, 8, 10],
+   "polys": 7000,
+   "prompt": "A broad house on a floating stone-and-timber platform, pale blue-grey stone walls with silvered timber upper floor, one huge high double door and a wide shallow ramp sized for an elephant beside a normal human door, a garden of potted herbs on the deck, faded blue cloth over the windows, mooring rings at the platform edge",
+   "priority": 2
+  },
+  "sanctuary_floating_garden": {
+   "kit": "sanctuary",
+   "size": [12, 3, 10],
+   "polys": 5000,
+   "prompt": "A floating garden terrace: a raft of lashed timber and woven reed with raised soil beds of vegetables and berry bushes, a small glass-paned cold frame, a wooden tool hut, rope edges and mooring posts",
+   "priority": 2
+  },
+  "sanctuary_walkway": {
+   "kit": "sanctuary",
+   "size": [14, 3, 6],
+   "polys": 4500,
+   "prompt": "A wide floating walkway section of heavy silvered planks on stone-weighted pontoons, broad enough for an elephant, low rope-and-post railings, lantern poles at each end, a gentle ramp at both ends to join platforms",
+   "priority": 2
+  },
+  "sanctuary_council_hall": {
+   "kit": "sanctuary",
+   "size": [24, 16, 24],
+   "polys": 12000,
+   "prompt": "A round council hall on a great floating platform, pale blue-grey stone with a wide shallow silvered-timber dome, a ring of very tall arched open doorways sized for elephants, inside a circle of seats of many sizes from human chairs to great stone beast platforms, faded blue banners, broad ramps all round",
+   "priority": 2
+  },
+  "sanctuary_veilfall_gate": {
+   "kit": "sanctuary",
+   "size": [16, 14, 10],
+   "polys": 10000,
+   "prompt": "A hidden passage entrance in a wet mountain rock face: a tall natural cleft widened into a carved arch wide enough for a bear, slick mossy steps rising into the dark, a narrow wet ledge path leading to it, a heavy wooden door half hidden inside, a carved bear head on the keystone, water streaming down the rock",
+   "priority": 2
+  },
+  "atlantis_house": {
+   "kit": "atlantis",
+   "size": [8, 7, 8],
+   "polys": 5500,
+   "prompt": "A tall courtyard house of banded white, black and red stone, a flat roof with a low parapet, a bronze-studded door under a stone lintel carved with waves, narrow high windows, a small cistern grate and a potted olive tree by the door",
+   "priority": 3
+  },
+  "atlantis_temple": {
+   "kit": "atlantis",
+   "size": [18, 16, 14],
+   "polys": 11000,
+   "prompt": "A stern temple of white stone on a high stepped base, a deep portico of fluted columns with bronze capitals, a gilded pediment carved with a ringed island and waves, a bronze dome behind, great bronze doors closed, tall braziers on the steps",
+   "priority": 3
+  },
+  "atlantis_canal_arch": {
+   "kit": "atlantis",
+   "size": [16, 12, 6],
+   "polys": 8000,
+   "prompt": "A section of ring wall of banded red, white and black stone with a tall roofed arch spanning a canal, a bronze water gate raised in the arch, a covered wall-walk over it, stone stairs down to a quay on one side",
+   "priority": 3
+  },
+  "atlantis_keep": {
+   "kit": "atlantis",
+   "size": [24, 30, 24],
+   "polys": 12000,
+   "prompt": "A royal keep on a central island: a massive square tower of banded white, black and red stone rising from a circular colonnaded base, orichalcum-sheathed upper walls that glow copper-red, a bronze dome crown, sea-blue banners, a grand stair down to a ring of water",
+   "priority": 3
+  },
+  "garden_seat_of_creation": {
+   "kit": "garden",
+   "size": [12, 12, 10],
+   "polys": 12000,
+   "prompt": "A colossal ancient throne of pale gold stone on a high round dais of seven steps, its tall back carved with sunbursts and flowering vines, fruit trees grown over the steps with fallen fruit lying uneaten, a thin crack running up the throne leaking violet-black light",
+   "priority": 3
+  },
+  "garden_elyions_forge": {
+   "kit": "garden",
+   "size": [20, 14, 16],
+   "polys": 12000,
+   "prompt": "An ancient open-sided workshop of pale gold stone pillars under a broken vaulted roof, stripped bare, a huge anvil in the centre cracked clean through, a cold round forge hearth, empty tool racks and a scorched starburst on the floor, vines grown over everything",
+   "priority": 3
+  },
+  "garden_waystone": {
+   "kit": "garden",
+   "size": [2, 5, 2],
+   "polys": 3000,
+   "prompt": "A tall weathered road marker stone of pale gold stone carved with worn feather and wing patterns, leaning slightly, a few old paving slabs at its foot, grey dry grass and wind-bent shrubs around it",
+   "priority": 3
+  },
+  "garden_lost_inn": {
+   "kit": "garden",
+   "size": [14, 9, 10],
+   "polys": 9000,
+   "prompt": "An abandoned ancient crossroads inn of weathered stone and grey timber, two storeys with a sagging tile roof, its door hanging open, shutters broken, a painted picture sign of a tree swinging from an iron bracket, an overgrown courtyard with a dry well and fallen fruit",
+   "priority": 3
+  }
+ }
+}

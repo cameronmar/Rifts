@@ -137,8 +137,43 @@ public:
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
+    // The debug panel's live-systems commands (main.cpp debugLive).
+    std::string debugLive(const std::string& cmd);
+    // The territory map (TerritorySystem.h; TerritoryMapScreen.kt). Rows:
+    //   W|player soldiers|mages|effective|broker soldiers|mages|effective|held|share|free soldiers|free mages|gold|finale share|marshal share
+    //   K|route gold|post gold|fortify gold|hire soldier gold|hire mage gold|reports to scout
+    //   R|region id|name|lieutenant
+    //   T|index|id|name|region|state|contested|x|y|timer s|reports|quests done|quests|pS|pM|bS|bM|local eff|broker eff|threshold|usual garrison|reported|sub-lieutenant|handwritten|final|fortify|reachable
+    //   E|index|index (roads between territories)    N|news line
+    std::vector<std::string> getTerritoryRows();
+    // route, post, unseat, take, defend, station (a soldiers, b mages), fortify, hire (a, b), reenter,
+    // and debug: skip, counter, win, lose. Returns "1|message" or "0|message".
+    std::string territoryAction(int index, const std::string& action, int a, int b);
+    std::string onTerritoryBattle(int territory, bool won, bool defend) override;
+    // What's happened on the map since last asked (the Broker's moves, reports): the HUD shows it.
+    std::vector<std::string> territoryPoll();
+    // Kill / trial / collar (FateSystem.h): "name|option,option,..." while a verdict waits, else "".
+    std::string pendingFate();
+    // Research (ResearchSystem.h). Rows:
+    //   S|open slots|max|hall level|slot 2 at hall level|slot3 unlocked|wage|gold
+    //   R|slot|node id|name|progress 0..1|paused|paid seconds left
+    //   N|id|tree|name|about|gold|hours|state (done, busy, open, locked)|needs
+    std::vector<std::string> getResearchRows();
+    // start (id), pay (slot), slot3 (debug toggle). "1|message" or "0|why".
+    std::string researchAction(const std::string& action, const std::string& id, int slot);
+    // The player's verdict: "1|message" or "0|why not".
+    std::string chooseFate(const std::string& choice);
+    void onBossDefeated(const std::string& id, const std::string& name) override;
     // Device tests: metals, stones and gold for the forge (applied next frame).
     static void debugForgeKit() { debugForgeKitPending_.store(true); }
+    // Test runs: what a town needs that the forge kit doesn't give (components,
+    // and the rank the Hall's upper levels ask for).
+    static void debugTownKit() { debugTownKitPending_.store(true); }
+    inline static std::atomic<bool> debugTownKitPending_{false};
+    static void debugTownStart() { debugTownStartPending_.store(true); }   // a town already standing
+    inline static std::atomic<bool> debugTownStartPending_{false};
+    static void debugTownFound() { debugTownFoundPending_.store(true); }   // the town founded, nothing built yet
+    inline static std::atomic<bool> debugTownFoundPending_{false};
     // Balance runs (debug builds): spends every attribute point evenly over
     // Attack, Constitution and Dexterity, and skill points down the
     // One-Handed line, as a fighter would.
@@ -152,6 +187,10 @@ public:
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
+    // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
+    // battles are top-down whatever is picked. Drags on the open screen orbit it.
+    inline static std::atomic<int> cameraView_{0};
+    inline static std::atomic<float> orbitDX_{0.0f}, orbitDY_{0.0f};   // window pixels dragged since the last frame
     // The player's graphics settings (MainActivity's Graphics dialog).
     inline static std::atomic<bool> settingShadows_{true};
     inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
@@ -165,6 +204,9 @@ public:
     float surfaceToWindow() const { return width_ > 0 && nativeW_ > 0 ? (float) nativeW_ / width_ : 1.0f; }
     int swapInterval_ = 0;
     inline static std::atomic<bool> debugForgeKitPending_{false};
+    // Test runs: 1 = every rank-up attempt that can fails critically and every auto forging comes out flawed.
+    inline static std::atomic<int> debugForgeFate_{0};
+    static void debugForgeFate(int fate) { debugForgeFate_.store(fate); }
     bool forgeAnyMetal_ = false;   // test kit: rank locks on metals lifted this session
     static void debugSkip(const std::string& quest) {
         std::lock_guard<std::mutex> lock(debugSkipMutex_);
@@ -187,7 +229,7 @@ public:
     // --- The map, the compass and the quest journal (UI thread) ----------
     // The ground's colour map (Terrain::copyMap) with the settlements'
     // pieces stamped on; false until the terrain exists.
-    bool mapImage(std::vector<int32_t>& out, float& halfExtent, int& version);
+    bool mapImage(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version);
     std::vector<uint8_t> mapFog();
     // Markers, refreshed by the render thread a few times a second:
     //   "P|x|z|yawDeg" you, "E|x|z" a monster, "N|x|z|name|marker(0 1 ! 2 ?)"
@@ -207,12 +249,96 @@ public:
 
     // kind: ShopKind (0 quartermaster, 1 market). Rows: "name|price|locked 0/1|description".
     std::vector<std::string> getShopItems(int kind);
+    // The smithy's counter (CounterScreen.kt, Counter.h).
+    //   getCounterSellRows: what the player can sell, "kind|id|name|held|price each|icon|detail":
+    //                       kind 0 a piece of gear in the pack (id its place there), 1 a good (Counter.h's ids).
+    //   counterSell:        sells `count` of it; the gold paid (0: nothing sold).
+    //   getCounterGoods:    the materials that can be traded, "id|name|held|icon|worth each".
+    //   counterTrade:       weighs a trade up, and makes it when `commit` and it's fair.
+    //                       offer: "good:count,good:count". wantKind 0: `wantCount` of good `wantId`;
+    //                       1: the market's item `wantId` (getShopItems(1)'s place).
+    //                       "fair 1/0|offered worth|asked worth|fee|verdict|done 1/0".
+    std::vector<std::string> getCounterSellRows();
+    int counterSell(int kind, int id, int count);
+    std::vector<std::string> getCounterGoods();
+
+    // Dungeon stages (DungeonScreen.kt). Rows:
+    //   "P|level|trial open|trial score"
+    //   "D|index|name|where|about|unlock level|open|best normal|best hard|stars normal (10 digits)|stars hard|lo|hi"
+    std::vector<std::string> getDungeonRows();
+    // The daily and weekly board (BoardScreen.kt). Rows:
+    //   "H|seconds left today|seconds left this week|streak|day's chest|week's chest"
+    //   "T|0 daily, 1 weekly|text|progress|target|done|task kind"
+    std::vector<std::string> getBoardRows();
+    // Finished tasks and chests for the banner, once: "kind|title|reward;reward;..."
+    std::vector<std::string> takeBoardCelebrations();
+    std::string counterTrade(const std::string& offer, int wantKind, int wantId, int wantCount, bool commit);
     // 0 bought, 1 not enough gold, 2 rank too low, 3 bad index
     int buyShopItem(int kind, int index);
     // e.g. "Quartermaster of the Wardens - 10% off (Sergeant)"
     std::string getShopHeader(int kind);
 
     std::string getMinesInfoText();
+
+    // --- The player's settlement (rules: TownSystem.h / Character; docs/SETTLEMENT.md) ---
+    enum SettlementAction { TOWN_FOUND = 0, TOWN_BUILD = 1, TOWN_CANCEL = 2, TOWN_SELL_FOOD = 3, TOWN_HIRE_MINER = 4, TOWN_SMELT = 5,
+                            TOWN_USE = 6,      // the forge, the market or the healer: Kotlin opens it (arg = the building)
+                            TOWN_LABOUR = 7 }; // arg = Town::Job * 2 + (1 to add a person, 0 to take one off)
+    bool settlementUnlocked();           // the collar is broken (a1_break)
+    // The settlement is built on the ground, not from a menu: the player
+    // walks up to a plot and works on that building. `plot` is the
+    // BuildingType the screen is open at.
+    // The building screen (BuildingScreen.kt), for the plot the player is at:
+    //   "B|picture|NAME|level|max level|counted 1/0|allowed|founded 1/0"
+    //   "E|what it does now|what the next level does"
+    //   "T|building 1/0|seconds left (-1: no builders)|done 0..1|builders at work|time left in words"
+    //   "C|icon|label|needed|held"            one for each thing the next level costs (and the crew and the time)
+    //   "A|action|arg|button|enabled 1/0|why not"   the build button (a SettlementAction)
+    //   "P|people|limit|builders|farmers|miners|idle|food|food cap"
+    std::vector<std::string> getBuildingCard(int plot);
+    std::string getSettlementTitle(int plot);
+    std::string getSettlementSummary(int plot);  // the town's state; at the Hall, every building too
+    // One row per thing the player can do at that plot: "action|arg|title|body|button|enabled",
+    // and for a row with a second button, "|button2|enabled2|arg2" after it.
+    std::vector<std::string> getSettlementRows(int plot);
+    // The smithy's smelter (SmithyScreen.kt): "H|stock line", then "R|bar|title|body|button|enabled"
+    // a recipe, or "N|why there is no smelter here". A row's button sends settlementAction(TOWN_SMELT, bar).
+    std::vector<std::string> getSmelterRows();
+    // The HQ's SETTLEMENT button: puts the player at the settlement's ground.
+    // "" when they're on their way, or why not.
+    std::string travelToSettlement();
+    std::string nearbyTownPlotLabel();   // the HUD button's text by a plot ("Farm"), "" when none is in reach
+    bool settlementAction(int action, int arg);
+    int nearbyTownPlot();                // BuildingType index of the plot in reach, or -1 (the HUD's TOWN button)
+    bool townGate(const std::string& id);   // Settlement.h's "town:" piece gates
+    float townRise(const std::string& id);  // a rising piece's build progress ("town:R:b:n")
+    // The builders at work on every level going up near the player (swinging a
+    // pick at the plot's edge), as many as the build's share of the crew, up to three.
+    void drawTownWorkers(const float* viewProj);
+    std::vector<float> workerJointMatrices_;
+    float workerClock_ = 0.0f;
+    // One rank-up attempt on the equipped weapon (WeaponTempering.h).
+    // "1|message" on a rank-up, "0|message" on a failed attempt or a refusal,
+    // "2|message" on a critical fail (ranks lost).
+    // accuracy: the average of the anvil's blows (0..1), or below 0 when ranked up without the anvil.
+    std::string temperEquippedWeapon(int stoneRankIndex, float accuracy) { return temperWeapon(-1, stoneRankIndex, accuracy); }
+    // The rank-up screen (RankUpScreen.kt). A weapon is -1 (the one in hand) or its place in the inventory.
+    //   getRankUpWeapons: "index|name|damage|Steel rank 2 of 10|in hand 1/0" for every weapon the player has.
+    //   getRankUpInfo:    "name|damage|defence|tier|rank|max rank|metal|fails|max attempts|chance %|bars needed|bars held|
+    //                      iron needed|iron held|gold needed|gold held|stones held|fully ranked 1/0|why it can't be worked|metal index|
+    //                      icon|critical fail per auto attempt, in tenths of a percent|safe rank"
+    //   getRankUpBars:    "metal index|Name|count" for every bar.
+    //   temperWeapon:     one attempt, "1|message" or "0|message" (see temperEquippedWeapon's accuracy).
+    std::vector<std::string> getRankUpWeapons();
+    std::vector<std::string> getRankUpBars();
+    // "smithing 0..10|luck|hot spot x|stays hot x|critical fails x, percent|perks held, ';' between|what the forge's level adds|
+    //  Blacksmith rank held|that rank's metal"
+    std::string getRankUpSmith();
+    // The Blacksmith tree's perks and techniques, for the skill card:
+    // "node name|node level needed|name|what it does|earned 1/0".
+    std::vector<std::string> getSmithPerks();
+    std::string getRankUpInfo(int weaponIndex, int stoneRankIndex);
+    std::string temperWeapon(int weaponIndex, int stoneRankIndex, float accuracy);
     std::string getMissionsInfoText();
     void hireIronMiner();
     void dispatchFirstMission();
@@ -283,14 +409,30 @@ public:
     // What spells look like (see SpellFx.h).
     SpellFx spellFx_;
     void handleTap(float x, float y);
+    // Close third person: pitch above the horizon, the eased switch between views,
+    // and a pause on the lock-on's swing after the player turns the camera by hand.
+    float camPitch_ = 0.32f, viewBlend_ = 0.0f, orbitHold_ = 0.0f;
+    int orbitPointer_ = -1;
+    float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
+    bool orbitDragged_ = false;
+    bool thirdPerson() const;
 
 
     std::string monsterDisplayName() const;
+    std::string monsterBaseName() const;
+    Vector4 roleTint(Vector4 t, const Monster& m) const;
     const Model *currentPlayerModel() const;
     const Model *currentEnemyModel() const;
 
 
 private:
+    std::mutex territoryMutex_;
+    std::deque<std::string> territoryNews_;
+    std::vector<std::string> territoryFresh_;   // news not yet shown on the HUD
+    std::atomic<bool> leadBattle_{false};       // the arena fight on is a lead's strike (VillainDirector)
+    void territoryNewsLocked(const std::string& line);
+    void territoryTickLocked();
+
     void updateRenderArea();
     void createModels();
     void refreshGroundColor();
@@ -300,6 +442,12 @@ private:
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
     void drawThrownWeapons(const float* viewProj);   // knives, axes and spears in flight
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+    // A weapon in a figure's hand, drawn from its cached mesh with a transform
+    // (buildHeldModel rebuilds and uploads the mesh each frame: fine for one
+    // player, too slow for a crowd). False if the rig has no such hand.
+    bool drawHeld(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                  const CharacterAnimState* st, const char* hand, const float* viewProj,
+                  Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
     // Level-up light burst + blast wave around `at`, t seconds in.
     void drawLevelUpEffect(const float* viewProj, const Vector3& at, float t);
     std::unique_ptr<Model> effectRing_, effectColumn_, effectSphere_, footShadow_;
@@ -327,6 +475,7 @@ private:
     void buildPlayerPose(const SkeletalModel& skel);
     std::vector<float> gearBones_;   // a glove's bones (its own finger joints)
     const SkeletalModel* currentPlayerSkeletal() const;
+    const SkeletalModel* playerSkeletalFor(bool female) const override { return female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get(); }
     const SkeletalModel* currentEnemySkeletal() const;
     // Multiply-tint for a race sharing the Orc placeholder body/rig - see
     // the .cpp for the color table. The active target passes
@@ -336,7 +485,7 @@ private:
     // Frame-time profiling, accumulated in render() and logged as a "PERF:"
     // line every 120 frames (frame/draw/skinning/swap averages).
     struct FrameStats {
-        double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0;
+        double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0, allyMs = 0;   // allyMs: CPU time drawing allies
         int frames = 0;
         double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0;
     };
@@ -356,7 +505,7 @@ private:
                      Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                      std::vector<Vector3>* jointOrigins = nullptr, std::vector<float>* jointMatrices = nullptr,
                      uint32_t hideMask = 0, const GpuSkinner::Recolor* recolor = nullptr,
-                     const PoseOverlay* pose = nullptr);
+                     const PoseOverlay* pose = nullptr, const SkeletalModel* drawAs = nullptr);
 
     // Equippable gear drawn on the player's body: one skinned mesh per piece,
     // sharing the body's skeleton, shown while an item is worn in its slot
@@ -397,6 +546,16 @@ private:
     std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
     std::atomic<int> campNearbyNpc_{-1};
     std::atomic<bool> playerInCamp_{false};
+    std::atomic<bool> playerInTown_{false};   // inside the player's own settlement (a sanctuary, as the camp is)
+    // Exclusion zones: the safe places of the zone the player is in (the
+    // camp's fire, the player's own settlement; a new safe town is one more
+    // line in safeZones()). No enemy can enter one, no roaming pack starts
+    // on a player inside one, and a pack that has chased the player in
+    // gives up. Story fights are the exception: they happen where they happen.
+    struct SafeZone { float x, z, radius; };
+    std::vector<SafeZone> safeZones();
+    bool inSafeZone(float x, float z, float margin = 0.0f);
+    float safeZoneTimer_ = 0.0f;              // seconds the player has sat in one with a pack outside
     void updateCamp(float deltaTime);
     void drawCamp(const float* viewProj);
 public:
@@ -481,9 +640,13 @@ private:
     // A story group: the first is the locked target, the rest its squad;
     // adds (a raid's phases) join the squad without touching the target.
     void spawnStoryGroup(const std::vector<EncounterWave>& group, bool adds);
+    // A story boss leaves the fight alive (Encounter::bossEscapesAt / endsAtPlayer): it and its
+    // pack are gone, and the fight counts as won without the kill (no verdict to give).
+    void storyBossLeaves(const char* why);
+    bool storyBossLeft_ = false;
     void drawStory(const float* viewProj);
     // In the base or the camp: where forging and peaceful business happen.
-    bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load(); }
+    bool inSafePlace() const { return state_ == GameState::BASE || playerInCamp_.load() || playerInTown_.load(); }
     // Draw scale of the player's body: each rig is normalized to the same
     // height, so the female body (1.70 m against 1.80 m) is drawn smaller.
     float playerBodyScale() const;
@@ -533,13 +696,25 @@ private:
     // from buildWeaponModel(); and the swipe trail drawn behind it in swings.
     Vector3 playerBlade_[2] = {};
     std::vector<SwipeSample> swipeTrail_;
+    Vector3 playerBladeL_[2] = {};       // the twin blades' left blade (base, tip), model space
+    bool leftBladeOut_ = false;
+    std::vector<SwipeSample> swipeTrailL_;
+    float hitStopCooldown_ = 0.0f;   // one hit freeze per blow
     Vector3 swipeVelocity_{0, 0, 0};   // the blade tip's, last swing frame (units/s)
     // Cool steel, warming to gold as the player masters the weapon.
     Vector4 swipeColor() const {
         float k = swingMastery_;
-        return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.6f + 0.4f * k};
+        return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.8f + 0.2f * k};
     }
     std::shared_ptr<Model> orcWeaponModel_;
+    // The levy carbine (STORYBOARD.md A1.3b/A1.4b): on the player's back once recovered
+    // (has_carbine), then on Skarn's (skarn_has_carbine). Bow convention, BowBack/CarbineBack.
+    std::shared_ptr<Model> carbineModel_;
+    static void mirrorLeftHand(SkeletalModel& body);
+    void drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
+                         Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
+    void drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
+                     const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
     std::shared_ptr<SkeletalModel> captainSkeletalModel_;
     std::shared_ptr<Model> captainWeaponModel_;
@@ -562,6 +737,14 @@ private:
     std::shared_ptr<Model> sythaelWeaponModel_;
     EnemyKind kindFor(MonsterRace race, MonsterClass cls) const;
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
+    std::vector<float> allyJointMatrices_;  // reused per ally draw (territory battles)
+    // Low-detail bodies for allies (tools/warden/make_lod.py 0.12: ~2k vertices), posed by the full ones.
+    std::shared_ptr<SkeletalModel> allyBodyMale_, allyBodyFemale_;
+    // Low-detail enemy bodies (tools/warden/make_lod.py 0.15: ~2.5k vertices, from ~15k),
+    // posed by the full rig. A battle is vertex-bound on the phone's GPU.
+    std::map<const SkeletalModel*, std::shared_ptr<SkeletalModel>> enemyLods_;
+    Vector3 lastCamEye_ = {0, 0, 0};
+    const SkeletalModel* enemyLod(const SkeletalModel& full, Vector3 pos) const;
 
     // Ground-surface Y for a world (x,z) position - the single place
     // characters, loot, and the camera get their ground level from.
@@ -571,6 +754,12 @@ private:
     std::map<std::string, std::shared_ptr<Model>> shieldModels_;
     const Model* shieldModel() const;
     void solidsCollide(Vector3& pos, float radius) const override;
+    bool autoTrackTarget(float& x, float& z) override {
+        std::lock_guard<std::mutex> l(navMutex_);
+        if (!navHasTarget_) return false;
+        x = navTargetX_; z = navTargetZ_;
+        return true;
+    }
     bool hasEnemyRig(MonsterRace race) const override;
     bool pointsDraftOpen() const override;
     float heldBladeLength() const override;
@@ -617,6 +806,12 @@ private:
     std::vector<float> popupData_;
     void drawLockOnRing(const float* viewProj, float timeSeconds);
     void drawFootShadows(const float* viewProj);
+    // The camera's aids (docs/CAMERA.md), from threats_: a red wedge on the ground
+    // in front of an enemy winding up a swing, filling out to its reach and flaring
+    // at the parry moment; and red arrows at the screen's edge toward enemies out of view.
+    void drawTelegraphs(const float* viewProj);
+    void drawThreatMarkers(const float* viewProj);
+    std::unique_ptr<Model> telegraphQuad_, telegraphRing_, markerQuad_;
 public:
     std::vector<float> getDamagePopups() {
         std::lock_guard<std::mutex> lock(popupMutex_);

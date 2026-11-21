@@ -30,8 +30,14 @@
 #include "Camp.h"
 #include "StoryDirector.h"
 #include "WorldSystem.h"
+#include "DungeonStages.h"
 
 enum class GameState { BASE, COMBAT };
+
+// Cinematic sword timing and hit beats on (docs/CINEMATIC.md); debug: --ez cine false.
+inline std::atomic<bool> gCineOn{true};
+// Debug: the race every new wave is made of (MonsterRace ordinal), -1 as the land decides.
+inline std::atomic<int> gDebugRace{-1};
 
 class Simulation {
 public:
@@ -81,11 +87,44 @@ public:
     float autosaveTimer_ = 0.0f;
 
     void enterStage(int stageIndex = 1);
-    void startHordeMode();
-    // Rank trial (see OrderSystem.h): a Quell the Horde run that earns the
-    // next rank once its score reaches the target; dying ends it.
+    void startHordeMode();   // (debug: --ez gauntlet true) endless waves to test on
+    // Rank trial (see OrderSystem.h): dungeon stages back to back, earning the
+    // next rank once their score reaches the target; dying ends it.
     bool isRankTrialUnlocked() const;
     void startRankTrial();
+
+    // Dungeon stages (DungeonStages.h, docs/DUNGEONS_AND_RAIDS.md). The UI
+    // thread asks; the render thread starts it on its next step. The run takes
+    // the player to the arena and back when they leave (or fall).
+    void requestDungeonStage(int dungeon, int stage, int tier, bool band) {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        dungeonAsk_ = {true, dungeon, stage, tier, band, false, false};
+    }
+    void requestLeaveDungeon() { std::lock_guard<std::mutex> l(dungeonMutex_); dungeonAsk_ = {}; dungeonAsk_.leave = true; }
+    // A territory's takeover (defend false) or defence battle, fought in the
+    // dungeon arena until battle mode exists (docs/TERRITORY_BRIEF.md step 5).
+    // Its end goes to onTerritoryBattle, not to the dungeon's progress or pay.
+    // `boost`: a title's extra damage there (Against All Odds), as enemies with that much less health.
+    // `soldiers`/`mages`: the hired fighters beside the player (the roster is them plus the player,
+    // GameConfig::rosterCap at most); the horde and the pay scale with the roster.
+    void requestTerritoryBattle(int territory, bool defend, int dungeon, int stage, float boost = 0.0f, int soldiers = 0, int mages = 0) {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        dungeonAsk_ = {true, dungeon, stage, 0, false, false, false};
+        dungeonAsk_.territory = territory; dungeonAsk_.defend = defend; dungeonAsk_.boost = boost;
+        dungeonAsk_.soldiers = soldiers; dungeonAsk_.mages = mages;
+    }
+    // The last stage's outcome, once (the result screen):
+    // "won|dungeon|stage|tier|stars|first|gold|xp|stone rank|stones|seconds|next open"
+    // "lost|dungeon|stage|tier|pull|pulls", "trial|text".
+    std::string takeStageResult() { std::lock_guard<std::mutex> l(dungeonMutex_); std::string r; r.swap(stageResult_); return r; }
+    bool inDungeon() const { return dungeon_.inside; }
+    // Auto-track (the HUD's AUTO): run to the tracked quest's waypoint. The
+    // stick cancels it; arriving stops it (autoArrived_, once, for a notice).
+    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; }
+    bool autoTracking() const { return autoTrack_.load(); }
+    bool takeAutoArrived() { return autoArrived_.exchange(false); }
+    bool hasAutoTarget() { float x, z; return autoTrackTarget(x, z); }
+    Character* playerForDebug() { return player_.get(); }   // debug broadcasts only
     void returnToBase();
 
     void handleMove(float dx, float dy);
@@ -133,7 +172,7 @@ public:
     void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
 
     struct DamageText {
-        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried")
+        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried"), -3: a block ("Blocked")
         Vector3 pos;
         float timer;
         bool active = true;
@@ -163,6 +202,7 @@ public:
 
 protected:
     struct VeinState { int hits = 0; float regrow = 0.0f; };
+    bool debugPick_ = false;   // test kit: the pick without the Collar-Smith's quest (TEST MODES' town can mine)
     static constexpr int kVeinHits = 4;            // swings to work a vein out
     static constexpr float kVeinRegrow = 180.0f;   // seconds till a spent vein is back
     std::vector<VeinState> veins_;
@@ -218,7 +258,17 @@ protected:
         // stance name, empty = none) and how much of it shows - see easeStance().
         std::string stance;
         float stanceWeight = 0.0f;
+        // Cinematic timing (docs/CINEMATIC.md): the pose is drawn at cineWarp(oneShotTime).
+        bool cine = false;
+        const SkeletalModel* cineSkel = nullptr;   // the rig it last played on (advanceAnimState)
     };
+    // Cinematic timing for the sword clips (greatsword, short sword, twin blades):
+    // the wind-up reaches its chamber fast and holds, snaps into the hit window,
+    // whips through the follow-through and settles slowly. The hit window and the
+    // clip's length are fixed points, so events, parries and chains keep their times.
+    static bool cineClip(const std::string& clip);
+    static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
+    static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot
     // plays (attacks and rolls move the arms themselves), back in after, and
     // through zero when the weapon changes.
@@ -311,6 +361,46 @@ protected:
         int attackVariant = 0;
         bool strikeDone = true;
         float disarmed = 0.0f;   // seconds its weapon is torn aside (zw_hook_pull): half damage
+        // Getting round things (a fire pit, a boulder): the angle it's turned
+        // off the straight line (radians), re-felt every `watch` quarter second.
+        float watch = 0.0f, detour = 0.0f;
+        int detourSide = 1;
+        // Its own way of fighting (docs/ENEMY_AI.md), rolled when it first
+        // thinks, weighted by its race.
+        enum class Temper : uint8_t { Brute, Cautious, Opportunist, Coward };
+        Temper temper = Temper::Brute;
+        bool rolled = false;
+        bool flanker = false;        // goes round to the player's side or back before it closes
+        float speedMul = 1.0f;       // its own pace
+        float react = 0.3f;          // seconds between second thoughts
+        float ready = 3.5f;          // how far off it waits its turn
+        // On its feet in the fight: waiting its turn (circling at `ready`),
+        // closing to strike, or backing off.
+        enum class Move : uint8_t { Hold, Engage, Retreat };
+        Move move = Move::Hold;
+        float think = 0.0f, urge = 0.0f, retreat = 0.0f;
+        float orbit = 1.0f, orbitTimer = 0.0f, wobble = 0.0f;
+        Vector3 vel{0, 0, 0};
+        bool backing = false;        // stepping back (the walk played backwards)
+        bool punish = false;         // closing on an opening the player left
+        bool lunge = false, feint = false;
+        bool fledOnce = false;
+        bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
+        float guardDown = 0.0f;      // a shield bearer's shield knocked aside: seconds left
+        float shootCool = 2.0f;      // an archer: seconds before it may draw again
+        bool loosed = true;          // an archer: this draw's arrow has flown
+        float lastHp = -1.0f, hurtTimer = 0.0f;
+        int hurtCount = 0;
+        float roarTimer = 10.0f;     // the leader: seconds to its next war cry
+        int lastSwing = -1;
+        int hitIndex = 0;            // which of its move's blows comes next (a combo has two)
+        float defendCool = 0.0f;     // seconds before it may dodge or block again
+        float pounceCool = 3.0f;     // seconds before it may leap at the player again
+        int seenSwing = -1;          // the player's swing it last weighed up
+        // Root motion of a travelling move (a combo's steps, a kick, a roll).
+        std::string rmClip;
+        Vector3 rmPrev{0, 0, 0};
+        float rmT = 0.0f, rmYaw = 0.0f;
     };
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -347,6 +437,11 @@ protected:
 
 
     std::vector<Projectile> activeProjectiles_;
+    // Arrows the enemy archers loose (docs/ENEMY_ROLES.md): straight, quick, dodged by a roll,
+    // stopped by a raised shield in front.
+    struct EnemyArrow { Vector3 pos, vel; float damage = 0.0f, life = 0.0f; };
+    std::vector<EnemyArrow> enemyArrows_;
+    void updateEnemyArrows(float deltaTime);
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
     float playerHitTimer_ = 0.0f;
@@ -382,8 +477,58 @@ protected:
         bool leader;            // the engaged one: it taunts when the fight starts
         bool moving = false;
         bool running = false;
+        float locoRate = 1.0f;  // -: the walk played backwards (stepping back)
+        float drawScale = 1.0f; // EnemyKind::drawScale (root motion's model units -> world)
     };
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
+    // What the enemies read off the player this frame (updateEnemies()).
+    struct PlayerRead {
+        bool windingHeavy = false;   // a heavy blow is coming: the wary step back
+        bool open = false;           // a swing's recovery or out of breath: an opening
+        bool blocking = false;
+        bool winding = false;        // any swing before it cuts
+        int swing = 0;               // counts the player's swings
+    };
+    PlayerRead playerRead_;
+    PlayerRead readPlayer();
+    std::string readClip_;
+    float readT_ = 0.0f;
+    int swingCounter_ = 0;
+    // An enemy move (docs/ENEMY_AI.md): when its blows land - found from the clip
+    // itself, the striking hand's or foot's fastest moments - and what they do.
+    struct EnemyMoveInfo {
+        float hits[3] = {0.5f, -1.0f, -1.0f};
+        int nHits = 1;
+        float reach = 1.0f, damage = 1.0f, shove = 2.5f;
+        bool kick = false;           // gets past a raised guard
+        bool aoe = false;            // lands all around it (a slam), not just in front
+    };
+    // Which way a footwork clip (strafe, back step) carries the body, in model space, and how fast.
+    struct LocoClip { float x = 0.0f, z = 0.0f, speed = 0.0f; };
+    static const LocoClip& locoClip(const SkeletalModel* skel, const std::string& clip);
+    static const EnemyMoveInfo& enemyMove(const SkeletalModel* skel, const std::string& clip);
+    // 1: dodging (blows miss), 2: blocking (blows mostly turned), 0: open.
+    static int enemyGuard(const CharacterAnimState& a);
+    bool noFlinch_ = false;          // a blocked blow: the enemy doesn't play its hit clip
+    void rollTemper(EnemyFighter& e);
+    bool startEnemySwing(EnemyFighter& e, int pick);
+    static float urgeFor(EnemyBrain::Temper t);
+    static float feintChance(EnemyBrain::Temper t);
+    std::vector<Vector3> crowd_;     // every enemy on its feet, for spacing
+    int attackers_ = 0, attackersTally_ = 0;   // enemies closing or swinging (last frame's count)
+    float rush_ = 0.0f;              // seconds the leader's war cry sends them all in
+    // Every enemy fighting this frame, for the camera's aids (docs/CAMERA.md): the
+    // telegraph on the ground while it winds up a swing, and the marker at the
+    // screen's edge when it's out of view. Rebuilt by updateEnemies().
+    struct Threat {
+        Vector3 pos;
+        float yawDeg = 0.0f;
+        float reach = 0.0f;     // its swing lands inside this
+        float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
+        bool ring = false;      // a slam: it lands all around, drawn as a ring
+    };
+    std::vector<Threat> threats_;
+    void noteThreat(const EnemyFighter& e);
     void updateEnemies(float deltaTime);
     // Enemy cards on screen (EnemyCards.h).
     int movesetInHand() const;
@@ -414,6 +559,66 @@ protected:
     float trialResultTimer_ = 0.0f;
     void addTrialScore(int points);
     void endRankTrial(bool earned);
+
+    // The dungeon run on now (DungeonStages.h).
+    struct DungeonRun {
+        bool inside = false;      // in the arena (from the first stage until they leave or fall)
+        bool on = false;          // a stage being fought
+        bool stopPending = false; // a rank trial earned mid-fight: stop on the next step
+        int dungeon = 0, stage = 1, tier = 0, extra = 0;   // extra: a trial's stages past 10
+        bool band = false;
+        Dungeons::Stage plan;
+        int pull = 0;             // pulls sent so far
+        float time = 0.0f, lowest = 1.0f, gap = 0.0f;
+        int phase = 0;            // the boss's calls made (0..2)
+        Vector3 returnPos{0, 0, 0};
+        int territory = -1;       // a territory battle (TerritorySystem.h): which one
+        bool defend = false;
+        float boost = 0.0f;       // a title's extra damage in it
+        int roster = 1;           // fighters: the player and the allies
+    };
+    struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false;
+                        int territory = -1; bool defend = false; float boost = 0.0f; int soldiers = 0, mages = 0; };
+    DungeonRun dungeon_;
+    DungeonAsk dungeonAsk_;
+    std::mutex dungeonMutex_;
+    std::string stageResult_;
+    void beginDungeonStage(int dungeon, int stage, int tier, bool band, bool trial);
+    void updateDungeon(float deltaTime);
+    void finishDungeonStage();
+    void leaveDungeon();
+    void setStageResult(const std::string& r) { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_ = r; }
+
+    // Allies (docs/TERRITORY_BRIEF.md step 5): the hired fighters beside the
+    // player in a territory battle. They keep near the player, go for the
+    // nearest enemy, strike it, and take the blows aimed at them (enemies go
+    // for whoever is nearest, player or ally). Soldiers fight with the
+    // longsword; mages cast from range. Render thread only.
+    struct Ally {
+        Vector3 pos{0, 0, 0};
+        float yawDeg = 0.0f;
+        CharacterAnimState anim;
+        float hp = 100.0f, maxHp = 100.0f, damage = 10.0f;
+        bool mage = false, female = false;
+        int look = 0;             // which head
+        float swing = 0.0f;       // seconds to the next blow
+        float hitFlash = 0.0f;
+        float watch = 0.0f, detour = 0.0f;   // steering round solid things (as EnemyBrain)
+        int detourSide = 1;
+        bool down() const { return hp <= 0.0f; }
+    };
+    std::vector<Ally> allies_;
+    void spawnAllies(int soldiers, int mages);
+    void updateAllies(float deltaTime);
+    int alliesDown(bool mages) const { int n = 0; for (const auto& a : allies_) if (a.down() && a.mage == mages) n++; return n; }
+    // The plan's horde for a roster (waves x hordePerFighter x roster), no pull over kMaxLivePull.
+    static void scaleHorde(Dungeons::Stage& plan, int roster, float perFighter);
+    static constexpr int kMaxLivePull = 6;   // (10 at once ran ~10 ms over budget on the test phone)
+    // A squad enemy takes a blow (the player's or an ally's), and falls if it's the last.
+    void hurtSquadMember(SquadMonster& m, float dealt, const std::string& skill, bool heavy);
+    // A group that comes on together: the first is the locked target, the rest
+    // fight beside it (`adds`: they join the fight already on).
+    void spawnGroup(const std::vector<EncounterWave>& group, bool adds, int level);
 
     std::atomic<bool> parryPending_{false};
     // When attack was last pressed (UI thread): mashing doesn't parry.
@@ -633,7 +838,10 @@ protected:
     bool creatorGsDraw() const;
     float creatorGrabAt() const;     // where in the draw (0..1) the hand takes the weapon
 
-    CharacterAnimState playerAnim_;
+    CharacterAnimState playerAnim_ = [] { CharacterAnimState s; s.cine = true; return s; }();
+    // Cinematic beats: hit freeze, slow motion on a kill, camera jolt (Renderer::cineScale).
+    float hitStop_ = 0.0f, slowMo_ = 0.0f, camShake_ = 0.0f, camPunch_ = 0.0f;
+    int cineKill_ = 0;   // set by a kill this step: 1, 2 heavy
     CharacterAnimState enemyAnim_;
 
     // Void-fall physics: once the player wanders past the current stage's
@@ -668,6 +876,8 @@ protected:
 
     // --- Hooks the drawing side provides ---
     virtual const SkeletalModel* currentPlayerSkeletal() const = 0;
+    // The player's bodies, for allies (they wear them, as the story's people do).
+    virtual const SkeletalModel* playerSkeletalFor(bool female) const { return currentPlayerSkeletal(); }
     virtual const SkeletalModel* currentEnemySkeletal() const = 0;
     virtual EnemyKind kindFor(MonsterRace race, MonsterClass cls) const = 0;
     virtual float groundHeight(float worldX, float worldZ) const = 0;
@@ -679,6 +889,16 @@ protected:
     virtual float leftBladeLength() const { return 0.0f; }   // a blade in the left hand too (twin blades)
     // Solid scenery (tree trunks, boulders) pushes bodies out.
     virtual void solidsCollide(Vector3& pos, float radius) const = 0;
+    // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
+    virtual bool autoTrackTarget(float& x, float& z) { return false; }
+    // A territory battle ended: the owner updates the campaign and returns
+    // "TITLE|line" for the result card.
+    virtual std::string onTerritoryBattle(int territory, bool won, bool defend) { return "BATTLE OVER|"; }
+    // A dungeon's boss beaten for the first time: the owner asks the player its fate (FateSystem.h).
+    virtual void onBossDefeated(const std::string& id, const std::string& name) {}
+    std::atomic<bool> autoTrack_{false}, autoArrived_{false};
+    float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
+    int autoSide_ = 1;
     // Whether a race's own rig is loaded (spawning falls back to orcs).
     virtual bool hasEnemyRig(MonsterRace race) const = 0;
     // Points spent on the character sheet but not yet committed (no autosave then).

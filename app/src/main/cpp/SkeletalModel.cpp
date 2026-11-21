@@ -115,28 +115,24 @@ namespace {
         if (keys.empty()) return bindValue;
         if (time <= keys.front().time) return keys.front().value;
         if (time >= keys.back().time) return keys.back().value;
-        for (size_t i = 0; i + 1 < keys.size(); i++) {
-            if (time >= keys[i].time && time <= keys[i + 1].time) {
-                float span = keys[i + 1].time - keys[i].time;
-                float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
-                return lerp(keys[i].value, keys[i + 1].value, t);
-            }
-        }
-        return keys.back().value;
+        // The first key after time (keys are in time order), and the one before it.
+        auto it = std::upper_bound(keys.begin(), keys.end(), time, [](float v, const Vec3Key &k) { return v < k.time; });
+        size_t i = (size_t) (it - keys.begin()) - 1;
+        float span = keys[i + 1].time - keys[i].time;
+        float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
+        return lerp(keys[i].value, keys[i + 1].value, t);
     }
 
     Quaternion sampleQuatTrack(const std::vector<QuatKey> &keys, const Quaternion &bindValue, float time) {
         if (keys.empty()) return bindValue;
         if (time <= keys.front().time) return keys.front().value;
         if (time >= keys.back().time) return keys.back().value;
-        for (size_t i = 0; i + 1 < keys.size(); i++) {
-            if (time >= keys[i].time && time <= keys[i + 1].time) {
-                float span = keys[i + 1].time - keys[i].time;
-                float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
-                return nlerp(keys[i].value, keys[i + 1].value, t);
-            }
-        }
-        return keys.back().value;
+        // The first key after time (keys are in time order), and the one before it.
+        auto it = std::upper_bound(keys.begin(), keys.end(), time, [](float v, const QuatKey &k) { return v < k.time; });
+        size_t i = (size_t) (it - keys.begin()) - 1;
+        float span = keys[i + 1].time - keys[i].time;
+        float t = span > 0.0001f ? (time - keys[i].time) / span : 0.0f;
+        return nlerp(keys[i].value, keys[i + 1].value, t);
     }
 
     std::vector<float> readFloatAttribute(const tinygltf::Model &model, int accessorIndex, int numComponents) {

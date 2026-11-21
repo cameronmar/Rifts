@@ -549,6 +549,37 @@ void SpellFx::slashHit(const Vector3& pos, const Vector3& cutDir, const Vector4&
     }
 }
 
+void SpellFx::slashCrescent(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy) {
+    float s = heavy ? 1.45f : 1.0f, R = 0.95f * s;
+    Vector3 d = cutDir;
+    // w: across the cut, as near to up as the cut allows; the crescent bows toward it.
+    Vector3 up = fabsf(d.y) > 0.9f ? Vector3{1, 0, 0} : Vector3{0, 1, 0};
+    float du = d.x * up.x + d.y * up.y + d.z * up.z;
+    Vector3 w = {up.x - d.x * du, up.y - d.y * du, up.z - d.z * du};
+    float wl = sqrtf(w.x * w.x + w.y * w.y + w.z * w.z);
+    w = {w.x / wl, w.y / wl, w.z / wl};
+    Vector3 c = {pos.x - w.x * R * 0.55f, pos.y - w.y * R * 0.55f, pos.z - w.z * R * 0.55f};
+    constexpr int kSegs = 11;
+    for (int k = 0; k < kSegs; k++) {
+        float f = (k + 0.5f) / kSegs, th = (f - 0.5f) * 2.3f;
+        float fat = sinf(f * 3.14159f);   // thick in the middle, to points at the ends
+        Vector3 at = {c.x + R * (w.x * cosf(th) + d.x * sinf(th)), c.y + R * (w.y * cosf(th) + d.y * sinf(th)),
+                      c.z + R * (w.z * cosf(th) + d.z * sinf(th))};
+        Vector3 tan = {-w.x * sinf(th) + d.x * cosf(th), -w.y * sinf(th) + d.y * cosf(th), -w.z * sinf(th) + d.z * cosf(th)};
+        Particle p; p.pos = at; p.cell = STREAK; p.vel = {tan.x * 0.6f + w.x * 0.8f, tan.y * 0.6f + w.y * 0.8f, tan.z * 0.6f + w.z * 0.8f};
+        p.stretch = R * 2.3f / kSegs * 0.75f; p.drag = 4.0f;
+        p.life = 0.2f + 0.08f * s; p.size0 = (0.05f + 0.07f * fat) * s; p.size1 = 0.005f;
+        p.color0 = {1.0f, 1.0f, 1.0f, 1.0f}; p.color1 = withAlpha(color, 0); add(p);
+        p.size0 = (0.14f + 0.16f * fat) * s; p.size1 = 0.02f; p.life += 0.06f;
+        p.color0 = withAlpha(color, 0.7f); add(p);
+    }
+    // A ring of light bursting out from the blow, and a flash at its heart.
+    Particle r; r.pos = pos; r.cell = RING; r.life = heavy ? 0.32f : 0.22f;
+    r.size0 = 0.2f * s; r.size1 = 1.6f * s; r.color0 = withAlpha({1.0f, 0.97f, 0.9f, 1}, 0.85f); r.color1 = withAlpha(color, 0); add(r);
+    Particle g; g.pos = pos; g.life = 0.08f; g.size0 = 0.45f * s; g.size1 = 0.8f * s;
+    g.color0 = {1.0f, 1.0f, 1.0f, 0.55f}; g.color1 = withAlpha(color, 0); add(g);
+}
+
 void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
     if (!program_ || (particles_.empty() && swipes_.empty())) { swipes_.clear(); return; }
     // Screen-plane normal, for velocity-aligned streaks.
@@ -629,9 +660,10 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
             // Three bands across the blade's sweep: a soft wash from the
             // hilt, a brighter body toward the tip, and a hot white edge.
             struct Band { float from, to, fromAlpha, toAlpha; bool hot; };
-            const Band bands[] = {{0.0f, 0.82f, 0.2f, 0.8f, false},
-                                  {0.82f, 0.97f, 0.8f, 1.0f, false},
-                                  {0.97f, 1.04f, 1.0f, 0.0f, true}};
+            // (docs/CINEMATIC.md: a broader, hotter edge that runs past the tip.)
+            const Band bands[] = {{0.0f, 0.8f, 0.25f, 0.9f, false},
+                                  {0.8f, 0.96f, 0.9f, 1.0f, false},
+                                  {0.96f, 1.12f, 1.0f, 0.0f, true}};
             for (const Band& band : bands) {
                 auto first = (GLushort) verts_.size();
                 for (size_t r = 0; r < rows; r++) {

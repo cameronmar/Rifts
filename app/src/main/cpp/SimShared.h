@@ -74,8 +74,6 @@ namespace {
     constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
     constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
-    constexpr float kRecoverMin = 0.5f;          // seconds after a swing before the next...
-    constexpr float kRecoverSpread = 2.2f;       // ...plus up to this
     // Bodies on the ground (radius, world units).
     constexpr float kPlayerBodyRadius = 0.45f;
     constexpr float kOrcBodyRadius = 0.65f;
@@ -582,7 +580,7 @@ namespace {
     // a swing's sideways root motion removed.
     constexpr float kSwingSpeedAtMastery = 0.4f;
     constexpr float kSwingSteadyAtMastery = 0.8f;
-    constexpr float kSwipeTrailSeconds = 0.24f;
+    constexpr float kSwipeTrailSeconds = 0.3f;   // (0.24 before docs/CINEMATIC.md)
     constexpr float kCampDrawDistance = 18.0f;
     constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
     constexpr float kComboGrace = 0.5f;

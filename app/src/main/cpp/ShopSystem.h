@@ -56,6 +56,7 @@ public:
             case MetalType::ORICHALCUM: return MilitaryRank::LIEUTENANT;
             case MetalType::TITANIUM:   return MilitaryRank::MAJOR;
             case MetalType::ADAMANTIUM: return MilitaryRank::GENERAL;
+            case MetalType::MITHRIL:    return MilitaryRank::GENERAL;
             default:                    return MilitaryRank::CORPORAL;
         }
     }
@@ -125,7 +126,7 @@ public:
         if (index < 0 || index >= (int)s.size()) return BuyResult::BAD_INDEX;
         const auto& item = s[index];
         if (c.getRank() < item.minRank && kind == ShopKind::QUARTERMASTER) return BuyResult::LOCKED;
-        if (!c.spendGold(price(kind, item, c))) return BuyResult::NO_GOLD;
+        if (!c.spendGold(price(kind, item, c), "shop")) return BuyResult::NO_GOLD;
         switch (item.grant) {
             case ShopItem::Grant::RESTORE: c.restoreAll(); break;
             case ShopItem::Grant::STONE:   c.grantManaStone(item.stone, 1); break;
@@ -150,8 +151,8 @@ private:
         return {"Healing Draught", 50, MilitaryRank::CORPORAL, ShopItem::Grant::RESTORE, "Restores health, mana and stamina."};
     }
     static int metalMult(MetalType m) {
-        static const int k[] = {1, 3, 8, 20, 60};
-        return k[std::clamp((int)m, 0, 4)];
+        static const int k[] = {1, 3, 8, 20, 60, 150};   // iron .. mithril
+        return k[std::clamp((int)m, 0, 5)];
     }
     static ManaStoneRank stoneForMetal(MetalType m) {
         static const ManaStoneRank k[] = {ManaStoneRank::COMMON, ManaStoneRank::COMMON, ManaStoneRank::UNCOMMON,

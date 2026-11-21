@@ -16,7 +16,7 @@
         android:layout_height="match_parent"
         android:contentDescription="Command table"
         android:scaleType="centerCrop"
-        android:src="@drawable/hq_command" />
+        android:src="@drawable/hq_table" />
 
     <FrameLayout
         android:id="@+id/hq_hotspots"
@@ -49,6 +49,9 @@
             android:layout_centerVertical="true"
             android:layout_marginLeft="14dp"
             android:layout_toRightOf="@id/hq_title"
+            android:layout_toLeftOf="@+id/hq_gold"
+            android:ellipsize="end"
+            android:maxLines="1"
             android:text="Warden Command"
             android:textColor="@color/rifts_text_dim"
             android:textSize="12sp" />
@@ -65,26 +68,13 @@
             android:text="CLOSE"
             android:textColor="@color/rifts_text" />
 
-        <Button
-            android:id="@+id/btn_hq_journal"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_centerVertical="true"
-            android:layout_marginRight="8dp"
-            android:layout_toLeftOf="@id/btn_close_hq"
-            android:background="@drawable/ui_button_gold_small"
-            android:paddingLeft="16dp"
-            android:paddingRight="16dp"
-            android:text="QUEST JOURNAL"
-            android:textColor="@color/rifts_text" />
-
         <TextView
             android:id="@+id/hq_gold"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_centerVertical="true"
             android:layout_marginRight="14dp"
-            android:layout_toLeftOf="@id/btn_hq_journal"
+            android:layout_toLeftOf="@id/btn_close_hq"
             android:textColor="@color/rifts_gold_light"
             android:textSize="13sp" />
     </RelativeLayout>
@@ -100,7 +90,8 @@
         android:paddingTop="4dp"
         android:paddingRight="12dp"
         android:paddingBottom="4dp"
-        android:text="Tap a station on the command table"
+        android:text="Tap a station on the holo table"
+        android:visibility="gone"
         android:textColor="@color/rifts_text"
         android:textSize="12sp" />
 
@@ -111,7 +102,7 @@
         android:layout_gravity="right"
         android:layout_marginTop="76dp"
         android:layout_marginRight="10dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginBottom="70dp"
         android:background="@drawable/ui_panel_small"
         android:orientation="vertical"
         android:padding="14dp"

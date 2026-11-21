@@ -25,6 +25,7 @@ public:
 
     void setPosition(Vector3 eye) { eye_ = eye; }
     void setTarget(Vector3 target) { target_ = target; }
+    Vector3 getTarget() const { return target_; }
 
 private:
     Vector3 eye_;

@@ -1,3 +1,4 @@
+#include "Services.h"
 #include "Renderer.h"
 #include "MaryTest.h"
 #include "ForgeCraft.h"
@@ -27,6 +28,9 @@
 #include "Monster.h"
 #include "LootSystem.h"
 #include "SmithingSystem.h"
+#include "WeaponTempering.h"
+#include "SmithPerks.h"
+#include "Counter.h"
 #include "Materials.h"
 #include "ModelLoader.h"
 #include "GLBLoader.h"
@@ -185,6 +189,12 @@ void Renderer::render() {
     if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
     lastFrameStart = frameStart;
     hasLastFrame = true;
+    // Cinematic beats (docs/CINEMATIC.md): the world all but stops for a moment
+    // when a sword bites, and slows on a kill. The camera's jolt runs in real time.
+    const float realDt = deltaTime;
+    if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
+    else if (slowMo_ > 0.0f) { slowMo_ -= realDt; deltaTime *= 0.3f + 0.7f * (1.0f - std::clamp(slowMo_ / 0.2f, 0.0f, 1.0f)); }   // eases back to speed
+    hitStopCooldown_ = std::max(0.0f, hitStopCooldown_ - realDt);
     frameDeltaTime_ = deltaTime;
     spellFx_.update(deltaTime);
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
@@ -239,19 +249,29 @@ void Renderer::render() {
             }
         aout << "DEBUG: spent points" << std::endl;
     }
+    if (debugTownStartPending_.exchange(false)) player_->debugStartTown();
+    if (debugTownFoundPending_.exchange(false)) player_->foundSettlement();
+    if (debugTownKitPending_.exchange(false)) {
+        DropResult parts{};
+        parts.componentCount = 400;
+        player_->addLoot(parts);
+        for (int i = 0; i < 6 && player_->getRank() < MilitaryRank::COLONEL; i++) player_->promote();
+        aout << "DEBUG: town kit - components " << player_->getComponentCount() << ", rank " << ManagementSystem::getRankName(player_->getRank()) << std::endl;
+    }
     if (debugForgeKitPending_.exchange(false)) {
         // Test kit (debug builds): every metal and stone grade, gold, and
         // enough skill points to take every Smithing node to its cap. Rank
         // locks on metals are lifted for the rest of this session.
-        for (int m = 0; m <= (int) MetalType::ADAMANTIUM; m++) player_->addMetal((MetalType) m, 60);
+        for (int m = 0; m < (int) MetalType::NONE; m++) player_->addMetal((MetalType) m, 60);   // every bar, and coal
         for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; r++) player_->grantManaStone((ManaStoneRank) r, 25);
         DropResult gold{}; gold.gold = 20000; player_->addLoot(gold);
         int fill = 0;
         for (const auto& node : SkillTreeData::kSmithingTree)
-            fill += std::max(0, SkillTreeData::kTierCaps[node.tier] - player_->getSkillLevel(node.name));
+            fill += std::max(0, SkillTreeData::capOf(node) - player_->getSkillLevel(node.name));
         player_->grantSkillPoints(fill);
         player_->grantFreeXp(5000.0f);
         forgeAnyMetal_ = true;
+        debugPick_ = true;   // the town has a mine: let the test run dig without the pick's quest
         aout << "DEBUG: forge kit (+" << fill << " skill points)" << std::endl;
     }
     if (debugDumpPending_.exchange(false)) {
@@ -267,8 +287,55 @@ void Renderer::render() {
         aout << "DEBUG: " << MaryTest::debugLine(player_->getQuestManager().flags(), player_->getOrder())
              << " | orders " << player_->orderCount() << std::endl;
         {
+            // Bring the town up to now first: a reloaded copy catches up as it loads, and with a test
+            // run's fast clock the mine's output or a build would otherwise differ by the moments between.
+            player_->updateTown();
             std::string sv = player_->saveData();
             size_t f = sv.find("|fog"), tr = sv.find("|track");
+            {
+                Character again;
+                again.loadData(sv);
+                const Town& a = player_->getTown();
+                const Town& b = again.getTown();
+                bool same = a.founded() == b.founded() && a.isBuilding(BuildingType::HOUSES) == b.isBuilding(BuildingType::HOUSES)
+                            && a.population() == b.population();
+                for (int j = 0; j < Town::JOB_COUNT; ++j) same = same && a.labour(j) == b.labour(j);
+                for (int i = 0; i < Town::kBuildingCount; ++i) same = same && a.level((BuildingType) i) == b.level((BuildingType) i);
+                for (int i = 0; i < Town::kMetalTiers; ++i)
+                    same = same && player_->getMetalCount((MetalType) i) == again.getMetalCount((MetalType) i)
+                                && player_->getOreCount((MetalType) i) == again.getOreCount((MetalType) i);
+                for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r)
+                    same = same && player_->getManaStoneCount((ManaStoneRank) r) == again.getManaStoneCount((ManaStoneRank) r);
+                auto weapon = player_->getEquippedItem(Slot::HAND_R), weaponAgain = again.getEquippedItem(Slot::HAND_R);
+                if (weapon && weaponAgain)
+                    same = same && weapon->getTemperTier() == weaponAgain->getTemperTier() && weapon->getTemperRank() == weaponAgain->getTemperRank()
+                                && weapon->getTemperFails() == weaponAgain->getTemperFails() && weapon->getName() == weaponAgain->getName();
+                aout << "DEBUG: town founded " << a.founded() << " hall " << a.level(BuildingType::HALL) << " houses " << a.level(BuildingType::HOUSES)
+                     << " farm " << a.level(BuildingType::FARM) << " mine " << a.level(BuildingType::MINE_WORKS) << " smith " << a.level(BuildingType::BLACKSMITH)
+                     << " people " << a.population() << "/" << a.populationLimit() << " jobs " << a.labour(Town::FARMERS) << "," << a.labour(Town::MINERS) << "," << a.labour(Town::BUILDERS)
+                     << " food " << (int) a.food() << " coal " << player_->getMetalCount(MetalType::COAL)
+                     << " iron ore " << player_->getOreCount(MetalType::IRON) << " near plot " << nearbyTownPlot();
+                if (weapon) aout << " | weapon " << weapon->getName() << " tier " << weapon->getTemperTier() << " rank " << weapon->getTemperRank() << " fails " << weapon->getTemperFails();
+                aout << " | save and reload " << (same ? "same" : "DIFFERENT") << std::endl;
+                if (!same) {
+                    // Name what came back different.
+                    std::string diff;
+                    if (a.founded() != b.founded()) diff += " founded";
+                    if (a.population() != b.population()) diff += " people " + std::to_string(a.population()) + "/" + std::to_string(b.population());
+                    for (int j = 0; j < Town::JOB_COUNT; ++j) if (a.labour(j) != b.labour(j)) diff += " job" + std::to_string(j);
+                    for (int i = 0; i < Town::kBuildingCount; ++i) if (a.level((BuildingType) i) != b.level((BuildingType) i)) diff += " building" + std::to_string(i);
+                    for (int i = 0; i < Town::kMetalTiers; ++i) {
+                        if (player_->getMetalCount((MetalType) i) != again.getMetalCount((MetalType) i))
+                            diff += " bars" + std::to_string(i) + " " + std::to_string(player_->getMetalCount((MetalType) i)) + "/" + std::to_string(again.getMetalCount((MetalType) i));
+                        if (player_->getOreCount((MetalType) i) != again.getOreCount((MetalType) i)) diff += " ore" + std::to_string(i);
+                    }
+                    for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r)
+                        if (player_->getManaStoneCount((ManaStoneRank) r) != again.getManaStoneCount((ManaStoneRank) r))
+                            diff += " stones" + std::to_string(r) + " " + std::to_string(player_->getManaStoneCount((ManaStoneRank) r)) + "/" + std::to_string(again.getManaStoneCount((ManaStoneRank) r));
+                    if (weapon && weaponAgain && weapon->getName() != weaponAgain->getName()) diff += " weapon name";
+                    aout << "DEBUG: save and reload differ in:" << diff << std::endl;
+                }
+            }
             aout << "DEBUG: save " << sv.size() << " chars, fog " << (f == std::string::npos ? 0 : (int) (sv.find('|', f + 1) == std::string::npos ? sv.size() - f : sv.find('|', f + 1) - f))
                  << " chars, track " << (tr == std::string::npos ? std::string("-") : sv.substr(tr + 6, sv.find('|', tr + 1) - tr - 6)) << std::endl;
         }
@@ -321,7 +388,16 @@ void Renderer::render() {
     // What the step wants shown.
     for (const FxEvent& e : takeFx()) {
         switch (e.kind) {
-            case FxEvent::SLASH_HIT: spellFx_.slashHit(e.pos, e.dir, swipeColor(), e.heavy); break;
+            case FxEvent::SLASH_HIT:
+                spellFx_.slashHit(e.pos, e.dir, swipeColor(), e.heavy);
+                if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
+                    // One freeze per blow, however many it cuts through.
+                    if (hitStopCooldown_ <= 0.0f) { hitStop_ = e.heavy ? 0.11f : 0.065f; hitStopCooldown_ = 0.2f; }
+                    camShake_ = std::max(camShake_, e.heavy ? 0.75f : 0.45f);
+                    camPunch_ = std::max(camPunch_, e.heavy ? 1.0f : 0.55f);
+                    spellFx_.slashCrescent(e.pos, e.dir, swipeColor(), e.heavy);
+                }
+                break;
             case FxEvent::CAST_GLOW: spellFx_.castGlow(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::SPELL_IMPACT: spellFx_.impact(e.element, e.tier, e.pos); break;
             case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
@@ -331,6 +407,17 @@ void Renderer::render() {
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
         }
+    }
+    if (cineKill_ > 0) {
+        // The last of them falls in slow motion; a heavy blow's kill gets a shorter beat.
+        bool left = currentMonster_ && !isMonsterDying_;
+        { std::lock_guard<std::mutex> lock(squadMutex_);
+          for (const auto& m : squadMonsters_) if (m.monster && !m.monster->isDead()) { left = true; break; } }
+        if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
+            if (!left) { slowMo_ = 0.7f; camPunch_ = 1.0f; }
+            else if (cineKill_ == 2) slowMo_ = std::max(slowMo_, 0.25f);
+        }
+        cineKill_ = 0;
     }
     refreshNav(deltaTime);
     updateRenderArea();
@@ -357,7 +444,8 @@ void Renderer::render() {
     Vector3 enemyGroundedPos = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z};
     float toEnemyX = enemyGroundedPos.x - playerGroundedPos.x;
     float toEnemyZ = enemyGroundedPos.z - playerGroundedPos.z;
-    if (state_ == GameState::COMBAT && currentMonster_ &&
+    const bool third = thirdPerson();
+    if (state_ == GameState::COMBAT && currentMonster_ && !third &&
         toEnemyX * toEnemyX + toEnemyZ * toEnemyZ <= kCombatFramingRange * kCombatFramingRange) {
         camFocus.x += toEnemyX * kCombatFramingLean;
         camFocus.z += toEnemyZ * kCombatFramingLean;
@@ -383,11 +471,25 @@ void Renderer::render() {
     // Camera turn: in a fight it swings round behind the player to look at
     // the target; out of one it eases back to the default view.
     {
+        // Drags on the open screen (handleInput) turn and tilt the close view.
+        float odx = orbitDX_.exchange(0.0f), ody = orbitDY_.exchange(0.0f);
+        // Switching to the close view, it starts behind the character (forward is (sin yaw, cos yaw)).
+        if (third && viewBlend_ <= 0.0f && !creatorMode_)
+            camYawRad_ = remainderf(playerYawDeg_ * (3.14159265f / 180.0f) + 3.14159265f, 6.2831853f);
+        if (third && (odx != 0.0f || ody != 0.0f)) {
+            // The world follows the finger: a drag right turns the view right, a drag down looks up.
+            constexpr float kOrbitPerPixel = 0.004f;
+            camYawRad_ = remainderf(camYawRad_ - odx * kOrbitPerPixel, 6.2831853f);
+            camPitch_ = std::clamp(camPitch_ - ody * kOrbitPerPixel * 0.7f, 0.05f, 0.95f);
+            orbitHold_ = 1.5f;   // the lock-on waits before it swings back
+        }
+        orbitHold_ = std::max(0.0f, orbitHold_ - deltaTime);
         float want = camYawRad_;
         bool engaged = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !inSubMap_;
         float ex = playerGroundedPos.x - enemyPos_.x, ez = playerGroundedPos.z - enemyPos_.z;
-        if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
-        else if (state_ != GameState::COMBAT) want = 0.0f;
+        if (third && orbitHold_ > 0.0f) want = camYawRad_;
+        else if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
+        else if (state_ != GameState::COMBAT && !third) want = 0.0f;
         float diff = remainderf(want - camYawRad_, 6.2831853f);
         camYawRad_ = remainderf(camYawRad_ + diff * std::min(1.0f, kCameraTurnRate * deltaTime), 6.2831853f);
     }
@@ -395,7 +497,7 @@ void Renderer::render() {
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
                        cameraFocus_.y + kCameraFollowOffset.y,
                        cameraFocus_.z - kCameraFollowOffset.x * sy + kCameraFollowOffset.z * cy};
-    if (float z = debugCamZoom_.load(); z < 0.999f && !creatorMode_) {
+    if (float z = debugCamZoom_.load(); z < 0.999f && !creatorMode_ && !third) {
         // Debug close-up: the eye drawn in toward a point at chest height.
         Vector3 at = {cameraFocus_.x, cameraFocus_.y + 1.2f, cameraFocus_.z};
         camEye = {at.x + (camEye.x - at.x) * z, at.y + (camEye.y - at.y) * z, at.z + (camEye.z - at.z) * z};
@@ -403,6 +505,31 @@ void Renderer::render() {
     }
     // Never inside a hill behind the player (the mountains at the edges).
     camEye.y = std::max(camEye.y, groundHeight(camEye.x, camEye.z) + 2.0f);
+    // Close third person (docs/CAMERA.md): over the right shoulder, a few metres
+    // back, orbiting with the player's drags; eased in and out of the top-down view.
+    viewBlend_ = third ? std::min(1.0f, viewBlend_ + deltaTime * 2.5f) : std::max(0.0f, viewBlend_ - deltaTime * 2.5f);
+    if (viewBlend_ > 0.0f && !creatorMode_) {
+        constexpr float kShoulderDistance = 4.2f, kShoulderHeight = 1.55f, kShoulderSide = 0.85f;
+        float b = smoothStep(viewBlend_);
+        Vector3 right = {cy, 0.0f, -sy};
+        Vector3 at = {cameraFocus_.x + right.x * kShoulderSide, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * kShoulderSide};
+        float cp = cosf(camPitch_), sp = sinf(camPitch_);
+        Vector3 back = {sy * cp, sp, cy * cp};
+        // Pulled in front of walls and trunks between the shoulder and the eye.
+        float reach = kShoulderDistance;
+        for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
+            Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
+            props_.collide(q, 0.25f, p.y);
+            if (inSilo_) siloCollide(q, 0.3f);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
+        }
+        Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
+        eye3.y = std::max(eye3.y, groundHeight(eye3.x, eye3.z) + 0.5f);
+        camEye = {camEye.x + (eye3.x - camEye.x) * b, camEye.y + (eye3.y - camEye.y) * b, camEye.z + (eye3.z - camEye.z) * b};
+        Vector3 tgt = {cameraFocus_.x + (at.x - cameraFocus_.x) * b, cameraFocus_.y + (at.y - cameraFocus_.y) * b,
+                       cameraFocus_.z + (at.z - cameraFocus_.z) * b};
+        camera_->setTarget(tgt);
+    }
     if (creatorMode_) {
         // Character creator: a close, level view from the front, the
         // character standing right of centre (the creator's panels are on
@@ -422,7 +549,23 @@ void Renderer::render() {
         cameraFocus_ = focus;
         camera_->setTarget(focus);
     }
+    camShake_ = std::max(0.0f, camShake_ - realDt * 3.0f);
+    camPunch_ = std::max(0.0f, camPunch_ - realDt * 3.5f);
+    if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
+        // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
+        // punch in toward the player that eases back out.
+        static float clock = 0.0f;
+        clock += realDt;
+        Vector3 tgt = camera_->getTarget();
+        float punch = camPunch_ * camPunch_ * 0.09f;
+        camEye = {camEye.x + (tgt.x - camEye.x) * punch, camEye.y + (tgt.y - camEye.y) * punch, camEye.z + (tgt.z - camEye.z) * punch};
+        float a = camShake_ * camShake_ * 0.14f;
+        Vector3 jolt = {a * sinf(clock * 71.0f), a * sinf(clock * 59.0f + 1.3f), a * sinf(clock * 83.0f + 2.1f)};
+        camEye = {camEye.x + jolt.x, camEye.y + jolt.y, camEye.z + jolt.z};
+        camera_->setTarget({tgt.x + jolt.x * 0.6f, tgt.y + jolt.y * 0.6f, tgt.z + jolt.z * 0.6f});
+    }
     camera_->setPosition(camEye);
+    lastCamEye_ = camEye;
     {
         Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
@@ -549,6 +692,7 @@ void Renderer::render() {
             drawSiloInside(viewProjection);
             if (!inSilo_) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
+            drawTelegraphs(viewProjection);
             if (!inSilo_) props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
@@ -643,9 +787,15 @@ void Renderer::render() {
                 // Twin blades: the second blade in the left hand (crossed on the back while put away).
                 Model held({}, std::vector<Index>{}, nullptr);
                 bool sheathed = gsSheathed_ && pSkel->socket("TbBackL");
-                if (buildHeldModel(*pSkel, skinJointMatrices_, *lb, held, sheathed ? nullptr : &playerAnim_, sheathed ? "TbBackL" : "LeftHand"))
+                leftBladeOut_ = false;
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *lb, held, sheathed ? nullptr : &playerAnim_, sheathed ? "TbBackL" : "LeftHand",
+                                   sheathed ? nullptr : playerBladeL_)) {
                     renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+                    leftBladeOut_ = !sheathed;
+                }
             }
+            if (carbineModel_ && !creatorMode_ && !bowArmed() && story_.hasFlag("has_carbine") && !story_.hasFlag("skarn_has_carbine"))
+                drawCarbine(*pSkel, skinJointMatrices_, "BowBack", viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
@@ -654,9 +804,11 @@ void Renderer::render() {
             }
             // Swipe trail: the blade's last moments while a melee swing plays,
             // brighter and warmer the better the player knows the weapon.
-            for (auto& sm : swipeTrail_) sm.age += frameDeltaTime_;
-            swipeTrail_.erase(std::remove_if(swipeTrail_.begin(), swipeTrail_.end(),
-                              [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), swipeTrail_.end());
+            for (auto* trail : {&swipeTrail_, &swipeTrailL_}) {
+                for (auto& sm : *trail) sm.age += frameDeltaTime_;
+                trail->erase(std::remove_if(trail->begin(), trail->end(),
+                             [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), trail->end());
+            }
             if (bladeOut && currentMove_ >= 0 && !playerAnim_.oneShot.empty() && gsTrailOn()) {
                 float mm[16];
                 Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
@@ -683,9 +835,23 @@ void Renderer::render() {
                     }
                 }
             }
-            if (swipeTrail_.size() >= 2) {
+            // Twin blades: the left blade leaves its own arc (docs/CINEMATIC.md).
+            if (bladeOut && leftBladeOut_ && leftBladeModel() && currentMove_ >= 0 && !playerAnim_.oneShot.empty() && gsTrailOn()) {
+                float mm[16];
+                Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
+                auto world = [&](const Vector3& p) {
+                    return Vector3{mm[0] * p.x + mm[4] * p.y + mm[8] * p.z + mm[12],
+                                   mm[1] * p.x + mm[5] * p.y + mm[9] * p.z + mm[13],
+                                   mm[2] * p.x + mm[6] * p.y + mm[10] * p.z + mm[14]};
+                };
+                Vector3 b = world(playerBladeL_[0]), t = world(playerBladeL_[1]);
+                float arc = 1.0f + player_->arcBonus();
+                swipeTrailL_.push_back({b, {b.x + (t.x - b.x) * arc, b.y + (t.y - b.y) * arc, b.z + (t.z - b.z) * arc}, 0.0f});
+            }
+            for (const auto* trail : {&swipeTrail_, &swipeTrailL_}) {
+                if (trail->size() < 2) continue;
                 std::vector<Vector3> base, tip;
-                for (const auto& sm : swipeTrail_) { base.push_back(sm.base); tip.push_back(sm.tip); }
+                for (const auto& sm : *trail) { base.push_back(sm.base); tip.push_back(sm.tip); }
                 spellFx_.swipe(base, tip, swipeColor());
             }
             // Off-hand position in the world, for spells cast from it.
@@ -756,7 +922,7 @@ void Renderer::render() {
 
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
-                Vector4 enemyTint = enemyRaceTint(currentMonsterRace_);
+                Vector4 enemyTint = roleTint(enemyRaceTint(currentMonsterRace_), *currentMonster_);
                 if (monsterHitTimer_ > 0.0f) {
                     float flash = monsterHitTimer_ / kHitFlashDuration;
                     enemyTint = {enemyTint.r + flash * 2.5f, enemyTint.g + flash * 2.5f, enemyTint.b + flash * 2.5f, enemyTint.a};
@@ -769,8 +935,13 @@ void Renderer::render() {
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
+                    if (currentMonster_->archer() && bowModel_ && eSkel->socket("LeftHand"))
+                        drawHeld(*eSkel, enemyJointMatrices_, *bowModel_, nullptr, "LeftHand", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    else if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    if (currentMonster_->shielded()) drawEnemyShield(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    if (currentMonster_->getName() == "Skarn Grey-Hide" && story_.hasFlag("skarn_has_carbine"))
+                        drawCarbine(*eSkel, enemyJointMatrices_, "CarbineBack", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -799,7 +970,7 @@ void Renderer::render() {
             // if the rig failed to load), race-tinted, flashing when hit.
             for (const auto& squadMember : squadMonsters_) {
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
-                Vector4 squadTint = enemyRaceTint(squadMember.race);
+                Vector4 squadTint = squadMember.monster ? roleTint(enemyRaceTint(squadMember.race), *squadMember.monster) : enemyRaceTint(squadMember.race);
                 if (squadMember.hitFlash > 0.0f) {
                     float flash = squadMember.hitFlash / kHitFlashDuration;
                     squadTint = {squadTint.r + flash * 2.5f, squadTint.g + flash * 2.5f, squadTint.b + flash * 2.5f, squadTint.a};
@@ -808,10 +979,14 @@ void Renderer::render() {
                     Vector3 rot = {0, squadMember.yawDeg, 0};
                     Vector3 scale = {kind.drawScale, kind.drawScale, kind.drawScale};
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
-                                scale, squadTint, nullptr, &enemyJointMatrices_);
-                    Model held({}, std::vector<Index>{}, nullptr);
-                    if (kind.weapon && buildHeldModel(*kind.skel, enemyJointMatrices_, *kind.weapon, held, &squadMember.anim))
-                        renderModel(held, viewProjection, squadMember.pos, rot, scale, squadTint);
+                                scale, squadTint, nullptr, &enemyJointMatrices_, 0u, nullptr, nullptr,
+                                enemyLod(*kind.skel, squadMember.pos));
+                    if (squadMember.monster && squadMember.monster->archer() && bowModel_ && kind.skel->socket("LeftHand"))
+                        drawHeld(*kind.skel, enemyJointMatrices_, *bowModel_, nullptr, "LeftHand", viewProjection, squadMember.pos, rot, scale, squadTint);
+                    else if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
+                                              viewProjection, squadMember.pos, rot, scale, squadTint);
+                    if (squadMember.monster && squadMember.monster->shielded())
+                        drawEnemyShield(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot, scale, squadTint);
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, squadTint);
                 }
@@ -825,6 +1000,64 @@ void Renderer::render() {
 
         shadow_.setRecording(false);
         gpuSkinner_.setRecording(false);
+        {
+            // 4c. Allies (a territory battle), after the shadow recording: up to
+            // seven more bodies in the shadow map cost more than they show.
+            // Hired fighters in the player's
+            // bodies, heads and the Vanguard's gear, soldiers with a longsword;
+            // mages in plain clothes, a little violet.
+            // (debug gfx bits for timing: 8 no ally weapons, 16 no ally gear or heads, 32 no allies)
+            const int allyOff = debugGfxOff_.load();
+            auto allyStart = std::chrono::steady_clock::now();
+            // The three nearest the player in full dress; the rest in torso and
+            // legs only (each piece is a draw, and seven fully dressed allies
+            // cost ~10 ms on the test phone).
+            float nearCut = 1e9f;
+            {
+                std::vector<float> d;
+                for (const auto& a : allies_) d.push_back((a.pos.x - playerPos_.x) * (a.pos.x - playerPos_.x) + (a.pos.z - playerPos_.z) * (a.pos.z - playerPos_.z));
+                if (d.size() > 3) { std::nth_element(d.begin(), d.begin() + 2, d.end()); nearCut = d[2]; }
+            }
+            for (const auto& a : allies_) {
+                const bool fullDress = (a.pos.x - playerPos_.x) * (a.pos.x - playerPos_.x) + (a.pos.z - playerPos_.z) * (a.pos.z - playerPos_.z) <= nearCut;
+                const SkeletalModel* skel = playerSkeletalFor(a.female);
+                if (!skel || (allyOff & 32)) continue;
+                Vector4 tint = a.mage ? Vector4{0.85f, 0.8f, 1.08f, 1.0f} : Vector4{1.0f, 1.0f, 1.0f, 1.0f};
+                if (a.hitFlash > 0.0f) {
+                    float f = a.hitFlash / kHitFlashDuration * 1.5f;
+                    tint = {tint.r + f, tint.g + f * 0.4f, tint.b + f * 0.4f, tint.a};
+                }
+                const auto& heads = playerHeads_[a.female ? 1 : 0];
+                const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) a.look % heads.size()];
+                if (head && !head->model) head = nullptr;
+                const std::string set = a.mage ? "under" : "vanguard";
+                uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+                const SkeletalModel* gear[8];
+                int gearN = 0;
+                for (const auto& g : playerGear_)
+                    if (g.set == set && g.female == a.female && g.model && gearN < 7 &&
+                        (fullDress || g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                        gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                        hide |= 1u << g.coverBit;
+                    }
+                if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+                Vector3 rot = {0, a.yawDeg, 0};
+                float bs = playerBodyScale();
+                Vector3 scale = {bs, bs, bs};
+                const SkeletalModel* lodBody = a.female ? allyBodyFemale_.get() : allyBodyMale_.get();
+                drawSkinned(*skel, a.anim, viewProjection, a.pos, rot, scale, tint, nullptr, &allyJointMatrices_, hide, nullptr, nullptr, lodBody);
+                float modelMatrix[16], mvp[16];
+                Utility::buildModelMatrix(modelMatrix, a.pos, rot, scale);
+                Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
+                for (int g = 0; g < gearN && !(allyOff & 16); ++g)
+                    gpuSkinner_.draw(*gear[g], gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint, 0.0f, 0u, nullptr);
+                if (!a.mage && !a.down() && longswordModel_ && !(allyOff & 8))
+                    drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
+            }
+            frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
+            drawTownWorkers(viewProjection);
+
+        }
 
         // 4. Draw Projectiles
         drawThrownWeapons(viewProjection);
@@ -839,6 +1072,7 @@ void Renderer::render() {
             right = rl > 1e-5f ? Vector3{right.x / rl, 0.0f, right.z / rl} : Vector3{1, 0, 0};
             Vector3 up = {right.y * f.z - right.z * f.y, right.z * f.x - right.x * f.z, right.x * f.y - right.y * f.x};
             spellFx_.draw(viewProjection, right, up);
+            drawThreatMarkers(viewProjection);
             shader_->activate();
         }
 
@@ -897,7 +1131,7 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms) | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << std::endl;
         frameStats_ = FrameStats{};
     }
@@ -1331,7 +1565,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
                        const PoseOverlay* pose) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(&skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     float stanceWeight = pose ? 1.0f : st.stanceWeight;
@@ -1350,10 +1584,10 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
 void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                            Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint,
                            std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
-                           uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose) {
+                           uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose, const SkeletalModel* drawAs) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(&skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
@@ -1363,7 +1597,8 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
     normalMatrixOf(modelMatrix, normalMat);
     gpuSkinner_.setNormalMatrix(normalMat);   // gear and heads drawn next share it
-    bool drawn = gpuSkinner_.draw(skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
+    // `drawAs`: another mesh on the same rig (a low-detail body) posed by this one.
+    bool drawn = gpuSkinner_.draw(drawAs ? *drawAs : skel, gpuBones_, mvp, skel.normOrigin(), skel.normScale(), tint, 0.0f, hideMask, recolor);
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     if (!drawn) renderModel(skinFor(skel, st, nullptr, nullptr, pose), viewProj, pos, rot, scale, tint);
 }
@@ -1385,6 +1620,9 @@ void Renderer::refreshTargetCard(float deltaTime) {
         // Story enemies go by their own names; the rest by race and class.
         std::string who = m.getName().empty()
             ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
+        // Elite modifiers before the name, and a berserker says so (docs/ENEMY_ROLES.md).
+        if (m.getName().empty() && m.affixes()) who = m.affixTitle() + " " + who;
+        if (m.raging()) who += ", berserk";
         snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
@@ -1667,6 +1905,146 @@ void Renderer::drawFootShadows(const float* viewProj) {
     glEnable(GL_DEPTH_TEST);
 }
 
+namespace {
+    // A flat quad (-1..1 in x and z, v along +z) carrying `px`.
+    std::unique_ptr<Model> flatQuad(std::vector<uint8_t>& px, int size) {
+        std::vector<Vertex> v = {{Vector3{-1, 0, -1}, Vector2{0, 0}, Vector3{0, 1, 0}}, {Vector3{1, 0, -1}, Vector2{1, 0}, Vector3{0, 1, 0}},
+                                 {Vector3{-1, 0, 1}, Vector2{0, 1}, Vector3{0, 1, 0}}, {Vector3{1, 0, 1}, Vector2{1, 1}, Vector3{0, 1, 0}}};
+        return std::make_unique<Model>(std::move(v), std::vector<Index>{0, 2, 1, 1, 2, 3}, TextureAsset::createFromPixels(px, size, size));
+    }
+    float smooth01(float a, float b, float x) { float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
+}
+
+void Renderer::drawTelegraphs(const float* viewProj) {
+    if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty()) return;
+    if (!telegraphQuad_) {
+        // A wedge 110 degrees wide along +z from the centre, with a bright rim.
+        constexpr int S = 128;
+        constexpr float kHalfAngle = 55.0f * 3.14159265f / 180.0f;
+        std::vector<uint8_t> px(S * S * 4, 0);
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dz * dz), a = fabsf(atan2f(dx, dz));
+                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * (1.0f - smooth01(kHalfAngle - 0.04f, kHalfAngle, a)) * smooth01(0.08f, 0.16f, r);
+                float rim = std::max(smooth01(0.86f, 0.95f, r), smooth01(kHalfAngle - 0.14f, kHalfAngle - 0.03f, a));
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
+                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+            }
+        telegraphQuad_ = flatQuad(px, S);
+        // A slam's: a full disc with a bright rim.
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dz * dz);
+                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * smooth01(0.08f, 0.16f, r);
+                float rim = smooth01(0.86f, 0.95f, r);
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
+                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+            }
+        telegraphRing_ = flatQuad(px, S);
+    }
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    auto wedge = [&](const Threat& t, float radius, float alpha) {
+        float model[16], mvp[16];
+        Utility::buildModelMatrix(model, {t.pos.x, groundHeight(t.pos.x, t.pos.z) + 0.04f, t.pos.z}, {0, t.yawDeg, 0}, {radius, 1.0f, radius});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
+        shader_->drawModel(t.ring ? *telegraphRing_ : *telegraphQuad_);
+    };
+    for (const auto& t : threats_) {
+        if (t.windup < 0.0f) continue;
+        float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
+        if (dx * dx + dz * dz > 30.0f * 30.0f) continue;
+        // The reach, faint; then the swing filling it, bright in its last moments (the parry).
+        float late = smooth01(0.75f, 0.95f, t.windup);
+        wedge(t, t.reach, 0.22f + 0.2f * late);
+        wedge(t, t.reach * std::max(0.15f, t.windup), 0.45f + 0.45f * late);
+    }
+    shader_->setEmissive(0.0f);
+    shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::drawThreatMarkers(const float* viewProj) {
+    if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty() || !player_) return;
+    if (!markerQuad_) {
+        // An arrowhead pointing along +v, dark-edged so it reads on any ground.
+        constexpr int S = 64;
+        std::vector<uint8_t> px(S * S * 4, 0);
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                // Triangle: tip at dz 0.85, base at dz -0.7 (with a notch), half-width 0.75 at the base.
+                float half = 0.75f * (0.85f - dz) / 1.55f;
+                float notch = -0.7f + 0.35f * (1.0f - fabsf(dx) / 0.75f);
+                float edge = std::min({half - fabsf(dx), 0.85f - dz, dz - notch});
+                float a = smooth01(-0.02f, 0.04f, edge);
+                float core = smooth01(0.07f, 0.12f, edge);
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = (uint8_t) (40 + 200 * core); p[1] = (uint8_t) (20 + 40 * core); p[2] = (uint8_t) (18 + 22 * core);
+                p[3] = (uint8_t) (a * 255.0f);
+            }
+        markerQuad_ = flatQuad(px, S);
+    }
+    GLint vp[4];
+    glGetIntegerv(GL_VIEWPORT, vp);
+    const float aspect = vp[3] > 0 ? (float) vp[2] / (float) vp[3] : 1.0f;
+    const float pulse = 0.5f + 0.5f * sinf(fmodf(std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count(), 1000.0f) * 9.0f);
+    const GLboolean culling = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    constexpr float kMarkerRange = 35.0f;
+    for (const auto& t : threats_) {
+        float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+        if (dist > kMarkerRange) continue;
+        // Where it is on screen (its chest); out of view: off the edges or behind the eye.
+        const float p[4] = {t.pos.x, t.pos.y + 1.2f, t.pos.z, 1.0f};
+        float c[4];
+        for (int r = 0; r < 4; r++) c[r] = viewProj[r] * p[0] + viewProj[4 + r] * p[1] + viewProj[8 + r] * p[2] + viewProj[12 + r] * p[3];
+        float nx, ny;
+        if (c[3] > 0.05f) {
+            nx = c[0] / c[3]; ny = c[1] / c[3];
+            if (fabsf(nx) < 0.97f && fabsf(ny) < 0.95f) continue;   // in view
+        } else {
+            nx = -c[0]; ny = -c[1];   // behind: the other way
+        }
+        float len = sqrtf(nx * nx * aspect * aspect + ny * ny);
+        if (len < 1e-4f) continue;
+        float ux = nx * aspect / len, uy = ny / len;   // the direction on screen (square units)
+        // On a box just inside the edges.
+        const float bx = 0.92f * aspect, by = 0.86f;
+        float k = std::min(bx / std::max(fabsf(ux), 1e-4f), by / std::max(fabsf(uy), 1e-4f));
+        float cx = ux * k / aspect, cy = uy * k;
+        // Nearer is bigger; a swing coming is bigger still and pulses.
+        float near = 1.0f - std::clamp((dist - 4.0f) / (kMarkerRange - 4.0f), 0.0f, 1.0f);
+        float s = 0.045f + 0.035f * near + (t.windup >= 0.0f ? 0.02f * pulse : 0.0f);
+        float alpha = 0.55f + 0.35f * near + (t.windup >= 0.0f ? 0.1f : 0.0f);
+        // Local +z along the direction: (sin, cos) of the screen angle.
+        float sn = ux, cs = uy;
+        float m[16] = {cs * s / aspect, -sn * s, 0, 0,   0, 0, 0, 0,   sn * s / aspect, cs * s, 0, 0,   cx, cy, 0, 1};
+        shader_->setProjectionMatrix(m);
+        shader_->setTintColor(1.0f, 1.0f, 1.0f, std::min(1.0f, alpha));
+        shader_->drawModel(*markerQuad_);
+    }
+    shader_->setEmissive(0.0f);
+    shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+    if (culling) glEnable(GL_CULL_FACE);
+}
+
 // The engaged enemy's lock-on marker: a softly pulsing gold ring on the
 // ground under it.
 void Renderer::drawLockOnRing(const float* viewProj, float timeSeconds) {
@@ -1787,9 +2165,18 @@ void Renderer::trimMeshCache() {
 // A thrown knife or axe tumbles end over end along its flight; a thrown
 // spear flies point first. Each is its own model, placed in the world.
 void Renderer::drawThrownWeapons(const float* viewProj) {
-    for (const auto& p : activeProjectiles_) {
-        if (!p.active || !p.thrown) continue;
-        const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : spearModel_.get();
+    // The enemy archers' arrows fly point first, drawn the way a thrown spear is (thrown == 3).
+    std::vector<Projectile> flying;
+    for (const auto& a : enemyArrows_) {
+        Projectile p;
+        p.pos = a.pos;
+        p.target = {a.pos.x + a.vel.x, a.pos.y + a.vel.y, a.pos.z + a.vel.z};
+        p.thrown = 4;
+        flying.push_back(p);
+    }
+    for (const auto& p : activeProjectiles_) if (p.active && p.thrown) flying.push_back(p);
+    for (const auto& p : flying) {
+        const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : p.thrown == 4 ? arrowModel_.get() : spearModel_.get();
         if (!m || m->vertices().empty()) continue;
         float lo = 1e9f, hi = -1e9f;   // the weapon files are in metres, like the world
         for (const auto& v : m->vertices()) { lo = std::min(lo, v.position.y); hi = std::max(hi, v.position.y); }
@@ -1804,7 +2191,7 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         s = sl > 1e-5f ? Vector3{s.x / sl, 0.0f, s.z / sl} : Vector3{1, 0, 0};
         Vector3 u = {f.y * s.z - f.z * s.y, f.z * s.x - f.x * s.z, f.x * s.y - f.y * s.x};
         // The blade's axis (+Y in the file): up and over for a tumbler, forward for a spear.
-        float a = p.thrown == 3 ? 1.5707963f : p.spin;
+        float a = p.thrown >= 3 ? 1.5707963f : p.spin;
         Vector3 y = {u.x * cosf(a) + f.x * sinf(a), u.y * cosf(a) + f.y * sinf(a), u.z * cosf(a) + f.z * sinf(a)};
         Vector3 z = {s.y * y.z - s.z * y.y, s.z * y.x - s.x * y.z, s.x * y.y - s.y * y.x};   // x cross y
         std::vector<Vertex> verts;
@@ -1820,6 +2207,53 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         Model placed(std::move(verts), m->sharedIndices(), m->sharedTexture());
         renderModel(placed, viewProj, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
     }
+}
+
+void Renderer::drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
+                               Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    auto it = shieldModels_.find("round_shield.glb");
+    if (it == shieldModels_.end() || !it->second || !skel.socket("LeftHand")) return;
+    drawHeld(skel, enemyJointMatrices_, *it->second, nullptr, "LeftHand", viewProj, pos, rot, scale, tint);
+}
+
+void Renderer::drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
+                           const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    if (!carbineModel_ || !skel.socket(socket)) return;
+    Model held({}, std::vector<Index>{}, nullptr);
+    if (buildHeldModel(skel, joints, *carbineModel_, held, nullptr, socket))
+        renderModel(held, viewProj, pos, rot, scale, tint);
+}
+
+bool Renderer::drawHeld(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
+                        const CharacterAnimState* st, const char* hand, const float* viewProj,
+                        Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    float m[16];
+    if (!heldMatrix(skel, jointMatrices, st, hand, m)) return false;
+    const MeshCache* mc = cachedMesh(weapon);
+    if (!mc) return false;
+    // The rig's normalisation (v' = s * (m * p - o)) folded into the hand's matrix,
+    // then the figure's placement: world = placement * N.
+    Vector3 o = skel.normOrigin();
+    float s = skel.normScale();
+    float n[16];
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 3; r++) n[c * 4 + r] = s * (m[c * 4 + r] - (c == 3 ? (r == 0 ? o.x : r == 1 ? o.y : o.z) : 0.0f));
+    n[3] = n[7] = n[11] = 0.0f; n[15] = 1.0f;
+    float place[16], world[16], mvp[16], normalMat[9];
+    Utility::buildModelMatrix(place, pos, rot, scale);
+    Utility::multiplyMatrices(world, place, n);
+    Utility::multiplyMatrices(mvp, viewProj, world);
+    normalMatrixOf(world, normalMat);
+    if (shadow_.recording()) shadow_.recordBuffers(mc->vbo, mc->ibo, mc->indexCount, world);
+    shader_->activate();
+    Lighting::objectPoints(shader_->program(), true, pos.x, pos.y, pos.z);
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
+    shader_->setEmissive(0.0f);
+    shader_->drawBuffers(mc->vbo, mc->ibo, mc->indexCount, weapon.getTexture().getTextureID());
+    Lighting::objectPoints(shader_->program(), false);
+    return true;
 }
 
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
@@ -1947,6 +2381,13 @@ std::string Renderer::getShopHeader(int kind) {
 
 std::string Renderer::monsterDisplayName() const {
     if (currentMonster_ && !currentMonster_->getName().empty()) return currentMonster_->getName();
+    // Elite modifiers go before the name: "Swift Ironhide Orc Raider" (docs/ENEMY_ROLES.md).
+    std::string title = currentMonster_ ? currentMonster_->affixTitle() : "";
+    std::string base = monsterBaseName();
+    return title.empty() ? base : title + " " + base;
+}
+
+std::string Renderer::monsterBaseName() const {
     switch (currentMonsterRace_) {
         case MonsterRace::ORC:        return "Orc Raider";
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
@@ -1963,6 +2404,516 @@ std::string Renderer::monsterDisplayName() const {
                    ? "Sythael, General of the Fallen" : "Fallen";
         default: return "Rift Invader";
     }
+}
+
+// ---------------------------------------------------------------------------
+// The player's settlement (docs/SETTLEMENT.md). The rules are in TownSystem.h
+// and Character; this is the text for the Kotlin screen and the plots' gates.
+// ---------------------------------------------------------------------------
+
+namespace {
+    std::string townDuration(long long seconds) {
+        std::stringstream ss;
+        if (seconds >= 3600) ss << seconds / 3600 << "h " << (seconds % 3600) / 60 << "m";
+        else if (seconds >= 60) ss << seconds / 60 << "m " << seconds % 60 << "s";
+        else ss << seconds << "s";
+        return ss.str();
+    }
+
+    std::string townCostText(const BuildCost& c) {
+        std::stringstream ss;
+        ss << c.gold << " gold";
+        if (c.metalCount > 0) ss << ", " << c.metalCount << " " << Town::metalName(c.metal) << " bars";
+        if (c.components > 0) ss << ", " << c.components << " components";
+        ss << ". " << townDuration(c.seconds) << " with " << c.people << " builders";
+        return ss.str();
+    }
+
+    // What a building does at `level`. "(soon)" marks effects that are in
+    // the design but not hooked up to their system yet.
+    std::string townEffectText(BuildingType t, int level) {
+        std::stringstream ss;
+        switch (t) {
+            case BuildingType::HALL:
+                ss << "Room for " << level * Town::kHousesPerHallLevel << " houses and " << level * Town::kFarmsPerHallLevel
+                   << " farms; other buildings up to level " << level;
+                if (level >= 3) ss << "; 2 builds at once";
+                break;
+            case BuildingType::HOUSES:        ss << "Room for " << level * Town::kPopulationPerHouseLevel << " more people"; break;
+            case BuildingType::FARM:
+                ss << "Work for " << level * Town::kFarmersPerFarm << " farmers, who feed "
+                   << (int)(level * Town::kFarmersPerFarm * Town::kFoodPerFarmerHour / Town::kFoodPerPersonHour) << " people";
+                break;
+            case BuildingType::MINE_WORKS:
+                ss << "Finds coal and iron" << (level > 1 ? std::string(", up to ") + Town::metalName(Town::rarestFoundAt(level)) : std::string()) << "; work for "
+                   << level * Town::kMinersPerMineLevel << " miners, +" << level * 10 << "% output";
+                break;
+            case BuildingType::BLACKSMITH: {
+                MetalType best = MetalType::STEEL;
+                for (int i = 0; i < Town::kSmeltRecipeCount; ++i)
+                    if (Town::smeltRecipe(i).blacksmithLevel <= level) best = Town::smeltRecipe(i).ingot;
+                ss << "Smelter and forge. Smelts up to " << Town::metalName(best);
+                if (level > 1) {
+                    char b[96];
+                    snprintf(b, sizeof b, ". Every craft +%.1f%% chance, +%d%% Smithing XP", Town::forgeChanceBonus(level) * 100.0f, (int) roundf((Town::forgeXpMult(level) - 1.0f) * 100.0f));
+                    ss << b;
+                }
+                break;
+            }
+            case BuildingType::TRADER_HUT:    ss << "The market in town. Food sells at +" << level * 10 << "%"; break;
+            case BuildingType::STOREHOUSE:    ss << "Holds " << level * (int)Town::kFoodCapPerStoreLevel << " more food. Stash (soon)"; break;
+            case BuildingType::HEALER_TENT:   ss << "Free healing in town"; break;
+            case BuildingType::WAR_ROOM:      ss << "More missions at once (soon)"; break;
+            case BuildingType::TRAINING_YARD: ss << "Bigger squad (soon)"; break;
+            case BuildingType::COLLAR_WALL:   ss << "XP bonus (soon)"; break;
+            case BuildingType::RESEARCH_HALL: ss << "Researchers: " << Research::Lab::open(level, false, authority().config()) << " (a third with the permanent unlock)"; break;
+            default: break;
+        }
+        return ss.str();
+    }
+}
+
+bool Renderer::settlementUnlocked() {
+    return player_ && story_.questDone("a1_break");
+}
+
+// "town:founded", "town:L:<building>:<level>", "town:B:<building>" (Settlement::detail::freeGround).
+bool Renderer::townGate(const std::string& id) {
+    if (!player_) return false;
+    const Town& town = player_->getTown();
+    if (id == "town:founded") return town.founded();
+    if (id.size() < 8 || !town.founded()) return false;
+    int building = atoi(id.c_str() + 7);
+    if (building < 0 || building >= Town::kBuildingCount) return false;
+    if (id[5] == 'B') return town.isBuilding((BuildingType) building);
+    if (id[5] == 'R') {
+        auto c = id.find(':', 7);
+        return c != std::string::npos && town.isBuilding((BuildingType) building) &&
+               town.level((BuildingType) building) + 1 == atoi(id.c_str() + c + 1);
+    }
+    auto colon = id.find(':', 7);
+    return id[5] == 'L' && colon != std::string::npos && town.level((BuildingType) building) >= atoi(id.c_str() + colon + 1);
+}
+
+float Renderer::townRise(const std::string& id) {
+    if (!player_ || id.size() < 8) return 1.0f;
+    int building = atoi(id.c_str() + 7);
+    if (building < 0 || building >= Town::kBuildingCount) return 1.0f;
+    return player_->getTown().buildFraction((BuildingType) building);
+}
+
+void Renderer::drawTownWorkers(const float* viewProj) {
+    if (!player_ || inSilo_ || story_.zone() != StoryData::kSteppe) return;
+    const Town& town = player_->getTown();
+    if (!town.founded()) return;
+    int builds = 0;
+    for (int b = 0; b < Town::kBuildingCount; ++b) builds += town.isBuilding((BuildingType) b) ? 1 : 0;
+    if (builds == 0) return;
+    workerClock_ += frameDeltaTime_;
+    const int crew = std::min(3, town.labour(Town::BUILDERS) / builds + (town.labour(Town::BUILDERS) % builds ? 1 : 0));
+    if (crew <= 0) return;   // no builders: the work stands still
+    constexpr float kWorkerDrawDistance = 48.0f;
+    const Vector4 tint = {1, 1, 1, 1};
+    int k = 0;
+    for (int b = 0; b < Town::kBuildingCount; ++b) {
+        auto t = (BuildingType) b;
+        if (!town.isBuilding(t)) continue;
+        // The one going up: a counted building's n-th piece, or the plot.
+        TownPlot o = Town::counted(t) ? Town::plotOf(t, town.level(t)) : Town::plot(t);
+        float dx = o.x - playerPos_.x, dz = o.z - playerPos_.z;
+        if (dx * dx + dz * dz > kWorkerDrawDistance * kWorkerDrawDistance) { k += crew; continue; }
+        // At the plot's edge on the Hall's side (a cottage's or a field's half-plot nearer in).
+        const float reach = Town::counted(t) ? 3.6f : 5.6f;
+        const float toHall = atan2f(Town::kCentreX - o.x, Town::kCentreZ - o.z);
+        const float base = b == (int) BuildingType::HALL ? 3.14159265f : toHall;
+        for (int w = 0; w < crew; ++w, ++k) {
+            bool female = k % 3 == 1;
+            const SkeletalModel* skel = playerSkeletalFor(female);
+            if (!skel) continue;
+            float a = base + (w - (crew - 1) * 0.5f) * 0.7f;
+            Vector3 pos = {o.x + reach * sinf(a), 0.0f, o.z + reach * cosf(a)};
+            pos.y = groundHeight(pos.x, pos.z);
+            Vector3 rot = {0, atan2f(o.x - pos.x, o.z - pos.z) * 57.2957795f, 0};
+            CharacterAnimState st;
+            st.clip = st.idleClip = "ax_beard_chop";   // the mining swing (Simulation::kMineClip)
+            st.time = workerClock_ * (0.9f + 0.07f * (k % 4)) + 0.61f * k;
+            const auto& heads = playerHeads_[female ? 1 : 0];
+            const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) (k + 2) % heads.size()];
+            if (head && !head->model) head = nullptr;
+            uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+            const SkeletalModel* gear[4];
+            int gearN = 0;
+            for (const auto& g : playerGear_)   // working clothes: shirt and trousers
+                if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                    gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                    hide |= 1u << g.coverBit;
+                }
+            if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+            float bs = playerBodyScale();
+            Vector3 scale = {bs, bs, bs};
+            const SkeletalModel* lodBody = female ? allyBodyFemale_.get() : allyBodyMale_.get();
+            drawSkinned(*skel, st, viewProj, pos, rot, scale, tint, nullptr, &workerJointMatrices_, hide, nullptr, nullptr, lodBody);
+            float modelMatrix[16], mvp[16];
+            Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+            Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+            for (int g = 0; g < gearN; ++g)
+                gpuSkinner_.draw(*gear[g], gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint, 0.0f, 0u, nullptr);
+            if (pickaxeModel_) drawHeld(*skel, workerJointMatrices_, *pickaxeModel_, &st, "RightHand", viewProj, pos, rot, scale, tint);
+        }
+    }
+}
+
+// The plot in reach. Before the town is founded there is one: the Hall's,
+// where the first stake goes in.
+int Renderer::nearbyTownPlot() {
+    if (!player_ || story_.zone() != StoryData::kSteppe || story_.busy()) return -1;
+    const Town& town = player_->getTown();
+    if (!town.founded()) {
+        if (!settlementUnlocked()) return -1;
+        float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
+        return dx * dx + dz * dz < 7.0f * 7.0f ? (int) BuildingType::HALL : -1;
+    }
+    const float kReach = 7.0f;   // anywhere on the 12 m plot (the plots are 24 m apart)
+    int best = -1;
+    float bestDist = kReach * kReach;
+    for (int i = 0; i < Town::kBuildingCount; ++i) {
+        TownPlot p = Town::plot((BuildingType) i);
+        float dx = playerPos_.x - p.x, dz = playerPos_.z - p.z;
+        float d = dx * dx + dz * dz;
+        // The Hall is a big tent: it's in reach from further off (counted as nearer by its extra 3 m).
+        if (i == (int) BuildingType::HALL) d = std::max(0.0f, sqrtf(d) - 3.0f) * std::max(0.0f, sqrtf(d) - 3.0f);
+        if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+}
+
+// The exclusion zones of the zone the player is in (Renderer.h). The camp's
+// own sanctuary is kept by updateCamp; a new safe town is one more line here.
+std::vector<Renderer::SafeZone> Renderer::safeZones() {
+    std::vector<SafeZone> zones;
+    zones.push_back({Camp::x(), Camp::z(), Camp::kRadius});
+    // The settlement's ground is safe from the day the collar breaks, founded or not:
+    // the beasts keep the downs above their den.
+    if (player_ && story_.zone() == StoryData::kSteppe && (player_->getTown().founded() || settlementUnlocked()))
+        zones.push_back({Town::kCentreX, Town::kCentreZ, Town::kSanctuaryRadius});
+    return zones;
+}
+
+bool Renderer::inSafeZone(float x, float z, float margin) {
+    for (const SafeZone& zone : safeZones()) {
+        float dx = x - zone.x, dz = z - zone.z, r = zone.radius + margin;
+        if (dx * dx + dz * dz < r * r) return true;
+    }
+    return false;
+}
+
+std::string Renderer::nearbyTownPlotLabel() {
+    int plot = nearbyTownPlot();
+    if (plot < 0 || !player_) return "";
+    if (!player_->getTown().founded()) return "Found a settlement";
+    return Town::name((BuildingType) plot);
+}
+
+// The HQ's SETTLEMENT button. The town is a place: this takes you there
+// (the same jump the debug `goto` makes), to stand just south of the Hall.
+std::string Renderer::travelToSettlement() {
+    if (!player_) return "No character";
+    if (!settlementUnlocked()) return "Break your collar first. Then there's ground above the den to build on.";
+    if (story_.zone() != StoryData::kSteppe) return "The settlement is on the Horizon Steppe.";
+    if (story_.busy() || story_.inEncounter()) return "Not in the middle of this.";
+    if (!inSafePlace()) return "Not while you're fighting.";
+    debugTeleportX_.store(Town::kCentreX);
+    debugTeleportZ_.store(Town::kCentreZ + 5.5f);
+    debugTeleportPending_.store(true);
+    return "";
+}
+
+std::string Renderer::getSettlementTitle(int plot) {
+    if (!player_ || !player_->getTown().founded()) return "FREE GROUND";
+    if (plot < 0 || plot >= Town::kBuildingCount) return "SETTLEMENT";
+    std::string name = Town::name((BuildingType) plot);
+    for (auto& ch : name) ch = (char) toupper(ch);
+    return name;
+}
+
+std::string Renderer::getSettlementSummary(int plot) {
+    if (!player_) return "";
+    const Town& town = player_->getTown();
+    std::stringstream ss;
+    if (!town.founded()) {
+        if (settlementUnlocked()) ss << "Good ground, on the downs above the den's head. Water in the ravine, a long view of the host.\n\nDrive the first stake here and it's yours to build.";
+        else ss << "Break your collar first. Then there's ground above the den to build on.";
+        return ss.str();
+    }
+    ss << "People: " << town.population() << " of " << town.populationLimit()
+       << "\n(houses hold " << town.housing() << ", farms feed " << town.fedByFarms() << ")";
+    ss << "\nFarmers " << town.labour(Town::FARMERS) << "  Miners " << town.labour(Town::MINERS)
+       << "  Builders " << town.labour(Town::BUILDERS) << "  Idle " << town.idle();
+    ss << "\nFood: " << (int)town.food() << "/" << (int)town.foodCap()
+       << " (+" << (int)town.foodPerHour() << " / -" << (int)town.foodEatenPerHour() << " an hour)";
+    ss << "\n\nGold " << player_->getGold() << "\nComponents " << player_->getComponentCount()
+       << "   Coal " << player_->getMetalCount(MetalType::COAL);
+    ss << "\nBars:";
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        if ((MetalType)i == MetalType::COAL) continue;
+        int count = player_->getMetalCount((MetalType)i);
+        if (count > 0 || i == 0) ss << "  " << Town::metalName((MetalType)i) << " " << count;
+    }
+    ss << "\nOre:";
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        int count = player_->getOreCount((MetalType)i);
+        if (count > 0 || i == 0) ss << "  " << Town::metalName((MetalType)i) << " " << count;
+    }
+    // At the Hall: how the whole town stands. The work itself is done at each plot.
+    if (plot == (int) BuildingType::HALL) {
+        ss << "\n\nThe town:";
+        for (int i = 0; i < Town::kBuildingCount; ++i) {
+            BuildingType type = (BuildingType) i;
+            ss << "\n" << Town::name(type) << ": ";
+            if (Town::counted(type)) ss << town.level(type) << " of " << town.allowed(type);
+            else if (town.level(type) > 0) ss << "level " << town.level(type);
+            else ss << "an empty plot";
+            if (town.isBuilding(type)) {
+                long long left = town.secondsLeft(type);
+                ss << (left < 0 ? " (building, no builders on it)" : " (building, " + townDuration(left) + ")");
+            }
+        }
+        ss << "\n\nWalk to a plot to build on it.";
+    }
+    return ss.str();
+}
+
+std::vector<std::string> Renderer::getBuildingCard(int plot) {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    static const char* kPicture[Town::kBuildingCount] = {"hall", "houses", "farm", "mine", "blacksmith", "trader", "storehouse",
+                                                         "healer", "war_room", "training_yard", "collar_wall",
+                                                         "war_room"};   // the Research Hall: the War Room's picture until it has its own
+    player_->updateTown();
+    const Town& town = player_->getTown();
+    auto n = [](long long v) { return std::to_string(v); };
+    rows.push_back("P|" + n(town.population()) + "|" + n(town.populationLimit()) + "|" + n(town.labour(Town::BUILDERS)) + "|" + n(town.labour(Town::FARMERS))
+                   + "|" + n(town.labour(Town::MINERS)) + "|" + n(town.idle()) + "|" + n((int) town.food()) + "|" + n((int) town.foodCap()));
+    if (!town.founded()) {
+        rows.push_back("B|hall|FREE GROUND|0|1|0|0|0");
+        rows.push_back(std::string("E|") + (settlementUnlocked()
+            ? "Good ground, on the downs above the den's head. Water in the ravine, a long view of the host.|Drive the first stake here and it's yours to build. Founding is free and raises the Hall."
+            : "Break your collar first. Then there's ground above the den to build on.|"));
+        rows.push_back("T|0|0|0|0|");
+        rows.push_back(std::string("A|") + n(TOWN_FOUND) + "|0|FOUND A SETTLEMENT|" + (settlementUnlocked() ? "1" : "0") + "|");
+        return rows;
+    }
+    if (plot < 0 || plot >= Town::kBuildingCount) return rows;
+    BuildingType type = (BuildingType) plot;
+    int level = town.level(type);
+    bool counted = Town::counted(type), full = level >= Town::maxLevelOf(type);
+    std::string name = Town::name(type);
+    for (auto& ch : name) ch = (char) toupper(ch);
+    rows.push_back(std::string("B|") + kPicture[plot] + "|" + name + "|" + n(level) + "|" + n(Town::maxLevelOf(type)) + "|" + (counted ? "1" : "0")
+                   + "|" + n(counted ? town.allowed(type) : 0) + "|1");
+    std::string now = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ". Nothing stands here yet.";
+    std::string next;
+    if (!full) next = counted ? (type == BuildingType::HOUSES ? "One more house: room for 5 more people" : "One more farm: work for 2 more farmers")
+                              : townEffectText(type, level + 1);
+    if (!full && level > 0 && next == now) next = "Nothing new yet: this building's higher levels are still to be designed";
+    rows.push_back("E|" + now + "|" + next);
+    bool building = town.isBuilding(type);
+    long long left = building ? town.secondsLeft(type) : 0;
+    rows.push_back(std::string("T|") + (building ? "1" : "0") + "|" + n(left) + "|" + std::to_string(town.buildFraction(type)) + "|" + n(town.labour(Town::BUILDERS))
+                   + "|" + (building ? (left < 0 ? std::string("Stopped: no builders. Send some from the Hall") : townDuration(left) + " left") : std::string("")));
+    if (!full) {
+        BuildCost c = Town::costFor(type, level + 1);
+        rows.push_back("C|gold|Gold|" + n(c.gold) + "|" + n(player_->getGold()));
+        if (c.metalCount > 0) {
+            std::string metal = Town::metalName(c.metal);
+            std::string label = metal; label[0] = (char) toupper(label[0]);
+            rows.push_back("C|bar_" + metal + "|" + label + " bars|" + n(c.metalCount) + "|" + n(player_->getMetalCount(c.metal)));
+        }
+        if (c.components > 0) rows.push_back("C|components|Components|" + n(c.components) + "|" + n(player_->getComponentCount()));
+        rows.push_back("C|people|Builders|" + n(c.people) + "|" + n(town.labour(Town::BUILDERS)));
+        rows.push_back("C|time|Time|" + townDuration((long long) ceilf((float) c.seconds / Town::gTimeScale)) + "|with " + n(c.people) + " builders");
+    }
+    if (building) rows.push_back("A|" + n(TOWN_CANCEL) + "|" + n(plot) + "|CANCEL THE BUILD|1|");
+    else if (full) rows.push_back("A|" + n(TOWN_BUILD) + "|" + n(plot) + "|" + (counted ? "NO ROOM FOR MORE" : "FULLY BUILT") + "|0|");
+    else {
+        std::string why = player_->whyCannotBuild(type);
+        if (why.empty() && town.labour(Town::BUILDERS) == 0) why = "No builders yet: it won't start until the Hall sends some";
+        bool ok = player_->whyCannotBuild(type).empty();
+        rows.push_back("A|" + n(TOWN_BUILD) + "|" + n(plot) + "|" + (counted ? "BUILD ONE MORE" : level > 0 ? "UPGRADE" : "BUILD") + "|" + (ok ? "1" : "0") + "|" + why);
+    }
+    return rows;
+}
+
+std::vector<std::string> Renderer::getSettlementRows(int plot) {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const Town& town = player_->getTown();
+    auto row = [&rows](int action, int arg, const std::string& title, const std::string& body,
+                       const std::string& button, bool enabled) {
+        rows.push_back(std::to_string(action) + "|" + std::to_string(arg) + "|" + title + "|" + body + "|" + button + "|" + (enabled ? "1" : "0"));
+    };
+
+    if (!town.founded()) {
+        if (settlementUnlocked()) row(TOWN_FOUND, 0, "Found a settlement", "Raises the Hall on this spot. Free.", "FOUND", true);
+        return rows;
+    }
+    if (plot < 0 || plot >= Town::kBuildingCount) return rows;
+
+    BuildingType type = (BuildingType) plot;
+    int level = town.level(type);
+    bool counted = Town::counted(type);
+
+    // The building itself: what it does, and the next level (or the next house or farm).
+    {
+        std::string title, body;
+        if (counted) {
+            title = std::to_string(level) + " built, room for " + std::to_string(town.allowed(type));
+            body = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ".";
+        } else {
+            title = level > 0 ? "Level " + std::to_string(level) : std::string("An empty plot");
+            body = level > 0 ? townEffectText(type, level) : std::string("Staked out for the ") + Town::name(type) + ".";
+        }
+        if (town.isBuilding(type)) {
+            long long left = town.secondsLeft(type);
+            body += std::string("\n") + (counted ? "Building another: " : "Building level " + std::to_string(level + 1) + ": ");
+            body += left < 0 ? std::string("stopped. No builders: send some from the Hall")
+                             : townDuration(left) + " left with " + std::to_string(town.labour(Town::BUILDERS)) + " builders";
+            row(TOWN_CANCEL, plot, title, body, "CANCEL", true);
+        } else if (level >= Town::maxLevelOf(type)) {
+            row(TOWN_BUILD, plot, title, body + (counted ? "\nNo room for more" : "\nFully built"), "", false);
+        } else {
+            std::string why = player_->whyCannotBuild(type);
+            if (counted) body += std::string("\nOne more: ") + (type == BuildingType::HOUSES ? "room for 5 more people" : "work for 2 more farmers");
+            else body += std::string("\nLevel ") + std::to_string(level + 1) + ": " + townEffectText(type, level + 1);
+            body += "\nCost: " + townCostText(Town::costFor(type, level + 1));
+            if (!why.empty()) body += "\n" + why;
+            else if (town.labour(Town::BUILDERS) == 0) body += "\nNo builders yet: it won't start until the Hall sends some";
+            row(TOWN_BUILD, plot, title, body, counted ? "BUILD ONE" : level > 0 ? "UPGRADE" : "BUILD", why.empty());
+        }
+    }
+
+    // The Hall: where the people are put to work.
+    if (type == BuildingType::HALL) {
+        static const char* kWhat[Town::JOB_COUNT] = {
+            "Grow the food. 2 to a farm; each feeds 3 people.",
+            "Dig coal and ore. 4 to a Mine Works level.",
+            "Raise the buildings. Without them nothing gets built."};
+        for (int job = 0; job < Town::JOB_COUNT; ++job) {
+            std::string body = std::string(kWhat[job]) + "\n" + std::to_string(town.labour(job)) + " at work";
+            if (job != Town::BUILDERS) body += ", room for " + std::to_string(town.jobCap(job));
+            body += ". " + std::to_string(town.idle()) + " idle";
+            rows.push_back(std::to_string(TOWN_LABOUR) + "|" + std::to_string(job * 2 + 1) + "|" + Town::jobName(job) + "|" + body + "|+ 1|"
+                           + (town.canAssign(job, 1) ? "1" : "0") + "|- 1|" + (town.canAssign(job, -1) ? "1" : "0") + "|" + std::to_string(job * 2));
+        }
+    }
+    if (level < 1) return rows;
+
+    // What a finished building is for.
+    if (type == BuildingType::MINE_WORKS) {
+        // What the miners at work find an hour. Rarer finds come out
+        // slower; rates under 10 an hour show one decimal.
+        std::stringstream body;
+        body << town.labour(Town::MINERS) << " miners at work, room for " << town.minerCap() << ". The Hall sends them.";
+        if (town.labour(Town::MINERS) > 0) {
+            body << "\nAn hour:";
+            bool first = true;
+            for (int i = 0; i < Town::kMineFindCount; ++i) {
+                MetalType metal = Town::mineFind(i).metal;
+                if (!town.mineOpen(metal)) continue;
+                float rate = town.metalPerHour(metal);
+                body << (first ? " " : ", ") << Town::metalName(metal) << (metal == MetalType::COAL ? " " : " ore ");
+                if (rate >= 10.0f) body << (int)rate;
+                else body << (int)rate << "." << (int)(rate * 10.0f) % 10;
+                first = false;
+            }
+        }
+        row(TOWN_HIRE_MINER, 0, "The mine", body.str(), "", false);
+    }
+    if (type == BuildingType::FARM)
+        row(TOWN_HIRE_MINER, 0, "The fields", std::to_string(town.labour(Town::FARMERS)) + " farmers at work, room for "
+            + std::to_string(town.jobCap(Town::FARMERS)) + ". The Hall sends them.\nFood: +" + std::to_string((int) town.foodPerHour())
+            + " an hour, " + std::to_string((int) town.foodEatenPerHour()) + " eaten", "", false);
+    if (type == BuildingType::HOUSES)
+        row(TOWN_HIRE_MINER, 0, "The people", std::to_string(town.population()) + " live here. The houses hold " + std::to_string(town.housing())
+            + " and the farms feed " + std::to_string(town.fedByFarms()) + ": the lower of the two is the limit.\nOne more comes (or goes) every 5 minutes.", "", false);
+    if (type == BuildingType::BLACKSMITH) {
+        // The smithy (SmithyScreen.kt): the smelter, the counter and the forge are inside.
+        row(TOWN_USE, plot, "The smithy", "The smelter turns ore and coal into bars. The forge makes weapons and armour and ranks a weapon up. "
+            "The counter buys and sells.", "ENTER", inSafePlace());
+    }
+    if (type == BuildingType::TRADER_HUT) {
+        row(TOWN_USE, plot, "The market", "Buy and sell.", "TRADE", true);
+        int food = (int)town.food();
+        int gold = (int)(food * town.foodSellPrice());
+        row(TOWN_SELL_FOOD, food / 2, "Sell food",
+            "Half the town's food (" + std::to_string(food / 2) + ") for " + std::to_string(gold / 2) + " gold",
+            "SELL", food >= 2);
+    }
+    if (type == BuildingType::HEALER_TENT)
+        row(TOWN_USE, plot, "The healer", "Health, mana and stamina back to full.", "REST", inSafePlace());
+    return rows;
+}
+
+// The smelter in the smithy: one row per bar the settlement's Blacksmith
+// can make, a batch a press. There's no smelter until the Blacksmith is built.
+std::vector<std::string> Renderer::getSmelterRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    player_->updateTown();
+    const Town& town = player_->getTown();
+    int level = town.founded() ? town.level(BuildingType::BLACKSMITH) : 0;
+    if (level < 1) {
+        rows.push_back("N|There's no smelter here. Build the Blacksmith in your settlement and its smelter turns the mine's ore and coal into bars.");
+        return rows;
+    }
+    int coal = player_->getMetalCount(MetalType::COAL);
+    std::string stock = "Blacksmith level " + std::to_string(level) + "  -  Coal " + std::to_string(coal) + "  -  Ore:";
+    bool any = false;
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        int n = player_->getOreCount((MetalType) i);
+        if (n <= 0) continue;
+        stock += std::string(any ? ", " : " ") + Town::metalName((MetalType) i) + " " + std::to_string(n);
+        any = true;
+    }
+    if (!any) stock += " none";
+    rows.push_back("H|" + stock);
+    for (int i = 0; i < Town::kSmeltRecipeCount; ++i) {
+        const Town::SmeltRecipe& r = Town::smeltRecipe(i);
+        int ore = player_->getOreCount(r.ore);
+        bool open = level >= r.blacksmithLevel;
+        int can = town.smeltable(r.ingot, ore, coal, Town::kSmeltBatch);
+        std::string name = Town::metalName(r.ingot);
+        name[0] = (char) toupper(name[0]);
+        std::string body = std::string("1 ") + Town::metalName(r.ore) + " ore and " + std::to_string(r.coalPerIngot) + " coal a bar. You have "
+            + std::to_string(ore) + " ore and " + std::to_string(player_->getMetalCount(r.ingot)) + " bars.";
+        if (!open) body = "Needs Blacksmith level " + std::to_string(r.blacksmithLevel) + ".";
+        rows.push_back("R|" + std::to_string((int) r.ingot) + "|" + name + " bars|" + body + "|"
+                       + (can > 0 ? "SMELT " + std::to_string(can) : "SMELT") + "|" + (can > 0 ? "1" : "0"));
+    }
+    return rows;
+}
+
+bool Renderer::settlementAction(int action, int arg) {
+    if (!player_) return false;
+    bool done = false;
+    switch (action) {
+        case TOWN_FOUND:      done = settlementUnlocked() && player_->foundSettlement(); break;
+        case TOWN_BUILD:      done = arg >= 0 && arg < Town::kBuildingCount && player_->startTownBuild((BuildingType)arg); break;
+        case TOWN_CANCEL:     done = arg >= 0 && arg < Town::kBuildingCount && player_->cancelTownBuild((BuildingType)arg); break;
+        case TOWN_SELL_FOOD:  done = player_->sellFood(arg) > 0; break;
+        case TOWN_LABOUR:     done = arg >= 0 && arg < Town::JOB_COUNT * 2 && player_->assignTownLabour(arg / 2, (arg % 2) ? 1 : -1); break;
+        case TOWN_SMELT:      done = arg >= 0 && arg < Town::kMetalTiers && player_->smeltBars((MetalType)arg, Town::kSmeltBatch) > 0; break;
+        case TOWN_USE:
+            // The forge and the market are Kotlin's screens; the healer is done here.
+            if (arg == (int) BuildingType::HEALER_TENT && player_->getTown().level(BuildingType::HEALER_TENT) > 0 && inSafePlace()) {
+                player_->restoreAll();
+                done = true;
+            }
+            break;
+        default: break;
+    }
+    if (done) requestAutosave();
+    return done;
 }
 
 std::string Renderer::getMinesInfoText() {
@@ -2057,17 +3008,79 @@ std::string Renderer::getRankInfoText() {
          "Enemies defeated " + std::to_string(player_->getMonsterKills()) + " / " + std::to_string(step->kills));
     ss << "\nCurrent contract - " << player_->getContractText() << "\n\n";
     if (player_->rankTrialUnlocked())
-        ss << "RANK TRIAL OPEN: score " << step->trialScore << " in Quell the Horde to earn the rank.";
+        ss << "RANK TRIAL OPEN: score " << step->trialScore << " in a dungeon trial (stages back to back) to earn the rank.";
     else
         ss << "Meet every requirement to unlock the rank trial.";
     return ss.str();
 }
 
+std::vector<std::string> Renderer::getDungeonRows() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    const auto* step = player_->nextRankStep();
+    out.push_back("P|" + std::to_string(player_->getLevel()) + "|" + (player_->rankTrialUnlocked() ? "1" : "0") + "|" +
+                  std::to_string(step ? step->trialScore : 0));
+    for (int i = 0; i < Dungeons::count(); ++i) {
+        const auto& d = Dungeons::all()[i];
+        const auto& p = player_->dungeonProgress(i);
+        std::string stars[2];
+        for (int t = 0; t < Dungeons::kTiers; ++t)
+            for (int s = 0; s < Dungeons::kStages; ++s) stars[t] += (char) ('0' + p.stars[t][s]);
+        std::stringstream ss;
+        ss << "D|" << i << "|" << d.name << "|" << d.where << "|" << d.about << "|" << d.unlockLevel << "|"
+           << (player_->getLevel() >= d.unlockLevel ? 1 : 0) << "|" << p.best[0] << "|" << p.best[1] << "|" << stars[0] << "|" << stars[1]
+           << "|" << d.lo << "|" << d.hi;
+        out.push_back(ss.str());
+    }
+    return out;
+}
+
+std::vector<std::string> Renderer::getBoardRows() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    player_->boardRoll();
+    const Board::State& b = player_->board();
+    std::stringstream h;
+    h << "H|" << Board::secondsLeftToday() << "|" << Board::secondsLeftThisWeek() << "|" << b.streak << "|"
+      << (b.dailyChest ? 1 : 0) << "|" << (b.weeklyChest ? 1 : 0);
+    out.push_back(h.str());
+    for (int g = 0; g < 2; ++g) {
+        const Board::Slot (&slots)[3] = g == 0 ? b.daily : b.weekly;
+        for (const auto& s : slots) {
+            std::stringstream ss;
+            ss << "T|" << g << "|" << Board::State::text(s, g == 1) << "|" << s.progress << "|" << s.target << "|" << (s.done ? 1 : 0) << "|" << s.task;
+            out.push_back(ss.str());
+        }
+    }
+    return out;
+}
+
+std::vector<std::string> Renderer::takeBoardCelebrations() {
+    std::vector<std::string> out;
+    if (!player_) return out;
+    for (const auto& c : player_->takeBoardCelebrations()) out.push_back(std::to_string(c.kind) + "|" + c.title + "|" + c.rewards);
+    return out;
+}
+
 std::string Renderer::objectiveText() const {
     if (!player_) return "";
     if (rankTrialActive_)
-        return "RANK TRIAL - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
+        return "RANK TRIAL - stage " + std::to_string(dungeon_.stage + dungeon_.extra) + " - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
+    if (hudFlashTimer_.load() > 0.0f && hudFlash_.load() == 7) return "The boss calls for help!";
+    if (dungeon_.on) {
+        const auto& d = Dungeons::all()[dungeon_.dungeon];
+        int t = (int) dungeon_.time;
+        char buf[160];
+        if (dungeon_.territory >= 0 && dungeon_.territory < Territory::count())   // a territory battle
+            snprintf(buf, sizeof(buf), "%s %s - wave %d/%d - %d:%02d", dungeon_.defend ? "Hold" : "Take",
+                     Territory::all()[dungeon_.territory].name.c_str(), std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
+        else
+            snprintf(buf, sizeof(buf), "%s%s - stage %d - pull %d/%d - %d:%02d", d.name, dungeon_.tier ? " (Hard)" : "", dungeon_.stage,
+                     std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
+        return buf;
+    }
+    if (dungeon_.inside) return "Stage over. Leave, or go on";
     if (hudFlashTimer_.load() > 0.0f) {
         switch (hudFlash_.load()) {
             case 1: return "No magic in you. Not yet";
@@ -2084,7 +3097,7 @@ std::string Renderer::objectiveText() const {
     if (std::string hint = story_.hint(); !hint.empty()) return hint;
     if (story_.bound() && story_.hasFlag("demo_end_seen")) return "Act 1 complete. Act 2 is coming";
     if (story_.bound()) return "Explore the steppe";   // the story's zones have no order contracts
-    if (player_->rankTrialUnlocked()) return "Rank trial ready - Quell the Horde";
+    if (player_->rankTrialUnlocked()) return "Rank trial ready - Dungeon Stages";
     return player_->getContractText();
 }
 
@@ -2146,12 +3159,12 @@ namespace {
         for (const auto& node : tree) {
             int level = player->getSkillLevel(node.name);
             const auto* prereq = SkillTreeData::findPrerequisiteNode(node);
-            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::kPrerequisiteLevel;
+            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::prerequisiteLevelOf(*prereq);
             float xpProgress = 0.0f;
             if (player->getSkills().count(node.name)) xpProgress = player->getSkills().at(node.name)->getXPProgress();
 
             std::stringstream ss;
-            ss << node.name << "|" << level << "|" << SkillTreeData::kTierCaps[node.tier]
+            ss << node.name << "|" << level << "|" << SkillTreeData::capOf(node)
                << "|" << (int)node.branch << "|" << node.tier << "|" << node.prerequisite
                << "|" << (int)(xpProgress * 100.0f) << "|" << (unlocked ? 1 : 0)
                << "|" << tierNames[node.tier];
@@ -2343,12 +3356,40 @@ std::vector<std::string> Renderer::getForgeStonesInfo() {
     return lines;
 }
 
+namespace {   // defined with the forge, below
+    ForgeCraft::Smith smithOf(const Character& c, std::vector<std::string>& names);
+    std::string smithNeeds(MetalType metal);
+}
+
 std::string Renderer::getForgeWeaponInfo() {
     if (!player_) return "No weapon equipped|0|0";
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     if (!weapon) return "No weapon equipped|0|0";
     std::stringstream ss;
     ss << weapon->getName() << "|" << (int)weapon->getStats().rawDamage << "|" << (int)weapon->getStats().defense;
+
+    // 4th and 5th parts: the rank-up line for the forge screen, and its gold cost.
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank();
+    std::string metal = Town::metalName(Tempering::tierMetal(tier));
+    metal[0] = (char)toupper(metal[0]);
+    ss << "|" << metal << " rank " << rank << " of " << Tempering::kMaxRank;
+    if (Tempering::fullyTempered(tier, rank)) {
+        ss << "  -  fully ranked|0";
+        return ss.str();
+    }
+    std::vector<std::string> names;
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    ss << "\nAttempt " << (weapon->getTemperFails() + 1) << " of " << Tempering::maxAttempts(rank);
+    if (weapon->getTemperFails() + 1 >= Tempering::maxAttempts(rank)) ss << " (guaranteed)";
+    else ss << ", about " << (int)(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, 0, player_->getTown().forgeChanceBonus()) * 100.0f + 0.5f) << "% (better stones help)\nStrike it yourself and your blows move that: up to +" << (int)(Tempering::kStrikeBonusMax * 100.0f + 0.5f) << "% for good ones, less for poor ones";
+    ss << "\nEach attempt: " << cost.metalCount << " " << Town::metalName(cost.metal) << " bars";
+    if (cost.ironCount > 0) ss << ", " << cost.ironCount << " iron";
+    if (cost.coal > 0) ss << ", " << cost.coal << " coal";
+    ss << ", " << cost.manaStones << " mana stone, " << cost.gold << " gold";
+    if (!Tempering::smithCanWork(tier, forgeSmith.rank)) ss << "\n" << smithNeeds(cost.metal);
+    ss << "|" << cost.gold;
     return ss.str();
 }
 
@@ -2370,7 +3411,8 @@ bool Renderer::craftWeapon(int metalIndex, int stoneRankIndex, int weaponTypeInd
     if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(metal)) return false;   // rank opens the metal
     if (player_->getMetalCount(metal) < kMetalCost) return false;
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
-    if (!player_->spendGold(goldCost)) return false;
+    if (player_->getGold() < goldCost || !authority().requestCraft(1)) return false;   // (the daily craft cap)
+    if (!player_->spendGold(goldCost, "forge")) return false;
 
     player_->addMetal(metal, -kMetalCost);
     player_->grantManaStone(rank, -kStoneCost);
@@ -2396,15 +3438,35 @@ namespace {
             names.push_back(node.name);
             sum += lv;
         }
-        s.level = std::max(1, sum - 4);
+        s.level = std::max(1, sum - ((int) s.nodeLevels.size() - 1));
+        s.rank = SmithPerks::rankHeld(s.nodeLevels, SkillTreeData::kUtilityTierCaps);
         s.luck = c.getAttributeValue(Attribute::LUCK);
+        SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
+        s.spot = perks.spot(); s.cool = perks.cool(); s.critMult = perks.critMult();
+        s.salvage = perks.has[SmithPerks::SALVAGE];
+        s.rangeMult = perks.rangeMult(); s.luckBonus = perks.luckBonus();
+        s.durabilityMult = perks.durabilityMult(); s.goldMult = perks.goldMult();
+        s.forgeBonus = c.getTown().forgeChanceBonus();
         return s;
     }
+    // What the settlement's forge adds at its level, for the forge's screens ("" when nothing).
+    std::string forgeLevelNote(const Character& c) {
+        const Town& town = c.getTown();
+        float chance = town.forgeChanceBonus(), xp = town.forgeXpMult() - 1.0f;
+        if (chance <= 0.0f && xp <= 0.0f) return "";
+        char b[96];
+        snprintf(b, sizeof b, "Forge level %d: +%.1f%% chance, +%d%% Smithing XP", town.level(BuildingType::BLACKSMITH), chance * 100.0f, (int) roundf(xp * 100.0f));
+        return b;
+    }
     const char* smithTierName(const ForgeCraft::Smith& s) {
-        static const char* k[] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master"};
-        int tier = 0;   // the furthest node past its first level
-        for (int i = 0; i < (int) s.nodeLevels.size(); i++) if (s.nodeLevels[i] > 1) tier = i;
-        return k[std::clamp(tier, 0, 4)];
+        return SkillTreeData::kUtilityTierNames[std::clamp(s.rank, 0, SkillTreeData::kUtilityTierCount - 1)];
+    }
+    // Why a smith can't work a metal: the lowest rank that can at least reach for it.
+    std::string smithNeeds(MetalType metal) {
+        std::string name = Materials::getProperties(metal).name;
+        int rank = std::clamp((int) metal - 1, 0, SkillTreeData::kUtilityTierCount - 1);
+        const char* r = SkillTreeData::kUtilityTierNames[rank];
+        return name + " is beyond you: it takes " + (r[0] == 'A' ? "an " : "a ") + r + " blacksmith at least";
     }
     std::string fmt(float v) {
         char b[24];
@@ -2556,21 +3618,25 @@ std::vector<std::string> Renderer::forgeOptions() {
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     out.push_back("S|" + std::to_string(s.level) + "|" + smithTierName(s) + "|" + std::to_string(s.luck) + "|" +
-                  std::to_string(player_->getGold()) + "|" + std::to_string(ForgeCraft::maxStones(s)));
+                  std::to_string(player_->getGold()) + "|" + std::to_string(ForgeCraft::maxStones(s)) + "|" + forgeLevelNote(*player_));
     const auto& ts = ForgeCraft::techniques();
     for (int i = 0; i < (int) ts.size(); i++) {
         const auto& t = ts[i];
-        std::string needs = t.needNode[0] ? std::string(t.needNode) + " level " + std::to_string(t.needLevel) : "";
-        out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s, names) ? "1" : "0") +
-                      "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot) + "|" + fmt(t.cool) + "|" + std::to_string(t.extraProperties));
+        std::string needs = t.needRank == 0 && t.needLevel <= 1 ? "" : names[t.needRank] + (t.needLevel > 1 ? " level " + std::to_string(t.needLevel) : "");
+        out.push_back("T|" + std::to_string(i) + "|" + t.name + "|" + t.about + "|" + (ForgeCraft::unlocked(t, s) ? "1" : "0") +
+                      "|" + needs + "|" + std::to_string(t.strikes) + "|" + fmt(t.spot * s.spot) + "|" + fmt(t.cool * s.cool) + "|" + std::to_string(t.extraProperties));
     }
     const auto& bs = ForgeCraft::blueprints();
     for (int i = 0; i < (int) bs.size(); i++) out.push_back("I|" + std::to_string(i) + "|" + bs[i].name + "|" + std::to_string(bs[i].metal) + "|" + (bs[i].armour() ? "1" : "0") + "|" + bs[i].group);
     for (int i = 0; i < ForgeCraft::kPropertyCount; i++) out.push_back("P|" + std::to_string(i) + "|" + ForgeCraft::propertyName(i));
-    for (int i = 0; i <= (int) MetalType::ADAMANTIUM; i++) {
+    for (int i = 0; i <= (int) MetalType::MITHRIL; i++) {
         MetalType m = (MetalType) i;
+        // A metal takes the Blacksmith rank for it (or the one below, at a risk) as well as the military rank.
+        bool smith = ForgeCraft::canWork(s, i);
+        int gap = Tempering::metalGap(m, s.rank);
         out.push_back("M|" + std::to_string(i) + "|" + Materials::getProperties(m).name + "|" + std::to_string(player_->getMetalCount(m)) +
-                      "|" + (forgeAnyMetal_ || player_->getRank() >= ShopSystem::rankToForge(m) ? "1" : "0"));
+                      "|" + (smith && (forgeAnyMetal_ || player_->getRank() >= ShopSystem::rankToForge(m)) ? "1" : "0") +
+                      "|" + (!smith ? smithNeeds(m) : gap >= 1 ? "above your rank: a risk" : ""));
     }
     static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
     for (int i = 0; i <= (int) ManaStoneRank::LEGENDARY; i++)
@@ -2588,10 +3654,11 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, maxProps, weight);
     for (const auto& r : ForgeCraft::ranges(s, p)) out.push_back("R|" + r.name + "|" + fmt(r.lo) + "|" + fmt(r.hi));
     int bars = p.bars();
-    int gold = ForgeCraft::goldCost(p);
+    int gold = ForgeCraft::goldCost(s, p);
     std::string why;
     MetalType m = (MetalType) p.metal;
-    if (!ForgeCraft::unlocked(t, s, names)) why = "You haven't learned " + std::string(t.name) + " yet";
+    if (!ForgeCraft::unlocked(t, s)) why = "You haven't learned " + std::string(t.name) + " yet";
+    else if (!ForgeCraft::canWork(s, p.metal)) why = smithNeeds(m);
     else if (!forgeAnyMetal_ && player_->getRank() < ShopSystem::rankToForge(m)) why = "Your rank is too low to work " + Materials::getProperties(m).name;
     else if (player_->getMetalCount(m) < bars) why = "Not enough " + Materials::getProperties(m).name + " (" + std::to_string(bars) + " bars)";
     else if (p.stones > 0 && player_->getManaStoneCount((ManaStoneRank) p.stone) < p.stones) why = "Not enough mana stones";
@@ -2599,7 +3666,7 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     else if (!inSafePlace()) why = "Not while you're fighting";
     out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
-                  "|" + (why.empty() ? "1" : "0") + "|" + why);
+                  "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f, p.metal) * 100.0f)));
     return out;
 }
 
@@ -2608,25 +3675,31 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     std::vector<std::string> out;
     if (!player_) return {"E|No smith"};
     auto check = forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
-    std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why
+    std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why|flaw %
     { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
+    // craft.dailyCap pieces a real day, crafted or forged (Authority.h).
+    if (!authority().requestCraft(1)) return {"E|The forge is cold until tomorrow"};
     std::vector<std::string> names;
     auto s = smithOf(*player_, names);
     const auto& t = ForgeCraft::techniques()[std::clamp(technique, 0, (int) ForgeCraft::techniques().size() - 1)];
     auto p = planOf(technique, blueprint, metal, stone, std::min(stones, ForgeCraft::maxStones(s)), mask, ForgeCraft::maxProperties(s, t), weight);
-    if (!player_->spendGold(ForgeCraft::goldCost(p))) return {"E|Not enough gold"};
+    if (!player_->spendGold(ForgeCraft::goldCost(s, p), "forge")) return {"E|Not enough gold"};
     player_->addMetal((MetalType) p.metal, -p.bars());
     if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stone, -p.stones);
+    if (debugForgeFate_.load() == 1) s.critMult = 1000.0f;
     auto r = ForgeCraft::forge(s, p, strikes);
-    player_->addItemToInventory(r.item);
+    player_->addItemToInventory(r.item, "forge");
+    if (r.barsBack > 0) player_->addMetal((MetalType) p.metal, r.barsBack);   // Salvage
+    r.xp *= player_->getTown().forgeXpMult();
     player_->addSkillExperience("Smithing", r.xp);
+    player_->boardEvent(Board::Task::FORGE);
     requestAutosave();
-    out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()));
+    out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()) + "|" + (r.flawed ? "1" : "0") + "|" + std::to_string(r.barsBack));
     for (const auto& st : r.stats)
         out.push_back("R|" + st.name + "|" + fmt(st.lo) + "|" + fmt(st.hi) + "|" + fmt(st.value) + "|" + (st.over ? "1" : "0"));
     out.push_back("X|" + fmt(r.xp) + "|" + fmt(r.accuracy));
-    aout << "FORGE: " << r.item->getName() << " accuracy " << r.accuracy << " xp " << r.xp << std::endl;
+    aout << "FORGE: " << r.item->getName() << " accuracy " << r.accuracy << " xp " << r.xp << (r.flawed ? " FLAWED" : "") << std::endl;
     return out;
 }
 
@@ -2642,13 +3715,415 @@ bool Renderer::upgradeEquippedWeapon(int stoneRankIndex) {
     int goldCost = 500 * (stoneRankIndex + 1);
 
     if (player_->getManaStoneCount(rank) < kStoneCost) return false;
-    if (!player_->spendGold(goldCost)) return false;
+    if (player_->getGold() < goldCost || !authority().requestCraft(1)) return false;   // (the daily craft cap)
+    if (!player_->spendGold(goldCost, "upgrade")) return false;
 
     player_->grantManaStone(rank, -kStoneCost);
     SmithingSystem::improveGear(weapon, 1, rank);
     player_->addSkillExperience("Smithing", 5.0f);
     aout << "SMITHING: Upgraded " << weapon->getName() << "!" << std::endl;
     return true;
+}
+
+// The rank-up screen's weapons: the one in hand (-1) or one in the inventory.
+namespace {
+    std::shared_ptr<Item> rankUpItem(const Character& c, int index) {
+        if (index < 0) return c.getEquippedItem(Slot::HAND_R);
+        const auto& inv = c.getInventory();
+        if (index >= (int) inv.size() || !inv[index] || inv[index]->getSlot() != Slot::HAND_R) return nullptr;
+        return inv[index];
+    }
+    // The picture for a weapon (assets/ui/icons/<name>.png, tools/ui/item_icons.py).
+    const char* weaponIcon(const Item& w) {
+        switch (w.getWeaponKind()) {
+            case WeaponKind::GREATSWORD: return "greatsword";
+            case WeaponKind::LONGSWORD: return "longsword";
+            case WeaponKind::SPEAR: return "spear";
+            case WeaponKind::KATANA: return "katana";
+            case WeaponKind::TWIN_BLADES: return "twin_blades";
+            case WeaponKind::DAGGERS: return "fighting_knife";
+            case WeaponKind::FIST: return "caestus";
+            case WeaponKind::CHAKRAM: return "chakram";
+            case WeaponKind::AXE: return "dane_axe";
+            case WeaponKind::MACE: return "flanged_mace";
+            case WeaponKind::STAFF: return "shod_staff";
+            case WeaponKind::BOW: return "longbow";
+            case WeaponKind::SHIELD: return "shield";
+            default: return "sword";
+        }
+    }
+    std::string rankLine(const Item& w) {
+        std::string metal = Town::metalName(Tempering::tierMetal(w.getTemperTier()));
+        metal[0] = (char) toupper(metal[0]);
+        if (Tempering::fullyTempered(w.getTemperTier(), w.getTemperRank())) return "Fully ranked";
+        return metal + " rank " + std::to_string(w.getTemperRank()) + " of " + std::to_string(Tempering::kMaxRank);
+    }
+}
+
+// --- The smithy's counter (Counter.h) ------------------------------------
+namespace {
+    int goodHeld(const Character& c, int good) {
+        if (Counter::isBar(good)) return c.getMetalCount((MetalType) good);
+        if (Counter::isStone(good)) return c.getManaStoneCount((ManaStoneRank) (good - Counter::kStoneBase));
+        return 0;
+    }
+    void goodAdd(Character& c, int good, int n) {
+        if (Counter::isBar(good)) c.addMetal((MetalType) good, n);
+        else if (Counter::isStone(good)) c.grantManaStone((ManaStoneRank) (good - Counter::kStoneBase), n);
+    }
+    const char* gearIcon(const Item& it) {
+        switch (it.getSlot()) {
+            case Slot::HAND_R: return weaponIcon(it);
+            case Slot::HAND_L: return "shield";
+            case Slot::HEAD: return "helm";
+            case Slot::TORSO: return "cuirass";
+            case Slot::FOREARM_L: case Slot::FOREARM_R: return "bracers";
+            case Slot::LEG_L: case Slot::LEG_R: return "greaves";
+            case Slot::FOOT_L: case Slot::FOOT_R: return "boots";
+            default: return "";
+        }
+    }
+    const int kGoods[] = {0, 1, 2, 3, 4, 5, 6, Counter::kStoneBase, Counter::kStoneBase + 1, Counter::kStoneBase + 2, Counter::kStoneBase + 3};
+}
+
+std::vector<std::string> Renderer::getCounterSellRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const auto& inv = player_->getInventory();
+    for (int i = 0; i < (int) inv.size(); ++i) {
+        if (!inv[i]) continue;
+        auto& s = inv[i]->getStats();
+        std::string detail = s.rawDamage > 0.5f ? "Damage " + std::to_string((int) s.rawDamage)
+                           : s.defense > 0.5f ? "Defence " + std::to_string((int) s.defense) : "";
+        rows.push_back("0|" + std::to_string(i) + "|" + inv[i]->getName() + "|1|" + std::to_string(Counter::gearSellPrice(*inv[i])) + "|" + gearIcon(*inv[i]) + "|" + detail);
+    }
+    for (int g : kGoods) {
+        int held = goodHeld(*player_, g);
+        if (held > 0) rows.push_back("1|" + std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(held) + "|" + std::to_string(Counter::sellPrice(g)) + "|" + Counter::goodIcon(g) + "|");
+    }
+    return rows;
+}
+
+int Renderer::counterSell(int kind, int id, int count) {
+    if (!player_ || count <= 0 || !inSafePlace()) return 0;
+    int gold = 0;
+    if (kind == 0) {
+        auto item = player_->takeFromInventory(id);
+        if (!item) return 0;
+        gold = Counter::gearSellPrice(*item);
+        aout << "COUNTER: sold " << item->getName() << " for " << gold << std::endl;
+    } else {
+        if (!Counter::isGood(id)) return 0;
+        count = std::min(count, goodHeld(*player_, id));
+        if (count <= 0) return 0;
+        goodAdd(*player_, id, -count);
+        gold = Counter::sellPrice(id) * count;
+        aout << "COUNTER: sold " << count << " " << Counter::goodName(id) << " for " << gold << std::endl;
+    }
+    player_->addGold(gold, "counter sale");
+    requestAutosave();
+    return gold;
+}
+
+std::vector<std::string> Renderer::getCounterGoods() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    for (int g : kGoods)
+        rows.push_back(std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(goodHeld(*player_, g)) + "|" + Counter::goodIcon(g) + "|" + std::to_string(Counter::worth(g)));
+    return rows;
+}
+
+// A trade with no gold in it: materials for materials, or for a piece off the
+// shelves. Both sides become their worth in gold, the fee goes on what's
+// asked, and the verdict says whether the offer is fair.
+std::string Renderer::counterTrade(const std::string& offer, int wantKind, int wantId, int wantCount, bool commit) {
+    auto out = [](const Counter::Quote& q, const std::string& verdict, bool done) {
+        return std::string(q.fair() ? "1" : "0") + "|" + std::to_string(q.offered) + "|" + std::to_string(q.asked) + "|" + std::to_string(q.fee)
+               + "|" + verdict + "|" + (done ? "1" : "0");
+    };
+    if (!player_) return out({}, "Nobody at the counter", false);
+
+    // The offer: "good:count,..." - only what the player really holds counts.
+    std::vector<std::pair<int, int>> given;
+    int offered = 0;
+    {
+        std::stringstream ss(offer);
+        std::string part;
+        while (std::getline(ss, part, ',')) {
+            auto colon = part.find(':');
+            if (colon == std::string::npos) continue;
+            int good = atoi(part.substr(0, colon).c_str()), n = atoi(part.substr(colon + 1).c_str());
+            if (!Counter::isGood(good) || n <= 0) continue;
+            n = std::min(n, goodHeld(*player_, good));
+            if (n <= 0) continue;
+            given.push_back({good, n});
+            offered += Counter::worth(good) * n;
+        }
+    }
+
+    // What's asked for.
+    int asked = 0;
+    std::string wantName;
+    if (wantKind == 0) {
+        if (Counter::isGood(wantId) && wantCount > 0) {
+            asked = Counter::worth(wantId) * wantCount;
+            wantName = std::to_string(wantCount) + " " + Counter::goodName(wantId);
+            for (const auto& g : given) if (g.first == wantId) return out(Counter::quote(offered, asked), "You can't trade a thing for itself", false);
+        }
+    } else if (wantKind == 1) {
+        auto stock = ShopSystem::stock(ShopKind::MARKET, *player_);
+        if (wantId >= 0 && wantId < (int) stock.size()) {
+            asked = ShopSystem::price(ShopKind::MARKET, stock[wantId], *player_);
+            wantName = stock[wantId].name;
+        }
+    }
+    Counter::Quote q = Counter::quote(offered, asked);
+    if (asked <= 0) return out(q, "Choose what you want for it", false);
+    if (given.empty()) return out(q, "Put something on the counter", false);
+    if (!q.fair()) return out(q, "Not a fair trade: your offer is " + std::to_string(q.shortBy()) + " gold short", false);
+    std::string verdict = q.generous() ? "More than fair: you're giving " + std::to_string(q.over()) + " gold too much" : "A fair trade";
+    if (!commit) return out(q, verdict, false);
+    if (!inSafePlace()) return out(q, "Not while you're fighting", false);
+
+    if (wantKind == 1) {
+        // The shelves hand it over as a sale does: the offer stands in for the gold.
+        player_->addGold(asked, "counter trade");
+        if (ShopSystem::buy(ShopKind::MARKET, wantId, *player_) != ShopSystem::BuyResult::OK) {
+            player_->spendGold(asked, "counter trade undone");
+            return out(q, "The smith won't part with that", false);
+        }
+    } else goodAdd(*player_, wantId, wantCount);
+    for (const auto& g : given) goodAdd(*player_, g.first, -g.second);
+    requestAutosave();
+    aout << "COUNTER: traded goods worth " << q.offered << " for " << wantName << " (asked " << q.asked << " + fee " << q.fee << ")" << std::endl;
+    return out(q, "Done: " + wantName + " is yours", true);
+}
+
+std::vector<std::string> Renderer::getRankUpWeapons() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    auto add = [&rows](int index, Item& w, bool inHand) {
+        rows.push_back(std::to_string(index) + "|" + w.getName() + "|" + std::to_string((int) w.getStats().rawDamage) + "|" + rankLine(w) + "|" + (inHand ? "1" : "0") + "|" + weaponIcon(w));
+    };
+    if (auto held = player_->getEquippedItem(Slot::HAND_R)) add(-1, *held, true);
+    const auto& inv = player_->getInventory();
+    for (int i = 0; i < (int) inv.size(); ++i)
+        if (inv[i] && inv[i]->getSlot() == Slot::HAND_R) add(i, *inv[i], false);
+    return rows;
+}
+
+std::string Renderer::getRankUpInfo(int weaponIndex, int stoneRankIndex) {
+    if (!player_) return "";
+    auto weapon = rankUpItem(*player_, weaponIndex);
+    if (!weapon) return "";
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank(), fails = weapon->getTemperFails();
+    bool full = Tempering::fullyTempered(tier, rank);
+    std::vector<std::string> names;
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
+    SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    cost.gold = std::max(1, (int) (cost.gold * perks.goldMult()));
+    bool stoneOk = stoneRankIndex >= 0 && stoneRankIndex <= (int) ManaStoneRank::LEGENDARY;
+    float chance = Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, forgeSmith.forgeBonus + perks.chanceBonus());
+    if (!full && fails + 1 >= Tempering::maxAttempts(rank)) chance = 1.0f;
+    // A critical fail, as the chance an auto attempt ends in one.
+    float crit = full || perks.safeTier(tier) ? 0.0f
+        : (1.0f - chance) * Tempering::critFailChance(forgeSmith.rank, player_->getLuckLevel(), tier, rank, stoneOk ? stoneRankIndex : 0, -1.0f, perks.critMult());
+    std::string why;
+    if (full) why = "This weapon is fully ranked";
+    else if (!Tempering::smithCanWork(tier, forgeSmith.rank)) why = smithNeeds(cost.metal);
+    else if (!inSafePlace()) why = "Not while you're fighting";
+    std::stringstream ss;
+    ss << weapon->getName() << "|" << (int) weapon->getStats().rawDamage << "|" << (int) weapon->getStats().defense
+       << "|" << tier << "|" << rank << "|" << Tempering::kMaxRank << "|" << Town::metalName(cost.metal)
+       << "|" << fails << "|" << (full ? 0 : Tempering::maxAttempts(rank)) << "|" << (int) (chance * 100.0f + 0.5f)
+       << "|" << cost.metalCount << "|" << player_->getMetalCount(cost.metal)
+       << "|" << cost.ironCount << "|" << player_->getMetalCount(MetalType::IRON)
+       << "|" << cost.gold << "|" << player_->getGold()
+       << "|" << (stoneOk ? player_->getManaStoneCount((ManaStoneRank) stoneRankIndex) : 0)
+       << "|" << (full ? 1 : 0) << "|" << why << "|" << (int) cost.metal << "|" << weaponIcon(*weapon)
+       << "|" << (int) (crit * 1000.0f + 0.5f) << "|" << Tempering::safeRank(rank)
+       << "|" << Tempering::metalGap(cost.metal, forgeSmith.rank);
+    return ss.str();
+}
+
+std::string Renderer::getRankUpSmith() {
+    if (!player_) return "0|0";
+    std::vector<std::string> names;
+    ForgeCraft::Smith s = smithOf(*player_, names);
+    SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
+    std::string held;
+    for (int p = 0; p < SmithPerks::kPerkCount; ++p)
+        if (perks.has[p]) held += (held.empty() ? "" : ";") + std::string(SmithPerks::def(p).name);
+    return std::to_string(Tempering::smithTen(s.level)) + "|" + std::to_string(player_->getLuckLevel()) + "|" + fmt(perks.spot()) + "|" + fmt(perks.cool())
+           + "|" + std::to_string((int) roundf(perks.critMult() * 100.0f)) + "|" + held + "|" + forgeLevelNote(*player_)
+           + "|" + smithTierName(s) + "|" + Materials::getProperties((MetalType) std::clamp(s.rank, 0, (int) MetalType::MITHRIL)).name;
+}
+
+std::vector<std::string> Renderer::getSmithPerks() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    std::vector<std::string> names;
+    ForgeCraft::Smith s = smithOf(*player_, names);
+    struct Row { int node, level; std::string name, about; };
+    std::vector<Row> all;
+    // Reaching a rank: its metal at 5% critical fails, the next one within reach.
+    for (int r = 0; r < (int) names.size() && r <= (int) MetalType::MITHRIL; ++r) {
+        std::string own = Materials::getProperties((MetalType) r).name;
+        std::string about = "critical fails 5%";
+        if (r < (int) MetalType::MITHRIL) about += ". " + Materials::getProperties((MetalType) (r + 1)).name + " can be tried at a risk (15%)";
+        all.push_back({r, 1, own, about});
+    }
+    for (const auto& t : ForgeCraft::techniques()) {
+        if (t.needRank == 0 && t.needLevel <= 1) continue;
+        all.push_back({t.needRank, t.needLevel, t.name, std::string("Technique. ") + t.about});
+    }
+    for (int p = 0; p < SmithPerks::kPerkCount; ++p) {
+        const auto& d = SmithPerks::def(p);
+        all.push_back({d.node, d.level, d.name, d.about});
+    }
+    std::stable_sort(all.begin(), all.end(), [](const Row& a, const Row& b) { return a.node != b.node ? a.node < b.node : a.level < b.level; });
+    for (const auto& r : all) {
+        if (r.node >= (int) names.size()) continue;
+        bool earned = s.rank > r.node || (s.rank == r.node && s.nodeLevels[r.node] >= r.level);
+        rows.push_back(names[r.node] + "|" + std::to_string(r.level) + "|" + r.name + "|" + r.about + "|" + (earned ? "1" : "0"));
+    }
+    // Mining's, on the same card (MainActivity matches rows to the node by name).
+    for (const auto& m : Character::miningPerks())
+        rows.push_back(std::string(SkillTreeData::kMiningTree[m.rank].name) + "|" + std::to_string(m.level) + "|" + m.name + "|" + m.about + "|"
+                       + (player_->miningPerk(m.rank, m.level) ? "1" : "0"));
+    return rows;
+}
+
+// The bars the player holds, for the rank-up screen's material box: "metal|Name|count".
+std::vector<std::string> Renderer::getRankUpBars() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    for (int i = 0; i < (int) MetalType::NONE; ++i) {
+        if ((MetalType) i == MetalType::COAL) continue;
+        std::string name = Town::metalName((MetalType) i);
+        name[0] = (char) toupper(name[0]);
+        rows.push_back(std::to_string(i) + "|" + name + "|" + std::to_string(player_->getMetalCount((MetalType) i)));
+    }
+    return rows;
+}
+
+// One attempt to rank a weapon up (WeaponTempering.h). The materials are
+// spent whether it works or not; the smith's skill and luck decide, and the
+// last allowed attempt always works.
+std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float accuracy) {
+    if (!player_) return "0|No smith";
+    if (!inSafePlace()) return "0|Not while you're fighting";
+    if (stoneRankIndex < 0 || stoneRankIndex > (int)ManaStoneRank::LEGENDARY) return "0|Select a mana stone first";
+    auto weapon = rankUpItem(*player_, weaponIndex);
+    if (!weapon) return "0|No weapon chosen";
+
+    int tier = weapon->getTemperTier(), rank = weapon->getTemperRank(), fails = weapon->getTemperFails();
+    if (Tempering::fullyTempered(tier, rank)) return "0|This weapon is fully ranked";
+
+    std::vector<std::string> names;
+    ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    int smith = Tempering::smithTen(forgeSmith.level);
+    SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
+    if (!Tempering::smithCanWork(tier, forgeSmith.rank)) return "0|" + smithNeeds(Tempering::tierMetal(tier));
+
+    ManaStoneRank stone = (ManaStoneRank)stoneRankIndex;
+    Tempering::AttemptCost cost = Tempering::attemptCost(tier);
+    cost.gold = std::max(1, (int) (cost.gold * perks.goldMult()));
+    if (player_->getMetalCount(cost.metal) < cost.metalCount) return std::string("0|Not enough ") + Town::metalName(cost.metal) + " bars";
+    if (player_->getMetalCount(MetalType::IRON) < cost.ironCount) return "0|Not enough iron bars";
+    if (player_->getMetalCount(MetalType::COAL) < cost.coal) return "0|Not enough coal";
+    if (player_->getManaStoneCount(stone) < cost.manaStones) return "0|Not enough of that mana stone";
+    if (player_->getGold() < cost.gold) return "0|Not enough gold";
+    if (accuracy < -1.5f) return "1|";   // only asking: the attempt can be paid for
+    if (!authority().requestCraft(1)) return "0|The forge is cold until tomorrow";
+    player_->spendGold(cost.gold, "smithing");
+
+    player_->addMetal(cost.metal, -cost.metalCount);
+    player_->addMetal(MetalType::IRON, -cost.ironCount);
+    player_->addMetal(MetalType::COAL, -cost.coal);
+    player_->grantManaStone(stone, -cost.manaStones);
+    requestAutosave();
+
+    // Struck by hand, the blows count: good ones raise the chance, poor ones lower it.
+    float chance = Tempering::struckChance(Tempering::successChance(smith, player_->getLuckLevel(), tier, rank, stoneRankIndex, forgeSmith.forgeBonus + perks.chanceBonus()), accuracy);
+    float xpMult = player_->getTown().forgeXpMult();
+    auto rnd = []() { return (float)rand() / ((float)RAND_MAX + 1.0f); };
+    float roll = rnd();
+    bool doomed = debugForgeFate_.load() == 1;
+    if (doomed) roll = 1.0f;
+    auto& stats = weapon->getStats();
+    if (!Tempering::attemptSucceeds(roll, chance, fails, rank)) {
+        player_->addSkillExperience("Smithing", Tempering::kXpPerFail * xpMult);
+        // What the Blacksmith tree saves from a failed attempt.
+        std::string saved;
+        if (perks.has[SmithPerks::SALVAGE]) { player_->addMetal(cost.metal, 1); saved += " One bar salvaged."; }
+        if (perks.has[SmithPerks::STONE_SENSE] && rnd() < SmithPerks::kStoneSenseChance) { player_->grantManaStone(stone, 1); saved += " The stone came through whole."; }
+        // A critical fail: the steel cracks and the weapon drops a rank or two (never past a safe rank).
+        float crit = perks.safeTier(tier) ? 0.0f
+            : Tempering::critFailChance(forgeSmith.rank, player_->getLuckLevel(), tier, rank, stoneRankIndex, accuracy, perks.critMult());
+        if (doomed || rnd() < crit) {
+            if (perks.has[SmithPerks::HOLD_THE_LINE] && rnd() < SmithPerks::kHoldChance) {
+                weapon->setTemper(tier, rank, fails + 1);
+                return "0|The steel began to crack, and you caught it. Nothing lost." + saved;
+            }
+            int lost = Tempering::ranksLost(rnd(), rank, perks.has[SmithPerks::SURE_GRIP]);
+            if (lost > 0) {
+                stats.rawDamage = std::max(1.0f, stats.rawDamage - lost * Tempering::damagePerRank(tier));
+                stats.defense = std::max(0.0f, stats.defense - lost * Tempering::defensePerRank(tier));
+                rank -= lost;
+                weapon->setTemper(tier, rank, 0);
+                player_->recalculateStats();
+                aout << "SMITHING: critical fail, " << weapon->getName() << " down " << lost << " to rank " << rank << std::endl;
+                return "2|CRITICAL FAIL! The steel cracks: " + std::string(lost > 1 ? "two ranks" : "a rank") + " lost, back to rank " + std::to_string(rank) + "." + saved;
+            }
+        }
+        weapon->setTemper(tier, rank, fails + 1);
+        int left = Tempering::maxAttempts(rank) - (fails + 1);
+        return std::string("0|") + (accuracy >= 0.0f && accuracy < 0.4f ? "Poor blows. " : "") + "The metal doesn't take. " + std::to_string(left) + (left == 1 ? " attempt left, and it can't fail." : " attempts left.") + saved;
+    }
+
+    player_->addSkillExperience("Smithing", Tempering::kXpPerSuccess * xpMult);
+    stats.rawDamage += Tempering::damagePerRank(tier);
+    stats.defense += Tempering::defensePerRank(tier);
+    stats.durability = stats.maxDurability; // reforging also repairs it
+    rank++;
+
+    std::string message = "Rank " + std::to_string(rank) + " in " + Town::metalName(Tempering::tierMetal(tier)) + "!";
+    // Perfect Strike: clean blows can carry it a second rank (not past the metal's last).
+    if (perks.has[SmithPerks::PERFECT_STRIKE] && accuracy >= SmithPerks::kPerfectStrikeAccuracy && rank < Tempering::kMaxRank
+        && rnd() < SmithPerks::kPerfectStrikeChance) {
+        stats.rawDamage += Tempering::damagePerRank(tier);
+        stats.defense += Tempering::defensePerRank(tier);
+        rank++;
+        message = "A perfect strike! Two ranks: rank " + std::to_string(rank) + " in " + Town::metalName(Tempering::tierMetal(tier)) + "!";
+    }
+    if (rank >= Tempering::kMaxRank) {
+        // Finished this metal: a title, an attribute and an effect.
+        std::string name = weapon->getName();
+        for (int t = 0; t < Tempering::kTierCount; ++t) {
+            std::string old = std::string(Tempering::tierTitle(t)) + " ";
+            if (name.rfind(old, 0) == 0) { name = name.substr(old.size()); break; }
+        }
+        weapon->setName(std::string(Tempering::tierTitle(tier)) + " " + name);
+        stats.attack += Tempering::attackForTier(tier);
+        switch (tier) {
+            case 0: stats.hitChanceBonus += 0.05f; break;
+            case 1: stats.pierce += 5.0f; break;
+            case 2: stats.hitChanceBonus += 0.10f; break;
+            case 3: stats.maxDurability += 100.0f; stats.durability = stats.maxDurability; break;
+            default: stats.rawDamage *= 1.25f; break;
+        }
+        weapon->getMagicAttributes().push_back(Tempering::tierEffect(tier));
+        message = weapon->getName() + "! Gained +" + std::to_string((int)Tempering::attackForTier(tier)) + " attack and " + Tempering::tierEffect(tier);
+        // The next rank-ups are in the next, rarer metal.
+        if (tier < Tempering::kTierCount - 1) { tier++; rank = 1; }
+    }
+    weapon->setTemper(tier, rank, 0);
+    player_->recalculateStats();
+    aout << "SMITHING: " << message << std::endl;
+    return "1|" + message;
 }
 
 bool Renderer::equipInventoryItem(int index) {
@@ -2673,8 +4148,8 @@ std::vector<uint8_t> Renderer::mapFog() {
     return player_->getMap().currentFog();
 }
 
-bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, int& version) {
-    if (!Terrain::copyMap(out, halfExtent, version)) return false;
+bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, float& centreX, int& version) {
+    if (!Terrain::copyMap(out, halfExtent, centreX, version)) return false;
     // The settlements: each piece a dark footprint (gone ones left off).
     constexpr int M = Terrain::kMapRes;
     float px = M / (2.0f * halfExtent);
@@ -2682,7 +4157,7 @@ bool Renderer::mapImage(std::vector<int32_t>& out, float& halfExtent, int& versi
         for (const auto& pc : place.pieces) {
             if (!pc.goneAfter.empty() && story_.bound() && story_.questDone(pc.goneAfter)) continue;
             if (!pc.shownAfter.empty() && (!story_.bound() || !story_.questDone(pc.shownAfter))) continue;
-            int cx = (int) ((pc.x + halfExtent) * px), cz = (int) ((pc.z + halfExtent) * px);
+            int cx = (int) ((pc.x - centreX + halfExtent) * px), cz = (int) ((pc.z + halfExtent) * px);
             int r = std::max(1, (int) (1.6f * pc.scale * px));
             for (int z = cz - r; z <= cz + r; z++)
                 for (int x = cx - r; x <= cx + r; x++) {
@@ -2856,6 +4331,10 @@ std::string Renderer::getSerializedCharacterData() {
     // run (player_ still null) - see the player_ guard note in
     // spawnMonster() for the same class of bug found the same way.
     if (!player_) return "";
+    {   // The forge level is the account's: the best Smithing any character has reached.
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().forgeLevel = std::max(account().forgeLevel, player_->getTreeEffectiveLevel(SkillTreeData::kSmithingTree));
+    }
     return player_->saveData();
 }
 
@@ -3519,21 +4998,25 @@ std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetMana
     body->loadSockets(assetManager, sockets);
     body->loadStances(assetManager, stances);
     body->loadFingers(assetManager, modelFile(assetManager, name + "_fingers.json"));
-    // The left hand's grip (for the bow) mirrors the right hand's across
-    // the rig's symmetric joint frames.
-    if (const Socket* rh = body->socket("RightHand")) {
-        int lj = body->jointIndex("LeftHand");
-        if (lj >= 0 && !body->socket("LeftHand")) {
+    mirrorLeftHand(*body);
+    return body;
+}
+
+// The left hand's grip (the bow, a shield) mirrors the right hand's across
+// the rig's symmetric joint frames.
+void Renderer::mirrorLeftHand(SkeletalModel& body) {
+    if (const Socket* rh = body.socket("RightHand")) {
+        int lj = body.jointIndex("LeftHand");
+        if (lj >= 0 && !body.socket("LeftHand")) {
             Socket lh = *rh;
             lh.joint = lj;
             lh.clipAdjustDeg.clear();
             const float d[4] = {-1, 1, 1, 1};
             for (int c = 0; c < 4; c++)
                 for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
-            body->setSocket("LeftHand", lh);
+            body.setSocket("LeftHand", lh);
         }
     }
-    return body;
 }
 
 void Renderer::useHeroModels(bool on) {
@@ -3681,7 +5164,20 @@ void Renderer::createModels() {
     // to the player in updatePlayerMovement() instead of sliding the mesh.
     playerSkeletalMale_ = loadPlayerBody(assetManager, "warden", false);
     playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
+    if (playerSkeletalMale_) allyBodyMale_ = loadLod(assetManager, modelFile(assetManager, "warden.glb"), *playerSkeletalMale_);
+    if (playerSkeletalFemale_) allyBodyFemale_ = loadLod(assetManager, modelFile(assetManager, "warden_f.glb"), *playerSkeletalFemale_);
     loadHeads(assetManager);
+    // The live systems' numbers (GameConfig.h), and the authority's log to logcat.
+    localAuthority().log = [](const std::string& line) { aout << line << std::endl; };
+    // The server stubs (Services.h): offline fakes. A store grant lands in the account's shards.
+    Services::hub().store.grant = [](int n) { std::lock_guard<std::mutex> g(accountMutex()); account().shards += n; };
+    Services::hub().integrity.log = [](const std::string& line) { aout << line << std::endl; };
+    if (AAsset* cfg = AAssetManager_open(assetManager, "config/game_config.json", AASSET_MODE_BUFFER)) {
+        bool ok = localAuthority().editConfig().load(std::string((const char*) AAsset_getBuffer(cfg), AAsset_getLength(cfg)));
+        AAsset_close(cfg);
+        aout << "CONFIG: game_config.json " << (ok ? "loaded" : "DIDN'T PARSE, defaults used") << ", roster cap "
+             << localAuthority().config().rosterCap << ", craft cap " << localAuthority().config().craftDailyCap << std::endl;
+    }
     if (AAsset* cards = AAssetManager_open(assetManager, "enemies.json", AASSET_MODE_BUFFER)) {
         EnemyCards::load(std::string((const char*) AAsset_getBuffer(cards), AAsset_getLength(cards)));
         AAsset_close(cards);
@@ -3743,9 +5239,30 @@ void Renderer::createModels() {
             {"attack3", "Axe_Spin_Attack"},
             {"hit", "Hit_Reaction_1"},
             {"death", "dying_backwards"},
+            {"combo", "Double_Combo_Attack", true},
+            {"charged", "Charged_Slash"},
+            {"kick", "Roundhouse_Kick", true},
+            {"hook", "Left_Hook_from_Guard"},
+            {"dodge", "Stand_Dodge"},
+            {"block", "Sword_Parry_Backward"},
+            {"roll", "Roll_Dodge_1", true},
+            {"bash", "Shield_Push_Left", false, 0.3f},
+            {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+            {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+            {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+            {"slam", "Charged_Ground_Slam"},
+            {"leapslam", "Jump_and_Slam_Back_Down", true},
+            {"sweep", "Leg_Sweep", true},
+            {"pounce", "Run_and_Leap", true},
+            {"back", "Walk_Fight_Back", true},
+            {"strafeL", "Cautious_Crouch_Walk_Left", true},
+            {"strafeR", "Cautious_Crouch_Walk_Right", true},
             {"taunt", "Chest_Pound_Taunt"}};
     orcSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_footsoldier.glb"), "", {}, 145, 55, 30, orcClips);
-    if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
+    if (orcSkeletalModel_) {
+        orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
+        mirrorLeftHand(*orcSkeletalModel_);   // shield bearers (docs/ENEMY_ROLES.md)
+    }
     // The Captain: same rig and clips, taller and more muscular, a war axe.
     captainSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_captain.glb"), "", {}, 145, 55, 30, orcClips);
     if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_captain_sockets.json"));
@@ -3759,8 +5276,30 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
-             {"taunt", "Zombie_Scream"}});
-    if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
+    if (lizardSkeletalModel_) {
+        lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
+        mirrorLeftHand(*lizardSkeletalModel_);   // archers hold the bow there (docs/ENEMY_ROLES.md)
+    }
     lizardWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "lizard_blade.glb"), 220, 210, 190, false);
     // The Frost Troll swings its club with the orc's heavy-weapon clips.
     trollSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "frost_troll.glb"), "", {}, 170, 190, 210, orcClips);
@@ -3775,8 +5314,30 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
-             {"taunt", "Zombie_Scream"}});
-    if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
+    if (bogLizardSkeletalModel_) {
+        bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
+        mirrorLeftHand(*bogLizardSkeletalModel_);
+    }
     fallenSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "fallen.glb"), "", {}, 40, 35, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
@@ -3786,7 +5347,26 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
-             {"taunt", "Zombie_Scream"}});
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
     if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "fallen_sockets.json"));
     fallenWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "fallen_blade.glb"), 40, 35, 50, false);
     sythaelSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "sythael.glb"), "", {}, 40, 35, 50,
@@ -3798,7 +5378,26 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
-             {"taunt", "Zombie_Scream"}});
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
     if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_cleaver.glb"), 120, 110, 100, false);
@@ -3808,6 +5407,43 @@ void Renderer::createModels() {
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
+    carbineModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "carbine.glb"), 90, 70, 50, false);
+    // Skarn wears the carbine the way the Warden wears a bow: the Warden's BowBack, moved out for the
+    // werewolf's bigger, hunched frame (both Meshy rigs, same joint frames) and drawn a little smaller, since
+    // the whole werewolf is drawn up from its rig.
+    if (werewolfSkeletalModel_ && playerSkeletalMale_)
+        if (const Socket* bb = playerSkeletalMale_->socket("BowBack")) {
+            int j = werewolfSkeletalModel_->jointIndex("Spine02");
+            if (j >= 0) {
+                Socket cs = *bb;
+                cs.joint = j;
+                cs.clipAdjustDeg.clear();
+                for (int i = 0; i < 12; i++) cs.matrix[i] *= 0.9f;
+                // Its back is ~41 cm behind Spine02 (the Warden's 15); checked in a Blender render of the bind pose.
+                cs.matrix[12] *= 1.3f; cs.matrix[13] = 28.0f; cs.matrix[14] = -45.0f;
+                werewolfSkeletalModel_->setSocket("CarbineBack", cs);
+            }
+        }
+    enemyLods_.clear();
+    const std::pair<const std::shared_ptr<SkeletalModel>*, const char*> lods[] = {
+        {&orcSkeletalModel_, "orc_footsoldier.glb"}, {&captainSkeletalModel_, "orc_captain.glb"},
+        {&lizardSkeletalModel_, "lizardman.glb"}, {&trollSkeletalModel_, "frost_troll.glb"},
+        {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
+        {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
+        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}};
+    for (const auto& [model, file] : lods)
+        if (*model)
+            if (auto lod = loadLod(assetManager, modelFile(assetManager, file), **model)) enemyLods_[model->get()] = lod;
+}
+
+// Beyond a few metres from the eye an enemy is drawn (and casts its shadow)
+// with its low-detail body; close up (the near camera) it keeps the full one.
+const SkeletalModel* Renderer::enemyLod(const SkeletalModel& full, Vector3 pos) const {
+    constexpr float kEnemyLodNear = 9.0f;
+    auto it = enemyLods_.find(&full);
+    if (it == enemyLods_.end()) return nullptr;
+    float dx = pos.x - lastCamEye_.x, dy = pos.y - lastCamEye_.y, dz = pos.z - lastCamEye_.z;
+    return dx * dx + dy * dy + dz * dz > kEnemyLodNear * kEnemyLodNear ? it->second.get() : nullptr;
 }
 
 /*!
@@ -3884,6 +5520,24 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     return {orcSkeletalModel_.get(), orcWeaponModel_.get(), kOrcDrawScale, 1.0f};
 }
 
+// Elite modifiers show in the body's colour, and a berserker pulses red (docs/ENEMY_ROLES.md).
+Vector4 Renderer::roleTint(Vector4 t, const Monster& m) const {
+    if (uint8_t a = m.affixes()) {
+        // The first modifier it has: Swift amber, Ironhide steel, Frenzied rust, Vampiric wine, Unstoppable gold.
+        static const float kCol[AFFIX_COUNT][3] = {{1.15f, 1.0f, 0.75f}, {0.8f, 0.9f, 1.1f}, {1.15f, 0.8f, 0.7f},
+                                                   {0.95f, 0.7f, 0.95f}, {1.2f, 1.1f, 0.7f}};
+        int i = 0;
+        while (i < AFFIX_COUNT - 1 && !(a & (1u << i))) ++i;
+        t.r *= kCol[i][0]; t.g *= kCol[i][1]; t.b *= kCol[i][2];
+    }
+    if (m.raging()) {
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        float p = 0.5f + 0.5f * sinf((float) std::fmod(secs, 100.0) * 9.0f);
+        t.r *= 1.2f + 0.35f * p; t.g *= 0.75f; t.b *= 0.7f;
+    }
+    return t;
+}
+
 Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
     // Orc's own rig/mesh needs no recoloring - it's the actual race, not a
     // stand-in. Every other race sharing that same placeholder body gets a
@@ -3929,6 +5583,12 @@ void Renderer::updateCamp(float deltaTime) {
     bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
     if (!inCamp && playerInCamp_.load()) std::fill(std::begin(campSpoke_), std::end(campSpoke_), false);
     playerInCamp_.store(inCamp);
+    // The player's own settlement, once founded, is a sanctuary the same way (TownSystem.h).
+    bool townStands = player_ && story_.zone() == StoryData::kSteppe && (player_->getTown().founded() || settlementUnlocked());
+    {
+        float tx = playerPos_.x - Town::kCentreX, tz = playerPos_.z - Town::kCentreZ;
+        playerInTown_.store(townStands && tx * tx + tz * tz < Town::kSanctuaryRadius * Town::kSanctuaryRadius);
+    }
 
     // People: idle, turning to the player when they come close.
     int nearest = -1;
@@ -3972,9 +5632,22 @@ void Renderer::updateCamp(float deltaTime) {
         p.x = Camp::x() + ex / d * edge;
         p.z = Camp::z() + ez / d * edge;
     };
-    if (currentMonster_) holdOut(enemyPos_);
+    // The same for every other exclusion zone (the player's settlement).
+    const std::vector<SafeZone> zones = safeZones();
+    auto holdOutOfZones = [&](Vector3& p) {
+        for (const SafeZone& zone : zones) {
+            const float zoneEdge = zone.radius + 0.8f;
+            float ex = p.x - zone.x, ez = p.z - zone.z;
+            float d = sqrtf(ex * ex + ez * ez);
+            if (d >= zoneEdge) continue;
+            if (d < 0.01f) { ex = 1.0f; ez = 0.0f; d = 1.0f; }
+            p.x = zone.x + ex / d * zoneEdge;
+            p.z = zone.z + ez / d * zoneEdge;
+        }
+    };
+    if (currentMonster_) { holdOut(enemyPos_); holdOutOfZones(enemyPos_); }
     std::lock_guard<std::mutex> lock(squadMutex_);
-    for (auto& m : squadMonsters_) holdOut(m.pos);
+    for (auto& m : squadMonsters_) { holdOut(m.pos); holdOutOfZones(m.pos); }
 }
 
 void Renderer::poseCampNpc(int i) {
@@ -4156,59 +5829,37 @@ void Renderer::spawnStoryGroup(const std::vector<EncounterWave>& group, bool add
         hudFlash_.store(4);
         hudFlashTimer_.store(2.5f);
     }
-    int level = storyLevel();
-    auto make = [&](const EncounterWave& w) {
-        auto m = std::make_unique<Monster>(w.race, w.cls, level);
-        m->setName(w.name);
-        return m;
-    };
-    // The first of a fresh group is the locked target; the rest fight beside it.
-    std::vector<const EncounterWave*> members;
-    for (const auto& w : group) for (int i = 0; i < std::max(1, w.count); i++) members.push_back(&w);
-    size_t first = 0;
-    if (!adds) {
-        currentMonster_ = make(*members[0]);
-        currentMonsterRace_ = members[0]->race;
-        // In front of you, or the first way round that's clear of buildings
-        // (a fight under the silo row mustn't start inside a silo).
-        float sdx = 0.0f, sdz = -1.0f;
-        for (int k = 0; k < 8; k++) {
-            float a = 3.14159265f * (float) k / 4.0f, dx = -sinf(a), dz = -cosf(a);
-            float cx = playerPos_.x + 7.0f * dx, cz = playerPos_.z + 7.0f * dz;
-            bool clear = true;
-            for (const auto& place : Terrain::world().places)
-                for (const auto& pc : place.pieces) {
-                    float r = std::max(2.5f, Settlement::spec(pc.piece).height * 0.4f * pc.scale) + 2.5f;
-                    if ((pc.x - cx) * (pc.x - cx) + (pc.z - cz) * (pc.z - cz) < r * r) clear = false;
-                }
-            if (clear) { sdx = dx; sdz = dz; break; }
+    spawnGroup(group, adds, storyLevel());
+    // A boss that mustn't die in this fight: no blow takes it below its floor.
+    if (const Encounter* e = StoryData::encounter(story_.zone(), story_.encounterId());
+        e && !adds && currentMonster_ && story_.lastWave()) {
+        storyBossLeft_ = false;
+        float floor = e->endsAtPlayer > 0.0f ? 0.5f : e->bossEscapesAt > 0.0f ? 0.05f : 0.0f;
+        currentMonster_->setHealthFloor(floor);
+    }
+}
+
+void Renderer::storyBossLeaves(const char* why) {
+    if (currentMonster_) {
+        for (int i = 0; i < 30; ++i) {
+            Vector3 vel = {(float) (rand() % 100 - 50) / 20.0f, (float) (rand() % 100) / 25.0f, (float) (rand() % 100 - 50) / 20.0f};
+            fx({FxEvent::DUST, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.6f, enemyPos_.z}, vel});
         }
-        enemyPos_ = {playerPos_.x + 7.0f * sdx, 0.0f, playerPos_.z + 7.0f * sdz};
-        clampToMapBounds(enemyPos_);
-        enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
-        enemyYawDeg_ = 0.0f;
-        enemyBrain_ = EnemyBrain{};
-        squadAlerted_ = false;
-        swingGap_ = 0.0f;
-        targetPinned_ = false;
-        first = 1;
+        aout << "STORY: " << currentMonster_->getName() << " " << why << std::endl;
     }
-    std::lock_guard<std::mutex> lock(squadMutex_);
-    if (!adds) squadMonsters_.clear();
-    for (size_t i = first; i < members.size(); i++) {
-        int slot = (int) (i - first) + (adds ? 3 : 0);
-        Vector3 pos = {enemyPos_.x + 2.5f * (float) ((slot % 3) - 1), 0.0f, enemyPos_.z - 1.5f * (float) (slot / 3) - (adds ? 3.0f : 0.5f)};
-        clampToMapBounds(pos);
-        pos.y = groundHeight(pos.x, pos.z);
-        SquadMonster member{make(*members[i]), members[i]->race, pos};
-        member.anim.time = (float) (rand() % 100) / 100.0f * 1.5f;
-        squadMonsters_.push_back(std::move(member));
-    }
-    aout << "STORY: " << members.size() << (adds ? " join the fight" : " come on") << ", led by " << members[0]->name << std::endl;
+    currentMonster_.reset();
+    isMonsterDying_ = false;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    state_ = GameState::BASE;
+    storyBossLeft_ = true;
 }
 
 void Renderer::updateStory(float deltaTime) {
-    if (!story_.bound() || hordeMode_ || rankTrialActive_ || story_.paused()) return;
+    // The First Beating: you can't fall in a fight that ends with you on your back.
+    const Encounter* storyEnc = story_.bound() && !hordeMode_ && !dungeon_.inside && story_.inEncounter()
+        ? StoryData::encounter(story_.zone(), story_.encounterId()) : nullptr;
+    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer : 0.0f);
+    if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
     // A protect or hold fight is held where it is: walk away and it's lost
@@ -4229,6 +5880,24 @@ void Renderer::updateStory(float deltaTime) {
         }
     }
     fieldPackTimer_ -= deltaTime;
+    // A roaming pack can't follow into an exclusion zone (safeZones()): once
+    // the player has been inside one for a few seconds it gives up and falls
+    // back, and none comes on again for a while.
+    if (fieldPackActive_ && !story_.inEncounter() && inSafeZone(playerPos_.x, playerPos_.z)) {
+        safeZoneTimer_ += deltaTime;
+        if (safeZoneTimer_ > 4.0f && currentMonster_ && !isMonsterDying_) {
+            fieldPackActive_ = false;
+            fieldPackTimer_ = 20.0f;
+            safeZoneTimer_ = 0.0f;
+            currentMonster_.reset();
+            {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                squadMonsters_.clear();
+            }
+            state_ = GameState::BASE;
+            aout << "WORLD: the roaming pack gives up at the edge of safe ground" << std::endl;
+        }
+    } else safeZoneTimer_ = 0.0f;
     // A story fight takes over from a roaming pack: stepping onto its beacon
     // starts it even mid-skirmish, and the pack melts away (the encounter's
     // own wave can't come on while it's alive).
@@ -4247,8 +5916,21 @@ void Renderer::updateStory(float deltaTime) {
         // A raid boss calls its pack at two-thirds and one-third health.
         if (currentMonster_ && !isMonsterDying_ && story_.lastWave() &&
             currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN) {
-            auto adds = story_.bossHealth(currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth()));
+            float share = currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth());
+            auto adds = story_.bossHealth(share);
             if (!adds.empty()) spawnStoryGroup(adds, true);
+            // Skarn at the Pens: after tearing off his mantle he breaks off and goes over the palisade.
+            if (storyEnc && storyEnc->bossEscapesAt > 0.0f && story_.phase() >= 3 && share <= storyEnc->bossEscapesAt) {
+                storyBossLeaves("breaks off and escapes");
+                return;
+            }
+        }
+        // The First Beating ends when you're down to its share of your health.
+        if (storyEnc && storyEnc->endsAtPlayer > 0.0f && player_ &&
+            player_->getHealthPercent() / 100.0f <= storyEnc->endsAtPlayer + 0.005f) {
+            playerVelocity_ = {0, 0, 0};
+            storyBossLeaves("ends the fight; you're on your back");
+            return;
         }
         return;
     }
@@ -4257,6 +5939,11 @@ void Renderer::updateStory(float deltaTime) {
         int index = 0;
         if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
         else {
+            // A dungeon or raid boss that fell (not one that got away) awaits your verdict:
+            // kill, trial or collar (FateSystem.h; STORYBOARD.md: after every boss).
+            if (storyEnc && storyEnc->kind != EncounterKind::FIGHT && !storyBossLeft_ && !storyEnc->waves.empty())
+                onBossDefeated(storyEnc->id, storyEnc->waves.back().name);
+            storyBossLeft_ = false;
             // Won: what's left of the fight (a boss's pack) breaks and runs,
             // and a breather before the field stirs.
             std::lock_guard<std::mutex> lock(squadMutex_);
@@ -4275,6 +5962,8 @@ void Renderer::updateStory(float deltaTime) {
     if (story_.zone() == StoryData::kSiloLine && !story_.questDone("p_six_rounds")) return;
     // The den is safe ground (the beasts keep it), and nothing jumps you mid-scene.
     if (Terrain::ravine(playerPos_.x, playerPos_.z) > 0.05f || story_.busy()) return;
+    // No pack starts on a player inside an exclusion zone, or just outside its edge.
+    if (inSafeZone(playerPos_.x, playerPos_.z, 6.0f)) return;
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     if (!z || z->field.empty() || fieldPackTimer_ > 0.0f || dx * dx + dz * dz < (Camp::kRadius + 6.0f) * (Camp::kRadius + 6.0f)) return;
     spawnStoryGroup(z->field, false);
@@ -4476,7 +6165,9 @@ void Renderer::syncWorld() {
     gateTimer_ -= frameDeltaTime_;
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
-        props_.refreshGates([this](const std::string& id) { return story_.questDone(id); });
+        // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
+        props_.refreshGates([this](const std::string& id) { return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id); });
+        props_.refreshRise([this](const std::string& id) { return townRise(id); });
         // The places' people go the same way (Hale's cage rolled off, the cages emptied).
         placeFiguresGone_.clear();
         for (const auto& place : Terrain::world().places)
@@ -4764,6 +6455,11 @@ void Renderer::handleTap(float x, float y) {
     }
 }
 
+// Close third person when picked, except in band battles (top-down only) and the creator.
+bool Renderer::thirdPerson() const {
+    return cameraView_.load() == 1 && allies_.empty() && !creatorMode_;
+}
+
 void Renderer::handleInput() {
     // handle all queued inputs
     auto *inputBuffer = android_app_swap_input_buffers(app_);
@@ -4778,15 +6474,47 @@ void Renderer::handleInput() {
         auto pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
                 >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
 
+        const bool third = thirdPerson();
         switch (action & AMOTION_EVENT_ACTION_MASK) {
             case AMOTION_EVENT_ACTION_DOWN:
             case AMOTION_EVENT_ACTION_POINTER_DOWN:
             {
                 float x = GameActivityPointerAxes_getX(&motionEvent.pointers[pointerIndex]);
                 float y = GameActivityPointerAxes_getY(&motionEvent.pointers[pointerIndex]);
-                handleTap(x, y);
+                if (!third) { handleTap(x, y); break; }
+                // Close view: a touch on the open screen may be a drag that
+                // turns the camera; it counts as a tap only if it doesn't move.
+                if (orbitPointer_ < 0) {
+                    orbitPointer_ = motionEvent.pointers[pointerIndex].id;
+                    orbitLastX_ = orbitDownX_ = x; orbitLastY_ = orbitDownY_ = y;
+                    orbitDragged_ = false;
+                }
                 break;
             }
+            case AMOTION_EVENT_ACTION_MOVE:
+                for (uint32_t p = 0; p < motionEvent.pointerCount; p++) {
+                    if (motionEvent.pointers[p].id != orbitPointer_) continue;
+                    float x = GameActivityPointerAxes_getX(&motionEvent.pointers[p]);
+                    float y = GameActivityPointerAxes_getY(&motionEvent.pointers[p]);
+                    if (fabsf(x - orbitDownX_) + fabsf(y - orbitDownY_) > 14.0f) orbitDragged_ = true;
+                    if (orbitDragged_) {
+                        orbitDX_.store(orbitDX_.load() + (x - orbitLastX_));
+                        orbitDY_.store(orbitDY_.load() + (y - orbitLastY_));
+                    }
+                    orbitLastX_ = x; orbitLastY_ = y;
+                }
+                break;
+            case AMOTION_EVENT_ACTION_UP:
+            case AMOTION_EVENT_ACTION_POINTER_UP:
+            case AMOTION_EVENT_ACTION_CANCEL:
+                if (orbitPointer_ >= 0 && ((action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_CANCEL ||
+                                           (action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_UP ||
+                                           motionEvent.pointers[pointerIndex].id == orbitPointer_)) {
+                    if (!orbitDragged_ && (action & AMOTION_EVENT_ACTION_MASK) != AMOTION_EVENT_ACTION_CANCEL)
+                        handleTap(orbitDownX_, orbitDownY_);
+                    orbitPointer_ = -1;
+                }
+                break;
             default: break;
         }
     }
@@ -4979,4 +6707,462 @@ void Renderer::drawBowString(const SkeletalModel& skel, const float* viewProj, V
         buildPlacedModel(skel, m, *arrowModel_, arrow, nullptr);
         renderModel(arrow, viewProj, pos, rot, scale, tint);
     }
+}
+
+// The debug panel (docs/TERRITORY_BRIEF.md section 11): fast-forward the
+// authority's clock, grant gold or shards through it, and dump the live
+// systems to logcat. Each later step adds its own commands here.
+std::string Renderer::debugLive(const std::string& cmd) {
+    LocalAuthority& a = localAuthority();
+    if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }
+    if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
+    if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
+    if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd == "dump") {
+        Account acc;
+        { std::lock_guard<std::mutex> g(accountMutex()); acc = account(); }
+        aout << "LIVE: clock +" << a.debugOffset() << "s, audit #" << a.auditCount() << ", crafted today " << a.craftedToday()
+             << "/" << a.config().craftDailyCap << ", purchase flags " << a.purchaseFlags() << std::endl;
+        aout << "LIVE: account shards " << acc.shards << ", forge " << acc.forgeLevel << ", titles " << acc.titles.size()
+             << ", slot3 " << acc.slot3Unlocked << ", gold " << (player_ ? player_->getGold() : -1) << std::endl;
+        for (const auto& e : a.recent(12)) aout << "LIVE: audit #" << e.seq << " @" << e.when << " " << e.what << std::endl;
+        return "Audit log: " + std::to_string(a.auditCount()) + " entries. Shards " + std::to_string(acc.shards) +
+               ", clock +" + std::to_string(a.debugOffset() / 3600) + " h (logcat LIVE:)";
+    }
+    if (cmd == "buy100") return Services::hub().store.purchase("shards_100") ? "Store (fake): +100 Creation Shards" : "Store refused";
+    if (cmd == "craft49") { a.debugSetCrafted(a.config().craftDailyCap - 1); return "Crafted today: " + std::to_string(a.craftedToday()) + " (one left)"; }
+    if (cmd == "quests") {
+        // The unseating quests under way, pushed on through the real events: kills and ore.
+        for (int i = 0; i < 40; ++i) story_.onKill((int) MonsterRace::HUMAN, "");
+        story_.onGather(0, 5);
+        return "Unseating quests advanced (40 kills, 5 ore)";
+    }
+    if (cmd == "roundtrip" && player_) {
+        // Save to text, load into a spare character, compare: save and reload without touching a slot.
+        std::string saved = player_->saveData();
+        Character copy(Order::WARDEN, Gender::MALE);
+        copy.loadData(saved);
+        std::string a, b;
+        { std::lock_guard<std::mutex> lock(territoryMutex_); a = player_->territory().serialize(); }
+        b = copy.territory().serialize();
+        bool same = a == b;   // (the spare has no story bound, so its quests don't round-trip: only the territory is compared)
+        aout << "LIVE: roundtrip territory " << (a == b ? "same" : "DIFFERENT") << ", whole save " << (copy.saveData() == saved ? "same" : "DIFFERENT")
+             << " (" << saved.size() << " chars)" << std::endl;
+        if (a != b) aout << "LIVE: before " << a << std::endl << "LIVE: after  " << b << std::endl;
+        std::string back = copy.saveData();
+        size_t at = 0;
+        while (at < saved.size() && at < back.size() && saved[at] == back[at]) at++;
+        if (back != saved) aout << "LIVE: whole save first differs at " << at << ": [" << saved.substr(at >= 30 ? at - 30 : 0, 80)
+                                << "] vs [" << back.substr(at >= 30 ? at - 30 : 0, 80) << "]" << std::endl;
+        return same ? "Round trip: identical" : "Round trip: DIFFERENT (see logcat)";
+    }
+    return "Unknown command " + cmd;
+}
+
+// --- The territory map (TerritorySystem.h, docs/TERRITORY_BRIEF.md section 3) ---
+
+// Pledges from the story, then the clock: reports, quests done, counters that
+// landed unanswered. Caller holds territoryMutex_.
+void Renderer::territoryNewsLocked(const std::string& line) {
+    aout << "TERRITORY: " << line << std::endl;
+    territoryNews_.push_back(line);
+    while (territoryNews_.size() > 6) territoryNews_.pop_front();
+    territoryFresh_.push_back(line);
+    if (territoryFresh_.size() > 8) territoryFresh_.erase(territoryFresh_.begin());
+}
+
+// What a villain step asks for: quests started, titles granted, news.
+static void applyVillainAsk(const Villain::Ask& a, StoryDirector& story, const std::function<void(const std::string&)>& news) {
+    for (const auto& q : a.startQuests) story.startQuest(q);
+    for (const auto& t : a.titles) if (Titles::grant(t)) news(std::string("Title earned: ") + Titles::name(t));
+    for (const auto& n : a.news) news(n);
+}
+
+void Renderer::territoryTickLocked() {
+    if (!player_) return;
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    auto flags = story_.flagsSnapshot();
+    auto& sys = player_->territory();
+    auto news = [this](const std::string& s) { territoryNewsLocked(s); };
+    if (sys.notePledges(flags, c)) news("Freed captives pledge themselves to you");
+    auto& book = player_->fates();
+    sys.setPledgeMult(book.pledgeMult(c, player_->knowsOrder(Order::TEMPLAR)));
+    player_->villain().setBribeResist(book.bribeResist(c));
+    for (const auto& who : book.resolveTrials(authority().nowSeconds())) news("The trial of " + who + " is over. Justice was seen to be done.");
+    for (const auto& line : player_->lab().update(authority().nowSeconds())) news(line);
+    float intel = (Titles::has("fast_intel") ? 1.0f - c.fastIntel : 1.0f) * player_->lab().intelMult();
+    for (const auto& line : sys.update(now, c, flags, intel)) news(line);
+    applyVillainAsk(player_->villain().update(now, sys, c, flags), story_, news);
+}
+
+std::vector<std::string> Renderer::territoryPoll() {
+    std::vector<std::string> out;
+    if (!player_ || creatorMode_) return out;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    out.swap(territoryFresh_);
+    return out;
+}
+
+std::vector<std::string> Renderer::getTerritoryRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    auto& sys = player_->territory();
+    auto flags = story_.flagsSnapshot();
+    using namespace Territory;
+    Force pw = sys.playerWorld(c), bw = sys.brokerWorld(), free = sys.playerFree(c);
+    std::stringstream w;
+    const auto& book = player_->fates();
+    w << "W|" << pw.soldiers << "|" << pw.mages << "|" << (int) sys.playerEffective(c, book.collarCount, flags.count("player_heart") > 0) << "|" << bw.soldiers << "|" << bw.mages
+      << "|" << (int) bw.effective(c) << "|" << sys.heldCount() << "|" << sys.heldShare() << "|" << free.soldiers << "|" << free.mages
+      << "|" << player_->getGold() << "|" << c.minFinaleShare << "|" << c.marshalShare;
+    rows.push_back(w.str());
+    rows.push_back("K|" + std::to_string(c.tradeRouteGold) + "|" + std::to_string((int) (c.tradePostGold * player_->lab().postCostMult())) + "|" + std::to_string(c.fortifyGold) + "|" +
+                   std::to_string(c.hireSoldierGold) + "|" + std::to_string(c.hireMageGold) + "|" + std::to_string(c.intelReportsToScout));
+    for (const auto& r : regions()) rows.push_back(std::string("R|") + r.id + "|" + r.name + "|" + r.lieutenant);
+    for (int i = 0; i < count(); ++i) {
+        const Def& d = all()[i];
+        const Run& r = sys.run(i);
+        // Scouted or past it: the fort, the garrison, the sub-lieutenant. Before: name and region (and trader reports).
+        bool seen = r.state != State::UNSCOUTED && r.state != State::INTEL;
+        int done = 0;
+        for (int n = 0; n < kUnseatQuests; ++n) if (flags.count(questId(d, n))) done++;
+        bool reach = d.regionId == "steppe";
+        for (const auto& a : d.adjacent) {
+            int j = indexOf(a);
+            if (j >= 0 && (sys.run(j).post || sys.run(j).state == State::HELD || sys.run(j).state == State::UNDER_COUNTER)) reach = true;
+        }
+        std::stringstream t;
+        t << "T|" << i << "|" << d.id << "|" << d.name << "|" << d.regionId << "|" << stateName(r.state) << "|" << (sys.contested(i) ? 1 : 0)
+          << "|" << d.mapX << "|" << d.mapY << "|" << sys.timerLeft(i, now) << "|" << r.reports << "|" << done << "|" << kUnseatQuests
+          << "|" << r.player.soldiers << "|" << r.player.mages << "|" << (seen ? r.broker.soldiers : -1) << "|" << (seen ? r.broker.mages : -1)
+          << "|" << (int) sys.localEffective(i, c) << "|" << (seen ? (int) r.broker.effective(c) : -1) << "|" << (int) d.threshold
+          << "|" << (seen ? d.baseGarrison : -1) << "|" << r.lastReported << "|" << (seen ? d.subLieutenant : std::string())
+          << "|" << (d.handWritten ? 1 : 0) << "|" << (d.final ? 1 : 0) << "|" << r.fortify << "|" << (reach ? 1 : 0);
+        rows.push_back(t.str());
+        for (const auto& a : d.adjacent) { int j = indexOf(a); if (j > i) rows.push_back("E|" + std::to_string(i) + "|" + std::to_string(j)); }
+    }
+    // V|seconds to the Broker's next move|tobin revealed|player heart|titles (names, ;-joined)
+    auto& vd = player_->villain();
+    std::string titles;
+    for (const auto& t : Titles::all()) if (Titles::has(t.id)) titles += (titles.empty() ? "" : ";") + std::string(t.name);
+    rows.push_back("V|" + std::to_string(std::max(0LL, vd.nextMoveAt() - now)) + "|" + (flags.count("tobin_revealed") ? "1" : "0") + "|" +
+                   (flags.count("player_heart") ? "1" : "0") + "|" + titles);
+    // L|id|move|target|other|via|usual|reported|seconds left|inside|skull|striking
+    for (const auto& l : vd.leads()) {
+        if (!l.open) continue;
+        rows.push_back("L|" + std::to_string(l.id) + "|" + Villain::moveName(l.move) + "|" + std::to_string(l.target) + "|" + std::to_string(l.other) +
+                       "|" + std::to_string(l.via) + "|" + std::to_string(l.usual) + "|" + std::to_string(l.reported) + "|" +
+                       std::to_string(l.move == Villain::Move::BANDITS ? -1LL : std::max(0LL, l.expires - now)) + "|" + (l.inside ? "1" : "0") + "|" +
+                       (Villain::Director::skull(l, sys, c) ? "1" : "0") + "|" + (vd.striking() == l.id ? "1" : "0"));
+    }
+    // F|feared|just|likeHim|collars|trust|collar wall (;)|trials (name@seconds;)
+    {
+        std::string wall, trials;
+        for (const auto& n : book.collarWall) wall += (wall.empty() ? "" : ";") + n;
+        for (const auto& t : book.trials) trials += (trials.empty() ? "" : ";") + t.name + "@" + std::to_string(std::max(0LL, t.resolveAt - now));
+        rows.push_back("F|" + std::to_string(book.feared) + "|" + std::to_string(book.just) + "|" + std::to_string(book.likeHim) + "|" +
+                       std::to_string(book.collarCount) + "|" + std::to_string(book.trust) + "|" + wall + "|" + trials);
+    }
+    for (const auto& n : territoryNews_) rows.push_back("N|" + n);
+    return rows;
+}
+
+std::string Renderer::territoryAction(int i, const std::string& action, int a, int b) {
+    using namespace Territory;
+    if (!player_ || i < 0 || i >= count()) return "0|No such place";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    Outcome o;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        territoryTickLocked();
+        auto& sys = player_->territory();
+        auto pay = [&](int gold, const char* why) { return player_->getGold() >= gold && player_->spendGold(gold, why); };
+        auto needGold = [&](int gold) { return Outcome{false, "Need " + std::to_string(gold) + " gold"}; };
+        if (action == "route") {
+            if (player_->getGold() < c.tradeRouteGold) o = needGold(c.tradeRouteGold);
+            else if ((o = sys.openRoute(i, now, c)).ok) pay(c.tradeRouteGold, "trade route");
+        } else if (action == "post") {
+            int cost = (int) (c.tradePostGold * player_->lab().postCostMult());   // Front Companies
+            if (player_->getGold() < cost) o = needGold(cost);
+            else if ((o = sys.buildPost(i, c)).ok) pay(cost, "trade post");
+        } else if (action == "unseat") {
+            o = sys.startUnseating(i);
+            for (const auto& q : o.startQuests) story_.startQuest(q);
+            territoryTickLocked();   // quests already done (a second try) count at once
+        } else if (action == "take") {
+            o = sys.takeIt(i);
+        } else if (action == "defend") {
+            o = sys.defend(i, now);
+        } else if (action == "station") {
+            o = sys.station(i, a, b, c);
+        } else if (action == "fortify") {
+            if (player_->getGold() < c.fortifyGold) o = needGold(c.fortifyGold);
+            else if ((o = sys.fortifyIt(i)).ok) pay(c.fortifyGold, "fortify");
+        } else if (action == "hire") {
+            a = std::max(0, a); b = std::max(0, b);
+            int cost = a * c.hireSoldierGold + b * c.hireMageGold;
+            if (a + b == 0) o = {false, "Hire whom?"};
+            else if (!pay(cost, "hire")) o = needGold(cost);
+            else { sys.hire(a, b); o = {true, "Hired " + std::to_string(a) + " soldiers, " + std::to_string(b) + " mages"}; }
+        } else if (action == "reenter") {
+            o = sys.reenter(i, now, c);
+        } else if (action == "skip") {
+            o = {true, "Debug: " + sys.skipTimer(i, now)};
+            territoryTickLocked();
+        } else if (action == "counter") {
+            o = sys.announceCounter(i, now, c, true);
+        } else if ((action == "win" || action == "lose")) {
+            bool defend = sys.run(i).state == State::UNDER_COUNTER;
+            sys.battleResult(i, action == "win", defend, now, c);
+            BattleResult br; br.territoryId = all()[i].id; br.won = action == "win";
+            authority().recordBattleResult(br);
+            o = {true, std::string("Debug: battle ") + (br.won ? "won" : "lost")};
+        } else if (action == "lead") {
+            // a = the lead's id, b = the fork's choice (0 attack, 1 reinforce, 2 split)
+            auto va = player_->villain().act(a, b, now, sys, c);
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            o = {va.ok, va.message};
+            if (va.ok && va.battle >= 0) {
+                int stage = std::clamp(1 + (int) (va.battleStrength / 45.0f), 1, 9);
+                Force from = sys.playerFree(c);
+                int room = std::max(0, c.rosterCap - 1);
+                int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
+                requestTerritoryBattle(va.battle, false, 0, stage, va.boost, s, m);
+                o.message = va.message + (va.boost > 0 ? " (Against All Odds)" : "");
+                o.battle = -1;   // started here
+                leadBattle_ = true;
+            }
+        } else if (action == "fire") {   // debug: the Broker makes move `a` now
+            auto va = player_->villain().fire((Villain::Move) std::clamp(a, 0, (int) Villain::Move::COUNT - 1), now, sys, c, story_.flagsSnapshot());
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            o = {va.ok, va.ok ? std::string("Debug: ") + Villain::moveName((Villain::Move) a) : va.message};
+        } else if (action == "fate") {   // debug: this territory's sub-lieutenant awaits a verdict
+            player_->fates().await(all()[i].id, all()[i].subLieutenant, i);
+            o = {true, "Debug: " + all()[i].subLieutenant + " awaits your verdict"};
+        } else if (action == "quickhold") {   // debug: this territory taken and garrisoned at once (20 soldiers hired for it)
+            sys.hire(20, 1);
+            Run& r = sys.editRun(i);
+            r.route = true; r.post = true; r.state = State::BATTLE_READY;
+            sys.battleResult(i, true, false, now, c);
+            o = {true, "Debug: " + all()[i].name + " held"};
+        } else if (action == "movenow") {   // debug: his next scheduled move is due
+            player_->villain().debugMoveNow(now);
+            territoryTickLocked();
+            o = {true, "Debug: the Broker moved"};
+        } else if (action == "tobin" || action == "heart") {   // debug: the story flags these wait on
+            std::string f = action == "tobin" ? "tobin_revealed" : "player_heart";
+            bool on = story_.toggleFlag(f);
+            o = {true, "Debug: " + f + (on ? " set" : " cleared")};
+        } else {
+            o = {false, "Unknown action " + action};
+        }
+        aout << "TERRITORY: " << all()[i].name << " " << action << " -> " << (o.ok ? "" : "refused: ") << o.message
+             << " (now " << stateName(sys.run(i).state) << ")" << std::endl;
+    }
+    if (o.battle > 0) {
+        // The arena, a Silo Seven stage sized to the garrison; the roster from the
+        // free troops (a takeover) or the garrison there (a defence).
+        const Run& r = player_->territory().run(i);
+        float strength = o.battle == 2 ? r.broker.effective(c) : (float) all()[i].baseGarrison;
+        int stage = std::clamp(1 + (int) (strength / 45.0f), 1, 9);
+        Force from = o.battle == 2 ? r.player : player_->territory().playerFree(c);
+        int room = std::max(0, c.rosterCap - 1);
+        int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
+        requestTerritoryBattle(i, o.battle == 2, 0, stage, 0.0f, s, m);
+    }
+    if (o.ok) requestAutosave();
+    return std::string(o.ok ? "1|" : "0|") + o.message;
+}
+
+std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
+    using namespace Territory;
+    if (!player_ || t < 0 || t >= count()) return "BATTLE OVER|";
+    const GameConfig& c = authority().config();
+    std::string name = all()[t].name;
+    int gold = 0;
+    if (leadBattle_) {
+        leadBattle_ = false;
+        std::string out;
+        {
+            std::lock_guard<std::mutex> lock(territoryMutex_);
+            auto& sys = player_->territory();
+            float mine = sys.playerFree(c).effective(c);
+            auto va = player_->villain().strikeResult(won, authority().nowSeconds(), sys, c, mine);
+            std::vector<std::string> fresh;
+            for (const auto& ti : va.titles) if (!Titles::has(ti)) fresh.push_back(ti);
+            applyVillainAsk(va, story_, [this](const std::string& s) { territoryNewsLocked(s); });
+            va.titles = fresh;   // the card names only titles earned just now
+            BattleResult br;
+            br.battleId = (int) localAuthority().auditCount() + 1;
+            br.territoryId = all()[t].id; br.won = won;
+            br.rosterSize = dungeon_.roster;
+            authority().recordBattleResult(br);
+            sys.casualties(t, alliesDown(false), alliesDown(true), false, c);
+            if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * dungeon_.roster);
+            if (won) player_->fates().await(all()[t].id, all()[t].subLieutenant, t);
+            for (const auto& ti : va.titles) out += std::string("\nTitle: ") + Titles::name(ti);
+        }
+        if (gold > 0) player_->addGold(gold, "territory battle");
+        requestAutosave();
+        if (won) return "TAKEN|" + name + " fell to your strike." + out + "\n+" + std::to_string(gold) + " gold";
+        return "DEFEATED|" + name + " was held more strongly than the lead said. Men were lost.";
+    }
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& sys = player_->territory();
+        float before = sys.playerWorld(c).effective(c);
+        float enemy = sys.run(t).broker.effective(c);
+        sys.casualties(t, alliesDown(false), alliesDown(true), defend, c);   // the allies who fell
+        sys.battleResult(t, won, defend, authority().nowSeconds(), c);
+        if (won) sys.editRun(t).shoreUntil += (long long) (player_->lab().shoreUpBonusHours() * 3600.0f);   // Safe Houses
+        BattleResult br;
+        br.battleId = (int) localAuthority().auditCount() + 1;
+        br.territoryId = all()[t].id; br.won = won; br.rosterSize = dungeon_.roster;
+        br.playerStrengthLost = before - sys.playerWorld(c).effective(c);
+        br.enemyStrengthLost = won ? enemy : 0;
+        authority().recordBattleResult(br);
+        if (won) gold = (int) ((100 + all()[t].baseGarrison * 2) * c.rewardPerFighter * br.rosterSize);
+        if (won && !defend) player_->fates().await(all()[t].id, all()[t].subLieutenant, t);   // kill, trial or collar
+        territoryNews_.push_back(name + (won ? (defend ? " held" : " taken") : (defend ? ": the defence failed" : ": the attack failed")));
+        while (territoryNews_.size() > 6) territoryNews_.pop_front();
+    }
+    if (gold > 0) player_->addGold(gold, "territory battle");
+    requestAutosave();
+    std::string state = Territory::stateName(player_->territory().run(t).state);
+    aout << "TERRITORY: battle for " << name << (won ? " won" : " lost") << ", now " << state << std::endl;
+    if (won) return std::string(defend ? "HELD" : "TAKEN") + "|" + name + (defend ? " holds against the Broker." : " is yours. Shore it up before he answers.") +
+                    "\n+" + std::to_string(gold) + " gold";
+    return std::string("DEFEATED|") + name + ": you lost a share of the men pledged there." +
+           (state == std::string("ENEMY") ? " The Broker holds it again." : "");
+}
+
+// --- Kill, trial or collar (FateSystem.h, docs/TERRITORY_BRIEF.md section 7) ---
+
+void Renderer::onBossDefeated(const std::string& id, const std::string& name) {
+    if (!player_) return;
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    player_->fates().await("boss_" + id, name, -1);
+}
+
+std::string Renderer::pendingFate() {
+    if (!player_) return "";
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    const auto& book = player_->fates();
+    if (!book.pending.active) return "";
+    std::string opts;
+    for (auto ch : book.options(player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), player_->knowsOrder(Order::SENTINEL)))
+        opts += (opts.empty() ? "" : ",") + std::string(Fate::choiceName(ch));
+    const GameConfig& c = authority().config();
+    bool sentinel = player_->knowsOrder(Order::SENTINEL);
+    return book.pending.name + "|" + opts + "|" + std::to_string(Fate::Book::trialGold(c, sentinel)) + "|" +
+           std::to_string((int) Fate::Book::trialHours(c, sentinel));
+}
+
+std::string Renderer::chooseFate(const std::string& choice) {
+    using namespace Territory;
+    if (!player_) return "0|No character";
+    Fate::Choice ch;
+    if (!Fate::parse(choice, ch)) return "0|Unknown choice";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    std::string message, flag;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& book = player_->fates();
+        bool sentinel = player_->knowsOrder(Order::SENTINEL);
+        if (ch == Fate::Choice::TRIAL && player_->getGold() < Fate::Book::trialGold(c, sentinel))
+            return "0|A trial needs " + std::to_string(Fate::Book::trialGold(c, sentinel)) + " gold";
+        int t = book.pending.territory;
+        auto o = book.choose(ch, now, c, player_->getOrder(), player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), sentinel);
+        if (!o.ok) return "0|" + o.message;
+        if (o.goldCost > 0) player_->spendGold(o.goldCost, "trial");
+        auto& sys = player_->territory();
+        if (o.collarSoldiers > 0) sys.hire(o.collarSoldiers, 0);   // the collared work for you
+        if (o.fortify > 0 && t >= 0) sys.editRun(t).fortify += o.fortify;
+        if (o.exposeRegion && t >= 0)
+            for (int i = 0; i < count(); ++i)
+                if (all()[i].regionId == all()[t].regionId) sys.editRun(i).broker.soldiers = (int) (sys.run(i).broker.soldiers * 0.9f);
+        flag = o.flag;
+        message = o.message;
+        territoryNewsLocked(message);
+        aout << "FATE: " << choice << " -> " << message << " (feared " << book.feared << ", just " << book.just << ", like " << book.likeHim
+             << ", collars " << book.collarCount << ")" << std::endl;
+    }
+    if (!flag.empty()) story_.setFlag(flag);
+    requestAutosave();
+    return "1|" + message;
+}
+
+// --- Research (ResearchSystem.h, docs/TERRITORY_BRIEF.md section 8) ---
+
+std::vector<std::string> Renderer::getResearchRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    bool slot3;
+    { std::lock_guard<std::mutex> g(accountMutex()); slot3 = account().slot3Unlocked; }
+    std::lock_guard<std::mutex> lock(territoryMutex_);
+    territoryTickLocked();
+    auto& lab = player_->lab();
+    int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::RESEARCH_HALL) : 0;
+    int open = Research::Lab::open(hall, slot3, c);
+    rows.push_back("S|" + std::to_string(open) + "|" + std::to_string(Research::kMaxSlots) + "|" + std::to_string(hall) + "|" +
+                   std::to_string(c.researchSlot2BuildingLevel) + "|" + (slot3 ? "1" : "0") + "|" + std::to_string(c.researchDailyWage) + "|" +
+                   std::to_string(player_->getGold()));
+    for (int i = 0; i < Research::kMaxSlots; ++i) {
+        const auto& s = lab.slots[i];
+        const Research::Node* n = Research::find(s.node);
+        rows.push_back("R|" + std::to_string(i) + "|" + s.node + "|" + (n ? n->name : "") + "|" + std::to_string(lab.progress(s)) + "|" +
+                       (s.paused(now) ? "1" : "0") + "|" + std::to_string(std::max(0LL, s.paidThrough - now)));
+    }
+    for (const auto& n : Research::nodes()) {
+        const char* state = lab.done.count(n.id) ? "done" : lab.researching(n.id) ? "busy" : lab.available(n) ? "open" : "locked";
+        const Research::Node* need = *n.needs ? Research::find(n.needs) : nullptr;
+        rows.push_back(std::string("N|") + n.id + "|" + std::to_string((int) n.tree) + "|" + n.name + "|" + n.about + "|" +
+                       std::to_string(n.gold) + "|" + std::to_string((int) n.hours) + "|" + state + "|" + (need ? need->name : ""));
+    }
+    return rows;
+}
+
+std::string Renderer::researchAction(const std::string& action, const std::string& id, int slot) {
+    if (!player_) return "0|No character";
+    const GameConfig& c = authority().config();
+    long long now = authority().nowSeconds();
+    if (action == "slot3") {   // debug: the permanent third slot (sold later)
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().slot3Unlocked = !account().slot3Unlocked;
+        return std::string("1|Debug: third research slot ") + (account().slot3Unlocked ? "unlocked" : "locked");
+    }
+    bool slot3;
+    { std::lock_guard<std::mutex> g(accountMutex()); slot3 = account().slot3Unlocked; }
+    Research::Outcome o;
+    {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& lab = player_->lab();
+        int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::RESEARCH_HALL) : 0;
+        if (action == "start") {
+            const Research::Node* n = Research::find(id);
+            int cost = n ? n->gold + c.researchDailyWage : 0;
+            if (n && player_->getGold() < cost) return "0|Need " + std::to_string(cost) + " gold (the study and a day's wage)";
+            o = lab.start(id, now, Research::Lab::open(hall, slot3, c), c);
+            if (o.ok) player_->spendGold(o.gold, "research");
+        } else if (action == "pay") {
+            if (player_->getGold() < c.researchDailyWage) return "0|Need " + std::to_string(c.researchDailyWage) + " gold";
+            o = lab.pay(slot, now, c);
+            if (o.ok) player_->spendGold(o.gold, "research wage");
+        } else {
+            return "0|Unknown action";
+        }
+        aout << "RESEARCH: " << action << " " << id << slot << " -> " << o.message << std::endl;
+    }
+    if (o.ok) requestAutosave();
+    return std::string(o.ok ? "1|" : "0|") + o.message;
 }

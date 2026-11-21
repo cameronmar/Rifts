@@ -112,6 +112,96 @@ Java_com_example_rifts_MainActivity_getSerializedCharacterData(JNIEnv *env, jobj
     return env->NewStringUTF("");
 }
 
+// The account (Account.h): shared by every character on the install, saved
+// beside the slots. Needs no engine, so the title screen can load it first.
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getAccountData(JNIEnv *env, jobject thiz) {
+    std::string s;
+    { std::lock_guard<std::mutex> g(accountMutex()); s = account().serialize(); }
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_loadAccountData(JNIEnv *env, jobject thiz, jstring data) {
+    const char *text = env->GetStringUTFChars(data, 0);
+    {
+        std::lock_guard<std::mutex> g(accountMutex());
+        account().deserialize(text);
+        aout << "ACCOUNT: loaded, " << account().shards << " shards, " << account().titles.size() << " titles, forge "
+             << account().forgeLevel << ", audit #" << localAuthority().auditCount() << std::endl;
+    }
+    env->ReleaseStringUTFChars(data, text);
+}
+
+// The territory map (TerritoryMapScreen.kt): rows, and actions on one territory.
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getTerritoryRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getTerritoryRows();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getResearchRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getResearchRows();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_researchAction(JNIEnv *env, jobject thiz, jstring jaction, jstring jid, jint slot) {
+    const char *a = env->GetStringUTFChars(jaction, 0), *i = env->GetStringUTFChars(jid, 0);
+    std::string action = a, id = i;
+    env->ReleaseStringUTFChars(jaction, a); env->ReleaseStringUTFChars(jid, i);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->researchAction(action, id, slot) : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_pendingFate(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->pendingFate() : std::string();
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_chooseFate(JNIEnv *env, jobject thiz, jstring jchoice) {
+    const char *c = env->GetStringUTFChars(jchoice, 0);
+    std::string choice = c;
+    env->ReleaseStringUTFChars(jchoice, c);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->chooseFate(choice) : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_territoryPoll(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->territoryPoll();
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_territoryAction(JNIEnv *env, jobject thiz, jint index, jstring jaction, jint a, jint b) {
+    const char *c = env->GetStringUTFChars(jaction, 0);
+    std::string action = c;
+    env->ReleaseStringUTFChars(jaction, c);
+    std::string out = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->territoryAction(index, action, a, b)
+                                                 : std::string("0|Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
+// The debug panel's live-systems commands: "hour", "day" (fast-forward the
+// authority's clock), "gold" (+1000), "shards" (+10), "dump" (state to logcat).
+// Returns a line for the panel to show.
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_debugLive(JNIEnv *env, jobject thiz, jstring jcmd) {
+    const char *c = env->GetStringUTFChars(jcmd, 0);
+    std::string cmd = c;
+    env->ReleaseStringUTFChars(jcmd, c);
+    Renderer *r = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr;
+    std::string out = r ? r->debugLive(cmd) : std::string("Engine not ready");
+    return env->NewStringUTF(out.c_str());
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_getSaveSummary(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData)
@@ -320,7 +410,7 @@ Java_com_example_rifts_MainActivity_getFogOfWar(JNIEnv *env, jobject thiz) {
     return nullptr;
 }
 
-// The map: [version, half extent] then the ARGB pixels (Terrain::kMapRes^2);
+// The map: [version, half extent, centre x] (x100) then the ARGB pixels (Terrain::kMapRes^2);
 // null until the ground exists or when `known` is already the version.
 JNIEXPORT jintArray JNICALL
 Java_com_example_rifts_MainActivity_getMapImage(JNIEnv *env, jobject thiz, jint known) {
@@ -328,12 +418,12 @@ Java_com_example_rifts_MainActivity_getMapImage(JNIEnv *env, jobject thiz, jint 
     auto *r = reinterpret_cast<Renderer *>(g_pApp->userData);
     if (known != 0 && known == Terrain::mapVersion()) return nullptr;
     std::vector<int32_t> px;
-    float half = 0; int version = 0;
-    if (!r->mapImage(px, half, version)) return nullptr;
-    jintArray out = env->NewIntArray((jsize) px.size() + 2);
-    jint head[2] = {version, (jint) lroundf(half * 100.0f)};
-    env->SetIntArrayRegion(out, 0, 2, head);
-    env->SetIntArrayRegion(out, 2, (jsize) px.size(), reinterpret_cast<const jint *>(px.data()));
+    float half = 0, centreX = 0; int version = 0;
+    if (!r->mapImage(px, half, centreX, version)) return nullptr;
+    jintArray out = env->NewIntArray((jsize) px.size() + 3);
+    jint head[3] = {version, (jint) lroundf(half * 100.0f), (jint) lroundf(centreX * 100.0f)};
+    env->SetIntArrayRegion(out, 0, 3, head);
+    env->SetIntArrayRegion(out, 3, (jsize) px.size(), reinterpret_cast<const jint *>(px.data()));
     return out;
 }
 
@@ -495,6 +585,249 @@ Java_com_example_rifts_MainActivity_getShopHeader(JNIEnv *env, jobject thiz, jin
     if (g_pApp && g_pApp->userData)
         return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getShopHeader(kind).c_str());
     return env->NewStringUTF("");
+}
+
+// --- The player's settlement (Renderer's settlement section / TownSystem.h) ---
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSettlementSummary(JNIEnv *env, jobject thiz, jint plot) {
+    if (g_pApp && g_pApp->userData) {
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getSettlementSummary(plot).c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getSettlementTitle(JNIEnv *env, jobject thiz, jint plot) {
+    if (g_pApp && g_pApp->userData) {
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getSettlementTitle(plot).c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getSettlementRows(JNIEnv *env, jobject thiz, jint plot) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getSettlementRows(plot);
+    return toStringArray(env, rows);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_travelToSettlement(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->travelToSettlement().c_str());
+    }
+    return env->NewStringUTF("The world isn't ready");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_nearbyTownPlotLabel(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) {
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->nearbyTownPlotLabel().c_str());
+    }
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_settlementAction(JNIEnv *env, jobject thiz, jint action, jint arg) {
+    if (g_pApp && g_pApp->userData) {
+        return reinterpret_cast<Renderer *>(g_pApp->userData)->settlementAction(action, arg);
+    }
+    return false;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_nearbyTownPlot(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return -1;
+    return reinterpret_cast<Renderer *>(g_pApp->userData)->nearbyTownPlot();
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getRankUpWeapons(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getRankUpWeapons();
+    jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+    for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+    return ret;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getRankUpBars(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getRankUpBars();
+    jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+    for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+    return ret;
+}
+
+namespace {
+    jobjectArray counterStrings(JNIEnv *env, const std::vector<std::string>& rows) {
+        jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+        for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+        return ret;
+    }
+    Renderer* counterRenderer() { return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr; }
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCounterSellRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getCounterSellRows() : std::vector<std::string>{});
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_counterSell(JNIEnv *env, jobject thiz, jint kind, jint id, jint count) {
+    Renderer* r = counterRenderer();
+    return r ? r->counterSell(kind, id, count) : 0;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCounterGoods(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getCounterGoods() : std::vector<std::string>{});
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_counterTrade(JNIEnv *env, jobject thiz, jstring offer, jint wantKind, jint wantId, jint wantCount, jboolean commit) {
+    Renderer* r = counterRenderer();
+    const char* chars = env->GetStringUTFChars(offer, nullptr);
+    std::string text = chars ? chars : "";
+    if (chars) env->ReleaseStringUTFChars(offer, chars);
+    return env->NewStringUTF(r ? r->counterTrade(text, wantKind, wantId, wantCount, commit).c_str() : "0|0|0|0||0");
+}
+
+// --- Dungeon stages and the daily board (DungeonScreen.kt, BoardScreen.kt, QuestRewards.kt) ---
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getDungeonRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getDungeonRows() : std::vector<std::string>{});
+}
+
+// Test modes: a territory battle (the first territory, stage 1) with a full band of
+// hired fighters, the battles where allies fight beside the player. Test runs only.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugBandBattle(JNIEnv *env, jobject thiz) {
+    if (Renderer* r = counterRenderer()) r->requestTerritoryBattle(0, false, 0, 1, 0.0f, 5, 2);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_startDungeonStage(JNIEnv *env, jobject thiz, jint dungeon, jint stage, jint tier, jboolean band) {
+    if (Renderer* r = counterRenderer()) r->requestDungeonStage(dungeon, stage, tier, band);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_leaveDungeon(JNIEnv *env, jobject thiz) {
+    if (Renderer* r = counterRenderer()) r->requestLeaveDungeon();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isInDungeon(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->inDungeon();
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_takeStageResult(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return env->NewStringUTF(r ? r->takeStageResult().c_str() : "");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getBoardRows(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->getBoardRows() : std::vector<std::string>{});
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_takeBoardCelebrations(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return counterStrings(env, r ? r->takeBoardCelebrations() : std::vector<std::string>{});
+}
+
+// --- Auto-track (the HUD's AUTO button) ---
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_setAutoTrack(JNIEnv *env, jobject thiz, jboolean on) {
+    Renderer* r = counterRenderer();
+    if (!r) return false;
+    if (on && !r->hasAutoTarget()) return false;   // nothing to follow
+    r->setAutoTrack(on);
+    return true;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isAutoTracking(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->autoTracking();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_takeAutoArrived(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    return r && r->takeAutoArrived();
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugBoardNextDay(JNIEnv *env, jobject thiz) {
+    Renderer* r = counterRenderer();
+    if (r && r->playerForDebug()) r->playerForDebug()->debugNextBoardDay();
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getSmithPerks(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getSmithPerks();
+    jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+    for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+    return ret;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getRankUpSmith(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData)
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getRankUpSmith().c_str());
+    return env->NewStringUTF("0|0");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getRankUpInfo(JNIEnv *env, jobject thiz, jint weaponIndex, jint stoneRankIndex) {
+    if (g_pApp && g_pApp->userData)
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->getRankUpInfo(weaponIndex, stoneRankIndex).c_str());
+    return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_temperWeapon(JNIEnv *env, jobject thiz, jint weaponIndex, jint stoneRankIndex, jfloat accuracy) {
+    if (g_pApp && g_pApp->userData)
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->temperWeapon(weaponIndex, stoneRankIndex, accuracy).c_str());
+    return env->NewStringUTF("0|");
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getBuildingCard(JNIEnv *env, jobject thiz, jint plot) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getBuildingCard(plot);
+    jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+    for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+    return ret;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getSmelterRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getSmelterRows();
+    jobjectArray ret = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), env->NewStringUTF(""));
+    for (size_t i = 0; i < rows.size(); i++) env->SetObjectArrayElement(ret, (jsize) i, env->NewStringUTF(rows[i].c_str()));
+    return ret;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_temperEquippedWeapon(JNIEnv *env, jobject thiz, jint stoneRankIndex, jfloat accuracy) {
+    if (g_pApp && g_pApp->userData) {
+        return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->temperEquippedWeapon(stoneRankIndex, accuracy).c_str());
+    }
+    return env->NewStringUTF("0|");
 }
 
 JNIEXPORT jstring JNICALL
@@ -922,6 +1255,25 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugForgeKit(JNIEnv *env, jobject thiz) { Renderer::debugForgeKit(); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugForgeFate(JNIEnv *env, jobject thiz, jint fate) { Renderer::debugForgeFate(fate); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownKit(JNIEnv *env, jobject thiz) { Renderer::debugTownKit(); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownStart(JNIEnv *env, jobject thiz) { Renderer::debugTownStart(); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownFound(JNIEnv *env, jobject thiz) { Renderer::debugTownFound(); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownFree(JNIEnv *env, jobject thiz, jboolean on) { Town::gFreeBuilds = on; }
+
+// The town's clock, for test runs (Town::gTimeScale): 1 is real time.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugTownSpeed(JNIEnv *env, jobject thiz, jfloat scale) { Town::gTimeScale = scale < 1.0f ? 1.0f : scale; }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Renderer::debugSpend(); }
 
 JNIEXPORT void JNICALL
@@ -962,10 +1314,16 @@ Java_com_example_rifts_MainActivity_debugSaveCheck(JNIEnv *env, jobject thiz, ji
     aout << "DEBUG: savecheck slot " << slot << " gear " << before << " -> " << (again.find("|gear8") != std::string::npos ? 8 : -1)
          << ", level " << c.getLevel() << ", " << weapons << " weapons, missing:" << (missing.empty() ? " none" : missing) << std::endl;
     aout << "DEBUG: savecheck kinds" << kinds << std::endl;
+    std::string smith;
+    for (const auto& node : SkillTreeData::kSmithingTree) smith += " " + std::to_string(c.getSkillLevel(node.name));
+    aout << "DEBUG: savecheck smithing ranks" << smith << ", skill points " << c.getSkillPoints() << std::endl;
 }
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCamZoom(JNIEnv *env, jobject thiz, jfloat z) { Renderer::debugCamZoom_.store(std::clamp((float) z, 0.1f, 1.0f)); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setCameraView(JNIEnv *env, jobject thiz, jint view) { Renderer::cameraView_.store(std::clamp((int) view, 0, 1)); }
 
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTough(JNIEnv *env, jobject thiz, jboolean on) { Renderer::debugTough(on); }
@@ -1048,3 +1406,9 @@ Java_com_example_rifts_MainActivity_storyPanelClosed(JNIEnv *env, jobject thiz) 
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->storyPanelClosed();
 }
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugCine(JNIEnv *env, jobject thiz, jboolean on) { gCineOn.store(on); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugRace(JNIEnv *env, jobject thiz, jint race) { gDebugRace.store(race); }

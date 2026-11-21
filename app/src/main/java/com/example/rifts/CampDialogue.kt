@@ -23,6 +23,8 @@ class CampDialogue(
     private val panelClosed: () -> Unit,
     private val nearbyVein: () -> Int = { -1 },
     private val mine: () -> Unit = {},
+    private val nearbyPlot: () -> String = { "" },   // the player's settlement: the plot in reach, by name
+    private val usePlot: () -> Unit = {},
 ) {
     companion object {
         const val SCENE = 99   // StoryDirector::kScene
@@ -30,6 +32,7 @@ class CampDialogue(
 
     private val talkButton: Button = root.findViewById(R.id.camp_talk)
     private val mineButton: Button = root.findViewById(R.id.camp_mine)
+    private val townButton: Button = root.findViewById(R.id.camp_town)
     private val panel: View = root.findViewById(R.id.camp_panel)
     private val title: TextView = root.findViewById(R.id.camp_title)
     private val line: TextView = root.findViewById(R.id.camp_line)
@@ -40,6 +43,7 @@ class CampDialogue(
     init {
         talkButton.setOnClickListener { open(nearbyNpc()) }
         mineButton.setOnClickListener { mine() }
+        townButton.setOnClickListener { usePlot() }
         handler.post(object : Runnable {
             override fun run() {
                 poll()
@@ -58,6 +62,9 @@ class CampDialogue(
         // Above TALK, so both can show (the den's vein has people about).
         val vein = if (hudShowing() && talkingTo < 0) nearbyVein() else -1
         mineButton.visibility = if (vein >= 0) View.VISIBLE else View.GONE
+        val plot = if (hudShowing() && talkingTo < 0) nearbyPlot() else ""
+        if (plot.isNotEmpty() && townButton.text != plot) townButton.text = plot
+        townButton.visibility = if (plot.isNotEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun open(npc: Int) {
@@ -103,6 +110,11 @@ class CampDialogue(
         panel.visibility = View.VISIBLE
         talkButton.visibility = View.GONE
     }
+
+    // A scene the story has moved past (test modes skip ahead) leaves its panel
+    // up until Continue: take it down. One still waiting stays.
+    fun isOpen() = talkingTo >= 0   // a conversation or scene is on screen
+    fun closeStaleScene() { if (talkingTo == SCENE && !sceneWaiting()) close() }
 
     fun close() {
         talkingTo = -1

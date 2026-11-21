@@ -66,6 +66,12 @@ struct Quest {
     std::string prereq;           // quest id that must be COMPLETED first
     std::string requiresFlag;     // story flag needed before it's offered
     std::string blockedByFlag;    // the quest fails (or is never offered) once this is set
+    std::vector<std::string> requiresSome;   // ...and at least requiresSomeCount of these flags
+    int requiresSomeCount = 0;               // (Mary's thread: two of the three prologue seeds)
+    std::string requiresSomeOnlyWith;        // if set, requiresSome applies only once this flag is held
+    // A step added to the story after saves exist: a save that has already started this
+    // later quest counts it as done (its flags set) instead of playing it out of order.
+    std::string skipIfStarted;
     std::vector<QuestObjective> objectives;
     std::vector<StoryBeat> offer;     // played on accept
     std::vector<StoryBeat> complete;  // played on turn-in
@@ -98,6 +104,14 @@ public:
 
     void addQuest(const Quest& q) { if (!quests_.count(q.id)) { quests_[q.id] = q; order_.push_back(q.id); } }
     bool hasQuests() const { return !quests_.empty(); }
+    // Starts a quest that nobody offers (territory unseating quests). False if
+    // it's unknown or already taken.
+    bool start(const std::string& id) {
+        auto it = quests_.find(id);
+        if (it == quests_.end() || it->second.status != QuestStatus::NOT_STARTED) return false;
+        accept(it->second);
+        return true;
+    }
     const Quest* find(const std::string& id) const { auto it = quests_.find(id); return it == quests_.end() ? nullptr : &it->second; }
 
     QuestStatus getQuestStatus(const std::string& id) const {
@@ -109,7 +123,9 @@ public:
         return q.status == QuestStatus::NOT_STARTED &&
                (q.prereq.empty() || getQuestStatus(q.prereq) == QuestStatus::COMPLETED) &&
                (q.requiresFlag.empty() || hasFlag(q.requiresFlag)) &&
-               (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag));
+               (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag)) &&
+               (q.requiresSomeCount <= 0 || (!q.requiresSomeOnlyWith.empty() && !hasFlag(q.requiresSomeOnlyWith)) || (int) std::count_if(q.requiresSome.begin(), q.requiresSome.end(),
+                    [&](const std::string& f) { return hasFlag(f); }) >= q.requiresSomeCount);
     }
 
     // --- Story flags: choices that pay off later (saved with the quests) ---
@@ -127,6 +143,7 @@ public:
         }
     }
     const std::set<std::string>& flags() const { return flags_; }
+    void clearFlag(const std::string& f) { flags_.erase(f); }   // debug toggles only
 
     // A beat list with the flag conditions applied.
     std::vector<StoryBeat> resolve(const std::vector<StoryBeat>& beats) const {
@@ -146,7 +163,7 @@ public:
     // --- World events. Each returns HUD/log notices and may make quests ready. ---
     std::vector<std::string> onKill(int raceId, const std::string& name) {
         return advance([&](const QuestObjective& o) {
-            return (o.type == ObjectiveType::KILL_RACE && o.value == raceId) ||
+            return (o.type == ObjectiveType::KILL_RACE && (o.value == raceId || o.value < 0)) ||   // < 0: any enemy
                    (o.type == ObjectiveType::KILL_NAMED && o.target == name);
         }, 1);
     }
@@ -156,7 +173,7 @@ public:
     }
     std::vector<std::string> onGather(int kind, int count) {
         if (count <= 0) return {};
-        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && o.value == kind; }, count);
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && (o.value == kind || o.value < 0); }, count);
     }
     std::vector<std::string> onVisitZone(int zone) {
         return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::VISIT_ZONE && o.value == zone; }, 1);
@@ -362,6 +379,14 @@ public:
                 else if (i < (int)it->second.objectives.size()) it->second.objectives[i].progress = v;
                 ++i;
             }
+        }
+        for (auto& id : order_) {   // steps added since the save was made (skipIfStarted)
+            Quest& q = quests_[id];
+            if (q.status != QuestStatus::NOT_STARTED || q.skipIfStarted.empty() ||
+                getQuestStatus(q.skipIfStarted) == QuestStatus::NOT_STARTED) continue;
+            q.status = QuestStatus::COMPLETED;
+            for (const auto& f : q.completeFlags) setFlag(f);
+            aout << "QUEST: " << q.title << " counted as done (the save is past it)" << std::endl;
         }
     }
 

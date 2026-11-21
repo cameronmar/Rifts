@@ -1,3 +1,4 @@
+#include <cstring>
 #include "GpuSkinning.h"
 #include "Lighting.h"
 
@@ -246,6 +247,7 @@ bool GpuSkinner::init() {
         return false;
     }
     program_ = p;
+    lastBones_.clear();
     aPosition_ = glGetAttribLocation(p, "inPosition");
     aUV_ = glGetAttribLocation(p, "inUV");
     aNormal_ = glGetAttribLocation(p, "inNormal");
@@ -359,6 +361,7 @@ void GpuSkinner::contextLost() {
     depthProgram_ = 0;
     casts_ = 0;
     program_ = 0;
+    lastBones_.clear();
     meshes_.clear();
 }
 
@@ -503,7 +506,10 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     }
     glUniformMatrix4fv(uMVP_, 1, GL_FALSE, mvp);
     if (uNormalMat_ != -1) glUniformMatrix3fv(uNormalMat_, 1, GL_FALSE, normalMat_);
-    glUniformMatrix4fv(uBones_, (GLsizei) joints, GL_FALSE, skinMatrices16.data());
+    if (lastBones_.size() != joints * 16 || memcmp(lastBones_.data(), skinMatrices16.data(), joints * 16 * sizeof(float)) != 0) {
+        glUniformMatrix4fv(uBones_, (GLsizei) joints, GL_FALSE, skinMatrices16.data());
+        lastBones_.assign(skinMatrices16.begin(), skinMatrices16.begin() + joints * 16);
+    }
     glUniform3f(uNormOrigin_, normOrigin.x, normOrigin.y, normOrigin.z);
     glUniform1f(uNormScale_, normScale);
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);

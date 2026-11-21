@@ -22,7 +22,8 @@ def main():
         if m is None: continue
         for f in ("translation", "rotation", "scale"):
             a, b = n.get(f), T["nodes"][m].get(f)
-            if a and b and max(abs(x - y) for x, y in zip(a, b)) > 1e-4:
+            # Relative: a Blender round trip (retarget_clips.py) moves rests by float noise.
+            if a and b and max(abs(x - y) for x, y in zip(a, b)) > 1e-4 * max(1.0, max(abs(x) for x in a)):
                 sys.exit("add_clips: %s's rest %s differs - not the same rig" % (n.get("name"), f))
     have = {a["name"] for a in T.get("animations", [])}
     copied = {}

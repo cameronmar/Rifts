@@ -19,10 +19,19 @@
 #include "QuestTracker.h"
 #include "StatusEffects.h"
 #include "ManagementSystem.h"
+#include "TownSystem.h"
 #include "GuildSystem.h"
 #include "MapSystem.h"
 #include "OrderSystem.h"
 #include "ArmorSystem.h"
+#include "QuestBoard.h"
+#include "DungeonStages.h"
+#include "Authority.h"
+#include "Account.h"
+#include "TerritorySystem.h"
+#include "VillainDirector.h"
+#include "FateSystem.h"
+#include "ResearchSystem.h"
 #include <chrono>
 
 struct DropResult;
@@ -116,6 +125,30 @@ public:
     // Contract progress: something the active contract may count happened.
     void onOrderEvent(OrderSystem::ContractKind kind, int amount = 1);
     int getContractsCompleted() const { return contractsCompleted_; }
+
+    // --- The daily and weekly board (QuestBoard.h) ---
+    // Something a board task may count happened; pays for what it finishes.
+    void boardEvent(Board::Task t, int amount = 1);
+    // Turns the board's day and week over when the calendar has moved on
+    // (`offsetDays`: debug builds' --ez boardday, a day ahead each time).
+    void boardRoll() { board_.roll(Board::localDay(boardDayOffset_)); }
+    void debugNextBoardDay() { boardDayOffset_++; boardRoll(); }
+    const Board::State& board() const { return board_; }
+    std::vector<Board::Celebration> takeBoardCelebrations() {
+        std::lock_guard<std::mutex> l(Board::celebrationMutex());
+        std::vector<Board::Celebration> c; c.swap(board_.celebrations); return c;
+    }
+
+    // --- Dungeon stages (DungeonStages.h) ---
+    Dungeons::Progress& dungeonProgress(int d) {
+        if ((int) dungeons_.size() < Dungeons::count()) dungeons_.resize(Dungeons::count());
+        return dungeons_[std::clamp(d, 0, Dungeons::count() - 1)];
+    }
+    // The territory campaign. The Renderer guards it (UI and render threads).
+    Territory::System& territory() { return territory_; }
+    Villain::Director& villain() { return villain_; }
+    Fate::Book& fates() { return fates_; }
+    Research::Lab& lab() { return lab_; }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
     // Orders the character fights in: their own, plus any Mary teaches at
@@ -153,6 +186,26 @@ public:
     void hireMiner(MetalType type);
     void calculateOfflineEarnings();
     const std::map<MetalType, ManagementSystem::Mine>& getMines() const { return mines_; }
+
+    // --- The player's settlement (docs/SETTLEMENT.md). Rules live in
+    // TownSystem.h; these pay for things out of the character's own gold,
+    // bars and components.
+    const Town& getTown() const { return town_; }
+    int getComponentCount() const { return componentCount_; }
+    bool foundSettlement();
+    std::string whyCannotBuild(BuildingType type) const; // "" = can build now
+    bool startTownBuild(BuildingType type);
+    bool cancelTownBuild(BuildingType type);
+    int sellFood(int amount);                             // returns gold earned
+    void updateTown();                                    // run the town up to now
+    bool assignTownLabour(int job, int delta);            // Town::Job: a person onto or off a job, at the Hall
+    void debugStartTown();                                // test runs: a town already standing (TEST MODES)
+    // Ore is what the settlement's mine digs; getMetalCount() is bars (and coal).
+    int getOreCount(MetalType type) const {
+        auto it = ores_.find(type);
+        return it != ores_.end() ? it->second : 0;
+    }
+    int smeltBars(MetalType bar, int count);              // ore + coal -> bars; returns how many were made
     const std::vector<ActiveMission>& getActiveMissions() const { return activeMissions_; }
     const std::vector<NPCUnit>& getSquad() const { return squad_; }
 
@@ -198,7 +251,31 @@ public:
     int miningLevel() const {
         int sum = 0;
         for (const auto& node : SkillTreeData::kMiningTree) sum += getSkillLevel(node.name);
-        return std::max(1, sum - 4);
+        return std::max(1, sum - ((int) SkillTreeData::kMiningTree.size() - 1));
+    }
+    // Mining's rank (0 Novice .. 5 Legendary) and the level within it.
+    SkillTreeData::RankAt miningRank() const {
+        return SkillTreeData::rankAt(SkillTreeData::kMiningTree, [this](const char* n) { return getSkillLevel(n); });
+    }
+    // A Mining perk (docs/UTILITY_SKILLS.md): held once `rank` is passed, or reached at `level` within it.
+    bool miningPerk(int rank, int level) const {
+        auto r = miningRank();
+        return r.rank > rank || (r.rank == rank && r.level >= level);
+    }
+    // The ones built (Simulation::mineStrike), for the skill card: rank, level, name, what it does.
+    struct MiningPerkDef { int rank, level; const char* name; const char* about; };
+    static const std::vector<MiningPerkDef>& miningPerks() {
+        static const std::vector<MiningPerkDef> k = {
+            {0, 3, "Steel ore", "Steel ore veins can be worked (Mining 3)"},
+            {0, 5, "Strong Back", "A vein takes one swing fewer"},
+            {1, 2, "Mana crystal", "Mana crystal veins can be worked (Mining 6)"},
+            {1, 5, "Eye for Coal", "Iron veins give coal too"},
+            {1, 10, "Clean Cut", "+1 ore a vein"},
+            {2, 10, "Quick Hands", "Veins come back a third sooner"},
+            {2, 15, "Lucky Strike", "1 in 10 more veins give a mana stone"},
+            {3, 5, "Deep Seam", "+2 more ore a vein"},
+        };
+        return k;
     }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
@@ -248,7 +325,7 @@ public:
         if (freeXp_ < 1.0f || it == skills_.end() || it->second->isMastered()) return r;
         if (const auto* node = SkillTreeData::findNode(name))
             if (const auto* pre = SkillTreeData::findPrerequisiteNode(*node))
-                if (getSkillLevel(pre->name) < SkillTreeData::kPrerequisiteLevel) return r;
+                if (getSkillLevel(pre->name) < SkillTreeData::prerequisiteLevelOf(*pre)) return r;
         auto& sk = it->second;
         r.prevLevel = sk->getLevel(); r.prevExp = sk->getExperience();
         float need = sk->getXPToNextLevel() - sk->getExperience();
@@ -276,7 +353,8 @@ public:
     }
     // A skill can't drop below what a later skill in its tree stands on.
     bool canLowerTo(const std::string& name, int level) const {
-        if (level >= SkillTreeData::kPrerequisiteLevel) return true;
+        const auto* self = SkillTreeData::findNode(name);
+        if (level >= (self ? SkillTreeData::prerequisiteLevelOf(*self) : SkillTreeData::kPrerequisiteLevel)) return true;
         for (const auto& [other, sk] : skills_) {
             const auto* node = SkillTreeData::findNode(other);
             const auto* pre = node ? SkillTreeData::findPrerequisiteNode(*node) : nullptr;
@@ -340,7 +418,8 @@ public:
         for (const auto& node : tree) {
             if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
         }
-        return sum / 30;
+        // A utility skill's six ranks hold 105 levels, a weapon's five 300: both come out 0..10.
+        return N > 0 && tree[0].utility ? sum / 10 : sum / 30;
     }
 
     // True once at least one of the 3 branches in an element tree is fully
@@ -413,6 +492,38 @@ public:
                 grantTierTitle(node.name, node.name, node.tier);
             }
         }
+    }
+
+    // Utility skills were five long ranks (caps 20 to 100) before 19 Nov 2026 and
+    // are now six short ones (5 to 30). A save's levels in a utility skill are
+    // poured into its ranks in order, so the progress is kept exactly; anything
+    // past Legendary comes back as skill points. A save made since holds its
+    // levels in that order already and comes out the same.
+    template<size_t N>
+    void respreadChain(const std::array<SkillTreeData::SkillNode, N>& tree, const std::map<std::string, int>& saved) {
+        if (N == 0 || !tree[0].utility) return;
+        int invested = 0;
+        for (const auto& node : tree) {
+            auto it = saved.find(node.name);
+            invested += std::max(0, (it != saved.end() ? it->second : getSkillLevel(node.name)) - 1);
+        }
+        for (const auto& node : tree) {
+            if (!skills_.count(node.name)) continue;
+            int put = std::min(SkillTreeData::capOf(node) - 1, invested);
+            skills_[node.name]->setLevel(1 + put);
+            invested -= put;
+        }
+        if (invested > 0) {
+            skillPoints_ += invested;
+            aout << "LOAD: " << tree[0].name << "'s chain was over its new caps: " << invested << " skill points back" << std::endl;
+        }
+    }
+    void respreadUtilitySkills(const std::map<std::string, int>& saved) {
+        using namespace SkillTreeData;
+        respreadChain(kSmithingTree, saved); respreadChain(kMiningTree, saved); respreadChain(kLockpickingTree, saved);
+        respreadChain(kSneakTree, saved); respreadChain(kCartographerTree, saved); respreadChain(kAppraisalTree, saved);
+        respreadChain(kAthleticismTree, saved); respreadChain(kTransfigurationTree, saved); respreadChain(kSupportTree, saved);
+        respreadChain(kSummoningTree, saved); respreadChain(kEnchantingTree, saved); respreadChain(kAlterationTree, saved);
     }
 
     // Scans every tree for a newly-mastered tier and grants its title once -
@@ -632,8 +743,27 @@ public:
     // Crafted/upgraded gear lands here rather than being auto-equipped - the
     // player equips it explicitly via equipItemFromInventory() (inventory
     // screen), same as any looted item.
-    void addItemToInventory(std::shared_ptr<Item> item) {
-        if (item) inventory_.push_back(item);
+    // New gear (forged, bought, won) asks the authority first (Authority.h);
+    // moving a piece between pack and body doesn't.
+    void addItemToInventory(std::shared_ptr<Item> item, const char* reason = "item") {
+        if (!item) return;
+        RewardRequest r; r.items = 1; r.reason = reason;
+        if (authority().grantReward(r)) inventory_.push_back(item);
+    }
+
+    // Takes inventory_[index] out of the pack (sold over a counter). Null if there's none.
+    std::shared_ptr<Item> takeFromInventory(int index) {
+        if (index < 0 || index >= (int)inventory_.size()) return nullptr;
+        auto item = inventory_[index];
+        inventory_.erase(inventory_.begin() + index);
+        return item;
+    }
+    // Gold only changes here and in spendGold, and only once the authority
+    // (Authority.h) has said yes. `reason` goes in its audit log.
+    void addGold(int amount, const char* reason = "gold") {
+        if (amount <= 0) return;
+        RewardRequest r; r.gold = amount; r.reason = reason;
+        if (authority().grantReward(r)) gold_ += amount;
     }
 
     // Equips inventory_[index] and swaps whatever was previously in that
@@ -669,14 +799,26 @@ public:
         if (level == 5) return 140.0f; // 7 kills
         return 100.0f * std::pow((float)level, 1.5f);
     }
-    void addOverallExperience(float amount) {
+    void addOverallExperience(float amount, const char* reason = "xp") {
+        if (amount <= 0) return;
+        RewardRequest r; r.xp = amount * kTestXpMult; r.reason = reason;
+        if (!authority().grantReward(r)) return;
         experience_ += amount * kTestXpMult;
+        int before = level_;
         while (experience_ >= getXPRequiredForLevel(level_)) {
             experience_ -= getXPRequiredForLevel(level_);
             level_++;
             skillPoints_ += kSkillPointsPerLevel;
             attributePoints_ += kAttributePointsPerLevel;
         }
+        if (level_ != before) growCarriedGear();
+    }
+    // Gear an alt was given (Alts.h) grows back towards full with its level.
+    void growCarriedGear() {
+        bool any = false;
+        for (auto& [slot, item] : equipment_) if (item && item->getScaledToLevel() > 0) { item->scaleFor(level_); any = true; }
+        for (auto& item : inventory_) if (item && item->getScaledToLevel() > 0) { item->scaleFor(level_); any = true; }
+        if (any) recalculateStats();
     }
     float getExperience() const { return experience_; }
     float getXPToNextLevel() const { return getXPRequiredForLevel(level_); }
@@ -703,6 +845,9 @@ public:
     const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
 
     void takeDamage(float amount);
+    // A fight that ends before you fall (the First Beating, STORYBOARD.md A1.4b): health
+    // never drops below this share while it's set. Not saved; the story sets and clears it.
+    void setHealthFloor(float share) { healthFloor_ = share; }
     void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; currentStamina_ = maxStamina_; }
     // Back up by a share of the maximum (never past it).
     void heal(float fraction) {
@@ -751,9 +896,25 @@ public:
     ClassType calculateClass() const;
     std::string getClassName() const;
     int getGold() const { return gold_; }
-    bool spendGold(int amount) {
+    bool spendGold(int amount, const char* reason = "spend") {
         if (amount < 0 || gold_ < amount) return false;
+        if (!authority().spendCurrency(Currency::GOLD, amount, reason)) return false;
         gold_ -= amount;
+        return true;
+    }
+    // Creation Shards: the second currency, held by the account (Account.h),
+    // so every character on the install shares them. No source yet but debug
+    // grants (the real-money store waits for the server).
+    int getShards() const { std::lock_guard<std::mutex> g(accountMutex()); return account().shards; }
+    void addShards(int n, const char* reason = "shards") {
+        if (n <= 0) return;
+        RewardRequest r; r.shards = n; r.reason = reason;
+        if (!authority().grantReward(r)) return;
+        std::lock_guard<std::mutex> g(accountMutex()); account().shards += n;
+    }
+    bool spendShards(int n, const char* reason = "spend") {
+        if (n < 0 || getShards() < n || !authority().spendCurrency(Currency::CREATION_SHARDS, n, reason)) return false;
+        std::lock_guard<std::mutex> g(accountMutex()); account().shards -= n;
         return true;
     }
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
@@ -784,7 +945,7 @@ public:
         auto share = [this](const auto& tree) {
             int sum = 0, cap = 0;
             for (const auto& node : tree) {
-                cap += kTierCaps[node.tier];
+                cap += capOf(node);
                 if (skills_.count(node.name)) sum += skills_.at(node.name)->getLevel();
             }
             return cap ? std::min(1.0f, (float) sum / cap) : 0.0f;
@@ -893,6 +1054,28 @@ public:
                 if (fightingStyle_[k]) ws += (ws.empty() ? "" : ",") + std::to_string(k) + ":" + std::to_string(fightingStyle_[k]);
             if (!ws.empty()) ss << "|wstyle" << ws;
         }
+        // The settlement, then what the character holds in materials: bars
+        // and coal, ore, mana stones, components and miners. (Materials
+        // weren't saved before the settlement: a reload lost them.)
+        if (std::string stead = town_.serialize(); !stead.empty()) ss << "|stead" << stead;
+        // The daily and weekly board, and the dungeon stages cleared.
+        if (board_.day >= 0) ss << "|board" << board_.serialize();
+        ss << "|dng" << Dungeons::serialize(dungeons_);
+        ss << "|terr" << territory_.serialize();   // the territory campaign (TerritorySystem.h)
+        ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
+        ss << "|fate" << fates_.serialize();       // kill / trial / collar (FateSystem.h)
+        ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
+        ss << "|stock" << componentCount_ << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
+        ss << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) {
+            auto mine = mines_.find((MetalType)i);
+            ss << (i ? "," : "") << (mine != mines_.end() ? mine->second.activeMiners : 0);
+        }
+        ss << ";";
+        for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getOreCount((MetalType)i);
+        ss << ";";
+        for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r) ss << (r ? "," : "") << getManaStoneCount((ManaStoneRank) r);
         return ss.str();
     }
 
@@ -923,15 +1106,18 @@ public:
         if (std::getline(ss, item, '|')) {
             std::stringstream skillsStream(item);
             std::string pair;
+            std::map<std::string, int> saved;   // as written, before any cap
             while (std::getline(skillsStream, pair, ',')) {
                 auto colonPos = pair.find(':');
                 if (colonPos == std::string::npos) continue;
                 std::string skillName = pair.substr(0, colonPos);
                 int level = std::stoi(pair.substr(colonPos + 1));
+                saved[skillName] = level;
                 if (skills_.count(skillName)) {
                     skills_[skillName]->setLevel(level);
                 }
             }
+            respreadUtilitySkills(saved);
         }
         // Older saves (pre-attribute-system) won't have these fields either;
         // attributePoints_/attributes_ stay at fresh-character defaults.
@@ -980,6 +1166,14 @@ public:
         // Order/rank/contracts follow (saves from before them start as a
         // Warden at the bottom rank).
         bool sawOrder = false;
+        town_ = Town();   // saves from before the settlement have none
+        board_ = Board::State();                                  // nor the daily board,
+        dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages,
+        territory_.reset(authority().nowSeconds(), authority().config());   // nor territories,
+        villain_.reset(authority().nowSeconds(), authority().config());     // nor the Broker's moves,
+        fates_ = Fate::Book();                                              // nor verdicts,
+        lab_ = Research::Lab();                                             // nor research
+        ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
             if (item.rfind("origin", 0) == 0) origin_ = (Origin) std::clamp(num(6), 0, (int)Origin::COUNT - 1);
@@ -1049,6 +1243,14 @@ public:
                     errandIndex_ = f[1]; errandProgress_ = f[2]; errandTarget_ = std::max(1, f[3]);
                 }
             }
+            else if (item.rfind("board", 0) == 0) board_.load(item.substr(5));
+            else if (item.rfind("dng", 0) == 0) dungeons_ = Dungeons::deserialize(item.substr(3));
+            else if (item.rfind("terr", 0) == 0) territory_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
+            else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
+            else if (item.rfind("fate", 0) == 0) fates_.deserialize(item.substr(4));
+            else if (item.rfind("lab", 0) == 0) lab_.deserialize(item.substr(3));
+            else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
+            else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
             else if (item.rfind("xrank", 0) == 0) {
@@ -1075,6 +1277,7 @@ public:
 
         recalculateStats();
         calculateOfflineEarnings(); // Apply earnings after loading last known time
+        updateTown();               // builds, food and the mine catch up on time away
     }
 
     std::vector<std::string> getInventoryItemNames() const;
@@ -1115,6 +1318,7 @@ private:
     float accumulatedChargeDamage_;
     bool ultimateCastThisBattle_;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
+    float healthFloor_ = 0.0f;
     float currentStamina_ = 100.0f, maxStamina_ = 100.0f;
     float magicDamageMult_ = 1.0f, damageReduction_ = 0.0f, staminaCostMult_ = 1.0f;
     int heavyPieces_ = 0, lightPieces_ = 0, mediumPieces_ = 0;
@@ -1123,6 +1327,14 @@ private:
     int monsterKills_;
     MilitaryRank currentRank_;
     int contractsCompleted_ = 0;
+    Board::State board_;
+    long long boardDayOffset_ = 0;
+    std::vector<Dungeons::Progress> dungeons_ = std::vector<Dungeons::Progress>(Dungeons::count());
+    Territory::System territory_;
+    Villain::Director villain_;
+    Fate::Book fates_;
+    Research::Lab lab_;
+    std::string payBoard(int kind);   // grants a task's or a chest's reward; returns what it was
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;
     int contractTarget_ = 0;
@@ -1134,6 +1346,10 @@ private:
     void startContract(int index);
     std::map<MetalType, ManagementSystem::Mine> mines_;
     long long lastUpdateTimestamp_;
+    Town town_;
+    std::map<MetalType, int> ores_;   // unsmelted ore from the settlement's mine
+    float townTickTimer_ = 0.0f;
+    void loadStock(const std::string& data);
 
     int currentTitleIndex_;
     std::vector<Title> unlockedTitles_;

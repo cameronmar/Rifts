@@ -1,3 +1,5 @@
+> **Superseded (15 Nov 2026).** The game is full 3D with three camera views ([docs/CAMERA.md](docs/CAMERA.md)); the fixed isometric camera here is history.
+
 # Rifts: Stage 1 - 2.5D Gameplay Stress Test
 
 This plan defines the first playable milestone for the 2.5D pivot. The focus is on combat responsiveness and the leveling loop.

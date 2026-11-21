@@ -1,7 +1,7 @@
 # Free Ground: Developer Brief
 
-**For:** whoever is coding *Rifts*. **Updated:** 4 Nov 2026.
-**Read this first**, then [BUILD_ORDER.md](BUILD_ORDER.md) (why the tasks run in this order) and [DIRECTION.md](DIRECTION.md) (targets and research). The live project is this repo (`OneDrive/Desktop/Future Foundries/Android apps/Rifts`, branch `master`). An older copy in `AndroidStudioProjects/Rifts` holds the first quest engine, uncommitted; it's being moved here (Task 1).
+**For:** whoever is coding *Rifts*. **Updated:** 15 Nov 2026.
+**Read this first**, then [DEMO.md](DEMO.md) (what the game plays like today), [BUILD_ORDER.md](BUILD_ORDER.md) (the plan, in priority order), [CAMERA.md](CAMERA.md) (the three views) and [DIRECTION.md](DIRECTION.md) (targets and research). The live project is this repo, `C:\dev\Future Foundries\Android apps\Rifts`, branch `master`. The copies in `C:\dev\Rifts`, `AndroidStudioProjects/Rifts` and OneDrive are old: don't edit them.
 
 The full design lives in three docs. Ask Cameron for access if the links don't open for you:
 
@@ -22,28 +22,32 @@ A levy soldier from one of Earth's free cities is pulled through a rift into Ede
 
 ## 2. What's in the code now
 
+One C++ engine (`app/src/main/cpp`, GLES 3 through the NDK) with Android Kotlin views for the menus and HUD. [DEMO.md](DEMO.md) is the player's-eye view; this is the code's.
+
 | Area | State | Files |
 | --- | --- | --- |
-| Quest engine | **In the old copy only.** `QuestTracker.h` there has hubs, field, dungeons, raids, `!`/`?` givers, objectives, radiant quests and saves. This repo still has the old stub `QuestManager`. Moving it is the first part of Task 1 | `QuestTracker.h`, `StoryData.h` |
-| Story content | **None here yet.** The old copy's `StoryData.h` holds v1. Task 1 writes v2 straight into this repo | `StoryData.h` (new) |
-| World | Each story zone has its own ground (`Settlement::forZone`). The prologue uses the wilds: forest, tundra and swamp, five fight clearings and props per biome. Act 1 is a 200 m steppe with the **Horizon Camp** (the Heart's wagon, the werewolf ring, rings of yurts and hide tents, four lanes, a palisade with a north gate and an east wall that falls in the raid, the cage line, the broker's corner and the Pens), the Arms Wagons ring on the road north-west, and **the den**: a ravine cut into the steppe to the south-west with a stream along it (animated water, reeds on the banks), the freed captives round four fires on the dry floor, and the story's people on named stands (Mother Vell at the head, Ennis by the water). The camp sanctuary (quartermaster, smith, healer, order emissaries) stands at each zone's hub. Pieces are Meshy models built by `tools/settlements/`; `plan.sh` draws a zone's layout from above | `Settlement.h`, `Terrain.*`, `Props.*`, `Camp.h` |
-| Combat | Light combo, heavy (hold), dodge, roll, parry window, hit interrupt, root motion. **Whole waves fight at once**, each enemy rushing its nearest strike point. Four movesets (one-handed, greatsword, unarmed, bow). Strength and Dexterity add damage, swing speed and arc | `Renderer.cpp` (`updateEnemyBrain`), `CombatSystem.h`, `Monster.*` |
-| Enemies | Enemy cards: per-race baselines, class multipliers and growth per level. Orc foot soldier and captain, lizardman, Frost Troll, Bog Lizardman, the Fallen and Sythael | `EnemyCards.*`, `assets/enemies.json` |
-| Magic | Spell tiers (bullet to ultimate) with distinct effects, elements including the combos, off-hand casting and cast combos, a skill web with 135 skills | `SpellSystem.h`, `SpellFx.*`, `MagicSystem.h`, `SkillWebView.kt` |
-| Orders | One `Order` per character, chosen in the full character creator (order, origin, look, kit, stats, skills). Order promotion rules and a rank trial | `Character.*`, `OrderSystem.h`, `CharacterCreator.kt` |
-| Economy | Shop with rank grades and discounts, loot, forge (create, improve, reroll, socket), metals Iron to Adamantium, armour types | `ShopSystem.h`, `LootSystem.h`, `SmithingSystem.*`, `ArmorSystem.h` |
-| Ranks | `MilitaryRank` Corporal to General, with salary and shop discount; mines and timed missions | `ManagementSystem.h` |
-| Guilds | Titles with stat buffs, guild level, research nodes | `GuildSystem.h` |
-| Reputation | Respect and fear, renown tiers, recognition by the other orders (Stranger to Honoured) | `PersonalitySystem.h`, `Camp.h` |
-| Online | **None.** Single-player; saves go to `SharedPreferences` on the phone | `MainActivity.kt` |
+| Rules vs drawing | **Mostly split.** `Simulation` holds movement, moves, enemy AI, strikes, damage, projectiles, spawning, death and story events, with no GL in it; it hands sparks, impacts and sounds to the drawing side as `FxEvent`s and Sfx ids. `Renderer` derives from it and draws. Still in `Renderer`: story pacing (`updateStory`) and the camp, which pose their people as they go | `Simulation.*`, `SimShared.h`, `Renderer.*` |
+| Quests and story | **In and playing.** `QuestManager` (givers with `!`/`?`, objective chains, field fights, dungeons, raids with phases, radiant jobs, story flags, dialogue choices, hidden quests). `StoryDirector` runs it: the zone, the talk panel's conversation, scenes that play by themselves, encounters. Content is the prologue and Act 1 (11 story quests, 19 side quests in six kinds) in `StoryData.h`. `tools/story/run_story_test.sh` plays the chain headless | `QuestTracker.h`, `StoryDirector.h`, `StoryData.h`, `CampDialogue.kt` |
+| Mary's test | Nine hidden decisions scored at the lesson; Act 1 sets three flags. The character keeps a set of learned orders for the result | `MaryTest.h` |
+| World | One procedural heightmap per story zone. The prologue: the Canterbury silo line, with Silo Seven's interior. Act 1: a 200 m steppe with the Horizon Camp (yurts, palisade, cage line, the Pens), the Arms Wagons ring, and the den (a ravine with a stream, animated water, the freed captives' fires). Buildings and props are Meshy models placed as data | `Settlement.h`, `Terrain.*`, `Props.*`, `Camp.h`, `tools/settlements/` |
+| Drawing | Lit shaders sharing one light model (sun, sky and bounce, up to `kMaxPoints` point lights, fog), a 1536 sun shadow map one frame behind, GPU skinning (48 joints), a small cloak sim, LODs on the posed Eden figures, a render-scale option. `--ei gfx N` turns pieces off for timing; `PERF:` logs frame time | `Renderer.cpp`, `Lighting.h`, `Shadows.*`, `GpuSkinning.*`, `ClothSim.*` |
+| Combat | Whole waves fight at once, each enemy rushing its nearest strike point. Light combo, hold, dodge, roll, parry, hit interrupt, root motion. 13 weapon kinds (`WeaponKind`) and their fighting styles, picked from the pause menu; thrown weapons, shields that block a share, blunt blows through armour, disarms, stuns. Strength and Dexterity add damage, speed and arc | `Simulation.cpp`, `CombatSystem.h`, `GameEnums.h`, `tools/warden/` (clip scripts) |
+| Enemies | Enemy cards (race baseline, class multipliers, growth per level) for 14 races, among them Bouda, kobolds, werewolves, the Fallen, the Frost Troll. The Regal Beasts are static models: they don't move yet | `EnemyCards.*`, `Monster.*`, `assets/enemies.json` |
+| Magic | Spell tiers (bullet to ultimate), elements and combos, off-hand and weapon casting. No spells before the collar breaks; breaking it wakes the chosen element. Skill web with 135 skills | `SpellSystem.h`, `SpellFx.*`, `MagicSystem.h`, `SkillWebView.kt` |
+| Characters | Full creator (order, origin, look with face and hair presets, kit, attributes, skills) with a live 3D preview; male and female bodies on one rig | `Character.*`, `OrderSystem.h`, `CharacterCreator.kt` |
+| Mining and forge | Ore veins, the pick, the Mining skill chain, gather quests. The forge makes every weapon a style is built for, with a strike minigame setting where each stat lands; armour Defence. New characters carry only their kit | `ForgeCraft.h`, `SmithingSystem.*`, `ArmorSystem.h`, `ForgeAnvilView.kt` |
+| Economy and ranks | Shop with rank grades and discounts, loot, metals Iron to Adamantium; `MilitaryRank` with salary; guild titles and research; respect, fear and renown | `ShopSystem.h`, `LootSystem.h`, `ManagementSystem.h`, `GuildSystem.h`, `PersonalitySystem.h` |
+| Saves | Three slots in `SharedPreferences` ("rifts_save"), autosaved into the character's own slot. Debug runs take `--ez no_save true` | `SaveSlots.kt`, `MainActivity.kt` |
+| Online | **None.** Single-player | |
+| UI | Every menu and the HUD are Android Kotlin views. An in-engine UI is step 15 of the plan | `app/src/main/java/com/example/rifts/` |
 
-**Architecture debt that blocks multiplayer:** game rules (combat, quests, loot, spawning) live inside `Renderer.cpp`, mixed with GL drawing. See task 2.
+**Test boosts are off** for the Act 1 demo (`Character::kTestXpMult` and `kTestPointMult` are 1). Debug builds' `--ez tough`, `forgekit` and `spend` are test aids only.
 
 ---
 
-## 3. Build order
+## 3. Task specs
 
-Do these in order. Each task lists its acceptance criteria. Don't start a later phase's netcode early: realtime networking waits for the engine decision (see section 6).
+**The order of the work now lives in [BUILD_ORDER.md](BUILD_ORDER.md)** (Cameron's priority list, 15 Nov 2026). The tasks below are the older numbering, kept for their specs and acceptance criteria. Tasks 1 and 3 are done; Task 2 is mostly done (see section 2).
 
 ### Task 0: Hygiene
 - [x] Add `#include <algorithm>` to `Character.cpp`.
@@ -110,7 +114,7 @@ Recommended backend: [Nakama](https://heroiclabs.com/docs/nakama/). It's open so
 - [ ] **The marketplace:** player and Band listings, with a fee on each sale (section 4.6).
 - [ ] The event calendar, the server Muster, and leaderboards.
 
-### Task 8: Realtime co-op (after the engine decision)
+### Task 8: Realtime co-op
 - [ ] Server-authoritative sessions: hubs of about 50 players, dungeons for 4, raids for 8, Band raids for up to 20, and Scar Delves.
 
 ### Task 9: PvP and Band battles
@@ -214,7 +218,7 @@ Results: both trials passed → **triple order**; one → **dual order**; none �
 - Whether the gap between the prologue and Book 2 is covered by time passing or by a time slip.
 - The order variants' exact numbers and capstones.
 - The business model (shop or no shop).
-- Realtime netcode: it waits on the decision about moving to Unreal.
+- Realtime netcode: it waits until the solo game is fun (plan steps 16 to 18).
 
-## 6. The engine decision
-The plan is to prototype on Android now and possibly move to Unreal later. Unreal has its own networking, so **don't write realtime netcode in the current engine** until that's decided. Everything up to Task 7 carries over either way.
+## 6. The engine
+**Decided (15 Nov 2026): the game stays on this C++ engine.** No Unreal, no Unity: everything built here is the real game. Phones (Android) and PC (Steam) first; iOS and consoles later. The game is full 3D with three camera views ([CAMERA.md](CAMERA.md)). Cutscenes are scripted timelines in the engine, using the game's own models and the player's character. The rendering layer, the desktop layer (SDL3) and an in-engine UI are now on the plan (BUILD_ORDER.md steps 2, 14 and 15).

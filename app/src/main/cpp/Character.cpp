@@ -12,7 +12,9 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
     ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
-    lastUpdateTimestamp_ = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    lastUpdateTimestamp_ = authority().nowSeconds();
+    territory_.reset(lastUpdateTimestamp_, authority().config());   // a new campaign
+    villain_.reset(lastUpdateTimestamp_, authority().config());
     appearance_.gender = gender == Gender::FEMALE ? Gender::FEMALE : Gender::MALE;
 
     initSkillTrees();
@@ -78,7 +80,7 @@ namespace {
             for (const auto& node : t) {
                 if (!(branchMask & (1 << (int) node.branch))) continue;
                 got += std::max(0, c.getSkillLevel(node.name) - 1);
-                cap += SkillTreeData::kTierCaps[node.tier] - 1;
+                cap += SkillTreeData::capOf(node) - 1;
             }
         }
     };
@@ -134,7 +136,81 @@ void Character::startContract(int index) {
     contractTarget_ = (int) std::ceil(pool[contractIndex_].baseTarget * (1.0f + 0.5f * (int) currentRank_));
 }
 
+void Character::boardEvent(Board::Task t, int amount) {
+    board_.seen |= 1u << (int) t;
+    boardRoll();
+    auto bump = [&](Board::Slot (&slots)[3], bool weekly, bool& chest) {
+        for (auto& s : slots) {
+            if (s.done || s.task != (int) t) continue;
+            s.progress = std::min(s.target, s.progress + amount);
+            if (s.progress < s.target) continue;
+            s.done = true;
+            std::string pay = payBoard(weekly ? 2 : 0);
+            { std::lock_guard<std::mutex> l(Board::celebrationMutex()); board_.celebrations.push_back({weekly ? 2 : 0, Board::State::text(s, weekly), pay}); }
+            aout << "BOARD: " << (weekly ? "weekly" : "daily") << " done - " << Board::State::text(s, weekly) << " (" << pay << ")" << std::endl;
+        }
+        if (!chest && board_.allDone(slots)) {
+            chest = true;
+            std::string pay = payBoard(weekly ? 3 : 1);
+            std::string title = weekly ? "All three of this week's tasks" : "All three of today's tasks";
+            if (!weekly && board_.streak > 1) title += " · " + std::to_string(board_.streak) + " days running";
+            { std::lock_guard<std::mutex> l(Board::celebrationMutex()); board_.celebrations.push_back({weekly ? 3 : 1, title, pay}); }
+            aout << "BOARD: " << (weekly ? "week's" : "day's") << " chest - " << pay << std::endl;
+        }
+    };
+    bump(board_.daily, false, board_.dailyChest);
+    bump(board_.weekly, true, board_.weeklyChest);
+    std::lock_guard<std::mutex> l(Board::celebrationMutex());
+    if (board_.celebrations.size() > 8) board_.celebrations.erase(board_.celebrations.begin());
+}
+
+// What the board pays (docs/DUNGEONS_AND_RAIDS.md): gold and XP that grow
+// with the character, stones for chests and weekly tasks. XP is a share of
+// the next level, so a day's tasks are worth about half a level at any level.
+std::string Character::payBoard(int kind) {
+    static const char* kStone[] = {"Common", "Uncommon", "Rare", "Legendary"};
+    int L = level_;
+    float need = getXPToNextLevel();
+    int gold = 0, stoneRank = -1, stones = 0, bars = 0;
+    float xp = 0.0f;
+    MetalType bar = L < 5 ? MetalType::IRON : MetalType::STEEL;
+    switch (kind) {
+        case 0: gold = 80 + 15 * L; xp = 0.12f * need; break;
+        case 1: {
+            // The day's chest on consecutive days: a streak, +10% gold a day to +50%, and a Rare stone every seventh day.
+            if (board_.lastChestDay == board_.day - 1) board_.streak++;
+            else if (board_.lastChestDay != board_.day) board_.streak = 1;
+            board_.lastChestDay = board_.day;
+            gold = (int) ((200 + 30 * L) * (1.0f + 0.1f * (float) std::min(5, board_.streak - 1)));
+            xp = 0.15f * need;
+            stoneRank = board_.streak % 7 == 0 ? 2 : L < 5 ? 0 : 1; stones = 1;
+            break;
+        }
+        case 2: gold = 400 + 60 * L; xp = 0.35f * need; stoneRank = L < 5 ? 0 : 1; stones = 1; break;
+        default: gold = 1500 + 150 * L; xp = 0.5f * need; stoneRank = 2; stones = 1; bars = 5; break;
+    }
+    addGold(gold, "board");
+    if (stones > 0) grantManaStone((ManaStoneRank) stoneRank, stones);
+    if (bars > 0) addMetal(bar, bars);
+    std::string out = "+" + std::to_string(gold) + " gold";
+    out += ";+" + std::to_string((int) xp) + " XP";
+    if (stones > 0) out += ";" + std::to_string(stones) + " " + kStone[stoneRank] + " mana stone";
+    if (bars > 0) out += ";" + std::to_string(bars) + (bar == MetalType::IRON ? " iron bars" : " steel bars");
+    addOverallExperience(xp, "board");   // last: a level-up mid-pay mustn't change what was shown
+    return out;
+}
+
 void Character::onOrderEvent(OrderSystem::ContractKind kind, int amount) {
+    // The daily and weekly board counts the same things.
+    switch (kind) {
+        case OrderSystem::ContractKind::SLAY: boardEvent(Board::Task::SLAY, amount); break;
+        case OrderSystem::ContractKind::CLEAR_WAVES: boardEvent(Board::Task::WAVES, amount); break;
+        case OrderSystem::ContractKind::SPELL_HITS: boardEvent(Board::Task::SPELL_HITS, amount); break;
+        case OrderSystem::ContractKind::PARRIES: boardEvent(Board::Task::PARRIES, amount); break;
+        case OrderSystem::ContractKind::SLAY_LEADERS: boardEvent(Board::Task::LEADERS, amount); break;
+        case OrderSystem::ContractKind::WARDS: boardEvent(Board::Task::WARDS, amount); break;
+        case OrderSystem::ContractKind::DODGES: boardEvent(Board::Task::DODGES, amount); break;
+    }
     if (errandOrder_ != Order::NONE && !errandDone()) {
         auto errands = OrderSystem::contractPool(errandOrder_);
         if (errands[errandIndex_ % errands.size()].kind == kind) {
@@ -189,7 +265,7 @@ int Character::turnInErrand() {
     int& rec = recognition_[(int)errandOrder_];
     int pay = 120 + 60 * rec;
     rec++;
-    gold_ += pay;
+    addGold(pay, "errand");
     reputation_.addReputation(40);
     errandOrder_ = Order::NONE;
     errandProgress_ = errandTarget_ = 0;
@@ -213,9 +289,9 @@ std::string Character::getContractText() const {
 
 void Character::hireMiner(MetalType type) {
     if (mines_.count(type)) {
+        // (The settlement's own mine is worked by its people: Town labour, not hired miners.)
         int cost = (mines_[type].activeMiners + 1) * 500;
-        if (gold_ >= cost) {
-            gold_ -= cost;
+        if (spendGold(cost, "hire miner")) {
             mines_[type].activeMiners++;
             aout << "MANAGEMENT: Hired miner for " << (int)type << ". Total: " << mines_[type].activeMiners << std::endl;
         }
@@ -223,7 +299,7 @@ void Character::hireMiner(MetalType type) {
 }
 
 void Character::calculateOfflineEarnings() {
-    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    long long now = authority().nowSeconds();
     long long secondsElapsed = now - lastUpdateTimestamp_;
     float hoursElapsed = (float)secondsElapsed / 3600.0f;
 
@@ -245,7 +321,7 @@ void Character::calculateOfflineEarnings() {
 
     // 2. Calculate Gold Salary
     int salaryEarned = (int)(ManagementSystem::getSalary(currentRank_) * hoursElapsed * passiveMult);
-    gold_ += salaryEarned;
+    addGold(salaryEarned, "salary");
 
     lastUpdateTimestamp_ = now;
     aout << "MANAGEMENT: Offline earnings processed for " << hoursElapsed << " hours. Gold gained: " << salaryEarned << std::endl;
@@ -261,7 +337,7 @@ void Character::initSkillTrees() {
     // exception left as a flat skill - it's only added once
     // checkLightUnlock() actually unlocks it, not registered up front.
     auto addTree = [this](const auto& tree) {
-        for (const auto& node : tree) addSkill(node.name, SkillTreeData::kTierCaps[node.tier]);
+        for (const auto& node : tree) addSkill(node.name, SkillTreeData::capOf(node));
     };
     using namespace SkillTreeData;
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
@@ -277,7 +353,7 @@ void Character::dispatchMission(int missionIndex) {
     if (missionIndex >= 0 && missionIndex < missions.size()) {
         auto m = missions[missionIndex];
         if ((int)currentRank_ >= m.requiredRank) {
-            long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+            long long now = authority().nowSeconds();
             activeMissions_.push_back({m, now + (long long)m.durationHours * 3600});
             aout << "MANAGEMENT: Dispatched squad to " << m.name << std::endl;
         }
@@ -285,7 +361,7 @@ void Character::dispatchMission(int missionIndex) {
 }
 
 void Character::updateMissions(float deltaTime) {
-    long long now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    long long now = authority().nowSeconds();
     for (auto it = activeMissions_.begin(); it != activeMissions_.end(); ) {
         if (now >= it->endTime) {
             // Mission Complete
@@ -412,12 +488,10 @@ void Character::recalculateStats() {
 }
 
 void Character::addLoot(const DropResult& loot) {
-    gold_ += loot.gold;
+    addGold(loot.gold, "loot");
     componentCount_ += loot.componentCount;
     manaStones_[loot.stoneRank] += loot.stoneCount;
-    for (auto& item : loot.gear) {
-        inventory_.push_back(item);
-    }
+    for (auto& item : loot.gear) addItemToInventory(item, "loot");
     reputation_.addReputation(10);
 }
 
@@ -430,7 +504,7 @@ void Character::investPoint(const std::string& name) {
     // before.
     if (const auto* node = SkillTreeData::findNode(name)) {
         if (const auto* prereq = SkillTreeData::findPrerequisiteNode(*node)) {
-            if (getSkillLevel(prereq->name) < SkillTreeData::kPrerequisiteLevel) return;
+            if (getSkillLevel(prereq->name) < SkillTreeData::prerequisiteLevelOf(*prereq)) return;
         }
     }
 
@@ -466,12 +540,146 @@ void Character::castSpell(const Spell& spell) {
 
 void Character::takeDamage(float amount) {
     currentHealth_ -= amount;
+    if (currentHealth_ < healthFloor_ * maxHealth_) currentHealth_ = healthFloor_ * maxHealth_;
     if (currentHealth_ < 0) currentHealth_ = 0;
+}
+
+// --- The player's settlement (TownSystem.h) ------------------------------
+
+static long long townNow() {
+    return authority().nowSeconds();
+}
+
+bool Character::foundSettlement() {
+    if (town_.founded()) return false;
+    town_.found(townNow());
+    updateTown();
+    aout << "TOWN: Settlement founded." << std::endl;
+    return true;
+}
+
+std::string Character::whyCannotBuild(BuildingType type) const {
+    std::string why = town_.whyCannotBuild(type, currentRank_);
+    if (!why.empty()) return why;
+    if (Town::gFreeBuilds) return "";   // test runs
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    if (gold_ < cost.gold) return "Not enough gold";
+    if (getMetalCount(cost.metal) < cost.metalCount) return std::string("Not enough ") + Town::metalName(cost.metal) + " bars";
+    if (componentCount_ < cost.components) return "Not enough components";
+    return "";
+}
+
+bool Character::startTownBuild(BuildingType type) {
+    updateTown();
+    if (!whyCannotBuild(type).empty()) return false;
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    if (Town::gFreeBuilds) cost = BuildCost{};   // test runs: nothing to pay
+    if (!spendGold(cost.gold, "town build")) return false;
+    metals_[cost.metal] -= cost.metalCount;
+    componentCount_ -= cost.components;
+    town_.startBuild(type, townNow());
+    aout << "TOWN: Started " << Town::name(type) << " level " << (town_.level(type) + 1) << std::endl;
+    return true;
+}
+
+bool Character::cancelTownBuild(BuildingType type) {
+    updateTown(); // a build that has already finished can't be cancelled
+    if (!town_.cancelBuild(type)) return false;
+    if (Town::gFreeBuilds) return true;   // nothing was paid
+    BuildCost cost = Town::costFor(type, town_.level(type) + 1);
+    addGold(cost.gold, "build refund");
+    metals_[cost.metal] += cost.metalCount;
+    componentCount_ += cost.components;
+    return true;
+}
+
+int Character::sellFood(int amount) {
+    updateTown();
+    if (!town_.founded() || town_.level(BuildingType::TRADER_HUT) < 1) return 0;
+    float price = town_.foodSellPrice();
+    int sold = town_.takeFood(amount);
+    int earned = (int)(sold * price);
+    addGold(earned, "food sale");
+    return earned;
+}
+
+// Test runs (the title screen's TEST MODES): a small working town, so the
+// forge, the smelter, labour and building can all be tried at once. Hall 2;
+// 2 houses and 2 farms; a Mine Works, Blacksmith, Trader's Hut, Storehouse
+// and Healer's Tent at level 1; 12 people, 4 each farming, mining and
+// building; ore and coal in the stores. The War Room, Training Yard and
+// Collar Wall are left as empty plots to build on.
+void Character::debugStartTown() {
+    town_.deserialize("2;" + std::to_string(townNow()) + ";80;2,2,2,1,1,1,1,1,0,0,0,1;;0,0,0,0,0,0,0;12;0;4,4,4");
+    ores_[MetalType::IRON] += 120;
+    addMetal(MetalType::COAL, 200);
+    aout << "DEBUG: a town to start with - hall " << town_.level(BuildingType::HALL) << ", people " << town_.population() << std::endl;
+}
+
+bool Character::assignTownLabour(int job, int delta) {
+    updateTown();
+    return town_.assign(job, delta);
+}
+
+void Character::updateTown() {
+    if (!town_.founded()) return;
+    auto produced = town_.advance(townNow());
+    for (int i = 0; i < Town::kMetalTiers; ++i) {
+        // The mine digs ore, which the smelter turns into bars. Coal is used as it comes.
+        if (produced[i] <= 0) continue;
+        if ((MetalType)i == MetalType::COAL) addMetal(MetalType::COAL, produced[i]);
+        else ores_[(MetalType)i] += produced[i];
+    }
+}
+
+int Character::smeltBars(MetalType bar, int count) {
+    updateTown();
+    const Town::SmeltRecipe* recipe = Town::smeltRecipeFor(bar);
+    if (!recipe) return 0;
+    int made = town_.smeltable(bar, getOreCount(recipe->ore), getMetalCount(MetalType::COAL), count);
+    if (made <= 0) return 0;
+    ores_[recipe->ore] -= made;
+    metals_[MetalType::COAL] -= made * recipe->coalPerIngot;
+    metals_[bar] += made;
+    addSkillExperience("Smithing", 2.0f * made * town_.forgeXpMult());
+    return made;
+}
+
+// "components;bars0,..;miners0,..;ore0,..;stones0,.." - see saveData().
+void Character::loadStock(const std::string& data) {
+    try {
+        std::stringstream ss(data);
+        std::string part, n;
+        if (std::getline(ss, part, ';') && !part.empty()) componentCount_ = std::stoi(part);
+        if (std::getline(ss, part, ';')) {
+            std::stringstream ms(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(ms, n, ','); ++i) metals_[(MetalType)i] = std::stoi(n);
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream ms(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(ms, n, ','); ++i) {
+                auto mine = mines_.find((MetalType)i);
+                if (mine != mines_.end()) mine->second.activeMiners = std::stoi(n);
+            }
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream os(part);
+            for (int i = 0; i < Town::kMetalTiers && std::getline(os, n, ','); ++i) ores_[(MetalType)i] = std::stoi(n);
+        }
+        if (std::getline(ss, part, ';')) {
+            std::stringstream gs(part);
+            for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY && std::getline(gs, n, ','); ++r) manaStones_[(ManaStoneRank) r] = std::stoi(n);
+        }
+    } catch (...) {
+        // a damaged field: keep whatever loaded so far
+    }
 }
 
 void Character::update(float deltaTime) {
     effects_.update(deltaTime);
     updateMissions(deltaTime);
+    townTickTimer_ += deltaTime;
+    if (townTickTimer_ >= 1.0f) { townTickTimer_ = 0.0f; updateTown(); }
     float dps = effects_.getTotalDPS();
     if (dps > 0) takeDamage(dps * deltaTime);
 
@@ -700,7 +908,7 @@ void Character::applyCreation(const CreationChoices& c) {
             raise(kRangedTree[0].name, 3); bump(Attribute::DEXTERITY, 2); break;
         case Origin::WANDERER:
             raise(kAthleticismTree[0].name, 3); bump(Attribute::LUCK, 1); bump(Attribute::DEXTERITY, 1);
-            gold_ += 150; break;
+            gold_ += 150; break;   // the starting purse: part of the new character, not a grant
         case Origin::ACOLYTE:
             raise(kSupportTree[0].name, 3); bump(Attribute::DEFENSE, 1); bump(Attribute::INTELLIGENCE, 1); break;
         default: break;

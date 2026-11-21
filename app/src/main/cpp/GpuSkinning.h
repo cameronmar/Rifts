@@ -108,6 +108,9 @@ private:
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
     GLint uNormalStrength_ = -1, uRecolor_ = -1;
     GLint uRegionColors_[3] = {-1, -1, -1};
+    // The bones last sent to program_: a body's gear and head are drawn with
+    // its pose straight after it, so they skip sending the same matrices again.
+    std::vector<float> lastBones_;
     std::unordered_map<const SkeletalModel *, Mesh> meshes_;
 };
 

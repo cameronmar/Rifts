@@ -151,9 +151,11 @@
         android:layout_marginRight="6dp"
         android:layout_toLeftOf="@id/minimap_container" />
 
-    <!-- TOP RIGHT BUTTONS: Below Minimap -->
+    <!-- The old menu row: its buttons now open from the lion head's menu
+         (LionMenu.kt), which clicks them; the row itself stays hidden. -->
     <LinearLayout
         android:id="@+id/menu_buttons"
+        android:visibility="gone"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentRight="true"
@@ -235,26 +237,60 @@
             android:textSize="8sp" />
     </LinearLayout>
 
-    <!-- CENTER RIGHT: Quest Log -->
+    <!-- Under the plate: the quest line, QUEST (the journal) and AUTO (run to the waypoint) -->
     <LinearLayout
-        android:layout_width="190dp"
+        android:id="@+id/quest_row"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_alignParentLeft="true"
         android:layout_below="@id/top_left_container"
         android:layout_marginLeft="14dp"
         android:layout_marginTop="2dp"
-        android:gravity="center"
-        android:background="@drawable/ui_tab_small">
-        <TextView
-            android:id="@+id/text_dialogue"
-            android:layout_width="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="190dp"
             android:layout_height="wrap_content"
-            android:text="Quest: Explore"
             android:gravity="center"
+            android:background="@drawable/ui_tab_small">
+            <TextView
+                android:id="@+id/text_dialogue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Quest: Explore"
+                android:gravity="center"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/rifts_text"
+                android:textSize="9sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_quests"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginLeft="4dp"
+            android:background="@drawable/circle_button_spell"
+            android:padding="0dp"
             android:singleLine="true"
-            android:ellipsize="end"
-            android:textColor="@color/rifts_text"
-            android:textSize="9sp" />
+            android:text="QST"
+            android:textColor="@color/rifts_gold_light"
+            android:textSize="8sp"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btn_auto_track"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginLeft="4dp"
+            android:background="@drawable/circle_button_spell"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:text="AUTO"
+            android:textColor="@color/rifts_gold_light"
+            android:textSize="8sp"
+            android:textStyle="bold" />
     </LinearLayout>
 
     <!-- BOTTOM LEFT: Virtual Joystick (Transparent) -->
