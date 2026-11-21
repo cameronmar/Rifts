@@ -363,6 +363,7 @@ public:
                 say("Hermes", "Keep your heads down! I'll come and find you!"),
                 tell("The night folds shut.") };
             left.rewardXP = 80;
+            left.completeFlags = { "seeds_v2" };   // left the prologue with the three seeds in the game
             left.travelToZone = A;
             v.push_back(left);
 
@@ -580,6 +581,7 @@ public:
             // Offered only after two of the three prologue seeds (STORYBOARD.md A-Mary, section 5 item 12).
             thread.requiresSome = { "templar_p", "sentinel_p", "warden_p" };
             thread.requiresSomeCount = 2;
+            thread.requiresSomeOnlyWith = "seeds_v2";   // saves that left the prologue before the seeds existed are let through
             thread.offer = {
                 ask("Sister Mary", "The captives' clothes are in rags. If you come across any blue thread, I could mend them.", {
                     pick("I'll find some.", ChoiceTone::FRIENDLY, {}, { say("Sister Mary", "Thank you.") }),

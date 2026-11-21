@@ -68,6 +68,7 @@ struct Quest {
     std::string blockedByFlag;    // the quest fails (or is never offered) once this is set
     std::vector<std::string> requiresSome;   // ...and at least requiresSomeCount of these flags
     int requiresSomeCount = 0;               // (Mary's thread: two of the three prologue seeds)
+    std::string requiresSomeOnlyWith;        // if set, requiresSome applies only once this flag is held
     // A step added to the story after saves exist: a save that has already started this
     // later quest counts it as done (its flags set) instead of playing it out of order.
     std::string skipIfStarted;
@@ -123,7 +124,7 @@ public:
                (q.prereq.empty() || getQuestStatus(q.prereq) == QuestStatus::COMPLETED) &&
                (q.requiresFlag.empty() || hasFlag(q.requiresFlag)) &&
                (q.blockedByFlag.empty() || !hasFlag(q.blockedByFlag)) &&
-               (q.requiresSomeCount <= 0 || (int) std::count_if(q.requiresSome.begin(), q.requiresSome.end(),
+               (q.requiresSomeCount <= 0 || (!q.requiresSomeOnlyWith.empty() && !hasFlag(q.requiresSomeOnlyWith)) || (int) std::count_if(q.requiresSome.begin(), q.requiresSome.end(),
                     [&](const std::string& f) { return hasFlag(f); }) >= q.requiresSomeCount);
     }
 

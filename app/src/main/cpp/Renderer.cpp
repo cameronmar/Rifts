@@ -794,6 +794,8 @@ void Renderer::render() {
                     leftBladeOut_ = !sheathed;
                 }
             }
+            if (carbineModel_ && !creatorMode_ && !bowArmed() && story_.hasFlag("has_carbine") && !story_.hasFlag("skarn_has_carbine"))
+                drawCarbine(*pSkel, skinJointMatrices_, "BowBack", viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
                 renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
@@ -920,7 +922,7 @@ void Renderer::render() {
 
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
-                Vector4 enemyTint = enemyRaceTint(currentMonsterRace_);
+                Vector4 enemyTint = roleTint(enemyRaceTint(currentMonsterRace_), *currentMonster_);
                 if (monsterHitTimer_ > 0.0f) {
                     float flash = monsterHitTimer_ / kHitFlashDuration;
                     enemyTint = {enemyTint.r + flash * 2.5f, enemyTint.g + flash * 2.5f, enemyTint.b + flash * 2.5f, enemyTint.a};
@@ -935,6 +937,8 @@ void Renderer::render() {
                     Model held({}, std::vector<Index>{}, nullptr);
                     if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    if (currentMonster_->getName() == "Skarn Grey-Hide" && story_.hasFlag("skarn_has_carbine"))
+                        drawCarbine(*eSkel, enemyJointMatrices_, "CarbineBack", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -963,7 +967,7 @@ void Renderer::render() {
             // if the rig failed to load), race-tinted, flashing when hit.
             for (const auto& squadMember : squadMonsters_) {
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
-                Vector4 squadTint = enemyRaceTint(squadMember.race);
+                Vector4 squadTint = squadMember.monster ? roleTint(enemyRaceTint(squadMember.race), *squadMember.monster) : enemyRaceTint(squadMember.race);
                 if (squadMember.hitFlash > 0.0f) {
                     float flash = squadMember.hitFlash / kHitFlashDuration;
                     squadTint = {squadTint.r + flash * 2.5f, squadTint.g + flash * 2.5f, squadTint.b + flash * 2.5f, squadTint.a};
@@ -1609,6 +1613,9 @@ void Renderer::refreshTargetCard(float deltaTime) {
         // Story enemies go by their own names; the rest by race and class.
         std::string who = m.getName().empty()
             ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
+        // Elite modifiers before the name, and a berserker says so (docs/ENEMY_ROLES.md).
+        if (m.getName().empty() && m.affixes()) who = m.affixTitle() + " " + who;
+        if (m.raging()) who += ", berserk";
         snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
@@ -2186,6 +2193,14 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
     }
 }
 
+void Renderer::drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
+                           const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    if (!carbineModel_ || !skel.socket(socket)) return;
+    Model held({}, std::vector<Index>{}, nullptr);
+    if (buildHeldModel(skel, joints, *carbineModel_, held, nullptr, socket))
+        renderModel(held, viewProj, pos, rot, scale, tint);
+}
+
 bool Renderer::drawHeld(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
                         const CharacterAnimState* st, const char* hand, const float* viewProj,
                         Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
@@ -2343,6 +2358,13 @@ std::string Renderer::getShopHeader(int kind) {
 
 std::string Renderer::monsterDisplayName() const {
     if (currentMonster_ && !currentMonster_->getName().empty()) return currentMonster_->getName();
+    // Elite modifiers go before the name: "Swift Ironhide Orc Raider" (docs/ENEMY_ROLES.md).
+    std::string title = currentMonster_ ? currentMonster_->affixTitle() : "";
+    std::string base = monsterBaseName();
+    return title.empty() ? base : title + " " + base;
+}
+
+std::string Renderer::monsterBaseName() const {
     switch (currentMonsterRace_) {
         case MonsterRace::ORC:        return "Orc Raider";
         case MonsterRace::LIZARD_MEN: return "Lizardkin Raider";
@@ -5345,6 +5367,23 @@ void Renderer::createModels() {
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
+    carbineModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "carbine.glb"), 90, 70, 50, false);
+    // Skarn wears the carbine the way the Warden wears a bow: the Warden's BowBack, moved out for the
+    // werewolf's bigger, hunched frame (both Meshy rigs, same joint frames) and drawn a little smaller, since
+    // the whole werewolf is drawn up from its rig.
+    if (werewolfSkeletalModel_ && playerSkeletalMale_)
+        if (const Socket* bb = playerSkeletalMale_->socket("BowBack")) {
+            int j = werewolfSkeletalModel_->jointIndex("Spine02");
+            if (j >= 0) {
+                Socket cs = *bb;
+                cs.joint = j;
+                cs.clipAdjustDeg.clear();
+                for (int i = 0; i < 12; i++) cs.matrix[i] *= 0.9f;
+                // Its back is ~41 cm behind Spine02 (the Warden's 15); checked in a Blender render of the bind pose.
+                cs.matrix[12] *= 1.3f; cs.matrix[13] = 28.0f; cs.matrix[14] = -45.0f;
+                werewolfSkeletalModel_->setSocket("CarbineBack", cs);
+            }
+        }
     enemyLods_.clear();
     const std::pair<const std::shared_ptr<SkeletalModel>*, const char*> lods[] = {
         {&orcSkeletalModel_, "orc_footsoldier.glb"}, {&captainSkeletalModel_, "orc_captain.glb"},
@@ -5439,6 +5478,24 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
         return {captainSkeletalModel_.get(), captainWeaponModel_.get(), kOrcDrawScale * 1.12f, 1.12f};
     return {orcSkeletalModel_.get(), orcWeaponModel_.get(), kOrcDrawScale, 1.0f};
+}
+
+// Elite modifiers show in the body's colour, and a berserker pulses red (docs/ENEMY_ROLES.md).
+Vector4 Renderer::roleTint(Vector4 t, const Monster& m) const {
+    if (uint8_t a = m.affixes()) {
+        // The first modifier it has: Swift amber, Ironhide steel, Frenzied rust, Vampiric wine, Unstoppable gold.
+        static const float kCol[AFFIX_COUNT][3] = {{1.15f, 1.0f, 0.75f}, {0.8f, 0.9f, 1.1f}, {1.15f, 0.8f, 0.7f},
+                                                   {0.95f, 0.7f, 0.95f}, {1.2f, 1.1f, 0.7f}};
+        int i = 0;
+        while (i < AFFIX_COUNT - 1 && !(a & (1u << i))) ++i;
+        t.r *= kCol[i][0]; t.g *= kCol[i][1]; t.b *= kCol[i][2];
+    }
+    if (m.raging()) {
+        double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        float p = 0.5f + 0.5f * sinf((float) std::fmod(secs, 100.0) * 9.0f);
+        t.r *= 1.2f + 0.35f * p; t.g *= 0.75f; t.b *= 0.7f;
+    }
+    return t;
 }
 
 Vector4 Renderer::enemyRaceTint(MonsterRace race) const {

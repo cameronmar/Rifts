@@ -385,6 +385,7 @@ protected:
         bool punish = false;         // closing on an opening the player left
         bool lunge = false, feint = false;
         bool fledOnce = false;
+        bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
         float lastHp = -1.0f, hurtTimer = 0.0f;
         int hurtCount = 0;
         float roarTimer = 10.0f;     // the leader: seconds to its next war cry

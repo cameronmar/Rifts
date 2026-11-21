@@ -419,6 +419,8 @@ public:
 
 
     std::string monsterDisplayName() const;
+    std::string monsterBaseName() const;
+    Vector4 roleTint(Vector4 t, const Monster& m) const;
     const Model *currentPlayerModel() const;
     const Model *currentEnemyModel() const;
 
@@ -705,6 +707,11 @@ private:
         return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.8f + 0.2f * k};
     }
     std::shared_ptr<Model> orcWeaponModel_;
+    // The levy carbine (STORYBOARD.md A1.3b/A1.4b): on the player's back once recovered
+    // (has_carbine), then on Skarn's (skarn_has_carbine). Bow convention, BowBack/CarbineBack.
+    std::shared_ptr<Model> carbineModel_;
+    void drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
+                     const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.
     std::shared_ptr<SkeletalModel> captainSkeletalModel_;
     std::shared_ptr<Model> captainWeaponModel_;

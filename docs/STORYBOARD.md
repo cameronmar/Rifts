@@ -1419,7 +1419,7 @@ The coder's list for the prologue and Act 1. Items 1–7 are from BROKER_AND_SKA
 | # | Change | Where | Status |
 |---|---|---|---|
 | 1 | **The Pens:** Skarn escapes at the end instead of dying. He goes over the palisade; add the Broker's wagon line | `the_pens` cleared beat, `a1_pens` | Done 21 Nov. After tearing off his mantle (33%) Skarn breaks off at 15% health; his pack goes with him and the raid counts as won (`Encounter::bossEscapesAt`). Phone-tested |
-| 2 | **The First Beating:** a new scripted encounter on the Arms Tribute road. Unwinnable: ends at 20% player health in a cutscene. Removes the carbine, sets `skarn_has_carbine` | A1.4b | Done 21 Nov. A fight on the arms road (`skarn_road`, beacon at -26,-63): Skarn can't drop below half his health (blows show "Blocked"), and the fight ends when yours falls to 20% (`Encounter::endsAtPlayer`). Then back to Haska for his lines. The carbine is a flag only (`skarn_has_carbine`): there's no carbine item yet. Phone-tested |
+| 2 | **The First Beating:** a new scripted encounter on the Arms Tribute road. Unwinnable: ends at 20% player health in a cutscene. Removes the carbine, sets `skarn_has_carbine` | A1.4b | Done 21 Nov. A fight on the arms road (`skarn_road`, beacon at -26,-63): Skarn can't drop below half his health (blows show "Blocked"), and the fight ends when yours falls to 20% (`Encounter::endsAtPlayer`). Then back to Haska for his lines. The carbine is on Skarn's back afterwards (`carbine.glb`, 22 Nov). Phone-tested |
 | 3 | **Skarn scaling:** Skarn's stats scale to the player's level each time he appears (Pens, Ashgate gate, Tarrow hunt, Anchor Tunnels, Acts 5–6, the Quays) | Encounter code | Done 21 Nov: Skarn spawns at the player's own level wherever he appears (`StoryData::scalesToPlayer`); phone-tested at levels 6 and 7 |
 | 4 | **The carbine's return:** at Skarn's last stand, return it with one charged round | A7.4 | Later act |
 | 5 | **The Broker never fights.** Dialogue and notes only. His escape is a cutscene unless territory mode has cut off his routes | All acts | Rule |
@@ -1432,7 +1432,19 @@ The coder's list for the prologue and Act 1. Items 1–7 are from BROKER_AND_SKA
 | 12 | **Mary's prologue seeds:** rework `s_rounds` into Count Them Twice; add `s_backblock`; set `templar_p`, `sentinel_p`, `warden_p`; gate `mary_thread` on two of three | Prologue | Done 21 Nov, the gate too (`Quest::requiresSome`) |
 | 13 | **Player pronouns:** Haska's "He went back for the old man" assumes a male player. Use "This one went back" | `a1_deliberation` | Done 21 Nov |
 | 14 | **The Broker beside Skarn in A1.1:** Skarn walks the cages a step behind the Broker | `a1_wake` | Done 21 Nov |
-| 15 | **Act 1 arrival is empty** (`{}`). A first-visit beat could be the den at dawn | Act 1 zone | Low priority |
+| 15 | **Act 1 arrival is empty** (`{}`). A first-visit beat could be the den at dawn | Act 1 zone | Draft lines below for Cameron to approve; not in the game. (A1.1 already plays the moment the player arrives, so the beat would go at the den's first morning, after `a1_deliberation` and before `a1_carbine`) |
+
+**Item 15, draft (Claude, 22 Nov; not approved, not in the game).** The den's first morning:
+
+> You wake on the stream bank with a bear's back for a wall. It hasn't noticed you, or it doesn't mind.
+> The two moons are going down over the ravine. Somebody is already cooking.
+> Your hand goes to your throat. The collar is still there. It was not a dream.
+
+Haska: Up, Earthborn. Mother Vell doesn't wait breakfast for anyone. Not even for me.
+
+**Mary's thread on old saves:** a save that left the prologue before the three seeds existed is let through to `mary_thread` as before (`Quest::requiresSomeOnlyWith`: the two-of-three gate applies only to saves holding `seeds_v2`, which `p_left` sets).
+
+**The carbine** is a real model now (`carbine.glb`, `tools/props/carbine.py`, Meshy, 24 credits): on the player's back from `a1_carbine` (`has_carbine`) until Skarn takes it, then on Skarn's back (`skarn_has_carbine`). It isn't an inventory item: there's nothing to do with it until A7.4.
 
 **Old saves:** the new steps (`a1_carbine`, `a1_first_beating`, `a1_where_we_sleep`) count as done in a save that has already started the quest after them (`Quest::skipIfStarted`), so they never play out of order.
 

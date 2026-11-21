@@ -609,6 +609,21 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         brain.timer = 0.4f;
     }
     if (!brain.rolled) rollTemper(e);
+    // Berserk (docs/ENEMY_ROLES.md): a werewolf or a Frenzied enemy badly hurt roars once, then
+    // comes on faster and never backs off.
+    bool rage = e.monster.raging();
+    if (rage && !brain.raged && !reacting && brain.ai != EnemyAI::Attack) {
+        brain.raged = true;
+        triggerOneShot(e.anim, e.skel, "taunt");
+        brain.ai = EnemyAI::Notice;
+        brain.move = EnemyBrain::Move::Engage;
+        float dd = sqrtf((playerPos_.x - e.pos.x) * (playerPos_.x - e.pos.x) + (playerPos_.z - e.pos.z) * (playerPos_.z - e.pos.z));
+        if (dd < 12.0f) camShake_ = std::max(camShake_, 0.35f);
+        aout << "AI: berserk" << std::endl;
+    }
+    if (rage) { brain.retreat = 0.0f; if (brain.move == EnemyBrain::Move::Retreat) brain.move = EnemyBrain::Move::Engage; }
+    float pace = (e.monster.has(AFFIX_SWIFT) ? 1.3f : 1.0f) * (rage ? 1.35f : 1.0f);
+    float gapMul = (e.monster.has(AFFIX_SWIFT) ? 0.75f : 1.0f) * (rage ? 0.6f : 1.0f);
     {
         // Hurt: the wary back off after a couple of blows, a coward after one.
         float hp = e.monster.getHealth();
@@ -713,14 +728,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     float hpShare = e.monster.getHealth() / std::max(1.0f, e.monster.getMaxHealth());
                     if (foe) {
                         brain.move = Move::Engage;   // a soldier of the band: straight at them
-                    } else if (playerRead_.windingHeavy && dist < reach * 1.7f && faced > 0.5f && brain.temper != Temper::Brute) {
+                    } else if (playerRead_.windingHeavy && dist < reach * 1.7f && faced > 0.5f && brain.temper != Temper::Brute && !rage) {
                         brain.retreat = 0.7f; brain.move = Move::Retreat; brain.punish = false;
-                    } else if (brain.temper == Temper::Coward && !brain.fledOnce && hpShare < 0.4f) {
+                    } else if (brain.temper == Temper::Coward && !brain.fledOnce && hpShare < 0.4f && !rage) {
                         brain.fledOnce = true; brain.retreat = 2.5f; brain.move = Move::Retreat; brain.punish = false;
                         aout << "AI: a coward flees, badly hurt" << std::endl;
                     } else if (brain.move == Move::Hold) {
                         brain.urge -= thought;
-                        int cap = rush_ > 0.0f ? 99 : brain.temper == Temper::Brute ? 3 : 2;
+                        int cap = rush_ > 0.0f || rage ? 99 : brain.temper == Temper::Brute ? 3 : 2;
                         bool opening = playerRead_.open && dist < reach + 3.0f && brain.temper != Temper::Coward &&
                                        (brain.temper == Temper::Opportunist || aiRand() < 0.3f);
                         if (opening || ((brain.urge <= 0.0f || rush_ > 0.0f) && attackers_ < cap)) {
@@ -784,7 +799,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 }
             }
             float wx = want.x - e.pos.x, wz = want.z - e.pos.z, wd = sqrtf(wx * wx + wz * wz);
-            float sp = wd < 0.15f ? 0.0f : std::min(speed * brain.speedMul, wd * 2.0f);
+            float sp = wd < 0.15f ? 0.0f : std::min(speed * brain.speedMul * pace, wd * 2.0f);
             float mx = wd > 0.001f ? wx / wd : 0.0f, mz = wd > 0.001f ? wz / wd : 0.0f;
             // Going round solid things (a fire pit, a boulder, a silo): a few
             // times a second it feels a step ahead; if something would push
@@ -881,7 +896,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 if (brain.lunge && dist > reach) aout << "AI: lunges" << std::endl;
                 brain.vel = {0, 0, 0};
                 brain.lunge = brain.lunge && dist > reach;
-                swingGap_ = kSwingGap * (rush_ > 0.0f ? 0.6f : 1.0f);
+                swingGap_ = kSwingGap * (rush_ > 0.0f ? 0.6f : 1.0f) * gapMul;
             }
             break;
         }
@@ -895,7 +910,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
             if (brain.lunge && e.anim.oneShotTime < impact * 0.85f && dist > reach * 0.75f) {
                 // The lunge: it closes the last strides as it winds up.
-                float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * deltaTime, dist - reach * 0.7f);
+                float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * pace * deltaTime, dist - reach * 0.7f);
                 if (s > 0.0f && dist > 0.001f) { e.pos.x += dx / dist * s; e.pos.z += dz / dist * s; }
             }
             if (brain.feint && !brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow * 0.45f) {
@@ -1008,6 +1023,10 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
+                        if (e.monster.has(AFFIX_VAMPIRIC) && !blocked) {
+                            // Vampiric: each blow that lands gives back a little of its own health.
+                            e.monster.heal(e.monster.getMaxHealth() * 0.05f);
+                        }
                         playerHitTimer_ = kHitFlashDuration;
                         activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
                         if (dist > 0.001f) {
@@ -1062,7 +1081,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 brain.timer = (brain.temper == EnemyBrain::Temper::Brute ? 0.3f : 0.45f) + aiRand() * 0.7f;
                 brain.lunge = brain.punish = false;
                 // A brute often presses on; the wary step back out; the rest wait their turn again.
-                if (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f) brain.move = EnemyBrain::Move::Engage;
+                if (rage || (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f)) brain.move = EnemyBrain::Move::Engage;
                 else if (brain.temper == EnemyBrain::Temper::Cautious || brain.temper == EnemyBrain::Temper::Coward) {
                     brain.retreat = 0.8f; brain.move = EnemyBrain::Move::Retreat;
                 } else { brain.move = EnemyBrain::Move::Hold; brain.urge = urgeFor(brain.temper); }
@@ -1285,6 +1304,7 @@ void Simulation::spawnMonster() {
                 pos.y = groundHeight(pos.x, pos.z);
                 SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_), squadRace, pos};
                 if (debugTough_.load()) member.monster->debugToughen(8.0f);
+                if (currentWave_ >= 6 && aiRand() < 0.1f) member.monster->rollAffixes(1);   // now and then, late in a run
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
             }
@@ -1293,7 +1313,7 @@ void Simulation::spawnMonster() {
 
     static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda", "Kobold", "Werewolf"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
-    aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << kRaceNames[(int)race]
+    aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << currentMonster_->affixTitle() << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()
          << ", +" << squadMonsters_.size() << " squad) ---" << std::endl;
 }
@@ -1314,7 +1334,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = kHitFlashDuration;
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
-    if (!noFlinch_) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
+    if (!noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up). A story boss at its health
     // floor (Monster::setHealthFloor) shrugs the blow off: "Blocked" (-3), not a number.
@@ -2912,11 +2932,19 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
     };
     bool gaps = currentMoveset_ == LS_HALF_SET;   // the half-sword finds the gaps in armour
     bool blunt = currentMoveset_ >= MH_MACE_SET && currentMoveset_ <= MH_GREAT_SET;   // crushes through armour, staggers
+    // Ironhide (docs/ENEMY_ROLES.md): plate turns an edge; a mace or hammer doesn't care,
+    // the half-sword finds the gaps, a heavy blow mostly gets through.
+    auto plate = [&](const Monster* m) {
+        if (!m->has(AFFIX_IRONHIDE)) return 1.0f;
+        float k = blunt ? 1.0f : gaps ? 0.9f : strikeHeavy_ ? 0.8f : 0.55f;
+        if (k < 0.7f) aout << "COMBAT: the edge glances off plate" << std::endl;
+        return k;
+    };
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize(), enemyAnim_)) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
         enemyKnock_ = shoveFrom(enemyPos_);
         float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
-        processHit(blockedShare * std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
+        processHit(blockedShare * plate(currentMonster_.get()) * std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
         noFlinch_ = false;
         if (blunt && !isMonsterDying_) {
             enemyBrain_.strikeDone = true;
@@ -2929,7 +2957,7 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         if (!land(m.monster.get(), m.pos, kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.anim)) continue;
         m.knock = shoveFrom(m.pos);
         float saved = strikeDamage_;
-        strikeDamage_ *= blockedShare;
+        strikeDamage_ *= blockedShare * plate(m.monster.get());
         strikeSquadMember(m);
         strikeDamage_ = saved;
         noFlinch_ = false;
@@ -2946,7 +2974,7 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     m.hitFlash = kHitFlashDuration;
     playSfx(heavy ? SFX_HIT_HEAVY : SFX_HIT);
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
-    if (!noFlinch_) triggerOneShot(m.anim, skel, "hit");
+    if (!noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
     activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
     aout << "COMBAT: a squad enemy is hit! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
     if (player_ && !skill.empty()) player_->addCombatSkillExperience(skill, 5.0f, heavy);
