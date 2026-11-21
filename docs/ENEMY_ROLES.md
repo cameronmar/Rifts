@@ -33,10 +33,21 @@ Werewolves by nature, and any enemy with Frenzied, go berserk once they are at 3
 
 A story boss held above 35% by its health floor (Skarn on the tribute road) never rages.
 
+## Shield bearers
+
+"Shield walls for hooks." A third of orc foot soldiers carry a round shield in the left hand (`round_shield.glb`
+on a `LeftHand` socket mirrored from the orc's right).
+- A blow from its front (within about 65° of where it faces) lands on the shield: 20% damage, "Blocked", no
+  flinch, and it plays its block.
+- A heavy blow from the front knocks the shield aside for 3 seconds: "Guard broken", and the blow lands.
+- The hook (the zweihänder's `zw_hook_pull`, which tears a weapon aside) takes the shield with it.
+- From the side or behind, there's no shield in the way. Rolling round it is the other answer.
+
+The modifiers and shields have their own seeded random numbers: the game's `rand()` is never seeded, so every
+launch had rolled the same ones.
+
 ## Still to build
 
-- **Shield bearers** ("shield walls for hooks"): blows from the front are blocked until the shield is pulled
-  aside (the zweihänder hook), broken by a heavy blow or a kick, or the player gets round its side.
 - **Archers** ("archers for gap closers"): keep their distance and shoot; the player's dashes and lunges close
   the gap.
 - **Bouda drag captives**: needs captives inside the fight (the Pens).
@@ -48,3 +59,5 @@ Horde with werewolves (`--ei erace 13`), three waves, no test boosts:
 - Berserk triggered 6 times.
 - Wave 3's elite rolled Unstoppable, and the card read "Unstoppable Werewolf Elite".
 - No crashes. Save unchanged.
+
+Horde with orcs: 13 light blows landed on shields; heavy blows knocked a shield aside 4 times. Save unchanged.

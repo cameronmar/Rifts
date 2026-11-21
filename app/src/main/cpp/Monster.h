@@ -63,6 +63,9 @@ public:
         return (race_ == MonsterRace::WEREWOLF || has(AFFIX_FRENZIED)) && currentHealth_ > 0 &&
                currentHealth_ <= 0.35f * maxHealth_ && healthFloor_ < 0.35f;
     }
+    // Shield bearer (docs/ENEMY_ROLES.md): blows from its front land on the shield.
+    bool shielded() const { return shielded_; }
+    void setShielded(bool on) { shielded_ = on; }
     void heal(float amount) { if (currentHealth_ > 0) currentHealth_ = std::min(maxHealth_, currentHealth_ + amount); }
     void debugToughen(float k) { maxHealth_ *= k; currentHealth_ *= k; }   // debug builds' test aid
     // A story boss that mustn't die here (STORYBOARD.md: Skarn escapes the Pens and can't be
@@ -78,6 +81,7 @@ private:
     float maxHealth_, currentHealth_, damage_, defense_, xpReward_, resistAll_;
     float healthFloor_ = 0.0f;
     uint8_t affixes_ = 0;
+    bool shielded_ = false;
 };
 
 #endif //RIFTS_MONSTER_H

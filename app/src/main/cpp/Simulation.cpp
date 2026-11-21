@@ -602,6 +602,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     float reach = kOrcAttackStart * e.size;
     bool reacting = e.anim.oneShot == "hit";
     brain.disarmed = std::max(0.0f, brain.disarmed - deltaTime);
+    brain.guardDown = std::max(0.0f, brain.guardDown - deltaTime);
     if (reacting && brain.ai == EnemyAI::Attack) {
         // A hit interrupts the swing: no damage from it.
         brain.strikeDone = true;
@@ -2904,11 +2905,29 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
     float cutLen = sqrtf(cut.x * cut.x + cut.y * cut.y + cut.z * cut.z);
     cut = cutLen > 0.01f ? Vector3{cut.x / cutLen, cut.y / cutLen, cut.z / cutLen} : Vector3{0.8f, 0.6f, 0.0f};
     float blockedShare = 1.0f;   // what's left of the blow after the enemy's guard
-    auto land = [&](const Monster* who, const Vector3& pos, float radius, const CharacterAnimState& anim) {
+    auto land = [&](const Monster* who, const Vector3& pos, float radius, CharacterAnimState& anim, float yawDeg, EnemyBrain& brain,
+                    const SkeletalModel* skel) {
         if (std::find(strikeHits_.begin(), strikeHits_.end(), who) != strikeHits_.end() || !caught(pos, radius)) return false;
         strikeHits_.push_back(who);
         int guard = enemyGuard(anim);
         if (guard == 2 && strikeHeavy_) { guard = 0; aout << "COMBAT: a heavy blow breaks the guard" << std::endl; }
+        if (guard == 0 && who->shielded() && brain.disarmed <= 0.0f && brain.guardDown <= 0.0f) {
+            // A shield bearer (docs/ENEMY_ROLES.md): a blow from its front lands on the shield,
+            // unless it's heavy (knocks the shield aside for a few seconds). The hook (zw_hook_pull)
+            // tears it aside the same way; from the side or behind there's no shield in the way.
+            float yr = yawDeg * (3.14159265f / 180.0f);
+            float px = playerPos_.x - pos.x, pz = playerPos_.z - pos.z, pd = sqrtf(px * px + pz * pz);
+            bool front = pd < 0.01f || (sinf(yr) * px + cosf(yr) * pz) / pd > 0.4f;
+            if (front && strikeHeavy_) {
+                brain.guardDown = 3.0f;
+                activeDamageTexts_.push_back({-4.0f, {pos.x, pos.y + 2.9f, pos.z}, 0.9f, true});
+                aout << "COMBAT: the shield is knocked aside" << std::endl;
+            } else if (front) {
+                guard = 2;
+                if (anim.oneShot.empty() && skel && skel->hasClip("block")) triggerOneShot(anim, skel, "block");
+                aout << "COMBAT: the blow lands on the shield" << std::endl;
+            }
+        }
         if (guard == 1) {
             activeDamageTexts_.push_back({-1.0f, {pos.x, pos.y + 2.5f, pos.z}, 0.9f, true});
             aout << "COMBAT: the enemy evades the blow" << std::endl;
@@ -2940,7 +2959,8 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         if (k < 0.7f) aout << "COMBAT: the edge glances off plate" << std::endl;
         return k;
     };
-    if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize(), enemyAnim_)) {
+    if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize(), enemyAnim_,
+                                                   enemyYawDeg_, enemyBrain_, currentEnemySkeletal())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
         enemyKnock_ = shoveFrom(enemyPos_);
         float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
@@ -2954,7 +2974,8 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
     std::lock_guard<std::mutex> lock(squadMutex_);
     for (auto& m : squadMonsters_) {
         if (!m.monster || m.falling()) continue;
-        if (!land(m.monster.get(), m.pos, kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.anim)) continue;
+        if (!land(m.monster.get(), m.pos, kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.anim, m.yawDeg, m.brain,
+                  kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel)) continue;
         m.knock = shoveFrom(m.pos);
         float saved = strikeDamage_;
         strikeDamage_ *= blockedShare * plate(m.monster.get());

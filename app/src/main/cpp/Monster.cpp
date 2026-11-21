@@ -1,6 +1,15 @@
 #include "Monster.h"
 #include "EnemyCards.h"
-#include <cstdlib>
+#include <chrono>
+#include <random>
+
+namespace {
+// Its own seeded generator: the C library's is never seeded, so every launch rolled the same modifiers.
+int roll(int n) {
+    static std::mt19937 rng((unsigned) std::chrono::steady_clock::now().time_since_epoch().count());
+    return (int) (rng() % (unsigned) n);
+}
+}
 
 Monster::Monster(MonsterRace race, MonsterClass mClass, int level)
     : race_(race), class_(mClass), level_(level)
@@ -13,11 +22,13 @@ Monster::Monster(MonsterRace race, MonsterClass mClass, int level)
     resistAll_ = card.resistAll;
     // Elites carry one modifier, commanders and generals two (docs/ENEMY_ROLES.md).
     if (mClass >= MonsterClass::ELITE) rollAffixes(mClass >= MonsterClass::COMMANDER ? 2 : 1);
+    // A third of orc foot soldiers carry a round shield (docs/ENEMY_ROLES.md).
+    if (race == MonsterRace::ORC && mClass == MonsterClass::FOOT_SOLDIER && roll(100) < 33) shielded_ = true;
 }
 
 void Monster::rollAffixes(int count) {
     for (int tries = 0; count > 0 && tries < 20; ++tries) {
-        uint8_t a = (uint8_t) (1u << (rand() % AFFIX_COUNT));
+        uint8_t a = (uint8_t) (1u << roll(AFFIX_COUNT));
         if (affixes_ & a) continue;
         affixes_ |= a;
         --count;

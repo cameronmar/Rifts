@@ -937,6 +937,7 @@ void Renderer::render() {
                     Model held({}, std::vector<Index>{}, nullptr);
                     if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    if (currentMonster_->shielded()) drawEnemyShield(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                     if (currentMonster_->getName() == "Skarn Grey-Hide" && story_.hasFlag("skarn_has_carbine"))
                         drawCarbine(*eSkel, enemyJointMatrices_, "CarbineBack", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                 } else if (const Model* eMesh = currentEnemyModel()) {
@@ -980,6 +981,8 @@ void Renderer::render() {
                                 enemyLod(*kind.skel, squadMember.pos));
                     if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
                                               viewProjection, squadMember.pos, rot, scale, squadTint);
+                    if (squadMember.monster && squadMember.monster->shielded())
+                        drawEnemyShield(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot, scale, squadTint);
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, squadTint);
                 }
@@ -2191,6 +2194,13 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         Model placed(std::move(verts), m->sharedIndices(), m->sharedTexture());
         renderModel(placed, viewProj, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
     }
+}
+
+void Renderer::drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
+                               Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    auto it = shieldModels_.find("round_shield.glb");
+    if (it == shieldModels_.end() || !it->second || !skel.socket("LeftHand")) return;
+    drawHeld(skel, enemyJointMatrices_, *it->second, nullptr, "LeftHand", viewProj, pos, rot, scale, tint);
 }
 
 void Renderer::drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
@@ -4975,21 +4985,25 @@ std::shared_ptr<SkeletalModel> Renderer::loadPlayerBody(AAssetManager* assetMana
     body->loadSockets(assetManager, sockets);
     body->loadStances(assetManager, stances);
     body->loadFingers(assetManager, modelFile(assetManager, name + "_fingers.json"));
-    // The left hand's grip (for the bow) mirrors the right hand's across
-    // the rig's symmetric joint frames.
-    if (const Socket* rh = body->socket("RightHand")) {
-        int lj = body->jointIndex("LeftHand");
-        if (lj >= 0 && !body->socket("LeftHand")) {
+    mirrorLeftHand(*body);
+    return body;
+}
+
+// The left hand's grip (the bow, a shield) mirrors the right hand's across
+// the rig's symmetric joint frames.
+void Renderer::mirrorLeftHand(SkeletalModel& body) {
+    if (const Socket* rh = body.socket("RightHand")) {
+        int lj = body.jointIndex("LeftHand");
+        if (lj >= 0 && !body.socket("LeftHand")) {
             Socket lh = *rh;
             lh.joint = lj;
             lh.clipAdjustDeg.clear();
             const float d[4] = {-1, 1, 1, 1};
             for (int c = 0; c < 4; c++)
                 for (int r = 0; r < 4; r++) lh.matrix[c * 4 + r] = rh->matrix[c * 4 + r] * d[r] * d[c];
-            body->setSocket("LeftHand", lh);
+            body.setSocket("LeftHand", lh);
         }
     }
-    return body;
 }
 
 void Renderer::useHeroModels(bool on) {
@@ -5232,7 +5246,10 @@ void Renderer::createModels() {
             {"strafeR", "Cautious_Crouch_Walk_Right", true},
             {"taunt", "Chest_Pound_Taunt"}};
     orcSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_footsoldier.glb"), "", {}, 145, 55, 30, orcClips);
-    if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
+    if (orcSkeletalModel_) {
+        orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
+        mirrorLeftHand(*orcSkeletalModel_);   // shield bearers (docs/ENEMY_ROLES.md)
+    }
     // The Captain: same rig and clips, taller and more muscular, a war axe.
     captainSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_captain.glb"), "", {}, 145, 55, 30, orcClips);
     if (captainSkeletalModel_) captainSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_captain_sockets.json"));

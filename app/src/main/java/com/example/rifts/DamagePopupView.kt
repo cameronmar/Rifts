@@ -52,6 +52,7 @@ class DamagePopupView(context: Context, private val source: () -> FloatArray?) :
             val alpha = (255 * (1f - age * age)).toInt().coerceIn(0, 255)
             val pop = if (age < 0.15f) 0.75f + age / 0.15f * 0.35f else 1.1f - (age - 0.15f) * 0.15f
             val text = when {
+                dmg < -3.5f -> "Guard broken"
                 dmg < -2.5f -> "Blocked"
                 dmg < -1.5f -> "Parried"
                 dmg < 0f -> "Dodged"

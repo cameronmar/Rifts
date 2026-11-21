@@ -386,6 +386,7 @@ protected:
         bool lunge = false, feint = false;
         bool fledOnce = false;
         bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
+        float guardDown = 0.0f;      // a shield bearer's shield knocked aside: seconds left
         float lastHp = -1.0f, hurtTimer = 0.0f;
         int hurtCount = 0;
         float roarTimer = 10.0f;     // the leader: seconds to its next war cry
