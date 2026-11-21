@@ -47,6 +47,45 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
 - **War cry.** The leader roars every 10-16 s while 3 or more enemies stand. For 3 s all of them come in, and the
   gap between swings shrinks to 60%. The opening taunt does the same for 2.5 s.
 
+## Moves
+
+Cameron (21 Nov): "the attack animations and behaviours of the enemies have to be a little more diverse too."
+
+Every rigged enemy has seven more Meshy library clips. They are copied from the Warden, which uses the same Meshy
+skeleton, by `tools/races/add_enemy_clips.sh` (`retarget_clips.py`, then `add_clips.py`); no Meshy credits.
+
+| Move | Clip | Blows | Damage | What it does |
+|---|---|---|---|---|
+| attack, attack2, attack3 | the rig's own three | 1 | 1, 1.2, 1 | the hammer swing shoves harder |
+| combo | Double_Combo_Attack | 2 | 0.7 each | steps in (root motion) |
+| charged | Charged_Slash | 1 | 1.7 | long wind-up, big shove, a little more reach |
+| kick | Roundhouse_Kick | 1 | 0.5 | gets past a raised shield or guard, throws the player back |
+| hook | Left_Hook_from_Guard | 1 | 0.5 | the quickest blow, short reach |
+
+- **Timing.** When a blow lands is found from the clip itself (`Simulation::enemyMove`): the striking hand's or
+  foot's fastest moments, sampled once per rig. Before, every enemy swing landed at half its clip. The orc's
+  hammer swing really lands at 79% of its clip and the spin at 35%. The telegraph wedge fills to each blow in
+  turn.
+- **Choice.** Weighted by temperament: brutes favour the heavy and charged blows, opportunists the combo and the
+  kick, cowards the hook. The same move never comes twice in a row. A lunge favours the travelling moves, and a
+  raised guard draws kicks and charged blows. On an opening it uses one of its two quickest moves.
+- **Defence.** When the player swings at an enemy in front of them, within 3.6 m, the enemy may:
+  - block (Sword_Parry_Backward): the blow does 20% damage, the popup says "Blocked", and the enemy doesn't flinch;
+  - dodge (Stand_Dodge) or roll aside (Roll_Dodge_1, root motion): the blow misses and the popup says "Dodged".
+
+  Chances by temperament (block / dodge / roll):
+
+  | Temper | Block | Dodge | Roll |
+  |---|---|---|---|
+  | Brute | 8% | 0 | 0 |
+  | Cautious | 15% | 8% | 2% |
+  | Opportunist | 3% | 12% | 8% |
+  | Coward | 2% | 10% | 10% |
+
+  Elites and above get ×1.5. An enemy defends at most once every 3.5 s. **A heavy blow breaks a block.**
+- On the phone (Horde, one minute of steady attacking): 16 combos, 8 charged, 6 kicks, 5 hooks, plus the basic
+  swings. Enemies avoided about 1 swing in 7.
+
 ## Checking it
 
 The log tag AO prints `AI:` lines: each enemy's temperament, which side it comes in from, punishes, lunges,
@@ -60,4 +99,6 @@ Phone test on 21 Nov, Horde mode, waves 1-2:
 
 - Strafe and back-step clips, from Meshy's animation library or a clip script, instead of the turned and
   reversed walk.
+- Moves of their own for each race (a troll's ground slam, a lizard's tail sweep): new Meshy library actions,
+  run through add_enemy_clips.sh.
 - Ranged enemies (Cael'haran archers) that keep their distance; shield bearers; leaders who send their men in.

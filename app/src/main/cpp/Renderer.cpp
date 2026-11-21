@@ -5178,6 +5178,13 @@ void Renderer::createModels() {
             {"attack3", "Axe_Spin_Attack"},
             {"hit", "Hit_Reaction_1"},
             {"death", "dying_backwards"},
+            {"combo", "Double_Combo_Attack", true},
+            {"charged", "Charged_Slash"},
+            {"kick", "Roundhouse_Kick", true},
+            {"hook", "Left_Hook_from_Guard"},
+            {"dodge", "Stand_Dodge"},
+            {"block", "Sword_Parry_Backward"},
+            {"roll", "Roll_Dodge_1", true},
             {"taunt", "Chest_Pound_Taunt"}};
     orcSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_footsoldier.glb"), "", {}, 145, 55, 30, orcClips);
     if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
@@ -5194,6 +5201,13 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
              {"taunt", "Zombie_Scream"}});
     if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
     lizardWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "lizard_blade.glb"), 220, 210, 190, false);
@@ -5210,6 +5224,13 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
              {"taunt", "Zombie_Scream"}});
     if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
     fallenSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "fallen.glb"), "", {}, 40, 35, 50,
@@ -5221,6 +5242,13 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
              {"taunt", "Zombie_Scream"}});
     if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "fallen_sockets.json"));
     fallenWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "fallen_blade.glb"), 40, 35, 50, false);
@@ -5233,6 +5261,13 @@ void Renderer::createModels() {
              {"attack3", "Thrust_Slash"},
              {"hit", "Hit_Reaction_1"},
              {"death", "dying_backwards"},
+             {"combo", "Double_Combo_Attack", true},
+             {"charged", "Charged_Slash"},
+             {"kick", "Roundhouse_Kick", true},
+             {"hook", "Left_Hook_from_Guard"},
+             {"dodge", "Stand_Dodge"},
+             {"block", "Sword_Parry_Backward"},
+             {"roll", "Roll_Dodge_1", true},
              {"taunt", "Zombie_Scream"}});
     if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);

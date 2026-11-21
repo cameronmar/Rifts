@@ -170,7 +170,7 @@ public:
     void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
 
     struct DamageText {
-        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried")
+        float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried"), -3: a block ("Blocked")
         Vector3 pos;
         float timer;
         bool active = true;
@@ -387,6 +387,13 @@ protected:
         int hurtCount = 0;
         float roarTimer = 10.0f;     // the leader: seconds to its next war cry
         int lastSwing = -1;
+        int hitIndex = 0;            // which of its move's blows comes next (a combo has two)
+        float defendCool = 0.0f;     // seconds before it may dodge or block again
+        int seenSwing = -1;          // the player's swing it last weighed up
+        // Root motion of a travelling move (a combo's steps, a kick, a roll).
+        std::string rmClip;
+        Vector3 rmPrev{0, 0, 0};
+        float rmT = 0.0f, rmYaw = 0.0f;
     };
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -459,6 +466,7 @@ protected:
         bool moving = false;
         bool running = false;
         float locoRate = 1.0f;  // -: the walk played backwards (stepping back)
+        float drawScale = 1.0f; // EnemyKind::drawScale (root motion's model units -> world)
     };
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
     // What the enemies read off the player this frame (updateEnemies()).
@@ -466,9 +474,26 @@ protected:
         bool windingHeavy = false;   // a heavy blow is coming: the wary step back
         bool open = false;           // a swing's recovery or out of breath: an opening
         bool blocking = false;
+        bool winding = false;        // any swing before it cuts
+        int swing = 0;               // counts the player's swings
     };
     PlayerRead playerRead_;
-    PlayerRead readPlayer() const;
+    PlayerRead readPlayer();
+    std::string readClip_;
+    float readT_ = 0.0f;
+    int swingCounter_ = 0;
+    // An enemy move (docs/ENEMY_AI.md): when its blows land - found from the clip
+    // itself, the striking hand's or foot's fastest moments - and what they do.
+    struct EnemyMoveInfo {
+        float hits[2] = {0.5f, -1.0f};
+        int nHits = 1;
+        float reach = 1.0f, damage = 1.0f, shove = 2.5f;
+        bool kick = false;           // gets past a raised guard
+    };
+    static const EnemyMoveInfo& enemyMove(const SkeletalModel* skel, const std::string& clip);
+    // 1: dodging (blows miss), 2: blocking (blows mostly turned), 0: open.
+    static int enemyGuard(const CharacterAnimState& a);
+    bool noFlinch_ = false;          // a blocked blow: the enemy doesn't play its hit clip
     void rollTemper(EnemyFighter& e);
     bool startEnemySwing(EnemyFighter& e, int pick);
     static float urgeFor(EnemyBrain::Temper t);
