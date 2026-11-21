@@ -582,7 +582,7 @@ namespace {
     // a swing's sideways root motion removed.
     constexpr float kSwingSpeedAtMastery = 0.4f;
     constexpr float kSwingSteadyAtMastery = 0.8f;
-    constexpr float kSwipeTrailSeconds = 0.24f;
+    constexpr float kSwipeTrailSeconds = 0.3f;   // (0.24 before docs/CINEMATIC.md)
     constexpr float kCampDrawDistance = 18.0f;
     constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
     constexpr float kComboGrace = 0.5f;

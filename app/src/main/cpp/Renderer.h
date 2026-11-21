@@ -690,11 +690,15 @@ private:
     // from buildWeaponModel(); and the swipe trail drawn behind it in swings.
     Vector3 playerBlade_[2] = {};
     std::vector<SwipeSample> swipeTrail_;
+    Vector3 playerBladeL_[2] = {};       // the twin blades' left blade (base, tip), model space
+    bool leftBladeOut_ = false;
+    std::vector<SwipeSample> swipeTrailL_;
+    float hitStopCooldown_ = 0.0f;   // one hit freeze per blow
     Vector3 swipeVelocity_{0, 0, 0};   // the blade tip's, last swing frame (units/s)
     // Cool steel, warming to gold as the player masters the weapon.
     Vector4 swipeColor() const {
         float k = swingMastery_;
-        return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.6f + 0.4f * k};
+        return {0.75f + 0.25f * k, 0.82f + 0.03f * k, 1.0f - 0.55f * k, 0.8f + 0.2f * k};
     }
     std::shared_ptr<Model> orcWeaponModel_;
     // Orc Captain (MonsterClass CAPTAIN and above): taller rig, war axe.

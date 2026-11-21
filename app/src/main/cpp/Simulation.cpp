@@ -846,6 +846,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
 
 void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, const std::string& skillName, bool isHeavy) {
     if (!player_) return;
+    cineKill_ = std::max(cineKill_, isHeavy ? 2 : 1);
 
     if (!skillName.empty()) player_->addCombatSkillExperience(skillName, 10.0f, isHeavy);
 
@@ -1280,7 +1281,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // frame, turned to the facing the action started with - the feet
         // and the body's path stay in sync by construction.
         float nextTime = std::min(playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate, skel->clipDuration(current));
-        Vector3 motion = skel->rootMotion(current, nextTime);
+        Vector3 motion = skel->rootMotion(current, playerAnim_.cine ? cineWarp(skel, current, nextTime) : nextTime);
         float dx = motion.x - rootMotionPrev_.x, dz = motion.z - rootMotionPrev_.z;
         rootMotionPrev_ = motion;
         // Swings: the sideways lurch in the clip steadies with mastery
@@ -3184,6 +3185,7 @@ Simulation::EnemyKind Simulation::engagedKind() const {
 void Simulation::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,
                                 float playbackRate) {
     if (!skel) return;
+    st.cineSkel = skel;
     st.fadeRemaining = std::max(0.0f, st.fadeRemaining - deltaTime);
 
     if (!st.oneShot.empty()) {
@@ -3227,7 +3229,62 @@ void Simulation::triggerOneShot(CharacterAnimState& st, const SkeletalModel* ske
 void Simulation::beginCrossfade(CharacterAnimState& st) {
     st.fadeClip = st.oneShot.empty() ? st.clip : st.oneShot;
     st.fadeTime = st.oneShot.empty() ? st.time : st.oneShotTime;
+    if (st.cine && !st.oneShot.empty()) st.fadeTime = cineWarp(st.cineSkel, st.oneShot, st.oneShotTime);
     st.fadeRemaining = kAnimCrossfadeSeconds;
+}
+
+// --- Cinematic timing (docs/CINEMATIC.md) ---------------------------------
+bool Simulation::cineClip(const std::string& c) {
+    static const char* kPrefixes[] = {"gs_", "mt_", "zw_", "sp_", "ss_", "tb_"};
+    for (const char* p : kPrefixes) if (c.rfind(p, 0) == 0) return true;
+    return false;
+}
+
+namespace {
+// A monotone cubic through (xs, ys) (Fritsch-Carlson), x in [0, 1].
+float monoCurve(const float* xs, const float* ys, int n, float x) {
+    int i = 0;
+    while (i < n - 2 && x > xs[i + 1]) i++;
+    auto slope = [&](int k) { return (ys[k + 1] - ys[k]) / (xs[k + 1] - xs[k]); };
+    auto tangent = [&](int k) {
+        if (k == 0) return slope(0);
+        if (k == n - 1) return slope(n - 2);
+        float a = slope(k - 1), b = slope(k);
+        return a * b <= 0.0f ? 0.0f : 2.0f / (1.0f / a + 1.0f / b);
+    };
+    float h = xs[i + 1] - xs[i], t = std::clamp((x - xs[i]) / h, 0.0f, 1.0f);
+    float t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * tangent(i) +
+           (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * h * tangent(i + 1);
+}
+}
+
+float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, float t) {
+    if (!gCineOn.load() || !skel || !cineClip(clip)) return t;
+    float open = -1.0f, close = -1.0f;
+    for (const auto& e : skel->clipEvents(clip)) {
+        if (e.first == "hit_open" && open < 0.0f) open = e.second;
+        else if (e.first == "hit_close") close = e.second;
+    }
+    float dur = skel->clipDuration(clip);
+    if (open <= 0.0f || close < open || t <= 0.0f || t >= dur) return t;
+    if (t < open) {
+        // Wind-up: most of the way to the chamber in the first 45%, a held
+        // breath, then the snap into the cut. Short wind-ups (chained cuts) less.
+        static const float X[] = {0.0f, 0.45f, 0.85f, 1.0f}, Y[] = {0.0f, 0.62f, 0.74f, 1.0f};
+        float k = std::clamp((open - 0.12f) / 0.25f, 0.0f, 1.0f), u = t / open;
+        return open * (u + (monoCurve(X, Y, 4, u) - u) * k);
+    }
+    if (t <= close) return t;
+    // Follow-through: whipped through in the first fifth, then a slow settle.
+    static const float X[] = {0.0f, 0.22f, 1.0f}, Y[] = {0.0f, 0.55f, 1.0f};
+    float rest = dur - close, k = std::clamp((rest - 0.15f) / 0.3f, 0.0f, 1.0f), u = (t - close) / rest;
+    return close + rest * (u + (monoCurve(X, Y, 3, u) - u) * k);
+}
+
+float Simulation::poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st) {
+    if (st.oneShot.empty()) return st.time;
+    return st.cine ? cineWarp(skel, st.oneShot, st.oneShotTime) : st.oneShotTime;
 }
 
 bool Simulation::isPlayerWithinMapBounds(float worldX, float worldZ) const {
@@ -3289,7 +3346,7 @@ void Simulation::traceBlade(float deltaTime) {
     if (styled() && (gsSheathed_ || gsDropped_)) return;
     const CharacterAnimState& st = playerAnim_;
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     static thread_local std::vector<float> skin, joints;
     skel->poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skin, nullptr, &joints);
@@ -3342,7 +3399,7 @@ void Simulation::traceBladeLeft(float deltaTime) {
     if (styled() && (gsSheathed_ || gsDropped_)) return;
     const CharacterAnimState& st = playerAnim_;
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     static thread_local std::vector<float> skin, joints;
     skel->poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skin, nullptr, &joints);

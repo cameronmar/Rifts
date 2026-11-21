@@ -45,6 +45,8 @@ public:
     // A blade landing: a flash, a slash mark across the target along cutDir
     // (unit) and sparks thrown along it; heavy blows are bigger.
     void slashHit(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy);
+    // The anime slash: a bright crescent across the blow and a ring of light (docs/CINEMATIC.md).
+    void slashCrescent(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy);
 
     void update(float dt);
     // camRight/camUp: unit vectors spanning the screen plane in world space.

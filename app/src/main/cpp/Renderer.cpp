@@ -189,6 +189,12 @@ void Renderer::render() {
     if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
     lastFrameStart = frameStart;
     hasLastFrame = true;
+    // Cinematic beats (docs/CINEMATIC.md): the world all but stops for a moment
+    // when a sword bites, and slows on a kill. The camera's jolt runs in real time.
+    const float realDt = deltaTime;
+    if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
+    else if (slowMo_ > 0.0f) { slowMo_ -= realDt; deltaTime *= 0.3f + 0.7f * (1.0f - std::clamp(slowMo_ / 0.2f, 0.0f, 1.0f)); }   // eases back to speed
+    hitStopCooldown_ = std::max(0.0f, hitStopCooldown_ - realDt);
     frameDeltaTime_ = deltaTime;
     spellFx_.update(deltaTime);
     if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
@@ -382,7 +388,16 @@ void Renderer::render() {
     // What the step wants shown.
     for (const FxEvent& e : takeFx()) {
         switch (e.kind) {
-            case FxEvent::SLASH_HIT: spellFx_.slashHit(e.pos, e.dir, swipeColor(), e.heavy); break;
+            case FxEvent::SLASH_HIT:
+                spellFx_.slashHit(e.pos, e.dir, swipeColor(), e.heavy);
+                if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
+                    // One freeze per blow, however many it cuts through.
+                    if (hitStopCooldown_ <= 0.0f) { hitStop_ = e.heavy ? 0.11f : 0.065f; hitStopCooldown_ = 0.2f; }
+                    camShake_ = std::max(camShake_, e.heavy ? 0.75f : 0.45f);
+                    camPunch_ = std::max(camPunch_, e.heavy ? 1.0f : 0.55f);
+                    spellFx_.slashCrescent(e.pos, e.dir, swipeColor(), e.heavy);
+                }
+                break;
             case FxEvent::CAST_GLOW: spellFx_.castGlow(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::SPELL_IMPACT: spellFx_.impact(e.element, e.tier, e.pos); break;
             case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
@@ -392,6 +407,17 @@ void Renderer::render() {
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
         }
+    }
+    if (cineKill_ > 0) {
+        // The last of them falls in slow motion; a heavy blow's kill gets a shorter beat.
+        bool left = currentMonster_ && !isMonsterDying_;
+        { std::lock_guard<std::mutex> lock(squadMutex_);
+          for (const auto& m : squadMonsters_) if (m.monster && !m.monster->isDead()) { left = true; break; } }
+        if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
+            if (!left) { slowMo_ = 0.7f; camPunch_ = 1.0f; }
+            else if (cineKill_ == 2) slowMo_ = std::max(slowMo_, 0.25f);
+        }
+        cineKill_ = 0;
     }
     refreshNav(deltaTime);
     updateRenderArea();
@@ -522,6 +548,21 @@ void Renderer::render() {
         camEye = {focus.x, focus.y + 0.35f * (1.0f - z) + 0.03f * z, focus.z + dist};
         cameraFocus_ = focus;
         camera_->setTarget(focus);
+    }
+    camShake_ = std::max(0.0f, camShake_ - realDt * 3.0f);
+    camPunch_ = std::max(0.0f, camPunch_ - realDt * 3.5f);
+    if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
+        // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
+        // punch in toward the player that eases back out.
+        static float clock = 0.0f;
+        clock += realDt;
+        Vector3 tgt = camera_->getTarget();
+        float punch = camPunch_ * camPunch_ * 0.09f;
+        camEye = {camEye.x + (tgt.x - camEye.x) * punch, camEye.y + (tgt.y - camEye.y) * punch, camEye.z + (tgt.z - camEye.z) * punch};
+        float a = camShake_ * camShake_ * 0.14f;
+        Vector3 jolt = {a * sinf(clock * 71.0f), a * sinf(clock * 59.0f + 1.3f), a * sinf(clock * 83.0f + 2.1f)};
+        camEye = {camEye.x + jolt.x, camEye.y + jolt.y, camEye.z + jolt.z};
+        camera_->setTarget({tgt.x + jolt.x * 0.6f, tgt.y + jolt.y * 0.6f, tgt.z + jolt.z * 0.6f});
     }
     camera_->setPosition(camEye);
     lastCamEye_ = camEye;
@@ -746,8 +787,12 @@ void Renderer::render() {
                 // Twin blades: the second blade in the left hand (crossed on the back while put away).
                 Model held({}, std::vector<Index>{}, nullptr);
                 bool sheathed = gsSheathed_ && pSkel->socket("TbBackL");
-                if (buildHeldModel(*pSkel, skinJointMatrices_, *lb, held, sheathed ? nullptr : &playerAnim_, sheathed ? "TbBackL" : "LeftHand"))
+                leftBladeOut_ = false;
+                if (buildHeldModel(*pSkel, skinJointMatrices_, *lb, held, sheathed ? nullptr : &playerAnim_, sheathed ? "TbBackL" : "LeftHand",
+                                   sheathed ? nullptr : playerBladeL_)) {
                     renderModel(held, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+                    leftBladeOut_ = !sheathed;
+                }
             }
             if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
@@ -757,9 +802,11 @@ void Renderer::render() {
             }
             // Swipe trail: the blade's last moments while a melee swing plays,
             // brighter and warmer the better the player knows the weapon.
-            for (auto& sm : swipeTrail_) sm.age += frameDeltaTime_;
-            swipeTrail_.erase(std::remove_if(swipeTrail_.begin(), swipeTrail_.end(),
-                              [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), swipeTrail_.end());
+            for (auto* trail : {&swipeTrail_, &swipeTrailL_}) {
+                for (auto& sm : *trail) sm.age += frameDeltaTime_;
+                trail->erase(std::remove_if(trail->begin(), trail->end(),
+                             [](const SwipeSample& sm) { return sm.age > kSwipeTrailSeconds; }), trail->end());
+            }
             if (bladeOut && currentMove_ >= 0 && !playerAnim_.oneShot.empty() && gsTrailOn()) {
                 float mm[16];
                 Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
@@ -786,9 +833,23 @@ void Renderer::render() {
                     }
                 }
             }
-            if (swipeTrail_.size() >= 2) {
+            // Twin blades: the left blade leaves its own arc (docs/CINEMATIC.md).
+            if (bladeOut && leftBladeOut_ && leftBladeModel() && currentMove_ >= 0 && !playerAnim_.oneShot.empty() && gsTrailOn()) {
+                float mm[16];
+                Utility::buildModelMatrix(mm, playerRenderPos, playerRot, drawScale);
+                auto world = [&](const Vector3& p) {
+                    return Vector3{mm[0] * p.x + mm[4] * p.y + mm[8] * p.z + mm[12],
+                                   mm[1] * p.x + mm[5] * p.y + mm[9] * p.z + mm[13],
+                                   mm[2] * p.x + mm[6] * p.y + mm[10] * p.z + mm[14]};
+                };
+                Vector3 b = world(playerBladeL_[0]), t = world(playerBladeL_[1]);
+                float arc = 1.0f + player_->arcBonus();
+                swipeTrailL_.push_back({b, {b.x + (t.x - b.x) * arc, b.y + (t.y - b.y) * arc, b.z + (t.z - b.z) * arc}, 0.0f});
+            }
+            for (const auto* trail : {&swipeTrail_, &swipeTrailL_}) {
+                if (trail->size() < 2) continue;
                 std::vector<Vector3> base, tip;
-                for (const auto& sm : swipeTrail_) { base.push_back(sm.base); tip.push_back(sm.tip); }
+                for (const auto& sm : *trail) { base.push_back(sm.base); tip.push_back(sm.tip); }
                 spellFx_.swipe(base, tip, swipeColor());
             }
             // Off-hand position in the world, for spells cast from it.
@@ -1493,7 +1554,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
                        const PoseOverlay* pose) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(&skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     float stanceWeight = pose ? 1.0f : st.stanceWeight;
@@ -1515,7 +1576,7 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
                            uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose, const SkeletalModel* drawAs) {
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
-    float time = st.oneShot.empty() ? st.time : st.oneShotTime;
+    float time = poseTimeOf(&skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,

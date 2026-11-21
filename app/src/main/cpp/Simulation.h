@@ -34,6 +34,9 @@
 
 enum class GameState { BASE, COMBAT };
 
+// Cinematic sword timing and hit beats on (docs/CINEMATIC.md); debug: --ez cine false.
+inline std::atomic<bool> gCineOn{true};
+
 class Simulation {
 public:
     Simulation();
@@ -253,7 +256,17 @@ protected:
         // stance name, empty = none) and how much of it shows - see easeStance().
         std::string stance;
         float stanceWeight = 0.0f;
+        // Cinematic timing (docs/CINEMATIC.md): the pose is drawn at cineWarp(oneShotTime).
+        bool cine = false;
+        const SkeletalModel* cineSkel = nullptr;   // the rig it last played on (advanceAnimState)
     };
+    // Cinematic timing for the sword clips (greatsword, short sword, twin blades):
+    // the wind-up reaches its chamber fast and holds, snaps into the hit window,
+    // whips through the follow-through and settles slowly. The hit window and the
+    // clip's length are fixed points, so events, parries and chains keep their times.
+    static bool cineClip(const std::string& clip);
+    static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
+    static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot
     // plays (attacks and rolls move the arms themselves), back in after, and
     // through zero when the weapon changes.
@@ -743,7 +756,10 @@ protected:
     bool creatorGsDraw() const;
     float creatorGrabAt() const;     // where in the draw (0..1) the hand takes the weapon
 
-    CharacterAnimState playerAnim_;
+    CharacterAnimState playerAnim_ = [] { CharacterAnimState s; s.cine = true; return s; }();
+    // Cinematic beats: hit freeze, slow motion on a kill, camera jolt (Renderer::cineScale).
+    float hitStop_ = 0.0f, slowMo_ = 0.0f, camShake_ = 0.0f, camPunch_ = 0.0f;
+    int cineKill_ = 0;   // set by a kill this step: 1, 2 heavy
     CharacterAnimState enemyAnim_;
 
     // Void-fall physics: once the player wanders past the current stage's

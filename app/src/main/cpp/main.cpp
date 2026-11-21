@@ -1406,3 +1406,6 @@ Java_com_example_rifts_MainActivity_storyPanelClosed(JNIEnv *env, jobject thiz) 
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->storyPanelClosed();
 }
 }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugCine(JNIEnv *env, jobject thiz, jboolean on) { gCineOn.store(on); }

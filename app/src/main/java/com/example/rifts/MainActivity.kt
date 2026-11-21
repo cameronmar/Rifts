@@ -102,6 +102,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("goto")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                 ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
+            if (i.hasExtra("cine")) debugCine(i.getBooleanExtra("cine", true))   // --ez cine false: the sword clips as authored, no hit freeze
             if (i.hasExtra("townspeed")) debugTownSpeed(i.getFloatExtra("townspeed", 1f))   // --ef townspeed 20: the town's test clock
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
@@ -1935,6 +1936,7 @@ class MainActivity : GameActivity() {
     private external fun debugTownFound()
     private external fun debugTownFree(on: Boolean)
     private external fun debugTownSpeed(scale: Float)
+    private external fun debugCine(on: Boolean)
     private external fun debugSpend()
     private external fun debugGauntlet()
     private external fun debugAwaken()
