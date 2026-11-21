@@ -1409,3 +1409,6 @@ Java_com_example_rifts_MainActivity_storyPanelClosed(JNIEnv *env, jobject thiz) 
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCine(JNIEnv *env, jobject thiz, jboolean on) { gCineOn.store(on); }
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugRace(JNIEnv *env, jobject thiz, jint race) { gDebugRace.store(race); }

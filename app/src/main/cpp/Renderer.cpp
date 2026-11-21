@@ -1919,6 +1919,18 @@ void Renderer::drawTelegraphs(const float* viewProj) {
                 p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
             }
         telegraphQuad_ = flatQuad(px, S);
+        // A slam's: a full disc with a bright rim.
+        for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++) {
+                float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dz * dz);
+                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * smooth01(0.08f, 0.16f, r);
+                float rim = smooth01(0.86f, 0.95f, r);
+                uint8_t* p = &px[(y * S + x) * 4];
+                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
+                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+            }
+        telegraphRing_ = flatQuad(px, S);
     }
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
@@ -1930,7 +1942,7 @@ void Renderer::drawTelegraphs(const float* viewProj) {
         Utility::multiplyMatrices(mvp, viewProj, model);
         shader_->setProjectionMatrix(mvp);
         shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
-        shader_->drawModel(*telegraphQuad_);
+        shader_->drawModel(t.ring ? *telegraphRing_ : *telegraphQuad_);
     };
     for (const auto& t : threats_) {
         if (t.windup < 0.0f) continue;
@@ -5185,6 +5197,17 @@ void Renderer::createModels() {
             {"dodge", "Stand_Dodge"},
             {"block", "Sword_Parry_Backward"},
             {"roll", "Roll_Dodge_1", true},
+            {"bash", "Shield_Push_Left", false, 0.3f},
+            {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+            {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+            {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+            {"slam", "Charged_Ground_Slam"},
+            {"leapslam", "Jump_and_Slam_Back_Down", true},
+            {"sweep", "Leg_Sweep", true},
+            {"pounce", "Run_and_Leap", true},
+            {"back", "Walk_Fight_Back", true},
+            {"strafeL", "Cautious_Crouch_Walk_Left", true},
+            {"strafeR", "Cautious_Crouch_Walk_Right", true},
             {"taunt", "Chest_Pound_Taunt"}};
     orcSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "orc_footsoldier.glb"), "", {}, 145, 55, 30, orcClips);
     if (orcSkeletalModel_) orcSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "orc_sockets.json"));
@@ -5208,6 +5231,17 @@ void Renderer::createModels() {
              {"dodge", "Stand_Dodge"},
              {"block", "Sword_Parry_Backward"},
              {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
              {"taunt", "Zombie_Scream"}});
     if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
     lizardWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "lizard_blade.glb"), 220, 210, 190, false);
@@ -5231,6 +5265,17 @@ void Renderer::createModels() {
              {"dodge", "Stand_Dodge"},
              {"block", "Sword_Parry_Backward"},
              {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
              {"taunt", "Zombie_Scream"}});
     if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
     fallenSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "fallen.glb"), "", {}, 40, 35, 50,
@@ -5249,6 +5294,17 @@ void Renderer::createModels() {
              {"dodge", "Stand_Dodge"},
              {"block", "Sword_Parry_Backward"},
              {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
              {"taunt", "Zombie_Scream"}});
     if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "fallen_sockets.json"));
     fallenWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "fallen_blade.glb"), 40, 35, 50, false);
@@ -5268,6 +5324,17 @@ void Renderer::createModels() {
              {"dodge", "Stand_Dodge"},
              {"block", "Sword_Parry_Backward"},
              {"roll", "Roll_Dodge_1", true},
+             {"bash", "Shield_Push_Left", false, 0.3f},
+             {"upslash", "Charged_Upward_Slash", false, 0.0f, 2.3f},
+             {"reap", "Reaping_Swing", false, 1.2f, 5.0f},
+             {"triple", "Triple_Combo_Attack", true, 0.0f, 3.2f},
+             {"slam", "Charged_Ground_Slam"},
+             {"leapslam", "Jump_and_Slam_Back_Down", true},
+             {"sweep", "Leg_Sweep", true},
+             {"pounce", "Run_and_Leap", true},
+             {"back", "Walk_Fight_Back", true},
+             {"strafeL", "Cautious_Crouch_Walk_Left", true},
+             {"strafeR", "Cautious_Crouch_Walk_Right", true},
              {"taunt", "Zombie_Scream"}});
     if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);

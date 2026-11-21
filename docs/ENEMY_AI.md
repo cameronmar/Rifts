@@ -86,6 +86,38 @@ skeleton, by `tools/races/add_enemy_clips.sh` (`retarget_clips.py`, then `add_cl
 - On the phone (Horde, one minute of steady attacking): 16 combos, 8 charged, 6 kicks, 5 hooks, plus the basic
   swings. Enemies avoided about 1 swing in 7.
 
+## Each race's own moves and footwork
+
+From Meshy's animation library (21 Nov): the orc's low-detail body was rigged afresh (Meshy deletes tasks after
+3 days; `meshy.py rig --task model.glb` sends a local file). The actions are in `tools/races/enemy_moves.glb`
+(59 credits). `tools/races/build_enemy_moves.sh` gives each race its own. The game offers whatever moves a rig
+carries.
+
+| Race | Own moves |
+|---|---|
+| Orcs (and captains) | bash (shoulder push, gets past a guard), rising slash, reaping swing (2 blows), triple combo |
+| Frost Troll | ground slam and leaping slam: they land **all around**, with a red ring telegraph, dust and a camera jolt |
+| Werewolves, Bouda, kobolds | pounce: a running leap from 1-5 m beyond reach (at most every 7 s); triple combo |
+| Lizardmen, bog lizards | leg sweep (gets past a guard); triple combo |
+| Fallen, Sythael | reaping swing, rising slash, triple combo |
+
+A race's own moves are weighted ×1.5 so they show.
+
+**Footwork** on every rig:
+- `back` (Walk_Fight_Back): steps back facing the player.
+- `strafeL` / `strafeR` (Cautious_Crouch_Walk): sidesteps while circling. The clip is chosen by matching its own
+  travel direction to the way the body moves, and played at the body's pace.
+
+**Debug:** `--ei erace N` makes the next waves race N (MonsterRace order: 4 Fallen, 7 lizardmen, 9 Frost Troll,
+13 werewolves); -1 turns it off.
+
+Phone test, 21 Nov, Horde, one fresh wave per race:
+- Trolls: 9 slams and 7 leaping slams.
+- Werewolves: 4 pounces and 8 triple combos.
+- Lizardmen: 3 sweeps.
+- Fallen: 7 reaping swings, 8 rising slashes and 7 triple combos.
+- No crashes.
+
 ## Checking it
 
 The log tag AO prints `AI:` lines: each enemy's temperament, which side it comes in from, punishes, lunges,
@@ -97,8 +129,4 @@ Phone test on 21 Nov, Horde mode, waves 1-2:
 
 ## Next
 
-- Strafe and back-step clips, from Meshy's animation library or a clip script, instead of the turned and
-  reversed walk.
-- Moves of their own for each race (a troll's ground slam, a lizard's tail sweep): new Meshy library actions,
-  run through add_enemy_clips.sh.
 - Ranged enemies (Cael'haran archers) that keep their distance; shield bearers; leaders who send their men in.

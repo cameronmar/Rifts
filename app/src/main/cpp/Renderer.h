@@ -797,7 +797,7 @@ private:
     // at the parry moment; and red arrows at the screen's edge toward enemies out of view.
     void drawTelegraphs(const float* viewProj);
     void drawThreatMarkers(const float* viewProj);
-    std::unique_ptr<Model> telegraphQuad_, markerQuad_;
+    std::unique_ptr<Model> telegraphQuad_, telegraphRing_, markerQuad_;
 public:
     std::vector<float> getDamagePopups() {
         std::lock_guard<std::mutex> lock(popupMutex_);

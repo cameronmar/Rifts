@@ -336,3 +336,7 @@ time,endpoint,task_id,label,status,credits
 2026-11-20 21:43,/v1/image-to-image,01a1f856-376e-7151-988e-df7f1b9c3f97,icon_portal.png,SUCCEEDED,9
 2026-11-20 21:43,/v1/image-to-image,01a1f856-423c-715f-843c-fbfa4ca61f9e,icon_menu.png,SUCCEEDED,9
 2026-11-20 21:43,/v1/image-to-image,01a1f856-2597-76c6-b8ba-784832b97532,icon_forge.png,SUCCEEDED,9
+2026-11-21 15:44,/v1/rigging,01a1fc34-8f9b-7449-833d-d55b1739832d,rig ../../ap,SUCCEEDED,5
+2026-11-21 15:45,/v1/animations,01a1fc34-eb2b-7217-98ce-115cb99f0387,"anim 20,9,10,525,526,546,89",SUCCEEDED,21
+2026-11-21 15:46,/v1/animations,01a1fc34-eb1c-7096-b734-97cf09eaa1f5,"anim 127,382,402,99,100,221,220,512,213,105",SUCCEEDED,30
+2026-11-21 15:46,/v1/animations,01a1fc36-8c85-778a-ae49-c0fe4de48b81,anim 101,SUCCEEDED,3

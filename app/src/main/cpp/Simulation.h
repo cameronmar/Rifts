@@ -36,6 +36,8 @@ enum class GameState { BASE, COMBAT };
 
 // Cinematic sword timing and hit beats on (docs/CINEMATIC.md); debug: --ez cine false.
 inline std::atomic<bool> gCineOn{true};
+// Debug: the race every new wave is made of (MonsterRace ordinal), -1 as the land decides.
+inline std::atomic<int> gDebugRace{-1};
 
 class Simulation {
 public:
@@ -389,6 +391,7 @@ protected:
         int lastSwing = -1;
         int hitIndex = 0;            // which of its move's blows comes next (a combo has two)
         float defendCool = 0.0f;     // seconds before it may dodge or block again
+        float pounceCool = 3.0f;     // seconds before it may leap at the player again
         int seenSwing = -1;          // the player's swing it last weighed up
         // Root motion of a travelling move (a combo's steps, a kick, a roll).
         std::string rmClip;
@@ -485,11 +488,15 @@ protected:
     // An enemy move (docs/ENEMY_AI.md): when its blows land - found from the clip
     // itself, the striking hand's or foot's fastest moments - and what they do.
     struct EnemyMoveInfo {
-        float hits[2] = {0.5f, -1.0f};
+        float hits[3] = {0.5f, -1.0f, -1.0f};
         int nHits = 1;
         float reach = 1.0f, damage = 1.0f, shove = 2.5f;
         bool kick = false;           // gets past a raised guard
+        bool aoe = false;            // lands all around it (a slam), not just in front
     };
+    // Which way a footwork clip (strafe, back step) carries the body, in model space, and how fast.
+    struct LocoClip { float x = 0.0f, z = 0.0f, speed = 0.0f; };
+    static const LocoClip& locoClip(const SkeletalModel* skel, const std::string& clip);
     static const EnemyMoveInfo& enemyMove(const SkeletalModel* skel, const std::string& clip);
     // 1: dodging (blows miss), 2: blocking (blows mostly turned), 0: open.
     static int enemyGuard(const CharacterAnimState& a);
@@ -509,6 +516,7 @@ protected:
         float yawDeg = 0.0f;
         float reach = 0.0f;     // its swing lands inside this
         float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
+        bool ring = false;      // a slam: it lands all around, drawn as a ring
     };
     std::vector<Threat> threats_;
     void noteThreat(const EnemyFighter& e);

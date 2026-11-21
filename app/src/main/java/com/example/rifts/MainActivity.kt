@@ -102,6 +102,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("goto")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                 ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
             i.getIntExtra("zone", -1).takeIf { it >= 0 }?.let { debugZone(it) }
+            if (i.hasExtra("erace")) debugRace(i.getIntExtra("erace", -1))   // --ei erace N: the next waves are race N (MonsterRace order, 9 troll, 7 lizard, 13 werewolf), -1 off
             if (i.hasExtra("cine")) debugCine(i.getBooleanExtra("cine", true))   // --ez cine false: the sword clips as authored, no hit freeze
             if (i.hasExtra("townspeed")) debugTownSpeed(i.getFloatExtra("townspeed", 1f))   // --ef townspeed 20: the town's test clock
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
@@ -1937,6 +1938,7 @@ class MainActivity : GameActivity() {
     private external fun debugTownFree(on: Boolean)
     private external fun debugTownSpeed(scale: Float)
     private external fun debugCine(on: Boolean)
+    private external fun debugRace(race: Int)
     private external fun debugSpend()
     private external fun debugGauntlet()
     private external fun debugAwaken()

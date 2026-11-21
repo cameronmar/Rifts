@@ -421,20 +421,34 @@ void Simulation::rollTemper(EnemyFighter& e) {
 
 // Starts a swing: pick 0 by temperament (not the last one), 1 the quickest, 2 the heaviest.
 bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
-    static const char* kMoves[] = {"attack", "attack2", "attack3", "combo", "charged", "kick", "hook"};
+    // The shared moves, then each race's own (a rig carries only its race's - tools/races/build_enemy_moves.sh).
+    static const char* kMoves[] = {"attack", "attack2", "attack3", "combo", "charged", "kick", "hook",
+                                   "bash", "upslash", "reap", "triple", "slam", "leapslam", "sweep"};
+    constexpr int kCount = 14, kFirstRacial = 7;
     // Taste by temperament {brute, cautious, opportunist, coward}.
-    static const float kTaste[7][4] = {{3, 3, 2, 2}, {3, 2, 1, 1}, {2, 2, 2, 1}, {2, 2, 3, 1},
-                                       {3, 1, 1, 0.5f}, {1.5f, 1, 2.5f, 1}, {0.5f, 2, 2, 3}};
+    static const float kTaste[kCount][4] = {{3, 3, 2, 2}, {3, 2, 1, 1}, {2, 2, 2, 1}, {2, 2, 3, 1},
+                                            {3, 1, 1, 0.5f}, {1.5f, 1, 2.5f, 1}, {0.5f, 2, 2, 3},
+                                            {2, 1.5f, 1, 1}, {2, 1.5f, 2, 0.5f}, {2, 1, 1, 0.5f}, {2, 1, 2, 0.5f},
+                                            {3, 1.5f, 1, 0.5f}, {2, 1, 2, 0.5f}, {1.5f, 1.5f, 3, 1.5f}};
     EnemyBrain& b = e.brain;
-    int n = 0, avail[7];
-    for (int i = 0; i < 7; i++) if (e.skel && e.skel->hasClip(kMoves[i])) avail[n++] = i;
+    if (pick == 3) {
+        // The pounce: a running leap from range (the beast-men's own).
+        if (!e.skel || !e.skel->hasClip("pounce")) return false;
+        triggerOneShot(e.anim, e.skel, "pounce");
+        b.strikeDone = false; b.hitIndex = 0; b.rmYaw = e.yawDeg; b.ai = EnemyAI::Attack;
+        b.lastSwing = -1;
+        aout << "AI: pounce" << std::endl;
+        return true;
+    }
+    int n = 0, avail[kCount];
+    for (int i = 0; i < kCount; i++) if (e.skel && e.skel->hasClip(kMoves[i])) avail[n++] = i;
     if (n == 0) return false;
     int chosen = avail[0];
     if (pick == 0) {
-        float w[7], sum = 0.0f;
+        float w[kCount], sum = 0.0f;
         for (int k = 0; k < n; k++) {
             int i = avail[k];
-            w[k] = kTaste[i][(int) b.temper];
+            w[k] = kTaste[i][(int) b.temper] * (i >= kFirstRacial ? 1.5f : 1.0f);   // a race's own moves show
             if (i == b.lastSwing && n > 1) w[k] = 0.0f;
             if (b.lunge && (i == 3 || i == 5)) w[k] *= 2.0f;               // the travelling ones carry a lunge
             if (playerRead_.blocking && (i == 5 || i == 4)) w[k] *= 2.5f;   // a kick or a charged blow at a raised guard
@@ -475,9 +489,18 @@ const Simulation::EnemyMoveInfo& Simulation::enemyMove(const SkeletalModel* skel
     else if (clip == "kick") { limb = "RightFoot"; m.damage = 0.5f; m.shove = 8.0f; m.reach = 0.9f; m.kick = true; }
     else if (clip == "hook") { limb = "LeftHand"; m.damage = 0.5f; m.reach = 0.8f; m.shove = 1.0f; }
     else if (clip == "attack2") { m.damage = 1.2f; m.shove = 3.5f; }
+    else if (clip == "bash") { limb = "LeftHand"; m.damage = 0.6f; m.shove = 6.0f; m.kick = true; }
+    else if (clip == "upslash") { m.damage = 1.3f; m.shove = 3.0f; }
+    else if (clip == "reap") { want = 2; m.damage = 0.9f; m.reach = 1.25f; m.shove = 3.0f; }
+    else if (clip == "triple") { want = 3; m.damage = 0.55f; m.shove = 1.2f; }
+    else if (clip == "slam") { m.damage = 2.0f; m.reach = 1.2f; m.shove = 7.0f; m.aoe = true; }
+    else if (clip == "leapslam") { m.damage = 1.6f; m.reach = 1.1f; m.shove = 6.0f; m.aoe = true; }
+    else if (clip == "sweep") { limb = "RightFoot"; m.damage = 0.6f; m.shove = 4.0f; m.kick = true; }
+    else if (clip == "pounce") { limb = nullptr; m.damage = 1.3f; m.shove = 5.0f; m.reach = 1.1f; }
     float dur = skel ? skel->clipDuration(clip) : 0.0f;
     m.hits[0] = dur > 0.0f ? dur * kOrcImpactFraction : 0.5f;
-    int j = skel ? skel->jointIndex(limb) : -1;
+    if (!limb) m.hits[0] = dur * 0.8f;   // the pounce lands as it comes down
+    int j = skel && limb ? skel->jointIndex(limb) : -1;
     if (skel && j >= 0 && dur > 0.2f) {
         // The blow lands where the limb moves fastest (Meshy's clips have no events).
         constexpr float kStep = 1.0f / 30.0f;
@@ -507,9 +530,23 @@ const Simulation::EnemyMoveInfo& Simulation::enemyMove(const SkeletalModel* skel
             for (int k = 0; k < m.nHits; k++) m.hits[k] = found[k] * kStep;
         }
     }
-    aout << "AI: move " << clip << " lands at " << m.hits[0] << (m.nHits > 1 ? " and " : "")
-         << (m.nHits > 1 ? std::to_string(m.hits[1]) : "") << " of " << dur << " s" << std::endl;
+    aout << "AI: move " << clip << " lands at " << m.hits[0] << (m.nHits > 1 ? ", " + std::to_string(m.hits[1]) : "")
+         << (m.nHits > 2 ? ", " + std::to_string(m.hits[2]) : "") << " of " << dur << " s" << std::endl;
     return cache[key] = m;
+}
+
+const Simulation::LocoClip& Simulation::locoClip(const SkeletalModel* skel, const std::string& clip) {
+    static std::map<std::pair<const SkeletalModel*, std::string>, LocoClip> cache;
+    auto key = std::make_pair(skel, clip);
+    if (auto it = cache.find(key); it != cache.end()) return it->second;
+    LocoClip l;
+    float dur = skel && skel->hasClip(clip) ? skel->clipDuration(clip) : 0.0f;
+    if (dur > 0.0f && skel->hasRootMotion(clip)) {
+        Vector3 m = skel->rootMotion(clip, dur);
+        float len = sqrtf(m.x * m.x + m.z * m.z);
+        if (len > 1e-4f) { l.x = m.x / len; l.z = m.z / len; l.speed = len * skel->normScale() / dur; }
+    }
+    return cache[key] = l;
 }
 
 int Simulation::enemyGuard(const CharacterAnimState& a) {
@@ -606,6 +643,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         brain.rmClip.clear();
     }
     brain.defendCool = std::max(0.0f, brain.defendCool - deltaTime);
+    brain.pounceCool = std::max(0.0f, brain.pounceCool - deltaTime);
     if (!foe && playerRead_.winding && playerRead_.swing != brain.seenSwing && e.anim.oneShot.empty() &&
         (brain.ai == EnemyAI::Chase || brain.ai == EnemyAI::Recover)) {
         // The player swings at it: it may sidestep, roll aside or take it on its weapon.
@@ -791,17 +829,49 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             e.running = v > kOrcWalkSpeed * 1.7f;
             float faceYaw = toPlayerYaw;
             brain.backing = false;
+            e.anim.walkClip = "walk";
             if (e.moving) {
                 float along = (brain.vel.x * ux + brain.vel.z * uz) / v;
                 float travelYaw = yawDegFromDirection(brain.vel.x, brain.vel.z);
                 float off = std::fmod(travelYaw - toPlayerYaw + 540.0f, 360.0f) - 180.0f;
-                if (along < -0.4f) { brain.backing = true; e.locoRate = -0.85f; }
+                // Its own footwork where the rig has it: facing its target, it steps back or
+                // sidesteps with the clip whose travel matches, played at its pace.
+                float yr = toPlayerYaw * (3.14159265f / 180.0f), cy = cosf(yr), sy = sinf(yr);
+                float lx = (cy * brain.vel.x - sy * brain.vel.z) / v, lz = (sy * brain.vel.x + cy * brain.vel.z) / v;
+                auto matchPace = [&](const LocoClip& l) {
+                    float clipSpeed = l.speed * e.drawScale;
+                    e.locoRate = clipSpeed > 0.05f ? std::clamp(v / clipSpeed, 0.6f, 1.6f) : 1.0f;
+                };
+                const char* step = nullptr;
+                float best = 0.5f;
+                if (!e.running && along < 0.6f)
+                    for (const char* c : {"strafeL", "strafeR"}) {
+                        if (!e.skel || !e.skel->hasClip(c)) continue;
+                        const LocoClip& l = locoClip(e.skel, c);
+                        float d = l.x * lx + l.z * lz;
+                        if (d > best) { best = d; step = c; }
+                    }
+                if (along < -0.4f && e.skel && e.skel->hasClip("back") && (!step || along < -0.7f)) {
+                    brain.backing = true; e.anim.walkClip = "back"; e.locoRate = 1.0f;
+                } else if (step) {
+                    e.anim.walkClip = step; matchPace(locoClip(e.skel, step));
+                } else if (along < -0.4f) { brain.backing = true; e.locoRate = -0.85f; }
                 else if (e.running || along > 0.6f) faceYaw = travelYaw;
                 else faceYaw = toPlayerYaw + off * 0.55f;
             }
             e.yawDeg = turnToward(e.yawDeg, faceYaw, kOrcTurnRateDegPerSec * deltaTime);
             // Swings: in reach, or a lunge from a stride or two out.
             float aim = std::fabs(std::fmod(toPlayerYaw - e.yawDeg + 540.0f, 360.0f) - 180.0f);
+            if (brain.move == Move::Engage && !foe && brain.pounceCool <= 0.0f && dist > reach + 1.2f && dist < reach + 5.0f &&
+                aim < 25.0f && swingGap_ <= 0.0f && e.skel && e.skel->hasClip("pounce") && aiRand() < 0.03f) {
+                // A beast leaps the last strides.
+                if (startEnemySwing(e, 3)) {
+                    brain.pounceCool = 7.0f;
+                    brain.vel = {0, 0, 0};
+                    swingGap_ = kSwingGap;
+                    break;
+                }
+            }
             bool inReach = dist <= reach || (brain.lunge && !foe && dist <= reach + 2.2f && aim < 30.0f);
             if (brain.move == Move::Engage && inReach && (swingGap_ <= 0.0f || brain.punish)) {
                 brain.feint = !brain.punish && !foe && aiRand() < feintChance(brain.temper);
@@ -894,7 +964,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     playSfx(SFX_DODGE);
                     player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
                     addTrialScore(OrderSystem::kScoreDodge);
-                } else if (dist <= mReach && facing >= kOrcReachCos) {
+                } else if (dist <= mReach && (facing >= kOrcReachCos || mv.aoe)) {
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     result.damage *= mv.damage;
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
@@ -971,6 +1041,16 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     aout << "COMBAT: Orc swing missed (dist " << dist << ")" << std::endl;
                 }
             }
+            if (!wasDone && brain.strikeDone && mv.aoe && brain.ai == EnemyAI::Attack) {
+                // A slam: the ground bursts around it and the camera feels it.
+                float gy = groundHeight(e.pos.x, e.pos.z);
+                for (int i = 0; i < 24; ++i) {
+                    float a = 6.2832f * i / 24.0f, sp = 3.0f + aiRand() * 2.5f;
+                    fx({FxEvent::DUST, {e.pos.x + sinf(a) * 0.6f, gy + 0.2f, e.pos.z + cosf(a) * 0.6f}, {sinf(a) * sp, 1.0f + aiRand() * 2.0f, cosf(a) * sp}});
+                }
+                if (dist < 10.0f) camShake_ = std::max(camShake_, 0.8f * (1.0f - dist / 10.0f) + 0.2f);
+                aout << "AI: slam lands" << std::endl;
+            }
             if (!wasDone && brain.strikeDone && brain.ai == EnemyAI::Attack && !e.anim.oneShot.empty() &&
                 brain.hitIndex + 1 < mv.nHits) {
                 brain.hitIndex++;            // a combo: the next blow is still to come
@@ -1005,6 +1085,7 @@ void Simulation::noteThreat(const EnemyFighter& e) {
         int i = std::min(e.brain.hitIndex, mv.nHits - 1);
         float from = i > 0 ? mv.hits[i - 1] : 0.0f, impact = mv.hits[i];
         t.reach *= mv.reach;
+        t.ring = mv.aoe;
         if (impact > from) t.windup = std::clamp((e.anim.oneShotTime - from) / (impact - from), 0.0f, 1.0f);
     }
     threats_.push_back(t);
@@ -1171,6 +1252,7 @@ void Simulation::spawnMonster() {
         if (here.tundra > 0.5f && hasEnemyRig(MonsterRace::FROST_TROLL)) race = MonsterRace::FROST_TROLL;
         else if (here.swamp > 0.5f && hasEnemyRig(MonsterRace::BOG_LIZARD)) race = squadRace = MonsterRace::BOG_LIZARD;
     }
+    if (int forced = gDebugRace.load(); forced >= 0 && hasEnemyRig((MonsterRace) forced)) race = squadRace = (MonsterRace) forced;
     // Commander and General waves are led by one of the Fallen; its warband stays as it was.
     if (hasEnemyRig(MonsterRace::FALLEN) && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 

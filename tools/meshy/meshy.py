@@ -5,7 +5,7 @@ Usage (MESHY_API_KEY in env):
   python meshy.py balance
   python meshy.py image <out.png> --prompt "..." [--ref a.png ...] [--aspect 3:4]
   python meshy.py model <out_dir> --image img.png [--polys 15000] [--pose a-pose|t-pose|none] [--texture-prompt "..."]
-  python meshy.py rig <out_dir> --task <image-to-3d task id> [--height 1.8]
+  python meshy.py rig <out_dir> --task <image-to-3d task id | model.glb> [--height 1.8]
   python meshy.py anim <out.glb> --rig <rig task id> --actions 0,30,15
 """
 import argparse, base64, csv, io, json, os, sys, time, urllib.error, urllib.request
@@ -120,7 +120,13 @@ def main():
             json.dump(t, open(os.path.join(a.out, "task.json"), "w"), indent=1)
             print("saved", a.out, "task", tid)
     elif a.cmd == "rig":
-        tid = call("POST", "/v1/rigging", {"input_task_id": a.task, "height_meters": a.height})["result"]
+        if a.task.lower().endswith(".glb"):
+            # A local model (tasks are deleted after 3 days): sent inline as a data URI.
+            with open(a.task, "rb") as f:
+                src = {"model_url": "data:application/octet-stream;base64," + base64.b64encode(f.read()).decode()}
+        else:
+            src = {"input_task_id": a.task}
+        tid = call("POST", "/v1/rigging", dict(src, height_meters=a.height))["result"]
         t = wait("/v1/rigging", tid, "rig " + a.task[:8])
         if t["status"] == "SUCCEEDED":
             fetch(t["result"]["rigged_character_glb_url"], os.path.join(a.out, "rigged.glb"))
