@@ -95,10 +95,7 @@ class BoardScreen(context: Context, private val rows: () -> Array<String>?, priv
     private fun card(what: String, prog: Int, target: Int, done: Boolean, weekly: Boolean): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(12), px(4), px(12), px(4))
-        background = GradientDrawable().apply {
-            setColor(if (done) Color.argb(220, 38, 34, 18) else Color.argb(215, 16, 13, 10)); cornerRadius = 6 * dp
-            setStroke((1.4f * dp).toInt(), if (done) Color.rgb(236, 196, 104) else if (weekly) Color.argb(200, 150, 120, 210) else Color.argb(170, 150, 120, 70))
-        }
+        background = UiKit.box(context, if (done) UiKit.Box.LIT else if (weekly) UiKit.Box.VIOLET else UiKit.Box.PLAIN)
         val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         line.addView(text((if (done) "✔  " else "") + what, 13f, if (done) R.color.rifts_gold_light else R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
         line.addView(text("${minOf(prog, target)} / $target", 12f, R.color.rifts_gold_light))
@@ -110,12 +107,7 @@ class BoardScreen(context: Context, private val rows: () -> Array<String>?, priv
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(14), px(6), px(12), px(6))
-        background = GradientDrawable().apply {
-            colors = if (weekly) intArrayOf(Color.argb(230, 60, 34, 104), Color.argb(230, 24, 14, 44)) else intArrayOf(Color.argb(230, 96, 58, 16), Color.argb(230, 36, 20, 6))
-            orientation = GradientDrawable.Orientation.TOP_BOTTOM
-            cornerRadius = 8 * dp
-            setStroke((1.8f * dp).toInt(), Color.rgb(240, 202, 110))
-        }
+        background = UiKit.box(context, if (weekly) UiKit.Box.VIOLET else UiKit.Box.LIT)
         alpha = if (open) 0.6f else 1f
         val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         line.addView(text(name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -128,12 +120,8 @@ class BoardScreen(context: Context, private val rows: () -> Array<String>?, priv
     private class Bar(c: Context, private val f: Float, private val done: Boolean, private val weekly: Boolean) : View(c) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(c: Canvas) {
-            val r = height / 2f
-            p.color = Color.argb(200, 0, 0, 0)
-            c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, p)
-            p.color = when { done -> Color.rgb(255, 214, 110); weekly -> Color.rgb(160, 120, 240); else -> Color.rgb(214, 150, 54) }
-            val w = width * f.coerceIn(0f, 1f)
-            if (w > 1f) c.drawRoundRect(RectF(0f, 0f, maxOf(w, height.toFloat()), height.toFloat()), r, r, p)
+            UiKit.bar(c, context, width.toFloat(), height.toFloat(), f,
+                when { done -> Color.rgb(255, 214, 110); weekly -> Color.rgb(160, 120, 240); else -> Color.rgb(214, 150, 54) })
         }
     }
 

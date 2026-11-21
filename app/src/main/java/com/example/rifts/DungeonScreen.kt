@@ -159,11 +159,7 @@ class DungeonScreen(
         setPadding(px(12), px(8), px(10), px(8))
         isClickable = true
         setOnClickListener { picked = dungeons.indexOf(d); stage = minOf(10, d.best[0] + 1); tier = 0; sound("coin"); refresh() }
-        background = GradientDrawable().apply {
-            setColor(if (d.index == dungeons.getOrNull(picked)?.index) Color.argb(220, 64, 46, 18) else Color.argb(210, 14, 12, 10))
-            cornerRadius = 6 * dp
-            setStroke((1.4f * dp).toInt(), if (d.index == dungeons.getOrNull(picked)?.index) Color.rgb(236, 196, 104) else Color.argb(160, 150, 120, 70))
-        }
+        background = UiKit.box(context, if (d.index == dungeons.getOrNull(picked)?.index) UiKit.Box.LIT else UiKit.Box.PLAIN)
         alpha = if (d.open) 1f else 0.55f
         addView(text(d.name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         addView(text(d.where, 10f, R.color.rifts_text))
@@ -178,10 +174,7 @@ class DungeonScreen(
         typeface = Typeface.DEFAULT_BOLD
         setPadding(px(12), 0, px(12), 0)
         alpha = if (enabled) 1f else 0.4f
-        background = GradientDrawable().apply {
-            setColor(if (on) Color.argb(200, 90, 62, 20) else Color.argb(150, 10, 8, 6)); cornerRadius = 4 * dp
-            setStroke((1.2f * dp).toInt(), if (on) Color.rgb(236, 196, 104) else Color.argb(120, 150, 120, 70))
-        }
+        kitBackground(context.getDrawable(if (on) R.drawable.tab_active else R.drawable.tab_inactive)!!)
         setOnClickListener { click() }
         layoutParams = LinearLayout.LayoutParams(-2, px(30)).apply { rightMargin = px(6) }
     }
@@ -198,27 +191,32 @@ class DungeonScreen(
             val r = minOf(width / 2f, height * 0.32f) - 4f * dp
             val cy = r + 6f * dp + r * 0.5f   // room above for the crown
             val rim = if (hard) Color.rgb(230, 90, 70) else Color.rgb(236, 196, 104)
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(cx, cy - r, cx, cy + r, if (open) intArrayOf(Color.rgb(84, 60, 26), Color.rgb(30, 20, 8)) else intArrayOf(Color.rgb(40, 38, 36), Color.rgb(18, 17, 16)), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r, p)
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = (if (chosen) 3.5f else 1.6f) * dp
-            p.color = if (open) rim else Color.rgb(90, 84, 74)
-            c.drawCircle(cx, cy, r, p)
-            if (chosen) { p.strokeWidth = 1.2f * dp; p.color = Color.argb(150, 255, 240, 190); c.drawCircle(cx, cy, r + 4f * dp, p) }
-            t.textSize = r * 0.95f
-            t.color = if (open) Color.rgb(255, 236, 190) else Color.rgb(110, 104, 96)
-            c.drawText(if (open) "$n" else "🔒", cx, cy + t.textSize * 0.35f, t)
+            // The steel-and-gold socket ring (lit when chosen), not a painted circle and outline.
+            val ring = context.getDrawable(if (chosen) R.drawable.ui_badge_lit else R.drawable.ui_socket_ring)!!
+            val rr = (r * 1.18f).toInt()
+            ring.setBounds((cx - rr).toInt(), (cy - rr).toInt(), (cx + rr).toInt(), (cy + rr).toInt())
+            if (!open) ring.alpha = 150
+            if (hard && open) ring.colorFilter = android.graphics.PorterDuffColorFilter(Color.rgb(255, 170, 150), android.graphics.PorterDuff.Mode.MULTIPLY)
+            ring.draw(c)
+            if (open) {
+                t.textSize = r * 0.95f
+                t.shader = LinearGradient(cx, cy - r * 0.5f, cx, cy + r * 0.5f, Color.rgb(255, 244, 200), Color.rgb(214, 150, 50), Shader.TileMode.CLAMP)
+                t.setShadowLayer(2f * dp, 0f, 1.5f * dp, Color.BLACK)
+                c.drawText("$n", cx, cy + t.textSize * 0.35f, t)
+                t.shader = null; t.clearShadowLayer()
+            } else padlock(c, cx, cy, r * 0.55f)
             // A crown over the captain's and the boss's stages.
             if (big) {
                 p.style = Paint.Style.FILL
-                p.color = if (open) rim else Color.rgb(90, 84, 74)
-                val w = r * 0.9f; val top = cy - r - 1f * dp; val h = r * 0.42f
+                val top0 = cy - r - 1f * dp
+                p.shader = LinearGradient(cx, top0 - r * 0.5f, cx, top0, if (open) intArrayOf(Color.rgb(255, 236, 160), rim, Color.rgb(120, 80, 20))
+                    else intArrayOf(Color.rgb(130, 124, 112), Color.rgb(70, 66, 58), Color.rgb(40, 38, 34)), null, Shader.TileMode.CLAMP)
+                val w = r * 0.9f; val top = top0; val h = r * 0.42f
                 val crown = Path()
                 crown.moveTo(cx - w / 2, top); crown.lineTo(cx - w / 2, top - h); crown.lineTo(cx - w / 4, top - h * 0.5f)
                 crown.lineTo(cx, top - h * 1.15f); crown.lineTo(cx + w / 4, top - h * 0.5f); crown.lineTo(cx + w / 2, top - h); crown.lineTo(cx + w / 2, top); crown.close()
                 c.drawPath(crown, p)
+                p.shader = null
             }
             // The three stars.
             val sr = minOf(7.5f * dp, width / 9f)
@@ -237,8 +235,25 @@ class DungeonScreen(
             }
             path.close()
             p.style = Paint.Style.FILL
-            p.color = if (lit) Color.rgb(255, 210, 90) else Color.argb(160, 50, 44, 36)
+            // Gold lit from above, or dark iron: shaded, not flat.
+            p.shader = LinearGradient(x, y - r, x, y + r, if (lit) Color.rgb(255, 240, 170) else Color.rgb(80, 72, 60),
+                if (lit) Color.rgb(200, 128, 30) else Color.rgb(28, 24, 20), Shader.TileMode.CLAMP)
             c.drawPath(path, p)
+            p.shader = null
+        }
+
+        // A small iron padlock with a gold shackle, shaded like metal.
+        private fun padlock(c: Canvas, x: Float, y: Float, s: Float) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = s * 0.26f
+            p.shader = LinearGradient(x - s, y - s, x + s, y, Color.rgb(250, 220, 140), Color.rgb(140, 96, 30), Shader.TileMode.CLAMP)
+            c.drawArc(x - s * 0.55f, y - s * 1.15f, x + s * 0.55f, y - s * 0.05f, 180f, 180f, false, p)
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(x, y - s * 0.3f, x, y + s, Color.rgb(130, 128, 132), Color.rgb(36, 36, 42), Shader.TileMode.CLAMP)
+            c.drawRoundRect(x - s * 0.8f, y - s * 0.4f, x + s * 0.8f, y + s, s * 0.18f, s * 0.18f, p)
+            p.shader = null
+            p.color = Color.rgb(12, 12, 14)
+            c.drawCircle(x, y + s * 0.22f, s * 0.15f, p)
         }
     }
 

@@ -145,10 +145,7 @@ class ResearchScreen(
     private fun card() = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(px(8), px(5), px(8), px(5))
-        background = GradientDrawable().apply {
-            setColor(Color.argb(225, 22, 18, 13)); cornerRadius = 6 * dp
-            setStroke((1.2f * dp).toInt(), Color.argb(200, 190, 150, 80))
-        }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
     }
 
     private fun button(label: String, click: () -> Unit) = Button(ctx).apply {

@@ -20,11 +20,7 @@ object PendingGlow {
             b.setTag(keyBg, original ?: Unit)
             b.setTag(keyText, b.currentTextColor)
             val dp = b.resources.displayMetrics.density
-            val glow = GradientDrawable().apply {
-                cornerRadius = 6 * dp
-                setColor(Color.argb(110, 0xE3, 0xB8, 0x5C))
-                setStroke((2 * dp).toInt(), Color.rgb(0xF2, 0xD1, 0x6B))
-            }
+            val glow = UiKit.glow()   // a warm light behind it, not an outline
             b.background = if (original != null) LayerDrawable(arrayOf(original, glow)) else glow
             b.setTextColor(Color.rgb(0xFF, 0xE8, 0xA0))
         } else {

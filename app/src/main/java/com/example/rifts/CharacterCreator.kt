@@ -331,15 +331,14 @@ class CharacterCreator(
         palette.forEach { c ->
             val selected = c == current()
             val swatch = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
+                // The colour in a steel-and-gold socket ring, lit when it's the chosen one.
+                background = UiKit.swatch(context, GradientDrawable().apply {
                     if (c == 0) {
                         // "As made": the texture's own colour.
                         colors = intArrayOf(Color.parseColor("#E6BBA6"), Color.parseColor("#6B5236"))
                         gradientType = GradientDrawable.LINEAR_GRADIENT
                     } else setColor(Color.rgb(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF))
-                    setStroke(dp(if (selected) 3 else 1), context.getColor(if (selected) R.color.rifts_gold_light else R.color.rifts_border))
-                }
+                }, selected, dp(5))
                 contentDescription = if (c == 0) "Natural" else String.format("#%06X", c)
                 setOnClickListener {
                     pick(c)
@@ -356,6 +355,11 @@ class CharacterCreator(
         val bar = SeekBar(context).apply {
             this.max = 100
             progress = ((value - min) / (max - min) * 100f).toInt()
+            // A recessed steel track and a lit ring for the thumb, not the theme's flat line and dot.
+            progressDrawable = context.getDrawable(R.drawable.slider_track)
+            thumb = context.getDrawable(R.drawable.slider_thumb)
+            minimumHeight = (12 * resources.displayMetrics.density).toInt()
+            maxHeight = (12 * resources.displayMetrics.density).toInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
@@ -476,11 +480,7 @@ class CharacterCreator(
         paint.isFakeBoldText = true
         setPadding(0, 0, 0, 0)
         // Plain gold-on-dark, not the theme's ornate button art (which hid the sign).
-        background = GradientDrawable().apply {
-            cornerRadius = dp(5).toFloat()
-            setColor(Color.parseColor("#3A2C16"))
-            setStroke(dp(1), context.getColor(R.color.rifts_gold_dim))
-        }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         setTextColor(context.getColor(R.color.rifts_gold_light))
         stateListAnimator = null
         isEnabled = enabled
@@ -490,11 +490,7 @@ class CharacterCreator(
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply { marginStart = dp(4) }
     }
 
-    private fun cardBackground(selected: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(6).toFloat()
-        setColor(Color.parseColor(if (selected) "#5A3E1A" else "#26232B"))
-        setStroke(dp(if (selected) 2 else 1), context.getColor(if (selected) R.color.rifts_gold else R.color.rifts_border))
-    }
+    private fun cardBackground(selected: Boolean) = UiKit.box(context, if (selected) UiKit.Box.LIT else UiKit.Box.PLAIN)
 
     private fun hideKeyboard(v: View) {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)

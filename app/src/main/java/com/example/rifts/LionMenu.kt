@@ -49,7 +49,7 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
         addView(grid)
     }
     private val dot = View(context).apply {
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(255, 210, 90)); setStroke((1.5f * dp).toInt(), Color.rgb(90, 50, 10)) }
+        background = context.getDrawable(R.drawable.ui_badge_lit)
         visibility = View.GONE
     }
 
@@ -93,13 +93,8 @@ class LionMenu(context: Context, private val paused: (Boolean) -> Unit) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(px(5), px(4), px(8), px(4))
-                // Dark iron, lit from above, with a gold edge (brighter when it wants you).
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    if (lit) intArrayOf(Color.argb(240, 120, 86, 26), Color.argb(240, 62, 40, 10))
-                    else intArrayOf(Color.argb(235, 44, 42, 40), Color.argb(235, 16, 15, 14))).apply {
-                    cornerRadius = 7 * dp
-                    setStroke((1.3f * dp).toInt(), if (lit) Color.rgb(255, 214, 110) else Color.argb(200, 186, 148, 74))
-                }
+                // The steel-and-gold box, lit gold when it wants you.
+                background = UiKit.box(context, if (lit) UiKit.Box.LIT else UiKit.Box.PLAIN)
                 isClickable = true
                 setOnTouchListener { v, ev ->
                     when (ev.actionMasked) {

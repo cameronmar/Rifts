@@ -122,10 +122,7 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setPadding(px(8), 0, px(12), 0)
-        background = GradientDrawable().apply {
-            setColor(Color.argb(215, 16, 12, 22)); cornerRadius = 20 * dp
-            setStroke((1.4f * dp).toInt(), if (weekly) Color.rgb(196, 160, 255) else Color.rgb(236, 196, 104))
-        }
+        background = UiKit.box(context, if (weekly) UiKit.Box.VIOLET else UiKit.Box.LIT)
         val lower = p.lowercase()
         val icon = when {
             lower.contains("gold") -> "gold"
