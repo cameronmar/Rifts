@@ -1,0 +1,63 @@
+# Enemy AI
+
+Cameron (21 Nov 2026): "they are too one-dimensional, they all move and do the same thing. Get them to move more
+independently and attack more intelligently." He chose to let the sly types flank (strike from the side or behind)
+and to keep the off-screen markers.
+
+Code: `Simulation::updateEnemyBrain`, `rollTemper`, `startEnemySwing`, `readPlayer` (Simulation.cpp), `EnemyBrain`
+(Simulation.h).
+
+## Temperament
+
+Every enemy rolls one when it first thinks, weighted by its race. It also gets its own pace (±15%), reaction
+time and waiting distance.
+
+| Temper | Waits at | Comes in | Feints | Lunges | Other |
+|---|---|---|---|---|---|
+| Brute | just outside reach | after 0.3-1.1 s | 5% | 50% | up to 3 attack at once; often presses on after a swing; swings its heaviest at a blocker |
+| Cautious | reach + 2.2 m | after 1.5-3 s | 30% | 25% | steps back out after each swing and after two blows taken; steps back from a heavy wind-up |
+| Opportunist | reach + 1.8 m | after 1.8-3.8 s | 20% | 40% | **flanks**: works round to the player's side or back; always takes an opening |
+| Coward | reach + 3 m | after 2.5-4.5 s | 10% | 10% | backs off whenever hit; flees once below 40% health; never takes openings |
+
+Race weights (brute / cautious / opportunist / coward): orcs 45/25/15/15, lizardmen and bog lizards 15/30/50/5
+(+15% pace), Frost Troll 80/20/0/0 (−15% pace), Bouda and werewolves 40/0/40/20 (+15%), kobolds 0/30/35/35,
+the Fallen 20/40/40/0. Captains and above are never cowards.
+
+## Moving
+
+- **Hold** (waiting its turn). It circles at its waiting distance, drifting in and out, and turns back now and
+  then. Enemies push apart so no two wait in the same spot. All but the flankers stay within about 70° of where
+  the player faces.
+- **Engage.** At most 2 enemies close in and swing at once (3 if brutes). The leader's war cry lifts the limit.
+- **Retreat.** It backs off 2.5 m further than its waiting distance, then comes back.
+- Bodies ease into their pace instead of snapping to it. Circling turns the body partly into the direction of
+  travel. Backing off plays the walk backwards, still facing the player. There are no strafe clips yet.
+
+## Attacking
+
+- **Reading the player** (`readPlayer`):
+  - A heavy blow winding up: wary enemies in front step back.
+  - A swing's recovery, or stamina under 12%: an opening. Nearby enemies come in at once, ignoring the turn limit.
+    Opportunists always do; the others do 30% of the time.
+- **Lunge.** It starts the swing from up to 2.2 m beyond reach and closes the gap during the wind-up.
+- **Feint.** The swing stops just before it lands, inside the parry window. A parry pressed into a feint is spent,
+  and the real blow comes straight after.
+- **Swing choice.** Never the same swing twice in a row. On an opening it uses its quickest swing; a brute
+  facing a raised shield uses its heaviest.
+- **War cry.** The leader roars every 10-16 s while 3 or more enemies stand. For 3 s all of them come in, and the
+  gap between swings shrinks to 60%. The opening taunt does the same for 2.5 s.
+
+## Checking it
+
+The log tag AO prints `AI:` lines: each enemy's temperament, which side it comes in from, punishes, lunges,
+feints and war cries.
+
+Phone test on 21 Nov, Horde mode, waves 1-2:
+- The opportunist came in from behind or the side 6 times out of 6.
+- The other enemies came in from behind 4 times out of 36. Each time the player had turned mid-fight.
+
+## Next
+
+- Strafe and back-step clips, from Meshy's animation library or a clip script, instead of the turned and
+  reversed walk.
+- Ranged enemies (Cael'haran archers) that keep their distance; shield bearers; leaders who send their men in.

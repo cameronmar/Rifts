@@ -367,6 +367,106 @@ WeaponType Simulation::heldWeaponType() const {
     return weapon ? weapon->getWeaponType() : WeaponType::NONE;
 }
 
+// --- Enemies that think for themselves (docs/ENEMY_AI.md) ---------------
+namespace {
+float aiRand() { return (float) (rand() % 1000) / 1000.0f; }
+}
+// Seconds a waiting enemy holds back before it comes in for its turn.
+float Simulation::urgeFor(EnemyBrain::Temper t) {
+    switch (t) {
+        case EnemyBrain::Temper::Brute: return 0.3f + 0.8f * aiRand();
+        case EnemyBrain::Temper::Cautious: return 1.5f + 1.5f * aiRand();
+        case EnemyBrain::Temper::Opportunist: return 1.8f + 2.0f * aiRand();
+        default: return 2.5f + 2.0f * aiRand();
+    }
+}
+float Simulation::feintChance(EnemyBrain::Temper t) {
+    static const float k[] = {0.05f, 0.3f, 0.2f, 0.1f};
+    return k[(int) t];
+}
+
+void Simulation::rollTemper(EnemyFighter& e) {
+    using T = EnemyBrain::Temper;
+    EnemyBrain& b = e.brain;
+    b.rolled = true;
+    // Weights {brute, cautious, opportunist, coward} and pace, by race.
+    float w[4] = {45, 25, 15, 15}, pace = 1.0f;
+    switch (e.monster.getRace()) {
+        case MonsterRace::LIZARD_MEN: case MonsterRace::BOG_LIZARD: w[0] = 15; w[1] = 30; w[2] = 50; w[3] = 5; pace = 1.15f; break;
+        case MonsterRace::FROST_TROLL: w[0] = 80; w[1] = 20; w[2] = 0; w[3] = 0; pace = 0.85f; break;
+        case MonsterRace::BOUDA: case MonsterRace::WEREWOLF: w[0] = 40; w[1] = 0; w[2] = 40; w[3] = 20; pace = 1.15f; break;
+        case MonsterRace::KOBOLD: w[0] = 0; w[1] = 30; w[2] = 35; w[3] = 35; pace = 1.05f; break;
+        case MonsterRace::FALLEN: w[0] = 20; w[1] = 40; w[2] = 40; w[3] = 0; break;
+        default: break;
+    }
+    if (e.monster.getMonsterClass() >= MonsterClass::CAPTAIN) w[3] = 0;   // leaders don't run
+    float sum = w[0] + w[1] + w[2] + w[3], r = aiRand() * sum;
+    int t = 0;
+    while (t < 3 && r >= w[t]) r -= w[t++];
+    b.temper = (T) t;
+    b.flanker = b.temper == T::Opportunist;
+    b.speedMul = pace * (0.88f + 0.27f * aiRand());
+    float reach = kOrcAttackStart * e.size;
+    static const float kReady[] = {0.9f, 2.2f, 1.8f, 3.0f}, kReact[] = {0.25f, 0.35f, 0.2f, 0.4f};
+    b.ready = reach + kReady[t] + 0.5f * aiRand();
+    b.react = kReact[t] * (0.8f + 0.4f * aiRand());
+    b.orbit = aiRand() < 0.5f ? -1.0f : 1.0f;
+    b.orbitTimer = 1.0f + 3.0f * aiRand();
+    b.wobble = 6.28f * aiRand();
+    b.urge = urgeFor(b.temper) * 0.5f;
+    b.roarTimer = 8.0f + 6.0f * aiRand();
+    static const char* kNames[] = {"brute", "cautious", "opportunist", "coward"};
+    aout << "AI: " << (t == 2 ? "an " : "a ") << kNames[t] << (b.flanker ? " (flanks)" : "") << ", pace " << b.speedMul << std::endl;
+}
+
+// Starts a swing: pick 0 any (not the last one), 1 the quickest, 2 the heaviest.
+bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
+    static const char* kSwings[] = {"attack", "attack2", "attack3"};
+    EnemyBrain& b = e.brain;
+    int n = 0, avail[3];
+    for (int i = 0; i < 3; i++) if (e.skel && e.skel->hasClip(kSwings[i])) avail[n++] = i;
+    if (n == 0) return false;
+    int chosen = avail[0];
+    if (pick == 0) {
+        chosen = avail[rand() % n];
+        if (n > 1 && chosen == b.lastSwing) chosen = avail[(std::find(avail, avail + n, chosen) - avail + 1 + rand() % (n - 1)) % n];
+    } else {
+        float best = pick == 1 ? 1e9f : -1.0f;
+        for (int k = 0; k < n; k++) {
+            float d = e.skel->clipDuration(kSwings[avail[k]]);
+            if (pick == 1 ? d < best : d > best) { best = d; chosen = avail[k]; }
+        }
+    }
+    b.lastSwing = chosen;
+    triggerOneShot(e.anim, e.skel, kSwings[chosen]);
+    b.strikeDone = false;
+    b.ai = EnemyAI::Attack;
+    return true;
+}
+
+Simulation::PlayerRead Simulation::readPlayer() const {
+    PlayerRead r;
+    if (!player_) return r;
+    r.blocking = blockActive();
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    const std::string& c = playerAnim_.oneShot;
+    if (skel && !c.empty() && currentMove_ >= 0 && skel->hasClip(c)) {
+        float open = -1.0f, close = -1.0f;
+        bool heavy = strikeHeavy_;
+        for (const auto& ev : skel->clipEvents(c)) {
+            if (ev.first == "hit_open" && open < 0.0f) open = ev.second;
+            else if (ev.first == "hit_close") close = ev.second;
+            else if (ev.first == "knockback") heavy = true;
+        }
+        float dur = skel->clipDuration(c), t = playerAnim_.oneShotTime;
+        if (open < 0.0f || close < open) { open = dur * 0.4f; close = dur * 0.6f; }
+        r.windingHeavy = heavy && t < open;
+        r.open = t > close + 0.05f;   // the swing is spent: its recovery
+    }
+    if (player_->getStaminaPercent() < 12) r.open = true;
+    return r;
+}
+
 void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen) {
     EnemyBrain& brain = e.brain;
     // Whoever is nearest: the player, or an ally standing (a territory battle).
@@ -392,6 +492,24 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         brain.ai = EnemyAI::Recover;
         brain.timer = 0.4f;
     }
+    if (!brain.rolled) rollTemper(e);
+    {
+        // Hurt: the wary back off after a couple of blows, a coward after one.
+        float hp = e.monster.getHealth();
+        brain.hurtTimer = std::max(0.0f, brain.hurtTimer - deltaTime);
+        brain.retreat = std::max(0.0f, brain.retreat - deltaTime);
+        if (brain.lastHp >= 0.0f && hp < brain.lastHp - 0.01f) {
+            brain.hurtCount = brain.hurtTimer > 0.0f ? brain.hurtCount + 1 : 1;
+            brain.hurtTimer = 1.5f;
+            if (!foe && ((brain.temper == EnemyBrain::Temper::Cautious && brain.hurtCount >= 2) ||
+                         brain.temper == EnemyBrain::Temper::Coward)) {
+                brain.retreat = std::max(brain.retreat, brain.temper == EnemyBrain::Temper::Coward ? 1.2f : 0.8f);
+                brain.move = EnemyBrain::Move::Retreat;
+                brain.punish = false;
+            }
+        }
+        brain.lastHp = hp;
+    }
     switch (brain.ai) {
         case EnemyAI::Idle:
             if (dist < kOrcNoticeRange) squadAlerted_ = true;
@@ -399,6 +517,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             if (e.leader) {
                 brain.ai = EnemyAI::Notice;
                 triggerOneShot(e.anim, e.skel, "taunt");
+                rush_ = 2.5f;
             } else {
                 brain.ai = EnemyAI::Recover;
                 brain.timer = (rand() % 100) / 100.0f * kJoinFightMaxDelay;
@@ -408,63 +527,204 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             if (e.anim.oneShot.empty()) brain.ai = EnemyAI::Chase;
             break;
-        case EnemyAI::Chase:
-            if (reacting) break;
-            e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
-            if (dist > reach) {
-                float ux = dx / dist, uz = dz / dist;
-                // Going round solid things (a fire pit, a boulder, a silo): a few
-                // times a second it feels a step ahead; if something would push
-                // it back, it tries further round each way until a way is clear,
-                // and keeps to that side while it goes round.
-                if ((brain.watch += deltaTime) >= 0.25f) {
-                    brain.watch = 0.0f;
-                    auto blocked = [&](float ax, float az) {
-                        Vector3 p{e.pos.x + ax * 1.3f, 0.0f, e.pos.z + az * 1.3f}, q = p;
-                        solidsCollide(q, 0.6f);
-                        siloCollide(q, 0.6f);
-                        float mx = q.x - p.x, mz = q.z - p.z;
-                        return mx * mx + mz * mz > 0.02f;
-                    };
-                    float steer = 0.0f;
-                    if (blocked(ux, uz)) {
-                        bool found = false;
-                        for (int k = 1; k <= 5 && !found; ++k)
-                            for (int side : {brain.detourSide, -brain.detourSide}) {
-                                float a = 0.5236f * (float) k * (float) side;   // 30 degrees a try
-                                float rx = ux * cosf(a) - uz * sinf(a), rz = ux * sinf(a) + uz * cosf(a);
-                                if (!blocked(rx, rz)) { steer = a; brain.detourSide = side; found = true; break; }
-                            }
+        case EnemyAI::Chase: {
+            // On its feet in the fight (docs/ENEMY_AI.md): it waits its turn circling
+            // at its own distance, closes to strike when its urge or an opening comes,
+            // and backs off when hurt or when a heavy blow is coming.
+            using Move = EnemyBrain::Move;
+            using Temper = EnemyBrain::Temper;
+            if (reacting || !e.anim.oneShot.empty()) { brain.vel = {0, 0, 0}; break; }
+            if (e.leader && !foe && crowd_.size() >= 3 && (brain.roarTimer -= deltaTime) <= 0.0f && dist > reach * 1.3f) {
+                // The war cry: every one of them comes in together for a few seconds.
+                brain.roarTimer = 10.0f + 6.0f * aiRand();
+                triggerOneShot(e.anim, e.skel, "taunt");
+                brain.ai = EnemyAI::Notice;
+                rush_ = 3.0f;
+                aout << "AI: war cry - they all come in" << std::endl;
+                break;
+            }
+            float ux = dist > 0.001f ? dx / dist : 0.0f, uz = dist > 0.001f ? dz / dist : 1.0f;
+            float py = playerYawDeg_ * (3.14159265f / 180.0f);
+            // How squarely the player faces it (1 = straight at it).
+            float faced = dist > 0.001f ? -(sinf(py) * ux + cosf(py) * uz) : 0.0f;
+            if ((brain.think -= deltaTime) <= 0.0f) {
+                float thought = brain.react * (0.7f + 0.6f * aiRand());
+                brain.think = thought;
+                if (brain.retreat > 0.0f) brain.move = Move::Retreat;
+                else if (brain.move == Move::Retreat) { brain.move = Move::Hold; brain.urge = urgeFor(brain.temper); }
+                if (brain.move != Move::Retreat) {
+                    float hpShare = e.monster.getHealth() / std::max(1.0f, e.monster.getMaxHealth());
+                    if (foe) {
+                        brain.move = Move::Engage;   // a soldier of the band: straight at them
+                    } else if (playerRead_.windingHeavy && dist < reach * 1.7f && faced > 0.5f && brain.temper != Temper::Brute) {
+                        brain.retreat = 0.7f; brain.move = Move::Retreat; brain.punish = false;
+                    } else if (brain.temper == Temper::Coward && !brain.fledOnce && hpShare < 0.4f) {
+                        brain.fledOnce = true; brain.retreat = 2.5f; brain.move = Move::Retreat; brain.punish = false;
+                        aout << "AI: a coward flees, badly hurt" << std::endl;
+                    } else if (brain.move == Move::Hold) {
+                        brain.urge -= thought;
+                        int cap = rush_ > 0.0f ? 99 : brain.temper == Temper::Brute ? 3 : 2;
+                        bool opening = playerRead_.open && dist < reach + 3.0f && brain.temper != Temper::Coward &&
+                                       (brain.temper == Temper::Opportunist || aiRand() < 0.3f);
+                        if (opening || ((brain.urge <= 0.0f || rush_ > 0.0f) && attackers_ < cap)) {
+                            brain.move = Move::Engage;
+                            brain.punish = opening;
+                            ++attackers_;
+                            static const float kLunge[] = {0.5f, 0.25f, 0.4f, 0.1f};
+                            brain.lunge = aiRand() < kLunge[(int) brain.temper];
+                            static const char* kT[] = {"brute", "cautious", "opportunist", "coward"};
+                            aout << "AI: " << kT[(int) brain.temper] << " comes in from the "
+                                 << (faced > 0.5f ? "front" : faced > -0.5f ? "side" : "back") << std::endl;
+                        }
                     }
-                    brain.detour = steer;
                 }
-                if (brain.detour != 0.0f) {
-                    float c = cosf(brain.detour), s = sinf(brain.detour);
-                    float rx = ux * c - uz * s, rz = ux * s + uz * c;
-                    ux = rx; uz = rz;
+            }
+            // Where it wants to be.
+            float bx = -ux, bz = -uz;   // the way from its target to it
+            Vector3 want;
+            float speed;
+            if (brain.move == Move::Engage) {
+                want = {tgt.x + bx * reach * 0.85f, 0.0f, tgt.z + bz * reach * 0.85f};
+                speed = dist > 6.0f ? kOrcRunSpeed : kOrcWalkSpeed * 1.6f;
+            } else {
+                brain.wobble += deltaTime * (0.8f + 0.3f * brain.speedMul);
+                float r = brain.move == Move::Retreat ? brain.ready + 2.5f : brain.ready + 0.5f * sinf(brain.wobble);
+                if ((brain.orbitTimer -= deltaTime) <= 0.0f) {
+                    brain.orbitTimer = 2.5f + 3.0f * aiRand();
+                    if (aiRand() < 0.45f) brain.orbit = -brain.orbit;
                 }
-                e.running = dist > 7.0f;
-                float step = (e.running ? kOrcRunSpeed : kOrcWalkSpeed) * deltaTime;
-                step = std::min(step, dist - reach * 0.9f);
-                e.pos.x += ux * step;
-                e.pos.z += uz * step;
-                e.moving = true;
-            } else if (swingGap_ <= 0.0f) {
-                static const char* kSwings[] = {"attack", "attack2", "attack3"};
-                const char* swing = kSwings[brain.attackVariant++ % 3];
-                if (!e.skel || !e.skel->hasClip(swing)) swing = "attack";
-                triggerOneShot(e.anim, e.skel, swing);
-                brain.strikeDone = false;
-                brain.ai = EnemyAI::Attack;
-                swingGap_ = kSwingGap;
+                float ang = atan2f(bx, bz);
+                float ahead = 0.35f * brain.orbit;   // radians round the ring it means to drift
+                speed = kOrcWalkSpeed * 0.9f;
+                if (brain.flanker && !foe && brain.move == Move::Hold) {
+                    // The sly ones work round to the player's side or back.
+                    float behind = atan2f(-sinf(py), -cosf(py)) + 0.6f * brain.orbit;
+                    float delta = std::fmod(behind - ang + 9.42477796f, 6.28318531f) - 3.14159265f;
+                    ahead = std::clamp(delta, -1.0f, 1.0f);
+                    if (fabsf(delta) > 1.0f) speed = kOrcRunSpeed * 0.8f;
+                } else if (!foe) {
+                    // The rest keep in front of the player (within ~70 degrees of
+                    // where they face), turning back at the edge of that arc.
+                    float front = atan2f(sinf(py), cosf(py));
+                    float off = std::fmod(ang - front + 9.42477796f, 6.28318531f) - 3.14159265f;
+                    if (fabsf(off) > 1.2f) {
+                        ahead = std::clamp(-off * 0.8f, -1.0f, 1.0f);
+                        brain.orbit = off > 0.0f ? -1.0f : 1.0f;
+                        if (fabsf(off) > 1.9f) speed = kOrcRunSpeed * 0.7f;
+                    } else if (off * brain.orbit > 0.9f) {
+                        brain.orbit = -brain.orbit;   // the edge of the arc: back the other way
+                        ahead = 0.35f * brain.orbit;
+                    }
+                }
+                ang += ahead;
+                want = {tgt.x + sinf(ang) * r, 0.0f, tgt.z + cosf(ang) * r};
+                // Spread out: no two wait in the same spot.
+                for (const Vector3& o : crowd_) {
+                    float ox = e.pos.x - o.x, oz = e.pos.z - o.z, od = sqrtf(ox * ox + oz * oz);
+                    if (od < 0.01f || od > 2.4f) continue;
+                    want.x += ox / od * (2.4f - od) * 1.2f;
+                    want.z += oz / od * (2.4f - od) * 1.2f;
+                }
+            }
+            float wx = want.x - e.pos.x, wz = want.z - e.pos.z, wd = sqrtf(wx * wx + wz * wz);
+            float sp = wd < 0.15f ? 0.0f : std::min(speed * brain.speedMul, wd * 2.0f);
+            float mx = wd > 0.001f ? wx / wd : 0.0f, mz = wd > 0.001f ? wz / wd : 0.0f;
+            // Going round solid things (a fire pit, a boulder, a silo): a few
+            // times a second it feels a step ahead; if something would push
+            // it back, it tries further round each way until a way is clear,
+            // and keeps to that side while it goes round.
+            if (sp > 0.0f && (brain.watch += deltaTime) >= 0.25f) {
+                brain.watch = 0.0f;
+                auto blocked = [&](float ax, float az) {
+                    Vector3 p{e.pos.x + ax * 1.3f, 0.0f, e.pos.z + az * 1.3f}, q = p;
+                    solidsCollide(q, 0.6f);
+                    siloCollide(q, 0.6f);
+                    float qx = q.x - p.x, qz = q.z - p.z;
+                    return qx * qx + qz * qz > 0.02f;
+                };
+                float steer = 0.0f;
+                if (blocked(mx, mz)) {
+                    bool found = false;
+                    for (int k = 1; k <= 5 && !found; ++k)
+                        for (int side : {brain.detourSide, -brain.detourSide}) {
+                            float a = 0.5236f * (float) k * (float) side;   // 30 degrees a try
+                            float rx = mx * cosf(a) - mz * sinf(a), rz = mx * sinf(a) + mz * cosf(a);
+                            if (!blocked(rx, rz)) { steer = a; brain.detourSide = side; found = true; break; }
+                        }
+                }
+                brain.detour = steer;
+            }
+            if (brain.detour != 0.0f) {
+                float c = cosf(brain.detour), sn = sinf(brain.detour);
+                float rx = mx * c - mz * sn, rz = mx * sn + mz * c;
+                mx = rx; mz = rz;
+            }
+            // Eases into its new pace instead of snapping to it.
+            float ease = std::min(1.0f, deltaTime * 5.0f);
+            brain.vel.x += (mx * sp - brain.vel.x) * ease;
+            brain.vel.z += (mz * sp - brain.vel.z) * ease;
+            e.pos.x += brain.vel.x * deltaTime;
+            e.pos.z += brain.vel.z * deltaTime;
+            // Faces its target; walking round it turns partly into the way it goes,
+            // and it steps back facing it.
+            float v = sqrtf(brain.vel.x * brain.vel.x + brain.vel.z * brain.vel.z);
+            e.moving = v > 0.3f;
+            e.running = v > kOrcWalkSpeed * 1.7f;
+            float faceYaw = toPlayerYaw;
+            brain.backing = false;
+            if (e.moving) {
+                float along = (brain.vel.x * ux + brain.vel.z * uz) / v;
+                float travelYaw = yawDegFromDirection(brain.vel.x, brain.vel.z);
+                float off = std::fmod(travelYaw - toPlayerYaw + 540.0f, 360.0f) - 180.0f;
+                if (along < -0.4f) { brain.backing = true; e.locoRate = -0.85f; }
+                else if (e.running || along > 0.6f) faceYaw = travelYaw;
+                else faceYaw = toPlayerYaw + off * 0.55f;
+            }
+            e.yawDeg = turnToward(e.yawDeg, faceYaw, kOrcTurnRateDegPerSec * deltaTime);
+            // Swings: in reach, or a lunge from a stride or two out.
+            float aim = std::fabs(std::fmod(toPlayerYaw - e.yawDeg + 540.0f, 360.0f) - 180.0f);
+            bool inReach = dist <= reach || (brain.lunge && !foe && dist <= reach + 2.2f && aim < 30.0f);
+            if (brain.move == Move::Engage && inReach && (swingGap_ <= 0.0f || brain.punish)) {
+                brain.feint = !brain.punish && !foe && aiRand() < feintChance(brain.temper);
+                int pick = brain.punish ? 1 : (playerRead_.blocking && brain.temper == Temper::Brute) ? 2 : 0;
+                if (!startEnemySwing(e, pick)) break;
+                if (brain.punish) aout << "AI: punishes an opening" << std::endl;
+                if (brain.lunge && dist > reach) aout << "AI: lunges" << std::endl;
+                brain.vel = {0, 0, 0};
+                brain.lunge = brain.lunge && dist > reach;
+                swingGap_ = kSwingGap * (rush_ > 0.0f ? 0.6f : 1.0f);
             }
             break;
+        }
         case EnemyAI::Attack: {
             // Small tracking turn during the wind-up only.
             float impact = (e.skel && !e.anim.oneShot.empty())
                     ? e.skel->clipDuration(e.anim.oneShot) * kOrcImpactFraction : 0.5f;
             if (e.anim.oneShotTime < impact * 0.7f)
                 e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
+            if (brain.lunge && e.anim.oneShotTime < impact * 0.85f && dist > reach * 0.75f) {
+                // The lunge: it closes the last strides as it winds up.
+                float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * deltaTime, dist - reach * 0.7f);
+                if (s > 0.0f && dist > 0.001f) { e.pos.x += dx / dist * s; e.pos.z += dz / dist * s; }
+            }
+            if (brain.feint && !brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow * 0.45f) {
+                // The feint: the swing is checked just before it lands. A parry pressed
+                // into it is spent, and the real blow comes straight after.
+                brain.feint = false;
+                brain.strikeDone = true;
+                beginCrossfade(e.anim);
+                e.anim.oneShot.clear();
+                e.anim.oneShotTime = 0.0f;
+                if (!foe && parryPending_.exchange(false)) {
+                    aout << "AI: feint baited the parry - the real blow follows" << std::endl;
+                    startEnemySwing(e, 1);
+                } else {
+                    aout << "AI: feint" << std::endl;
+                    brain.ai = EnemyAI::Recover;
+                    brain.timer = 0.35f;
+                }
+                break;
+            }
             parryOpen = parryOpen || (!brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow &&
                                       dist <= kOrcReach * e.size);
             if (foe && !brain.strikeDone && e.anim.oneShotTime >= impact) {
@@ -590,8 +850,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             }
             if (e.anim.oneShot.empty()) {
                 brain.ai = EnemyAI::Recover;
-                // Widely spread, so a crowd's swings don't come in volleys.
-                brain.timer = kRecoverMin + (rand() % 100) / 100.0f * kRecoverSpread;
+                // Spread, so a crowd's swings don't come in volleys.
+                brain.timer = (brain.temper == EnemyBrain::Temper::Brute ? 0.3f : 0.45f) + aiRand() * 0.7f;
+                brain.lunge = brain.punish = false;
+                // A brute often presses on; the wary step back out; the rest wait their turn again.
+                if (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f) brain.move = EnemyBrain::Move::Engage;
+                else if (brain.temper == EnemyBrain::Temper::Cautious || brain.temper == EnemyBrain::Temper::Coward) {
+                    brain.retreat = 0.8f; brain.move = EnemyBrain::Move::Retreat;
+                } else { brain.move = EnemyBrain::Move::Hold; brain.urge = urgeFor(brain.temper); }
             }
             break;
         }
@@ -604,6 +870,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
 }
 
 void Simulation::noteThreat(const EnemyFighter& e) {
+    if (e.brain.ai == EnemyAI::Attack || (e.brain.ai == EnemyAI::Chase && e.brain.move == EnemyBrain::Move::Engage)) ++attackersTally_;
     Threat t{e.pos, e.yawDeg, kOrcReach * e.size, -1.0f};
     if (e.brain.ai == EnemyAI::Attack && !e.brain.strikeDone && !e.anim.oneShot.empty()) {
         float impact = e.skel ? e.skel->clipDuration(e.anim.oneShot) * kOrcImpactFraction : 0.5f;
@@ -618,8 +885,19 @@ void Simulation::updateEnemies(float deltaTime) {
     bool fighting = state_ == GameState::COMBAT && currentMonster_ && player_ && !playerDying_;
     bool engagedActive = fighting && !isMonsterDying_;
     bool enemyMoving = false, enemyRunning = false;
+    float engagedRate = 1.0f;
     bool parryOpen = false;
     swingGap_ = std::max(0.0f, swingGap_ - deltaTime);
+    rush_ = std::max(0.0f, rush_ - deltaTime);
+    attackers_ = attackersTally_;
+    attackersTally_ = 0;
+    playerRead_ = readPlayer();
+    crowd_.clear();
+    if (engagedActive) crowd_.push_back(enemyPos_);
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& m : squadMonsters_) if (!m.falling() && m.monster) crowd_.push_back(m.pos);
+    }
 
     if (engagedActive) {
         EnemyFighter e{*currentMonster_, enemyPos_, enemyYawDeg_, enemyAnim_, enemyBrain_, monsterHitTimer_, eSkel, engagedSize(), true};
@@ -627,12 +905,13 @@ void Simulation::updateEnemies(float deltaTime) {
         noteThreat(e);
         enemyMoving = e.moving;
         enemyRunning = e.running;
+        engagedRate = e.locoRate;
         enemyPos_.x += enemyKnock_.x * deltaTime;
         enemyPos_.z += enemyKnock_.z * deltaTime;
     }
     float knockDecay = expf(-9.0f * deltaTime);
     enemyKnock_ = {enemyKnock_.x * knockDecay, 0.0f, enemyKnock_.z * knockDecay};
-    advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime);
+    advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime, engagedRate);
 
     // The rest of the wave fight at the same time.
     {
@@ -651,7 +930,7 @@ void Simulation::updateEnemies(float deltaTime) {
             }
             EnemyFighter e{*m.monster, m.pos, m.yawDeg, m.anim, m.brain, m.hitFlash, kind.skel, kind.size, false};
             if (fighting) { updateEnemyBrain(e, deltaTime, parryOpen); noteThreat(e); }
-            advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime);
+            advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime, e.locoRate);
         }
         squadMonsters_.erase(std::remove_if(squadMonsters_.begin(), squadMonsters_.end(),
                              [](const SquadMonster& m) { return !m.monster; }), squadMonsters_.end());
@@ -3215,6 +3494,10 @@ void Simulation::advanceAnimState(CharacterAnimState& st, const SkeletalModel* s
         st.time = phase * skel->clipDuration(desired);
     }
     st.time += deltaTime * playbackRate;
+    if (st.time < 0.0f) {
+        float d = skel->clipDuration(st.clip);
+        st.time = d > 0.0001f ? std::fmod(st.time, d) + d : 0.0f;
+    }
 }
 
 void Simulation::triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName) {

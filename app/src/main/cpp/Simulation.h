@@ -363,6 +363,30 @@ protected:
         // off the straight line (radians), re-felt every `watch` quarter second.
         float watch = 0.0f, detour = 0.0f;
         int detourSide = 1;
+        // Its own way of fighting (docs/ENEMY_AI.md), rolled when it first
+        // thinks, weighted by its race.
+        enum class Temper : uint8_t { Brute, Cautious, Opportunist, Coward };
+        Temper temper = Temper::Brute;
+        bool rolled = false;
+        bool flanker = false;        // goes round to the player's side or back before it closes
+        float speedMul = 1.0f;       // its own pace
+        float react = 0.3f;          // seconds between second thoughts
+        float ready = 3.5f;          // how far off it waits its turn
+        // On its feet in the fight: waiting its turn (circling at `ready`),
+        // closing to strike, or backing off.
+        enum class Move : uint8_t { Hold, Engage, Retreat };
+        Move move = Move::Hold;
+        float think = 0.0f, urge = 0.0f, retreat = 0.0f;
+        float orbit = 1.0f, orbitTimer = 0.0f, wobble = 0.0f;
+        Vector3 vel{0, 0, 0};
+        bool backing = false;        // stepping back (the walk played backwards)
+        bool punish = false;         // closing on an opening the player left
+        bool lunge = false, feint = false;
+        bool fledOnce = false;
+        float lastHp = -1.0f, hurtTimer = 0.0f;
+        int hurtCount = 0;
+        float roarTimer = 10.0f;     // the leader: seconds to its next war cry
+        int lastSwing = -1;
     };
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -434,8 +458,24 @@ protected:
         bool leader;            // the engaged one: it taunts when the fight starts
         bool moving = false;
         bool running = false;
+        float locoRate = 1.0f;  // -: the walk played backwards (stepping back)
     };
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
+    // What the enemies read off the player this frame (updateEnemies()).
+    struct PlayerRead {
+        bool windingHeavy = false;   // a heavy blow is coming: the wary step back
+        bool open = false;           // a swing's recovery or out of breath: an opening
+        bool blocking = false;
+    };
+    PlayerRead playerRead_;
+    PlayerRead readPlayer() const;
+    void rollTemper(EnemyFighter& e);
+    bool startEnemySwing(EnemyFighter& e, int pick);
+    static float urgeFor(EnemyBrain::Temper t);
+    static float feintChance(EnemyBrain::Temper t);
+    std::vector<Vector3> crowd_;     // every enemy on its feet, for spacing
+    int attackers_ = 0, attackersTally_ = 0;   // enemies closing or swinging (last frame's count)
+    float rush_ = 0.0f;              // seconds the leader's war cry sends them all in
     // Every enemy fighting this frame, for the camera's aids (docs/CAMERA.md): the
     // telegraph on the ground while it winds up a swing, and the marker at the
     // screen's edge when it's out of view. Rebuilt by updateEnemies().
