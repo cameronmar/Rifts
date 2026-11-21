@@ -706,7 +706,37 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             // and backs off when hurt or when a heavy blow is coming.
             using Move = EnemyBrain::Move;
             using Temper = EnemyBrain::Temper;
+            brain.shootCool = std::max(0.0f, brain.shootCool - deltaTime);
+            if (e.anim.oneShot == "shoot") {
+                // Drawing: it turns to the player, and looses at the release.
+                e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.8f * deltaTime);
+                float rel = e.skel ? e.skel->clipDuration("shoot") * 0.62f : 0.6f;
+                if (!brain.loosed && e.anim.oneShotTime >= rel) {
+                    brain.loosed = true;
+                    float yr = e.yawDeg * 0.0174533f;
+                    Vector3 from{e.pos.x + sinf(yr) * 0.6f, e.pos.y + 1.5f * e.size, e.pos.z + cosf(yr) * 0.6f};
+                    Vector3 to{playerPos_.x, playerPos_.y + 1.2f, playerPos_.z};
+                    float ax = to.x - from.x, ay = to.y - from.y, az = to.z - from.z, al = sqrtf(ax * ax + ay * ay + az * az);
+                    if (al > 0.1f) {
+                        auto atk = CombatSystem::calculateMonsterAttack(e.monster, *player_);
+                        const float speed = 24.0f;
+                        enemyArrows_.push_back({from, {ax / al * speed, ay / al * speed, az / al * speed}, atk.damage * 0.8f, 1.5f});
+                        aout << "AI: an archer looses" << std::endl;
+                    }
+                }
+            }
             if (reacting || !e.anim.oneShot.empty()) { brain.vel = {0, 0, 0}; break; }
+            if (e.monster.archer() && !foe && !rage && brain.move != Move::Engage && brain.shootCool <= 0.0f && dist > 4.0f &&
+                dist < 20.0f && e.skel && e.skel->hasClip("shoot")) {
+                float aimOff = std::fabs(std::fmod(toPlayerYaw - e.yawDeg + 540.0f, 360.0f) - 180.0f);
+                if (aimOff < 25.0f) {
+                    triggerOneShot(e.anim, e.skel, "shoot");
+                    brain.loosed = false;
+                    brain.shootCool = 2.6f + 1.4f * aiRand();
+                    brain.vel = {0, 0, 0};
+                    break;
+                }
+            }
             if (e.leader && !foe && crowd_.size() >= 3 && (brain.roarTimer -= deltaTime) <= 0.0f && dist > reach * 1.3f) {
                 // The war cry: every one of them comes in together for a few seconds.
                 brain.roarTimer = 10.0f + 6.0f * aiRand();
@@ -727,7 +757,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 else if (brain.move == Move::Retreat) { brain.move = Move::Hold; brain.urge = urgeFor(brain.temper); }
                 if (brain.move != Move::Retreat) {
                     float hpShare = e.monster.getHealth() / std::max(1.0f, e.monster.getMaxHealth());
-                    if (foe) {
+                    if (e.monster.archer() && !foe && !rage) {
+                        // An archer keeps its distance: it backs off when the player comes close and
+                        // only fights hand to hand when cornered (docs/ENEMY_ROLES.md).
+                        brain.ready = std::max(brain.ready, 9.0f);
+                        if (dist < 2.2f) brain.move = Move::Engage;
+                        else if (dist < 6.0f && brain.retreat <= 0.0f) { brain.retreat = 1.4f; brain.move = Move::Retreat; }
+                        else brain.move = Move::Hold;
+                    } else if (foe) {
                         brain.move = Move::Engage;   // a soldier of the band: straight at them
                     } else if (playerRead_.windingHeavy && dist < reach * 1.7f && faced > 0.5f && brain.temper != Temper::Brute && !rage) {
                         brain.retreat = 0.7f; brain.move = Move::Retreat; brain.punish = false;
@@ -1170,9 +1207,51 @@ void Simulation::updateEnemies(float deltaTime) {
                              [](const SquadMonster& m) { return !m.monster; }), squadMonsters_.end());
     }
     parryWindowOpen_.store(parryOpen);
+    updateEnemyArrows(deltaTime);
     updateAllies(deltaTime);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
     refreshTargetCard(deltaTime);
+}
+
+// The archers' arrows in flight (docs/ENEMY_ROLES.md).
+void Simulation::updateEnemyArrows(float deltaTime) {
+    if (state_ != GameState::COMBAT || !player_) { enemyArrows_.clear(); return; }
+    for (auto& a : enemyArrows_) {
+        if (a.life <= 0.0f) continue;
+        a.life -= deltaTime;
+        a.pos.x += a.vel.x * deltaTime; a.pos.y += a.vel.y * deltaTime; a.pos.z += a.vel.z * deltaTime;
+        if (a.pos.y < groundHeight(a.pos.x, a.pos.z)) { a.life = 0.0f; continue; }
+        float dx = a.pos.x - playerPos_.x, dy = a.pos.y - (playerPos_.y + 1.1f), dz = a.pos.z - playerPos_.z;
+        if (dx * dx + dz * dz > 0.55f * 0.55f || fabsf(dy) > 1.0f || playerDying_) continue;
+        a.life = 0.0f;
+        const SkeletalModel* pSkel = currentPlayerSkeletal();
+        float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : isDodgeClip(playerAnim_.oneShot) ? 0.6f : 0.0f;
+        if (evadeFor > 0.0f && pSkel && playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor) {
+            activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+            playSfx(SFX_DODGE);
+            aout << "COMBAT: dodged an arrow" << std::endl;
+            continue;
+        }
+        // A raised shield facing the arrow stops it.
+        float py = playerYawDeg_ * (3.14159265f / 180.0f), vl = sqrtf(a.vel.x * a.vel.x + a.vel.z * a.vel.z);
+        bool fromFront = vl > 0.01f && -(sinf(py) * a.vel.x + cosf(py) * a.vel.z) / vl > 0.35f;
+        if (shieldUser() && blockActive() && fromFront) {
+            activeDamageTexts_.push_back({-3.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+            playSfx(SFX_BLOCK);
+            aout << "COMBAT: an arrow thuds into the shield" << std::endl;
+            continue;
+        }
+        float dmg = debugTough_.load() ? 0.0f : a.damage;
+        aout << "COMBAT: an arrow hits for " << dmg << std::endl;
+        if (dmg <= 0.0f) continue;
+        player_->takeDamage(dmg);
+        playerHitTimer_ = kHitFlashDuration;
+        activeDamageTexts_.push_back({dmg, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+        playSfx(SFX_HURT);
+        if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
+    }
+    enemyArrows_.erase(std::remove_if(enemyArrows_.begin(), enemyArrows_.end(), [](const EnemyArrow& a) { return a.life <= 0.0f; }),
+                       enemyArrows_.end());
 }
 
 // A move's blow against this much defense.

@@ -935,7 +935,9 @@ void Renderer::render() {
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
-                    if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
+                    if (currentMonster_->archer() && bowModel_ && eSkel->socket("LeftHand"))
+                        drawHeld(*eSkel, enemyJointMatrices_, *bowModel_, nullptr, "LeftHand", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    else if (engagedWeapon() && buildHeldModel(*eSkel, enemyJointMatrices_, *engagedWeapon(), held, &enemyAnim_))
                         renderModel(held, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                     if (currentMonster_->shielded()) drawEnemyShield(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                     if (currentMonster_->getName() == "Skarn Grey-Hide" && story_.hasFlag("skarn_has_carbine"))
@@ -979,7 +981,9 @@ void Renderer::render() {
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
                                 scale, squadTint, nullptr, &enemyJointMatrices_, 0u, nullptr, nullptr,
                                 enemyLod(*kind.skel, squadMember.pos));
-                    if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
+                    if (squadMember.monster && squadMember.monster->archer() && bowModel_ && kind.skel->socket("LeftHand"))
+                        drawHeld(*kind.skel, enemyJointMatrices_, *bowModel_, nullptr, "LeftHand", viewProjection, squadMember.pos, rot, scale, squadTint);
+                    else if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &squadMember.anim, "RightHand",
                                               viewProjection, squadMember.pos, rot, scale, squadTint);
                     if (squadMember.monster && squadMember.monster->shielded())
                         drawEnemyShield(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot, scale, squadTint);
@@ -2161,9 +2165,18 @@ void Renderer::trimMeshCache() {
 // A thrown knife or axe tumbles end over end along its flight; a thrown
 // spear flies point first. Each is its own model, placed in the world.
 void Renderer::drawThrownWeapons(const float* viewProj) {
-    for (const auto& p : activeProjectiles_) {
-        if (!p.active || !p.thrown) continue;
-        const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : spearModel_.get();
+    // The enemy archers' arrows fly point first, drawn the way a thrown spear is (thrown == 3).
+    std::vector<Projectile> flying;
+    for (const auto& a : enemyArrows_) {
+        Projectile p;
+        p.pos = a.pos;
+        p.target = {a.pos.x + a.vel.x, a.pos.y + a.vel.y, a.pos.z + a.vel.z};
+        p.thrown = 4;
+        flying.push_back(p);
+    }
+    for (const auto& p : activeProjectiles_) if (p.active && p.thrown) flying.push_back(p);
+    for (const auto& p : flying) {
+        const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : p.thrown == 4 ? arrowModel_.get() : spearModel_.get();
         if (!m || m->vertices().empty()) continue;
         float lo = 1e9f, hi = -1e9f;   // the weapon files are in metres, like the world
         for (const auto& v : m->vertices()) { lo = std::min(lo, v.position.y); hi = std::max(hi, v.position.y); }
@@ -2178,7 +2191,7 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         s = sl > 1e-5f ? Vector3{s.x / sl, 0.0f, s.z / sl} : Vector3{1, 0, 0};
         Vector3 u = {f.y * s.z - f.z * s.y, f.z * s.x - f.x * s.z, f.x * s.y - f.y * s.x};
         // The blade's axis (+Y in the file): up and over for a tumbler, forward for a spear.
-        float a = p.thrown == 3 ? 1.5707963f : p.spin;
+        float a = p.thrown >= 3 ? 1.5707963f : p.spin;
         Vector3 y = {u.x * cosf(a) + f.x * sinf(a), u.y * cosf(a) + f.y * sinf(a), u.z * cosf(a) + f.z * sinf(a)};
         Vector3 z = {s.y * y.z - s.z * y.y, s.z * y.x - s.x * y.z, s.x * y.y - s.y * y.x};   // x cross y
         std::vector<Vertex> verts;
@@ -5281,8 +5294,12 @@ void Renderer::createModels() {
              {"back", "Walk_Fight_Back", true},
              {"strafeL", "Cautious_Crouch_Walk_Left", true},
              {"strafeR", "Cautious_Crouch_Walk_Right", true},
-             {"taunt", "Zombie_Scream"}});
-    if (lizardSkeletalModel_) lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
+    if (lizardSkeletalModel_) {
+        lizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "lizardman_sockets.json"));
+        mirrorLeftHand(*lizardSkeletalModel_);   // archers hold the bow there (docs/ENEMY_ROLES.md)
+    }
     lizardWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "lizard_blade.glb"), 220, 210, 190, false);
     // The Frost Troll swings its club with the orc's heavy-weapon clips.
     trollSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "frost_troll.glb"), "", {}, 170, 190, 210, orcClips);
@@ -5315,8 +5332,12 @@ void Renderer::createModels() {
              {"back", "Walk_Fight_Back", true},
              {"strafeL", "Cautious_Crouch_Walk_Left", true},
              {"strafeR", "Cautious_Crouch_Walk_Right", true},
-             {"taunt", "Zombie_Scream"}});
-    if (bogLizardSkeletalModel_) bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
+    if (bogLizardSkeletalModel_) {
+        bogLizardSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bog_lizard_sockets.json"));
+        mirrorLeftHand(*bogLizardSkeletalModel_);
+    }
     fallenSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "fallen.glb"), "", {}, 40, 35, 50,
             {{"idle", "Idle_02"},
              {"walk", "Monster_Walk"},
@@ -5344,7 +5365,8 @@ void Renderer::createModels() {
              {"back", "Walk_Fight_Back", true},
              {"strafeL", "Cautious_Crouch_Walk_Left", true},
              {"strafeR", "Cautious_Crouch_Walk_Right", true},
-             {"taunt", "Zombie_Scream"}});
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
     if (fallenSkeletalModel_) fallenSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "fallen_sockets.json"));
     fallenWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "fallen_blade.glb"), 40, 35, 50, false);
     sythaelSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "sythael.glb"), "", {}, 40, 35, 50,
@@ -5374,7 +5396,8 @@ void Renderer::createModels() {
              {"back", "Walk_Fight_Back", true},
              {"strafeL", "Cautious_Crouch_Walk_Left", true},
              {"strafeR", "Cautious_Crouch_Walk_Right", true},
-             {"taunt", "Zombie_Scream"}});
+             {"taunt", "Zombie_Scream"},
+             {"shoot", "Archery_Shot"}});
     if (sythaelSkeletalModel_) sythaelSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "sythael_sockets.json"));
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_cleaver.glb"), 120, 110, 100, false);

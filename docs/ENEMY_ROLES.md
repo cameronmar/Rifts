@@ -46,10 +46,21 @@ on a `LeftHand` socket mirrored from the orc's right).
 The modifiers and shields have their own seeded random numbers: the game's `rand()` is never seeded, so every
 launch had rolled the same ones.
 
+## Archers
+
+"Archers for gap closers." A third of lizardman and bog lizard foot soldiers are archers. Lizardmen were
+chosen because they have a rig; Cael'haran archers can use the same role once they have one. Cameron can swap
+the race.
+- They wait 9 m or more away. They back off when the player comes within 6 m, and fight hand to hand only when
+  cornered (2.2 m). A berserk archer forgets its bow.
+- Every 2.6-4 s, from 4-20 m away and facing the player, it draws and looses: the Warden's `Archery_Shot`,
+  copied onto both lizard rigs (`CLIPS="Archery_Shot" tools/races/add_enemy_clips.sh`), and the longbow in the
+  left hand instead of its blade.
+- The arrow flies straight at 24 m/s for 80% of a swing's damage. A roll or dodge through it avoids it
+  ("Dodged"), and a raised shield in front stops it ("Blocked").
+
 ## Still to build
 
-- **Archers** ("archers for gap closers"): keep their distance and shoot; the player's dashes and lunges close
-  the gap.
 - **Bouda drag captives**: needs captives inside the fight (the Pens).
 - **Ironblood plate** as a race: Ironhide is the same rule, ready for when Ironblood enemies have a rig.
 
@@ -61,3 +72,6 @@ Horde with werewolves (`--ei erace 13`), three waves, no test boosts:
 - No crashes. Save unchanged.
 
 Horde with orcs: 13 light blows landed on shields; heavy blows knocked a shield aside 4 times. Save unchanged.
+
+Horde with lizardmen (`--ei erace 7`): the archers loosed 28 arrows in a minute, and 27 hit a player standing
+still. Save unchanged.

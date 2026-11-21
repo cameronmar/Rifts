@@ -24,6 +24,9 @@ Monster::Monster(MonsterRace race, MonsterClass mClass, int level)
     if (mClass >= MonsterClass::ELITE) rollAffixes(mClass >= MonsterClass::COMMANDER ? 2 : 1);
     // A third of orc foot soldiers carry a round shield (docs/ENEMY_ROLES.md).
     if (race == MonsterRace::ORC && mClass == MonsterClass::FOOT_SOLDIER && roll(100) < 33) shielded_ = true;
+    // A third of lizardman foot soldiers are archers.
+    if ((race == MonsterRace::LIZARD_MEN || race == MonsterRace::BOG_LIZARD) && mClass == MonsterClass::FOOT_SOLDIER && roll(100) < 35)
+        archer_ = true;
 }
 
 void Monster::rollAffixes(int count) {

@@ -65,6 +65,9 @@ public:
     }
     // Shield bearer (docs/ENEMY_ROLES.md): blows from its front land on the shield.
     bool shielded() const { return shielded_; }
+    // Archer (docs/ENEMY_ROLES.md): keeps its distance and shoots.
+    bool archer() const { return archer_; }
+    void setArcher(bool on) { archer_ = on; }
     void setShielded(bool on) { shielded_ = on; }
     void heal(float amount) { if (currentHealth_ > 0) currentHealth_ = std::min(maxHealth_, currentHealth_ + amount); }
     void debugToughen(float k) { maxHealth_ *= k; currentHealth_ *= k; }   // debug builds' test aid
@@ -82,6 +85,7 @@ private:
     float healthFloor_ = 0.0f;
     uint8_t affixes_ = 0;
     bool shielded_ = false;
+    bool archer_ = false;
 };
 
 #endif //RIFTS_MONSTER_H

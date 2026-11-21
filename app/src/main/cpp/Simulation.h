@@ -387,6 +387,8 @@ protected:
         bool fledOnce = false;
         bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
         float guardDown = 0.0f;      // a shield bearer's shield knocked aside: seconds left
+        float shootCool = 2.0f;      // an archer: seconds before it may draw again
+        bool loosed = true;          // an archer: this draw's arrow has flown
         float lastHp = -1.0f, hurtTimer = 0.0f;
         int hurtCount = 0;
         float roarTimer = 10.0f;     // the leader: seconds to its next war cry
@@ -435,6 +437,11 @@ protected:
 
 
     std::vector<Projectile> activeProjectiles_;
+    // Arrows the enemy archers loose (docs/ENEMY_ROLES.md): straight, quick, dodged by a roll,
+    // stopped by a raised shield in front.
+    struct EnemyArrow { Vector3 pos, vel; float damage = 0.0f, life = 0.0f; };
+    std::vector<EnemyArrow> enemyArrows_;
+    void updateEnemyArrows(float deltaTime);
     std::vector<DamageText> activeDamageTexts_;
     float monsterHitTimer_;
     float playerHitTimer_ = 0.0f;
