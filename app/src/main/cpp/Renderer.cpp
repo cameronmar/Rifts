@@ -1125,6 +1125,7 @@ void Renderer::render() {
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
             drawLockOnRing(viewProjection, animClock(frameStart));
         }
+        drawInteractHighlight(viewProjection, animClock(frameStart));
 
         // 6. Draw Dust (Exploding Monster)
         for (const auto& d : activeDust_) {
@@ -6918,6 +6919,7 @@ void Renderer::afterPlayerMoved(float deltaTime) {
     if (creatorMode_) return;
     updateCamp(deltaTime);
     updateStory(deltaTime);
+    updateInteract(deltaTime);
 }
 
 void Renderer::solidsCollide(Vector3& pos, float radius) const { props_.collide(pos, radius); }
@@ -7490,4 +7492,113 @@ std::string Renderer::researchAction(const std::string& action, const std::strin
     }
     if (o.ok) requestAutosave();
     return std::string(o.ok ? "1|" : "0|") + o.message;
+}
+
+// --- One button (Interact.h) -----------------------------------------------------
+
+// A fight is on or about to be: any living enemy within kHostileRange, or the
+// engaged one has noticed you and is coming (within twice that).
+bool Renderer::hostileClose() const {
+    auto near = [&](const Vector3& p, float r) {
+        float dx = p.x - playerPos_.x, dz = p.z - playerPos_.z;
+        return dx * dx + dz * dz < r * r;
+    };
+    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead()) {
+        if (near(enemyPos_, Interact::kHostileRange)) return true;
+        if (enemyBrain_.ai != EnemyAI::Idle && near(enemyPos_, 2.0f * Interact::kHostileRange)) return true;
+    }
+    for (const auto& s : squadMonsters_)
+        if (s.monster && !s.falling() && !s.monster->isDead() && near(s.pos, Interact::kHostileRange)) return true;
+    return false;
+}
+
+void Renderer::updateInteract(float deltaTime) {
+    interactCands_.clear();
+    // Who is close enough to keep a conversation going (CampDialogue's poll).
+    {
+        const float keep = Camp::kTalkRange + 0.6f;
+        auto inReach = [&](float x, float z) { float dx = x - playerPos_.x, dz = z - playerPos_.z; return dx * dx + dz * dz < keep * keep; };
+        for (int i = 0; i < Camp::kNpcCount && i < kNpcRangeSlots; i++)
+            npcRange_[i].store(campNpcShown(Camp::kNpcs[i]) && inReach(Camp::x() + Camp::kNpcs[i].x, Camp::z() + Camp::kNpcs[i].z));
+        for (int k = 0; StoryDirector::kNpcBase + k < kNpcRangeSlots; k++) {
+            bool in = false;
+            if (k < (int) storyNpcs_.size() && story_.npcPresent(k)) { Vector3 at = storyNpcPos(k); in = inReach(at.x, at.z); }
+            npcRange_[StoryDirector::kNpcBase + k].store(in);
+        }
+    }
+    bool blocked = !player_ || playerDying_ || story_.sceneWaiting() || mining_ >= 0 || cineBars_.load() > 0.5f;
+    bool hostile = !blocked && hostileClose();
+    if (!blocked && !hostile) {
+        using Interact::Candidate;
+        using Interact::Kind;
+        using Interact::Source;
+        // People (the same numbering as campNearbyNpc: camp first, then the story's).
+        for (int i = 0; i < Camp::kNpcCount; i++) {
+            const auto& n = Camp::kNpcs[i];
+            if (!campNpcShown(n)) continue;
+            interactCands_.push_back({Kind::TALK, Source::NPC, i, Camp::x() + n.x, Camp::z() + n.z, Camp::kTalkRange, false, n.name});
+        }
+        for (int k = 0; k < (int) storyNpcs_.size(); k++) {
+            if (!story_.npcPresent(k)) continue;
+            Vector3 at = storyNpcPos(k);
+            interactCands_.push_back({Kind::TALK, Source::NPC, StoryDirector::kNpcBase + k, at.x, at.z, Camp::kTalkRange, false, story_.npcName(k)});
+        }
+        // Ore veins with ore left in them, when mining would start (Simulation::updateMining
+        // says so through nearVein_: not in a story fight, nothing coming at you).
+        const auto& vs = StoryData::veins(veinsZone_);
+        for (int i = 0; i < (int) vs.size() && i < (int) veins_.size(); i++)
+            if (veins_[i].hits > 0 && nearVein_.load() >= 0) interactCands_.push_back({Kind::MINE, Source::VEIN, i, vs[i].x, vs[i].z, 2.6f, false, "Ore vein"});
+        // The settlement plot you stand on (an area: only when nothing nearer is in reach).
+        int plot = nearbyTownPlot();
+        if (plot >= 0) interactCands_.push_back({Kind::BUILD, Source::PLOT, plot, playerPos_.x, playerPos_.z, 1.0f, true, nearbyTownPlotLabel()});
+    }
+    Interact::Target t = interactCands_.empty() ? Interact::Target{}
+        : Interact::pick(interactCands_, playerPos_.x, playerPos_.z, playerYawDeg_, interactTarget_);
+    interactHighlight_ = t.kind == Interact::Kind::NONE ? 0.0f
+        : t == interactTarget_ ? std::min(1.0f, interactHighlight_ + deltaTime * 4.0f) : 0.0f;
+    interactTarget_ = t;
+    std::lock_guard<std::mutex> lock(interactMutex_);
+    interactShown_ = t;
+}
+
+std::string Renderer::interactTarget() const {
+    std::lock_guard<std::mutex> lock(interactMutex_);
+    return std::to_string((int) interactShown_.kind) + "|" + std::to_string((int) interactShown_.source) + "|" +
+           std::to_string(interactShown_.id) + "|" + interactShown_.name;
+}
+
+// The target: a soft pale-gold ring on the ground round it, breathing, and a
+// small glowing mote above (an NPC's head height, a chest's lid) so it's clear
+// what the tap will reach. Town plots are areas you stand in: no ring.
+void Renderer::drawInteractHighlight(const float* viewProj, float timeSeconds) {
+    const Interact::Target& t = interactTarget_;
+    if (t.kind == Interact::Kind::NONE || t.source == Interact::Source::PLOT || interactHighlight_ <= 0.01f) return;
+    if (!effectRing_) {
+        auto white = TextureAsset::createSolidColor(255, 255, 255);
+        effectRing_ = std::make_unique<Model>(buildRingModel(0.82f, 48, white));
+        effectColumn_ = std::make_unique<Model>(buildColumnModel(24, white));
+        effectSphere_ = std::make_unique<Model>(buildSphereModel(8, 16, white));
+    }
+    float a = interactHighlight_;
+    float pulse = 1.0f + 0.05f * sinf(timeSeconds * 3.0f);
+    float r = (t.source == Interact::Source::NPC ? 0.55f : 0.75f) * pulse;
+    float gy = groundHeight(t.x, t.z);
+    float model[16], mvp[16];
+    glDepthMask(GL_FALSE);
+    shader_->activate();
+    Utility::buildModelMatrix(model, {t.x, gy + 0.04f, t.z}, {0, 0, 0}, {r, 1.0f, r});
+    Utility::multiplyMatrices(mvp, viewProj, model);
+    shader_->setProjectionMatrix(mvp);
+    shader_->setTintColor(0.95f, 0.9f, 0.7f, 0.45f * a);
+    shader_->setEmissive(1.0f);
+    shader_->drawModel(*effectRing_);
+    float h = t.source == Interact::Source::NPC ? 2.25f : 1.35f;
+    float bob = 0.06f * sinf(timeSeconds * 2.2f);
+    float s = 0.07f;
+    Utility::buildModelMatrix(model, {t.x, gy + h + bob, t.z}, {0, 0, 0}, {s, s, s});
+    Utility::multiplyMatrices(mvp, viewProj, model);
+    shader_->setProjectionMatrix(mvp);
+    shader_->setTintColor(1.0f, 0.93f, 0.7f, 0.85f * a);
+    shader_->drawModel(*effectSphere_);
+    glDepthMask(GL_TRUE);
 }

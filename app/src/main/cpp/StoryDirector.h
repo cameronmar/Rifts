@@ -212,6 +212,11 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         return presentLocked(k);
     }
+    std::string npcName(int k) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const StoryZone* z = zoneData();
+        return z && k >= 0 && k < (int)z->npcs.size() ? z->npcs[k] : std::string();
+    }
     bool presentLocked(int k) const {
         const StoryZone* z = zoneData();
         if (!qm_ || !z || k < 0 || k >= (int)z->npcs.size()) return false;

@@ -108,6 +108,7 @@ class MainActivity : GameActivity() {
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
             if (i.getBooleanExtra("dump", false)) debugDump()
+            if (i.getBooleanExtra("townfound", false)) { debugTownKit(); debugTownFound() }   // --ez townfound true: a founded settlement (as TEST MODES' town)
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
             if (i.hasExtra("forgefate")) debugForgeFate(i.getIntExtra("forgefate", 0))   // --ei forgefate 1: every rank-up attempt a critical fail, auto forgings flawed (0: as normal)
             if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()
@@ -225,16 +226,13 @@ class MainActivity : GameActivity() {
         root.addView(campView)
         campDialogue = CampDialogue(campView,
             nearbyNpc = { campNearbyNpc() },
+            inRange = { npc -> npcInRange(npc) },
             talk = { npc, option -> campDialogue(npc, option) },
             hudShowing = { currentUIState == UIState.HUD && !isMapFullscreen },
             openShop = { showShop(1) },
             openForge = { openSmithy() },
             sceneWaiting = { storySceneWaiting() },
-            panelClosed = { storyPanelClosed() },
-            nearbyVein = { nearbyVein() },
-            mine = { mineVein() },
-            nearbyPlot = { nearbyTownPlotLabel() },
-            usePlot = { useNearbyTownPlot() })
+            panelClosed = { storyPanelClosed() })
         // Cutscenes: film bars, the HUD out of the way, the fades (under the dialogue panel).
         Cinematic(root, campView, hudView, { cinematicState() }, { currentUIState == UIState.HUD && !isMapFullscreen })
 
@@ -1589,7 +1587,14 @@ class MainActivity : GameActivity() {
         startMapUpdates()
 
         setupJoystick(hud.findViewById(R.id.joystick_zone), hud.findViewById(R.id.joystick_knob))
-        setupAttackButton(hud.findViewById(R.id.btn_main_attack))
+        // One button: Attack, or Talk / Open / Mine / Build by what's in reach (ActionButton.kt).
+        ActionButton(hud.findViewById(R.id.btn_main_attack),
+            target = { interactTarget() },
+            enabled = { currentUIState == UIState.HUD && !isMapFullscreen && !campDialogue.isOpen() },
+            attackDown = { onAttackHold(true) },   // the montante's figure-eight runs while it's held
+            attackUp = { ms -> onAttackHold(false); onAttack(ms > 500, ms) },
+            attackCancel = { onAttackHold(false) },
+            interact = { kind, source, id -> runInteract(kind, source, id) })
         
         hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellSlotClicked(0) }
         hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellSlotClicked(1) }
@@ -1711,6 +1716,16 @@ class MainActivity : GameActivity() {
                 }
             }
             true
+        }
+    }
+
+    // The action button's tap on something in reach (Interact::Source: 1 NPC, 2 vein, 3 plot, 4 object).
+    private fun runInteract(kind: Int, source: Int, id: Int) {
+        when (source) {
+            1 -> campDialogue.openNpc(id)
+            2 -> mineVein()
+            3 -> useNearbyTownPlot()
+            4 -> useWorldObject(id)
         }
     }
 
@@ -1957,6 +1972,9 @@ class MainActivity : GameActivity() {
     private external fun setGraphics(shadows: Boolean, fps60: Boolean, lowRes: Boolean)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
+    private external fun interactTarget(): String
+    private external fun npcInRange(npc: Int): Boolean
+    private external fun useWorldObject(id: Int)
     private external fun nearbyVein(): Int
     private external fun mineVein()
     private external fun campDialogue(npc: Int, option: Int): Array<String>

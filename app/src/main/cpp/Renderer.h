@@ -31,6 +31,7 @@
 #include "StoryDirector.h"
 #include "TextureAsset.h"
 #include "Simulation.h"
+#include "Interact.h"
 
 struct android_app;
 class Character;
@@ -559,7 +560,27 @@ private:
     float safeZoneTimer_ = 0.0f;              // seconds the player has sat in one with a pack outside
     void updateCamp(float deltaTime);
     void drawCamp(const float* viewProj);
+    // One button (Interact.h): what a tap on the attack button does now. Gathered
+    // each frame after the camp's people have turned; read by the HUD.
+    std::vector<Interact::Candidate> interactCands_;
+    Interact::Target interactTarget_;            // render thread
+    mutable std::mutex interactMutex_;
+    Interact::Target interactShown_;             // the copy the UI thread reads
+    float interactHighlight_ = 0.0f;             // the target ring's fade in (0..1)
+    void updateInteract(float deltaTime);
+    bool hostileClose() const;
+    void drawInteractHighlight(const float* viewProj, float timeSeconds);
 public:
+    // "kind|source|id|name" of the action button's target; kind 0 (Attack) when a
+    // hostile is close, a fight is on, or nothing is in reach.
+    std::string interactTarget() const;
+    // The action button on a world object (Interactables.h): runs on the render thread.
+    void requestUseObject(int id) { useObjectRequest_.store(id); }
+    std::atomic<int> useObjectRequest_{-1};
+    // A conversation stays open while its person is this close (a little past talking range).
+    bool npcInRange(int npc) const { return npcRange_[std::max(0, std::min(npc, kNpcRangeSlots - 1))].load() && npc >= 0 && npc < kNpcRangeSlots; }
+    static constexpr int kNpcRangeSlots = 256;
+    std::atomic<bool> npcRange_[kNpcRangeSlots] = {};
     // Nearest camp NPC in talking range, or -1 (polled by the HUD).
     int campNearbyNpc() const { return campNearbyNpc_.load(); }
     // Talks to a camp NPC: option -1 opens, otherwise picks one of the last

@@ -13,6 +13,7 @@
 #include "ResearchSystem.h"
 #include "Services.h"
 #include "Alts.h"
+#include "Interact.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -441,6 +442,39 @@ int main() {
         old = old.substr(0, old.rfind('#'));
         auto oldItem = Item::deserialize(old);
         CHECK(oldItem && oldItem->getScaledToLevel() == 0 && oldItem->getStats().rawDamage == 100.0f);
+    }
+
+    // One button (Interact.h): the closest thing in reach inside the cone in front wins.
+    {
+        using namespace Interact;
+        std::vector<Candidate> c = {
+            {Kind::TALK, Source::NPC, 1, 0.0f, 2.0f, 2.4f, false, "Rewi"},      // 2 m straight ahead (yaw 0 faces +z)
+            {Kind::OPEN, Source::OBJECT, 7, 1.5f, 1.2f, 2.5f, false, "Locker"},  // nearer, but 51 degrees off
+            {Kind::MINE, Source::VEIN, 0, 0.0f, -2.0f, 2.6f, false, "Vein"},     // behind
+        };
+        Target none;
+        Target t = pick(c, 0, 0, 0.0f, none);
+        CHECK(t.kind == Kind::TALK && t.id == 1);
+        t = pick(c, 0, 0, 180.0f, none);                       // turned round: the vein behind
+        CHECK(t.kind == Kind::MINE);
+        t = pick(c, 0, 0, 51.0f, none);                        // facing the locker
+        CHECK(t.kind == Kind::OPEN && t.id == 7);
+        CHECK(pick(c, 0, 0, 90.0f, none).kind == Kind::NONE);  // nothing to the right
+        // Right up against it, facing doesn't matter.
+        CHECK(pick(c, 0.0f, 1.3f, 90.0f, none).kind == Kind::TALK);
+        // Out of reach: nothing.
+        CHECK(pick(c, 0, -10.0f, 0.0f, none).kind == Kind::NONE);
+        // An area (a town plot) only when nothing else is in reach.
+        std::vector<Candidate> a = c;
+        a.push_back({Kind::BUILD, Source::PLOT, 3, 0.0f, 0.0f, 1.0f, true, "Farm"});
+        CHECK(pick(a, 0, 0, 0.0f, none).kind == Kind::TALK);
+        CHECK(pick(a, 0, 0, 90.0f, none).kind == Kind::BUILD);
+        // The current target holds a little past its cone (no flicker on the edge).
+        Target held = pick(c, 0, 0, 0.0f, none);
+        CHECK(pick(c, 0, 0, 36.0f, held).kind == Kind::TALK);
+        CHECK(pick(c, 0, 0, 36.0f, none).kind == Kind::OPEN);   // fresh, the nearer locker
+        CHECK(pick(c, 0, 0, 40.0f, held).kind == Kind::TALK);
+        CHECK(pick(c, 0, 0, 44.0f, held).kind == Kind::OPEN);   // past the held margin
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

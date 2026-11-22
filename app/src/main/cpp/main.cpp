@@ -1373,6 +1373,25 @@ Java_com_example_rifts_MainActivity_mineVein(JNIEnv *env, jobject thiz) {
     reinterpret_cast<Renderer *>(g_pApp->userData)->requestMine();
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_npcInRange(JNIEnv *env, jobject thiz, jint npc) {
+    if (!g_pApp || !g_pApp->userData) return JNI_FALSE;
+    return reinterpret_cast<Renderer *>(g_pApp->userData)->npcInRange(npc) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_useWorldObject(JNIEnv *env, jobject thiz, jint id) {
+    if (!g_pApp || !g_pApp->userData) return;
+    reinterpret_cast<Renderer *>(g_pApp->userData)->requestUseObject(id);
+}
+
+// The one action button (Interact.h): "kind|source|id|name".
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_interactTarget(JNIEnv *env, jobject thiz) {
+    if (!g_pApp || !g_pApp->userData) return env->NewStringUTF("0|0|-1|");
+    return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->interactTarget().c_str());
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_campNearbyNpc(JNIEnv *env, jobject thiz) {
     if (!g_pApp || !g_pApp->userData) return -1;

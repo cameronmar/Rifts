@@ -7,32 +7,27 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
-// The camp's talk button and dialogue (layout/camp_dialogue.xml). The engine
-// says who is in talking range (Renderer::campNearbyNpc) and writes every
+// The dialogue panel (layout/camp_dialogue.xml). The HUD's one action button
+// (ActionButton.kt) opens a conversation with whoever it targets; the engine
+// says who is still in talking range (Renderer::campNearbyNpc) and writes every
 // reply (Renderer::campDialogue): {title, line, button labels...}, or a
 // command - "@shop", "@forge", "@close". Story scenes (StoryDirector) open
 // the panel by themselves; the world holds still until they're read.
 class CampDialogue(
     private val root: View,
     private val nearbyNpc: () -> Int,
+    private val inRange: (npc: Int) -> Boolean,   // still close enough to talk to (Renderer::npcInRange)
     private val talk: (npc: Int, option: Int) -> Array<String>,
     private val hudShowing: () -> Boolean,
     private val openShop: () -> Unit,
     private val openForge: () -> Unit,
     private val sceneWaiting: () -> Boolean,
     private val panelClosed: () -> Unit,
-    private val nearbyVein: () -> Int = { -1 },
-    private val mine: () -> Unit = {},
-    private val nearbyPlot: () -> String = { "" },   // the player's settlement: the plot in reach, by name
-    private val usePlot: () -> Unit = {},
 ) {
     companion object {
         const val SCENE = 99   // StoryDirector::kScene
     }
 
-    private val talkButton: Button = root.findViewById(R.id.camp_talk)
-    private val mineButton: Button = root.findViewById(R.id.camp_mine)
-    private val townButton: Button = root.findViewById(R.id.camp_town)
     private val panel: View = root.findViewById(R.id.camp_panel)
     private val title: TextView = root.findViewById(R.id.camp_title)
     private val line: TextView = root.findViewById(R.id.camp_line)
@@ -41,9 +36,6 @@ class CampDialogue(
     private var talkingTo = -1
 
     init {
-        talkButton.setOnClickListener { open(nearbyNpc()) }
-        mineButton.setOnClickListener { mine() }
-        townButton.setOnClickListener { usePlot() }
         handler.post(object : Runnable {
             override fun run() {
                 poll()
@@ -56,16 +48,13 @@ class CampDialogue(
         val near = if (hudShowing()) nearbyNpc() else -1
         // Walking away ends the conversation (a scene ends only when it's read,
         // or when a menu takes the screen - it reopens after).
-        if (talkingTo >= 0 && near != talkingTo && (talkingTo != SCENE || !hudShowing())) close()
+        val stillThere = talkingTo >= 0 && talkingTo != SCENE && hudShowing() && inRange(talkingTo)
+        if (talkingTo >= 0 && !stillThere && (talkingTo != SCENE || !hudShowing())) close()
         if (talkingTo < 0 && hudShowing() && sceneWaiting()) open(SCENE)
-        talkButton.visibility = if (near >= 0 && talkingTo < 0) View.VISIBLE else View.GONE
-        // Above TALK, so both can show (the den's vein has people about).
-        val vein = if (hudShowing() && talkingTo < 0) nearbyVein() else -1
-        mineButton.visibility = if (vein >= 0) View.VISIBLE else View.GONE
-        val plot = if (hudShowing() && talkingTo < 0) nearbyPlot() else ""
-        if (plot.isNotEmpty() && townButton.text != plot) townButton.text = plot
-        townButton.visibility = if (plot.isNotEmpty()) View.VISIBLE else View.GONE
     }
+
+    // The action button's TALK: the person it targets (still in range, so the poll keeps it open).
+    fun openNpc(npc: Int) { if (talkingTo < 0 && npc >= 0 && inRange(npc)) open(npc) }
 
     private fun open(npc: Int) {
         if (npc < 0) return
@@ -108,7 +97,6 @@ class CampDialogue(
             })
         }
         panel.visibility = View.VISIBLE
-        talkButton.visibility = View.GONE
     }
 
     // A scene the story has moved past (test modes skip ahead) leaves its panel
