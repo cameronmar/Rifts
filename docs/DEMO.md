@@ -1,6 +1,6 @@
 # Act 1 demo: The Collar
 
-**Updated:** 8 Nov 2026. A new game plays the prologue and Act 1 in order, from the
+**Updated:** 22 Nov 2026 (the wolves first; cutscenes, docs/CUTSCENES.md). A new game plays the prologue and Act 1 in order, from the
 silo line to the Pens, then shows a "demo complete" screen. Story text is in `app/src/main/cpp/StoryData.h`;
 lines marked DRAFT still need approval.
 
@@ -8,6 +8,7 @@ lines marked DRAFT still need approval.
 
 | # | Stage | Where | What you do |
 | --- | --- | --- | --- |
+| 0 | The Boundary Fence | The Petersens' boundary fence | Rewi sends you to the ewes: three waves of wolves (Old Grey last). The first fight (22 Nov) |
 | 1 | Harvest Week | The Canterbury silo line, midnight | Rewi sends you down the row to Mary at the Vigil depot, then back. No magic: you've never cast |
 | 2 | Six Rounds | The silo row | Follow the beacon to the silos; kobolds and tusked raiders come down from the rift. Hermes appears |
 | 3 | Silo Seven | Inside silo seven | Seven's door takes you in: clear the kobolds and the Red-Crest Lieutenant under the grain chute, then you're back out at the door |

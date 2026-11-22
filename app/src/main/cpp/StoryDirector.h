@@ -145,6 +145,14 @@ public:
     // A scene is on (its panel open, or lines waiting to show).
     bool busy() const { std::lock_guard<std::mutex> lock(mutex_); return open_ || !queue_.empty(); }
     void panelClosed() { std::lock_guard<std::mutex> lock(mutex_); open_ = false; }
+    // The cutscene shot on screen (StoryBeat::shot), if a scene with shots is being read; `serial`
+    // changes with each new shot.
+    bool cinematic(CamShot& out, int& serial) const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!shot_.on || !(open_ || !queue_.empty())) return false;
+        out = shot_; serial = shotSerial_;
+        return true;
+    }
 
     // The panel's contents: {title, line, button labels...} or {"@close"}.
     // option < 0 opens the conversation with `who`; otherwise it's the
@@ -186,10 +194,12 @@ public:
         }
         if (queue_.empty()) {
             open_ = false;
+            shot_.on = false;   // the scene is read: the camera goes back to you
             if (pendingTravel_ >= 0) { int z = pendingTravel_; pendingTravel_ = -1; enterZoneLocked(z); }
             return {"@close"};
         }
         const StoryBeat& b = queue_.front();
+        if (b.shot.on) { shot_ = b.shot; shotSerial_++; }
         std::vector<std::string> out = {b.speaker.empty() ? zoneTitle() : b.speaker, b.line};
         bool more = std::any_of(queue_.begin() + 1, queue_.end(), [&](const StoryBeat& n) { return !isMarker(n) && visibleLocked(n); });
         if (b.choices.empty()) out.push_back(more ? "Continue" : "Close");
@@ -518,6 +528,8 @@ public:
         settleLocked();
         return false;
     }
+    // How many of the open encounter's waves have come on.
+    int waveIndex() const { std::lock_guard<std::mutex> lock(mutex_); return wave_; }
     // Is this wave the encounter's last (a raid's boss)?
     bool lastWave() const {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -674,6 +686,8 @@ private:
     std::map<std::string, Place> follow_;   // people being escorted, where they are
     int visited_ = 0;
     std::deque<StoryBeat> queue_;
+    CamShot shot_;               // the cutscene shot on screen
+    int shotSerial_ = 0;
     bool open_ = false;
     int pendingTravel_ = -1;
     std::string encounter_;

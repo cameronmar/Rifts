@@ -568,6 +568,8 @@ public:
     std::vector<std::string> campDialogue(int npc, int option);
     // A story scene is waiting to be read (the panel opens it by itself).
     bool storySceneWaiting() const { return story_.sceneWaiting(); }
+    // Cutscenes (StoryBeat::shot) for the Android overlay: {letterbox 0/1, fade 0..1, fade is white 0/1}.
+    void cinematicState(float out[3]) const { out[0] = cineBars_.load(); out[1] = cineFade_.load(); out[2] = cineWhite_.load(); }
     // The demo's end: the Pens raided and the smith's last line read. True
     // once (the "demo_end_seen" flag is set and saved with the story).
     bool takeDemoEnded() {
@@ -583,6 +585,21 @@ private:
     // (hordeMode_) keep the endless waves.
     int storyLevel() const;
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
+    // Cutscenes: the story line's shot (CamShot) frames the camera; cues fade the screen, open and close
+    // the tear over silo seven, shake the view.
+    CamShot cineShot_;
+    int cineSerial_ = -1;
+    float cineTime_ = 0.0f, cineBlend_ = 0.0f, cineIdle_ = 0.0f;
+    float fadeAmt_ = 0.0f, fadeTarget_ = 0.0f, fadeRate_ = 1.0f;
+    bool fadeWhite_ = false;
+    float riftAmt_ = 0.0f;
+    bool riftCued_ = false, riftClosing_ = false;
+    int riftZone_ = -1;
+    std::atomic<float> cineBars_{0.0f}, cineFade_{0.0f}, cineWhite_{0.0f};
+    void cineCamera(float realDt, Vector3& camEye);
+    void cineCue(const std::string& cue, float seconds);
+    bool cineAnchor(const std::string& anchor, Vector3& at, Vector3& right, Vector3& fwd);
+    void drawRiftTear(Vector3 camEye);
     // The story's beasts (the Regal Beasts' models/game/<file>.glb: four-legged,
     // unrigged, standing as built), loaded on first sight.
     std::map<std::string, std::shared_ptr<Model>> storyBeasts_;
@@ -740,6 +757,7 @@ private:
     std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
     std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
     std::shared_ptr<SkeletalModel> koboldSkeletalModel_;
+    std::shared_ptr<SkeletalModel> wolfSkeletalModel_;
     std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
     std::shared_ptr<SkeletalModel> fallenSkeletalModel_;

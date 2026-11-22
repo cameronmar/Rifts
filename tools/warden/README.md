@@ -234,3 +234,16 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    clips (gs_draw, gs_sheathe and the five guards). It compacts the file, so reruns don't grow it.
    `gs_render.py <body.glb> <sockets.json> <greatsword.glb> <out dir> [clips] [--frames N]` renders the clips on the
    real mesh with the sword (front three-quarter and side), hit windows in red.
+32. The whole body in the cut (2026-11-22, docs/CINEMATIC.md section E): a clip's `body=dict(step, stride, drop,
+   shift, lean, hips, spine)` in gs_styles.py lays a body drive over a still source. The hips lead the keyed
+   twist, the weight sinks and drives into each blow, the lead foot steps in and back out, the rear foot pivots,
+   and leg IK (`solve_leg`) keeps the feet planted. The audit adds `LEG(mm@t)` for a foot out of reach. Rerun the
+   driven clips on both game bodies with `--only`:
+   gs_mt_talho, gs_mt_reves, gs_mt_altibaxo, gs_mt_cycle, gs_zw_half_thrust, gs_zw_pommel, gs_sp_thrust, gs_sp_feint.
+33. Four-legged beasts (2026-11-22): `blender -b -P ../races/wolf_rig.py -- <meshy model.glb> <out.glb> [tris] [withers m]`
+   rigs a Meshy quadruped (Meshy won't). It places a skeleton from the mesh (the leg columns, the head end, the
+   hanging tail), weights each vertex by distance with masks (a leg's bones take only that leg; the tail only its
+   own bones), keys the clips with paw IK, bakes them, and exports only the deforming bones. The clips are idle,
+   walk, run, attack, attack2, hit, death, taunt, strafeL/R and back, under the engine's enemy names.
+   `python ../races/clip_render.py <glb> <out dir> [clips] [--frames N] [--bones]` renders any skinned glb's clips.
+   The wolf's mesh is "3D Assets/Races/Beasts/3d/wolf/model.glb".

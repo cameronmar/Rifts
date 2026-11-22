@@ -31,3 +31,42 @@ These clips are covered: `gs_`, `mt_`, `zw_`, `sp_`, `ss_` and `tb_` (`Simulatio
 - **B, enemy reactions:** stagger, knockback, launch, slam-down, with effects on the ground.
 - **C, showpiece moves:** dash-strike, leaping slam, spinning cleave and an air combo for each weapon, on held presses and skills. Also bigger trunk twist and lunges in the combos.
 - **D, skill and ultimate moments:** a short camera cut-in, a screen flash and the weapon glowing.
+
+## E. The whole body in the cut: built for the greatsword's frozen-stance moves
+
+Cameron (22 Nov 2026), after the first play of the prologue: "while the swings are flashy the body does not move
+with them. Please look at games like Skyrim and Final Fantasy: swinging a sword involves moving the whole body."
+
+**The cause.** Some greatsword moves took their legs from a source clip that stands still:
+- the montante's talho, revés, altibaxo and figure-eight stood on `Idle_02`, upright, knees straight;
+- the zweihänder's half-sword thrust and pommel strike, and the spadone's thrust and feint, held a stance frame.
+
+Only the arms and a little spine twist moved.
+
+**The fix** (`gs_styles.py`, `body=` on a clip, laid over the source pose before the arms are solved):
+- **Hips first.** The hips turn half the keyed trunk twist, 0.06 s ahead of the shoulders. The spine carries the rest,
+  so the shoulders turn about 1.25 times as far as before, and the blade's keys turn with them.
+- **Weight.** The body coils back and down a little before the blow. It then sinks (10-12 cm) and drives forward
+  (13-18 cm) through the blow, leaning into it, and comes back up after.
+- **Footwork.** The lead foot steps in before the blow (24-34 cm), and its weight stays over it. It steps back out by
+  the move's chain point, so the next move starts from the guard. The rear foot pivots on its ball with the hips.
+- **Feet planted.** Leg IK holds both feet where they stand or step. The audit flags a foot it can't reach
+  (`LEG(mm@t)`); all eight moves pass.
+- **Stance.** A slight athletic crouch is held through each move. It is gone at the move's ends, so the moves still
+  meet the guard clips.
+
+| Move | Step | Notes |
+|---|---|---|
+| `gs_mt_talho` | left foot | the default drive |
+| `gs_mt_revés` | right foot (passing) | |
+| `gs_mt_altibaxo` | left foot | the weight stays forward between its two blows |
+| `gs_mt_cycle` | none (it loops) | a held crouch, a sink and push on each pass |
+| `gs_zw_half_thrust`, `gs_zw_pommel` | right foot (the stance's front foot) | |
+| `gs_sp_thrust`, `gs_sp_feint` | left foot | the hips turn less (a fencer's line) |
+
+Moves whose source already has footwork keep it: the zweihänder overhead and sweep, the spin, the passing cut, the
+dodge, the block and the hits. To add the drive to a move, give it `body=dict(...)` and check the audit and
+`gs_render.py`.
+
+**Next:** the same for the short sword and twin blades (`ss_`, `tb_`), whose scripts share `gs_styles.build`.
+

@@ -397,6 +397,8 @@ void Simulation::rollTemper(EnemyFighter& e) {
         case MonsterRace::FROST_TROLL: w[0] = 80; w[1] = 20; w[2] = 0; w[3] = 0; pace = 0.85f; break;
         case MonsterRace::BOUDA: case MonsterRace::WEREWOLF: w[0] = 40; w[1] = 0; w[2] = 40; w[3] = 20; pace = 1.15f; break;
         case MonsterRace::KOBOLD: w[0] = 0; w[1] = 30; w[2] = 35; w[3] = 35; pace = 1.05f; break;
+        // Wolves hunt as a pack: most circle for the flank, the rest press in; none run until they're hurt.
+        case MonsterRace::WOLF: w[0] = 35; w[1] = 10; w[2] = 55; w[3] = 0; pace = 1.3f; break;
         case MonsterRace::FALLEN: w[0] = 20; w[1] = 40; w[2] = 40; w[3] = 0; break;
         default: break;
     }
@@ -502,6 +504,7 @@ const Simulation::EnemyMoveInfo& Simulation::enemyMove(const SkeletalModel* skel
     m.hits[0] = dur > 0.0f ? dur * kOrcImpactFraction : 0.5f;
     if (!limb) m.hits[0] = dur * 0.8f;   // the pounce lands as it comes down
     int j = skel && limb ? skel->jointIndex(limb) : -1;
+    if (skel && limb && j < 0) j = skel->jointIndex("Head");   // a beast bites (the wolf has no hands)
     if (skel && j >= 0 && dur > 0.2f) {
         // The blow lands where the limb moves fastest (Meshy's clips have no events).
         constexpr float kStep = 1.0f / 30.0f;
@@ -1392,7 +1395,7 @@ void Simulation::spawnMonster() {
         }
     }
 
-    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda", "Kobold", "Werewolf"};
+    static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda", "Kobold", "Werewolf", "Wolf"};
     static const char* kClassNames[] = {"Foot Soldier", "Elite", "Captain", "Commander", "General"};
     aout << "--- WAVE " << currentWave_ << ": " << kClassNames[(int)mc] << " " << currentMonster_->affixTitle() << " " << kRaceNames[(int)race]
          << " appeared! (HP: " << currentMonster_->getHealth() << ", XP: " << currentMonster_->getXPReward()

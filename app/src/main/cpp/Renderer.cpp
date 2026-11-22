@@ -185,6 +185,7 @@ void Renderer::render() {
     float deltaTime = hasLastFrame ? std::chrono::duration<float>(frameStart - lastFrameStart).count() : 0.016f;
     // Clamp so a long stall (app resumed, GC pause) can't teleport anything.
     deltaTime = std::min(deltaTime, 0.1f);
+    const float wallDt = deltaTime;   // runs while the story holds the world (cutscene cameras, fades)
     if (worldPaused_.load()) deltaTime = 0.0f;
     if (story_.paused() && !creatorMode_) deltaTime = 0.0f;   // the world holds while the story is read
     if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
@@ -550,13 +551,14 @@ void Renderer::render() {
         cameraFocus_ = focus;
         camera_->setTarget(focus);
     }
-    camShake_ = std::max(0.0f, camShake_ - realDt * 3.0f);
-    camPunch_ = std::max(0.0f, camPunch_ - realDt * 3.5f);
+    if (!creatorMode_) cineCamera(worldPaused_.load() ? 0.0f : wallDt, camEye);
+    camShake_ = std::max(0.0f, camShake_ - wallDt * 3.0f);
+    camPunch_ = std::max(0.0f, camPunch_ - wallDt * 3.5f);
     if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
         // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
         // punch in toward the player that eases back out.
         static float clock = 0.0f;
-        clock += realDt;
+        clock += wallDt;
         Vector3 tgt = camera_->getTarget();
         float punch = camPunch_ * camPunch_ * 0.09f;
         camEye = {camEye.x + (tgt.x - camEye.x) * punch, camEye.y + (tgt.y - camEye.y) * punch, camEye.z + (tgt.z - camEye.z) * punch};
@@ -1096,6 +1098,7 @@ void Renderer::render() {
             float rl = sqrtf(right.x * right.x + right.z * right.z);
             right = rl > 1e-5f ? Vector3{right.x / rl, 0.0f, right.z / rl} : Vector3{1, 0, 0};
             Vector3 up = {right.y * f.z - right.z * f.y, right.z * f.x - right.x * f.z, right.x * f.y - right.y * f.x};
+            drawRiftTear(camEye);
             spellFx_.draw(viewProjection, right, up);
             drawThreatMarkers(viewProjection);
             shader_->activate();
@@ -2483,6 +2486,7 @@ std::string Renderer::monsterBaseName() const {
         case MonsterRace::BOUDA:      return "Bouda Slaver";
         case MonsterRace::KOBOLD:     return "Kobold";
         case MonsterRace::WEREWOLF:   return "Werewolf";
+        case MonsterRace::WOLF:       return "Wolf";
         case MonsterRace::BEAST_MEN:  return "Beastkin Skirmisher";
         case MonsterRace::DEMON:      return "Demon Enforcer";
         case MonsterRace::ANGELIC:    return "Celestial Guardian";
@@ -5499,6 +5503,12 @@ void Renderer::createModels() {
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
+    // Wolves (the prologue's first fight): four-legged, rigged and keyed by tools/races/wolf_rig.py, in metres,
+    // their clips under the engine's own names. They bite: the blow lands where the head moves fastest.
+    wolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "wolf.glb"), "", {}, 120, 120, 125,
+            {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"attack", "attack"}, {"attack2", "attack2"},
+             {"hit", "hit"}, {"death", "death"}, {"taunt", "taunt"}, {"back", "back"},
+             {"strafeL", "strafeL"}, {"strafeR", "strafeR"}});
     carbineModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "carbine.glb"), 90, 70, 50, false);
     // Skarn wears the carbine the way the Warden wears a bow: the Warden's BowBack, moved out for the
     // werewolf's bigger, hunched frame (both Meshy rigs, same joint frames) and drawn a little smaller, since
@@ -5523,6 +5533,7 @@ void Renderer::createModels() {
         {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
         {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
         {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}};
+    // (The wolf has no LOD: it is light already, about 9k triangles.)
     for (const auto& [model, file] : lods)
         if (*model)
             if (auto lod = loadLod(assetManager, modelFile(assetManager, file), **model)) enemyLods_[model->get()] = lod;
@@ -5603,6 +5614,8 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (race == MonsterRace::WEREWOLF && werewolfSkeletalModel_)
         return {werewolfSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.12f : 1.0f),
                 cls >= MonsterClass::CAPTAIN ? 1.25f : 1.1f};
+    if (race == MonsterRace::WOLF && wolfSkeletalModel_)
+        return {wolfSkeletalModel_.get(), nullptr, cls >= MonsterClass::ELITE ? 1.15f : 1.0f, 0.75f};
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
         return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
@@ -5650,6 +5663,7 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::BOUDA:      return boudaSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.85f, 0.7f, 0.45f, 1.0f};
         case MonsterRace::KOBOLD:     return koboldSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::WEREWOLF:   return werewolfSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.6f, 0.6f, 0.65f, 1.0f};
+        case MonsterRace::WOLF:       return {1.0f, 1.0f, 1.0f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
         case MonsterRace::CAEL_HARAN: return {1.0f, 0.85f, 0.55f, 1.0f};
         case MonsterRace::DEMON:      return {1.0f, 0.35f, 0.3f, 1.0f};
@@ -5706,8 +5720,10 @@ void Renderer::updateCamp(float deltaTime) {
         Vector3 at = storyNpcPos(k);
         float px = playerPos_.x - at.x, pz = playerPos_.z - at.z;
         float d = sqrtf(px * px + pz * pz);
-        float face = d < 6.0f ? yawDegFromDirection(px, pz) : storyNpcRestYaw(k, at);
-        storyNpcs_[k].yawDeg = turnToward(storyNpcs_[k].yawDeg, face, 120.0f * deltaTime);
+        // In a cutscene everyone near turns to you at once (the scene holds the world's clock still).
+        bool cine = cineBars_.load() > 0.5f && d < 25.0f;
+        float face = d < 6.0f || cine ? yawDegFromDirection(px, pz) : storyNpcRestYaw(k, at);
+        storyNpcs_[k].yawDeg = cine ? face : turnToward(storyNpcs_[k].yawDeg, face, 120.0f * deltaTime);
         if (d < nearestD) { nearestD = d; nearest = StoryDirector::kNpcBase + k; }
     }
     campNearbyNpc_.store(nearest);
@@ -5951,6 +5967,15 @@ void Renderer::updateStory(float deltaTime) {
     const Encounter* storyEnc = story_.bound() && !hordeMode_ && !dungeon_.inside && story_.inEncounter()
         ? StoryData::encounter(story_.zone(), story_.encounterId()) : nullptr;
     if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer : 0.0f);
+    // A placed fight whose opening lines are a cutscene (docs/CUTSCENES.md) has its first wave on the field
+    // while they're read, so the shots can show it. (The world holds still till the lines are done.)
+    if (story_.bound() && !hordeMode_ && !rankTrialActive_ && !dungeon_.inside && story_.paused() && storyEnc &&
+        story_.waveIndex() == 0 && !currentMonster_ && !isMonsterDying_ && storyEnc->placed &&
+        storyEnc->kind == EncounterKind::FIGHT && !storyEnc->enter.empty() && storyEnc->enter[0].shot.on) {
+        EncounterWave wave;
+        int index = 0;
+        if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
+    }
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
@@ -6283,6 +6308,163 @@ namespace {
 // The sun's shadow map for the next frame: a box round the ground the camera
 // sees (centred a little ahead of the player, toward the top of the screen),
 // the props there, then this frame's recorded characters.
+// ---------------------------------------------------------------------------
+// Cutscenes (Cameron, 22 Nov: "we also need to add some in-game cutscenes"). A story line can carry a
+// camera shot (StoryBeat::shot, written in StoryData with story::cam): while its scene is read the
+// camera leaves the player for the shot, cutting from shot to shot as the lines go by, and eases back
+// to the player when the last line closes. The Android side letterboxes the screen and hides the HUD
+// (cinematicState), and draws the fades.
+// ---------------------------------------------------------------------------
+
+// Where a shot's anchor is, and its frame (right, forward; up is world up).
+bool Renderer::cineAnchor(const std::string& anchor, Vector3& at, Vector3& right, Vector3& fwd) {
+    auto facing = [&](float yawDeg) {
+        float a = yawDeg * 3.14159265f / 180.0f;
+        fwd = {sinf(a), 0.0f, cosf(a)};
+        right = {-fwd.z, 0.0f, fwd.x};
+    };
+    auto person = [&](const std::string& who, Vector3& p, float& yaw) {
+        if (who == "player") { p = {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}; yaw = playerYawDeg_; return true; }
+        if (who == "enemy") { p = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z}; yaw = enemyYawDeg_; return true; }
+        if (const StoryZone* z = story_.zoneData())
+            for (int k = 0; k < (int) z->npcs.size(); k++)
+                if (z->npcs[k] == who) {
+                    p = storyNpcPos(k);
+                    yaw = k < (int) storyNpcs_.size() ? storyNpcs_[k].yawDeg : storyNpcRestYaw(k, p);
+                    return true;
+                }
+        return false;
+    };
+    float yaw = 0.0f;
+    if (anchor.rfind("pair:", 0) == 0) {
+        // On them, looking from your side: forward runs from them toward you, however far apart you stand.
+        Vector3 a, b; float ya, yb;
+        if (!person("player", a, ya) || !person(anchor.substr(5), b, yb)) return false;
+        at = b;
+        float dx = a.x - b.x, dz = a.z - b.z, l = sqrtf(dx * dx + dz * dz);
+        fwd = l > 0.01f ? Vector3{dx / l, 0.0f, dz / l} : Vector3{0, 0, 1};
+        right = {-fwd.z, 0.0f, fwd.x};
+        return true;
+    }
+    if (anchor == "world" || anchor.empty()) { at = {0, 0, 0}; right = {1, 0, 0}; fwd = {0, 0, 1}; return true; }
+    if (anchor == "hub") {
+        const auto& w = Terrain::world();
+        at = {w.hub.x, groundHeight(w.hub.x, w.hub.z), w.hub.z}; right = {1, 0, 0}; fwd = {0, 0, 1};
+        return true;
+    }
+    if (!person(anchor, at, yaw)) return false;
+    facing(yaw);
+    return true;
+}
+
+void Renderer::cineCue(const std::string& cue, float seconds) {
+    if (cue.empty()) return;
+    if (cue == "black_in" || cue == "white_in") { fadeWhite_ = cue == "white_in"; fadeAmt_ = 1.0f; fadeTarget_ = 0.0f; fadeRate_ = 1.0f / 2.2f; }
+    else if (cue == "black_out" || cue == "white_out") {
+        fadeWhite_ = cue == "white_out"; fadeTarget_ = 1.0f; fadeRate_ = 1.0f / std::max(0.5f, seconds * 0.8f);
+    } else if (cue == "rift_open") { riftCued_ = true; camShake_ = std::max(camShake_, 0.5f); }
+    else if (cue == "rift_close") { riftClosing_ = true; camShake_ = std::max(camShake_, 0.7f); }
+    else if (cue == "shake") camShake_ = std::max(camShake_, 1.0f);
+    aout << "CINE: cue " << cue << std::endl;
+}
+
+void Renderer::cineCamera(float realDt, Vector3& camEye) {
+    CamShot shot;
+    int serial = 0;
+    bool on = story_.bound() && story_.cinematic(shot, serial) && !inSubMap_;
+    if (on && serial != cineSerial_) {
+        cineSerial_ = serial;
+        cineShot_ = shot;
+        cineTime_ = 0.0f;
+        cineCue(shot.cue, shot.seconds);
+        aout << "CINE: shot " << serial << " on " << shot.anchor << std::endl;
+    }
+    if (on) cineTime_ += realDt;
+    cineIdle_ = on ? 0.0f : cineIdle_ + realDt;
+    cineBlend_ = on ? std::min(1.0f, cineBlend_ + realDt * 3.0f) : std::max(0.0f, cineBlend_ - realDt * 1.4f);
+    // Fades: a fade down holds until the next shot's cue (a scene that ends in white wakes in the next
+    // zone's), or for a few seconds once the scenes are over.
+    if (!on && cineIdle_ > 4.0f && fadeTarget_ > 0.0f) { fadeTarget_ = 0.0f; fadeRate_ = 1.0f / 1.5f; }
+    if (fadeAmt_ < fadeTarget_) fadeAmt_ = std::min(fadeTarget_, fadeAmt_ + realDt * fadeRate_);
+    else fadeAmt_ = std::max(fadeTarget_, fadeAmt_ - realDt * fadeRate_);
+    cineBars_.store(on ? 1.0f : 0.0f);
+    cineFade_.store(fadeAmt_);
+    cineWhite_.store(fadeWhite_ ? 1.0f : 0.0f);
+
+    // The tear over silo seven: open from Harvest Week's end until Nobody Gets Left closes it; in a
+    // scene it waits for its cue (it draws itself down the sky on "rift_open", burns shut on "rift_close").
+    if (story_.zone() != riftZone_) { riftZone_ = story_.zone(); riftCued_ = riftClosing_ = false; }
+    // (questDone means a quest's lines have been read: during the scene that opens the tear it isn't yet,
+    // so the cue opens it; the cue that closes it closes it before Nobody Gets Left's lines are done.)
+    bool want = (story_.zone() == StoryData::kSiloLine && story_.questDone("p_harvest") && !story_.questDone("p_left")) ||
+                (riftCued_ && story_.zone() == StoryData::kSiloLine);
+    if (riftClosing_) want = false;
+    riftAmt_ = want ? std::min(1.0f, riftAmt_ + realDt / 3.0f) : std::max(0.0f, riftAmt_ - realDt / 9.0f);   // it burns shut slowly, through the pull
+
+    if (cineBlend_ <= 0.0f) return;
+    Vector3 o, right, fwd;
+    if (!cineAnchor(cineShot_.anchor, o, right, fwd)) return;
+    float u = smoothStep(std::clamp(cineTime_ / std::max(0.1f, cineShot_.seconds), 0.0f, 1.0f));
+    auto local = [&](const float* a, const float* b) {
+        float x = a[0] + (b[0] - a[0]) * u, y = a[1] + (b[1] - a[1]) * u, z = a[2] + (b[2] - a[2]) * u;
+        return Vector3{o.x + right.x * x + fwd.x * z, o.y + y, o.z + right.z * x + fwd.z * z};
+    };
+    Vector3 eye = local(cineShot_.eye0, cineShot_.eye1), at = local(cineShot_.at0, cineShot_.at1);
+    if (cineShot_.anchor == "world") {   // world offsets are positions
+        eye = {cineShot_.eye0[0] + (cineShot_.eye1[0] - cineShot_.eye0[0]) * u, cineShot_.eye0[1] + (cineShot_.eye1[1] - cineShot_.eye0[1]) * u,
+               cineShot_.eye0[2] + (cineShot_.eye1[2] - cineShot_.eye0[2]) * u};
+        at = {cineShot_.at0[0] + (cineShot_.at1[0] - cineShot_.at0[0]) * u, cineShot_.at0[1] + (cineShot_.at1[1] - cineShot_.at0[1]) * u,
+              cineShot_.at0[2] + (cineShot_.at1[2] - cineShot_.at0[2]) * u};
+    }
+    eye.y = std::max(eye.y, groundHeight(eye.x, eye.z) + 0.3f);
+    float b = smoothStep(cineBlend_);
+    Vector3 tgt = camera_->getTarget();
+    camEye = {camEye.x + (eye.x - camEye.x) * b, camEye.y + (eye.y - camEye.y) * b, camEye.z + (eye.z - camEye.z) * b};
+    camera_->setTarget({tgt.x + (at.x - tgt.x) * b, tgt.y + (at.y - tgt.y) * b, tgt.z + (at.z - tgt.z) * b});
+    // What's in the shot is drawn round where it looks (props and shadows are kept near the focus).
+    if (b > 0.5f) cameraFocus_ = {at.x, groundHeight(at.x, at.z), at.z};
+}
+
+// The rift over silo seven (STORYBOARD.md P1: "a line of light drawn down the sky"): a jagged slit of
+// light, drawn with the blade-trail ribbons, widening as it opens, burning shut from below like a fuse.
+void Renderer::drawRiftTear(Vector3 camEye) {
+    if (riftAmt_ <= 0.001f || story_.zone() != StoryData::kSiloLine || indoors()) return;
+    constexpr float kX = 33.0f, kZ = -21.0f, kTop = 50.0f, kLen = 34.0f;   // over silo seven
+    float a = riftAmt_;
+    float len = kLen * std::min(1.0f, a * 1.6f);
+    float width = 0.12f + 1.3f * std::clamp((a - 0.35f) / 0.65f, 0.0f, 1.0f);
+    float top = kTop, bottom = kTop - len;
+    if (riftClosing_) { bottom = kTop - kLen * a; width = 0.12f + 1.3f * a * a; }
+    float vx = kX - camEye.x, vz = kZ - camEye.z, vl = sqrtf(vx * vx + vz * vz);
+    Vector3 side = vl > 0.01f ? Vector3{-vz / vl, 0.0f, vx / vl} : Vector3{1, 0, 0};
+    static float clock = 0.0f;
+    clock += 1.0f / 30.0f;
+    auto centre = [&](float y) {
+        float j = 0.7f * sinf(y * 0.55f + 1.3f) + 0.35f * sinf(y * 1.7f + clock * 0.6f);
+        return Vector3{kX + side.x * j, y, kZ + side.z * j};
+    };
+    const Vector4 col = {0.55f, 0.85f, 1.0f, 1.0f};
+    constexpr int kRows = 14;
+    for (int s = -1; s <= 1; s += 2)
+        for (int half = 0; half < 2; half++) {
+            // Each half runs from an end (faint) to the middle (bright).
+            std::vector<Vector3> base, tip;
+            float mid = (top + bottom) * 0.5f;
+            for (int r = 0; r <= kRows; r++) {
+                float f = (float) r / kRows;
+                float y = half == 0 ? top + (mid - top) * f : bottom + (mid - bottom) * f;
+                Vector3 c = centre(y);
+                float w = width * (0.35f + 0.65f * sinf(3.14159265f * 0.5f * f)) * (0.85f + 0.15f * sinf(y * 3.1f + clock * 7.0f));
+                base.push_back(c);
+                tip.push_back({c.x + side.x * w * s, c.y, c.z + side.z * w * s});
+            }
+            spellFx_.swipe(base, tip, col);
+        }
+    // Crackle along its edges.
+    float y = bottom + (top - bottom) * (0.5f + 0.5f * sinf(clock * 2.3f));
+    spellFx_.swipeSparks(centre(y), {side.x * 4.0f, -1.0f, side.z * 4.0f}, col, 1.0f / 30.0f);
+}
+
 void Renderer::shadowPass(Vector3 camEye) {
     auto t0 = std::chrono::steady_clock::now();
     if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1) || !settingShadows_.load()) {

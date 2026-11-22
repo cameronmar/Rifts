@@ -120,6 +120,12 @@ def trail(a, b):
 #   travel   added root motion, metres per second forward (+) or back (-)
 #   loop     the clip loops: its end blends into its start
 #   root     the engine extracts root motion (EmbeddedClip flag; recorded only)
+#   body     the whole body drives the cut (Cameron, 22 Nov: "the body does not move with them... look at
+#            Skyrim, Final Fantasy: swinging a sword involves moving the whole body"), for clips whose
+#            source stands still: dict(step='Left'|'Right'|None, stride, drop, shift, lean, hips, spine).
+#            The hips turn ahead of the shoulders (hips x the keyed twist, 0.06 s early), the weight
+#            sinks and drives forward into each blow and comes back, the lead foot steps in before the
+#            blow and back out after it, the rear foot pivots, and leg IK keeps both feet planted.
 # ---------------------------------------------------------------------------
 CLIPS = []
 def clip(name, src, length, keys, **kw):
@@ -187,12 +193,12 @@ clip('gs_mt_talho', [('Idle_02', 0.0, 1.83, 1.0)], 1.45,
      [k(0.00, MT_HIGH), k(0.28, MT_COCK_R)] + path(0.40, 0.82, TALHO) +
      [k(0.98, MT_COCK_L), k(1.15, ((0.0, 0.16, 0.22), (0.0, 0.92, -0.40))), k(1.40, MT_HIGH), k(1.45, MT_HIGH)],
      twist=[(0, 0), (0.28, 26), (0.50, 0), (0.70, -24), (0.98, -26), (1.4, 0)],
-     events=hits((0.44, 0.60)) + trail(0.36, 0.72) + [('cancel_open', 0.86)])
+     events=hits((0.44, 0.60)) + trail(0.36, 0.72) + [('cancel_open', 0.86)], body=dict(step='Left'))
 clip('gs_mt_reves', [('Idle_02', 0.3, 1.5, 1.0)], 1.05,
      [k(0.00, MT_COCK_L)] + path(0.10, 0.52, REVES) +
      [k(0.68, MT_COCK_R), k(0.95, MT_HIGH), k(1.05, MT_HIGH)],
      twist=[(0, -26), (0.22, 0), (0.42, 24), (0.68, 26), (1.0, 0)],
-     events=hits((0.14, 0.30)) + trail(0.08, 0.42) + [('cancel_open', 0.56)])
+     events=hits((0.14, 0.30)) + trail(0.08, 0.42) + [('cancel_open', 0.56)], body=dict(step='Right', stride=0.26))
 clip('gs_mt_altibaxo', [('Idle_02', 0.0, 1.83, 1.0)], 1.75,
      [k(0.00, MT_COCK_R),
       k(0.20, ((0.22, -0.36, 0.14), (0.35, -0.55, -0.76))),
@@ -206,11 +212,13 @@ clip('gs_mt_altibaxo', [('Idle_02', 0.0, 1.83, 1.0)], 1.75,
       k(1.68, MT_HIGH), k(1.75, MT_HIGH)],
      twist=[(0, 26), (0.3, 10), (0.6, 0), (1.2, 0), (1.6, 0)],
      lean=[(0, 0), (0.6, -6), (0.95, 16), (1.3, 6), (1.7, 0)],
-     events=hits((0.36, 0.52), (0.88, 1.02)) + trail(0.30, 1.08) + [('cancel_open', 1.20)])
+     events=hits((0.36, 0.52), (0.88, 1.02)) + trail(0.30, 1.08) + [('cancel_open', 1.20)],
+     body=dict(step='Left', stride=0.30, drop=0.12, shift=0.13))
 CYCLE = [k(0.00, MT_COCK_R)] + path(0.12, 0.62, TALHO) + [k(0.75, MT_COCK_L)] + path(0.87, 1.37, REVES) + [k(1.50, MT_COCK_R)]
 CYCLE_TWIST = [(0, 26), (0.33, 0), (0.60, -24), (0.75, -26), (1.08, 0), (1.35, 24), (1.50, 26)]
 CYCLE_EVENTS = hits((0.24, 0.40), (0.99, 1.15)) + trail(0.0, 1.5) + [('cancel_open', 0.0)]
-clip('gs_mt_cycle', [('Idle_02', 0.0, 1.83, 1.22)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True, events=CYCLE_EVENTS)
+clip('gs_mt_cycle', [('Idle_02', 0.0, 1.83, 1.22)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True, events=CYCLE_EVENTS,
+     body=dict(step=None, drop=0.07, shift=0.07, base=0.05))
 clip('gs_mt_cycle_advance', [('Casual_Walk', 0.0, 1.40, 0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
      travel='walk', root=True, events=CYCLE_EVENTS)
 clip('gs_mt_cycle_retreat', [('Casual_Walk', 1.40, 1.40, -0.933)], 1.50, CYCLE, twist=CYCLE_TWIST, loop=True,
@@ -270,7 +278,7 @@ clip('gs_zw_half_thrust', STANCE, 1.30,
       k(1.00, ZW_HALF), k(1.30, ZW_HALF)],
      gap=[(0, RICASSO)], lean=[(0, 6), (0.28, 2), (0.46, 16), (0.62, 15), (1.0, 6)],
      twist=[(0, 0), (0.28, 10), (0.46, -6), (1.0, 0)],
-     events=hits((0.40, 0.56)) + [('cancel_open', 0.72)])
+     events=hits((0.40, 0.56)) + [('cancel_open', 0.72)], body=dict(step='Right', stride=0.30, drop=0.05, lean=4))
 clip('gs_zw_pommel', STANCE, 1.40,
      [k(0.00, ZW_HALF),
       k(0.22, ((0.08, -0.30, 0.30), (-0.90, 0.05, 0.42))),
@@ -281,7 +289,7 @@ clip('gs_zw_pommel', STANCE, 1.40,
       k(1.25, ZW_HALF), k(1.40, ZW_HALF)],
      gap=[(0, RICASSO)], lean=[(0, 6), (0.40, 4), (0.56, 14), (1.1, 6)],
      twist=[(0, 0), (0.40, -14), (0.56, 10), (1.0, 0)],
-     events=hits((0.48, 0.62)) + [('knockback', 0.55), ('cancel_open', 0.85)])
+     events=hits((0.48, 0.62)) + [('knockback', 0.55), ('cancel_open', 0.85)], body=dict(step='Right', stride=0.24, drop=0.05, lean=4))
 clip('gs_zw_hook_pull', [('Stand_Dodge', 0.0, 1.38, 1.0)], 1.38,
      [k(0.00, ZW_HALF, edge=(0, 1, 0)),
       k(0.25, ((0.04, -0.30, 0.34), (-0.15, 0.25, 0.95)), edge=(0, 1, 0)),
@@ -330,7 +338,8 @@ clip('gs_sp_feint', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.50,
       k(0.95, ((0.15, -0.38, 0.35), (0.55, -0.60, 0.55))),
       k(1.40, SP_HEAD), k(1.50, SP_HEAD)],
      twist=[(0, 0), (0.3, 10), (0.5, 8), (0.65, -12), (0.85, 10), (1.3, 0)],
-     events=hits((0.72, 0.86)) + trail(0.66, 0.92) + [('feint', 0.40), ('cancel_open', 1.05)], guard='head', follow=0.5)
+     events=hits((0.72, 0.86)) + trail(0.66, 0.92) + [('feint', 0.40), ('cancel_open', 1.05)], guard='head', follow=0.5,
+     body=dict(step='Left', stride=0.26, drop=0.06, hips=0.4))
 clip('gs_sp_thrust', [('Right_Hand_Sword_Slash', 0.0, 1.5, 0.8)], 1.875,
      [k(0.00, SP_IRON),
       k(0.30, ((0.13, -0.12, 0.20), (-0.05, 0.12, 0.99))),
@@ -339,7 +348,8 @@ clip('gs_sp_thrust', [('Right_Hand_Sword_Slash', 0.0, 1.5, 0.8)], 1.875,
       k(1.50, SP_IRON), k(1.875, SP_IRON)],
      gap=[(0, GRIP_OFF), (0.30, GRIP_OFF), (0.62, 0.20), (0.95, 0.20), (1.50, GRIP_OFF)],
      lean=[(0, 0), (0.30, -4), (0.62, 14), (0.95, 13), (1.5, 0)],
-     events=hits((0.52, 0.70)) + [('cancel_open', 1.05)], guard='iron', follow=0.15)
+     events=hits((0.52, 0.70)) + [('cancel_open', 1.05)], guard='iron', follow=0.15,
+     body=dict(step='Left', stride=0.34, drop=0.07, lean=4, hips=0.3))
 clip('gs_sp_parry_riposte', [('Sword_Parry_Backward', 0.0, 0.70, 1.0), ('Right_Hand_Sword_Slash', 0.40, 1.10, 1.0)], 1.70,
      [k(0.00, SP_HEAD),
       k(0.14, ((0.16, 0.05, 0.38), (-0.75, 0.55, 0.36))),
@@ -613,6 +623,127 @@ class Rig:
         return swing, twist
 
 
+def body_drive(spec, t):
+    """The whole-body drive at clip time t (spec['body']): hip yaw (deg, the sign of the twist),
+    weight forward (m), sink (m), extra lean (deg), and the stepping foot's offset (forward, up)."""
+    b = spec.get('body')
+    if b is None: return None
+    E = spec['length']
+    ev = spec.get('events', [])
+    opens = sorted(x for n, x in ev if n == 'hit_open')
+    closes = sorted(x for n, x in ev if n == 'hit_close')
+    if not opens: return None
+    canc = next((x for n, x in ev if n == 'cancel_open' and x > opens[0]), None)
+    loop = spec.get('loop')
+    drop, shift, lean = b.get('drop', 0.12), b.get('shift', 0.18), b.get('lean', 9.0)
+    base = b.get('base', 0.03)
+    # Sink and weight: a coil back before each blow, the drive through it, then back up.
+    sink = fwd = ln = 0.0
+    for k, (h0, h1) in enumerate(zip(opens, closes)):
+        hm = (h0 + h1) / 2
+        w0 = max(0.0, h0 - 0.32)
+        # Only the first blow coils back (later ones flow on from the one before; a stepped foot stays reachable).
+        coil = smooth_keys([(w0, 0.0), (h0 - 0.06, 1.0), (h0 + 0.02, 0.0)], t, 0.0) if k == 0 and w0 <= t < h0 + 0.02 else 0.0
+        drive = smooth_keys([(h0 - 0.08, 0.0), (hm, 1.0), (h1 + 0.06, 0.85), (h1 + 0.30, 0.0)], t, 0.0) if h0 - 0.08 <= t <= h1 + 0.30 else 0.0
+        sink = max(sink, drop * drive + 0.025 * coil)
+        fwd += shift * drive - 0.05 * coil
+        ln += lean * drive - 3.0 * coil
+    fwd = min(fwd, shift * 1.1)        # (overlapping blows don't stack past one drive)
+    sink = min(sink, drop * 1.1)
+    # A held athletic crouch through the move, none at its ends (so it meets the guard clips).
+    if loop:
+        held = 1.0
+    else:
+        held = smooth_keys([(0.0, 0.0), (max(0.05, opens[0] - 0.3), 1.0), (canc or closes[-1] + 0.3, 1.0), (E, 0.0)], t, 0.0)
+    sink += base * held
+    hips = b.get('hips', 0.5)
+    yaw = hips * smooth_keys(spec.get('twist'), t + 0.06, 0.0)
+    step = None
+    if b.get('step') and not loop:
+        stride = b.get('stride', 0.34)
+        a0, a1 = opens[0] - 0.18, opens[0] + 0.02
+        r1 = canc if canc else closes[-1] + 0.3
+        r1 = min(r1, E - 0.04)
+        r0 = min(closes[-1] + 0.04, r1 - 0.12)
+        f = smooth_keys([(a0, 0.0), (a1, 1.0), (r0, 1.0), (r1, 0.0)], t, 0.0)
+        lift = 0.0
+        if a0 < t < a1: lift = 0.07 * math.sin(math.pi * (t - a0) / (a1 - a0))
+        if r0 < t < r1: lift = 0.05 * math.sin(math.pi * (t - r0) / (r1 - r0))
+        step = (b['step'], stride * f, lift, 0.05 * f)
+        # While a foot is out in front, the weight stays over it (between blows too).
+        sink = max(sink, drop * 0.75 * f)
+        fwd = max(fwd, shift * 0.65 * f)
+    return dict(yaw=yaw, fwd=fwd, sink=sink, lean=ln, step=step, spine=b.get('spine', 0.75))
+
+
+def solve_leg(rig, side, foot_W, pole):
+    """Two-bone IK for a leg: the foot to foot_W (position and turn), the knee toward `pole`.
+    Returns how far the foot fell short (m)."""
+    ul, lg, ft = side + 'UpLeg', side + 'Leg', side + 'Foot'
+    s, e, w = rig.pos(ul), rig.pos(lg), rig.pos(ft)
+    L1, L2 = np.linalg.norm(e - s), np.linalg.norm(w - e)
+    t = foot_W[:3, 3]
+    d = t - s
+    dl = min(np.linalg.norm(d), (L1 + L2) * 0.999)
+    n = unit(d)
+    a = (L1 * L1 - L2 * L2 + dl * dl) / (2 * dl)
+    h = math.sqrt(max(0.0, L1 * L1 - a * a))
+    u = unit((pole - s) - ((pole - s) @ n) * n)
+    e2, w2 = s + n * a + u * h, s + n * dl
+    W = rig.W[rig.index[ul]].copy(); W[:3, :3] = rot_between(e - s, e2 - s) @ W[:3, :3]; rig.set_world(ul, W)
+    e, w = rig.pos(lg), rig.pos(ft)
+    W = rig.W[rig.index[lg]].copy(); W[:3, :3] = rot_between(w - e, w2 - e) @ W[:3, :3]; rig.set_world(lg, W)
+    W = rig.W[rig.index[ft]].copy(); W[:3, :3] = foot_W[:3, :3]; rig.set_world(ft, W)
+    return float(np.linalg.norm(rig.pos(ft) - t))
+
+
+def apply_body(rig, spec, t, report=None):
+    """Lays the whole-body drive over the source pose now in `rig` (see body_drive)."""
+    drv = body_drive(spec, t)
+    if drv is None: return None
+    hips = rig.index['Hips']
+    src = {}
+    for sd in ('Left', 'Right'):
+        src[sd] = (rig.W[rig.index[sd + 'Foot']].copy(), rig.pos(sd + 'Leg').copy(), rig.pos(sd + 'ToeBase').copy())
+    ls, rs = rig.pos('LeftArm'), rig.pos('RightArm')
+    RIGHT = rs - ls; RIGHT[1] = 0; RIGHT = unit(RIGHT)
+    FWD = np.cross(UP, RIGHT)
+    sgn = 1 if (axis_angle(UP, 0.3) @ RIGHT) @ FWD < 0 else -1      # + : the right shoulder back
+    yaw = math.radians(drv['yaw'])
+    face = V(0.0, 0.0, 1.0)                                          # the character's facing
+    rig.turn('Hips', axis_angle(UP, sgn * yaw))
+    Wp = rig.W[rig.parent[hips]]
+    rig.L[hips][0] = rig.L[hips][0] + np.linalg.inv(Wp[:3, :3]) @ (face * drv['fwd'] - UP * drv['sink'])
+    rig.solve()
+    # Lean (forward into the blow) over the spine; the head stays on the target.
+    if drv['lean']:
+        lsgn = 1 if (axis_angle(RIGHT, 0.3) @ UP) @ FWD > 0 else -1
+        for name, share in (('Spine', 0.4), ('Spine01', 0.35), ('Spine02', 0.25)):
+            rig.turn(name, axis_angle(RIGHT, lsgn * math.radians(drv['lean'] * share)))
+    rig.turn('neck', axis_angle(UP, -sgn * yaw * 0.5))
+    miss = 0.0
+    for sd in ('Left', 'Right'):
+        Wf, knee, toe = src[sd]
+        T = Wf.copy()
+        side_out = RIGHT * (1 if sd == 'Right' else -1)
+        if drv['step'] and drv['step'][0] == sd:
+            _, f, lift, out = drv['step']
+            off = face * f + UP * lift + side_out * out
+            T[:3, 3] = T[:3, 3] + off
+            toe = toe + off
+        elif drv['step'] or abs(yaw) > 0.05:
+            # The planted (rear) foot pivots on its ball with the hips.
+            R = axis_angle(UP, sgn * yaw * 0.6)
+            T[:3, :3] = R @ T[:3, :3]
+            T[:3, 3] = toe + R @ (T[:3, 3] - toe)
+        tdir = toe - T[:3, 3]; tdir[1] = 0; tdir = unit(tdir)
+        pole = knee + tdir * 0.5 + side_out * 0.08 + UP * 0.1
+        miss = max(miss, solve_leg(rig, sd, T, pole))
+    if report is not None and miss > report.get('leg_miss', 0.0):
+        report['leg_miss'], report['leg_miss_t'] = miss, t
+    return drv
+
+
 def weapon_frame(grip, blade, edge):
     y = unit(blade); z = unit(edge - (edge @ y) * y); x = np.cross(y, z)
     m = np.eye(4)
@@ -817,6 +948,8 @@ def build(rig, spec, sock, sock_l):
         return -(d0 * ws + d1 * we)
     spec['_match'] = (round(d0), round(d1))
 
+    body_report = {}
+
     def pose_at(t, edge_prev):
         L = source_pose(rig, spec['src'], t, spec.get('xfade', XFADE))
         if travel:
@@ -825,6 +958,7 @@ def build(rig, spec, sock, sock_l):
             d = np.linalg.inv(Wp[:3, :3]) @ V(0, 0, travel * t)
             L[hips][0] = L[hips][0] + d
         rig.set_local(L)
+        drv = apply_body(rig, spec, t, body_report)
         ls, rs = rig.pos('LeftArm'), rig.pos('RightArm')
         RIGHT = rs - ls; RIGHT[1] = 0; RIGHT = unit(RIGHT)
         FWD = np.cross(UP, RIGHT)
@@ -835,6 +969,7 @@ def build(rig, spec, sock, sock_l):
         yaw_fix = math.radians(match_yaw(t))
         lean = math.radians(smooth_keys(spec.get('lean'), t, 0.0))
         twist = math.radians(smooth_keys(spec.get('twist'), t, 0.0))
+        if drv: twist *= drv['spine']     # the hips carry the rest of the turn
         if lean:
             R = axis_angle(RIGHT, lean)
             sgn = 1 if (R @ UP) @ FWD > 0 else -1
@@ -880,6 +1015,7 @@ def build(rig, spec, sock, sock_l):
     # Pass 2: solve the arms.
     out_L = []
     report = dict(miss=0.0, pulls=0, bend=0.0, bend_t=0.0, twist=0.0, twist_t=0.0, clear=9.0, clear_t=0.0, clear_part='')
+    report['body'] = body_report
     feet = []
     elbows = {}
     for i, t in enumerate(times):
@@ -1008,6 +1144,8 @@ def write(g, rig, spec, times, out_L, events, srcs):
     hips = rig.index['Hips']
     solved = {rig.index[n] for n in ('RightArm', 'RightForeArm', 'RightHand', 'LeftArm', 'LeftForeArm', 'LeftHand',
                                      'Spine', 'Spine01', 'Spine02', 'neck')}
+    if spec.get('body') is not None:
+        solved |= {rig.index[n] for n in ('Hips', 'LeftUpLeg', 'LeftLeg', 'LeftFoot', 'RightUpLeg', 'RightLeg', 'RightFoot')}
     for j in rig.joints:
         if j not in srcs and j not in solved: continue
         rows = []
@@ -1142,6 +1280,7 @@ def main(clips=None, prefix=None, sheath=None):
         if rep['twist'] > 100: flag += ' WRUNG'
         if rep['miss'] > 0.02: flag += ' REACH(%s)' % rep.get('miss_at', '')
         if rep['clear'] < -0.02: flag += ' THROUGH(%s)' % rep['clear_part']
+        if rep['body'].get('leg_miss', 0.0) > 0.015: flag += ' LEG(%.0fmm@%.2f)' % (rep['body']['leg_miss'] * 1000, rep['body']['leg_miss_t'])
         bad += bool(flag)
         print('%-22s %5.2f %7.1f %5d %4.0f @%.2f %4.0f @%.2f %6.2f @%.2f %-6s %s%s' % (
             spec['name'], spec['length'], rep['miss'] * 1000, rep['pulls'], rep['bend'], rep['bend_t'], rep['twist'], rep['twist_t'], rep['clear'], rep['clear_t'],

@@ -1413,5 +1413,15 @@ Java_com_example_rifts_MainActivity_storyPanelClosed(JNIEnv *env, jobject thiz) 
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCine(JNIEnv *env, jobject thiz, jboolean on) { gCineOn.store(on); }
 
+// Cutscenes for the overlay (Cinematic.kt): {letterbox 0/1, fade 0..1, fade is white 0/1}.
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_example_rifts_MainActivity_cinematicState(JNIEnv *env, jobject thiz) {
+    float v[3] = {0.0f, 0.0f, 0.0f};
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->cinematicState(v);
+    jfloatArray out = env->NewFloatArray(3);
+    env->SetFloatArrayRegion(out, 0, 3, v);
+    return out;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugRace(JNIEnv *env, jobject thiz, jint race) { gDebugRace.store(race); }

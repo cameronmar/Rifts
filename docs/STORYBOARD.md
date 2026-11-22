@@ -198,6 +198,33 @@ The Expansion Plan and BROKER_AND_SKARN.md were written on the same day and diff
 
 **Zone:** Canterbury Silo Line, Earth. Hub: the Levy Post.
 
+#### P0 · The Boundary Fence (`p_wolves`) [IN GAME · DRAFT]
+
+Cameron (22 Nov 2026): "in the beginning the first mission should be a normal fight of some kind. Some wolves or
+something." So the prologue now opens with a plain fight, before the night goes wrong. Nothing has come through a
+rift yet, so these are Earth's own wolves.
+
+- **Where:** the boundary fence by the Petersens' paddock, east of the levy post (22, 19).
+- **Play:** Rewi sends you, and you fight three waves: two Plains Wolves, two more, then Old Grey (an elite).
+- **Camera:** over your shoulder at the pack → low on the wolf that looks up → pulling back as the last goes over the
+  fence (docs/CUTSCENES.md).
+- **Saves:** a save already past Harvest Week's start counts this as done (`skipIfStarted`).
+
+All lines are DRAFT.
+
+Sgt. Rewi: Hear that? Not the header. The Petersens' dogs are going spare.
+Sgt. Rewi: Something's at the ewes on the boundary fence. Go and see to it, Farmer.
+
+> Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick.
+> Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you.
+
+After the fight:
+
+> The last of the pack goes over the fence and away across the stubble.
+
+Pvt. Hale: Wolves. This far down the plains.
+Sgt. Rewi: Dry year. They're hungry. Back to me, Farmer.
+
 #### P1 · Harvest Week (`p_harvest`) [IN GAME]
 
 - **Where:** the stubble paddock by the silo row, midnight.

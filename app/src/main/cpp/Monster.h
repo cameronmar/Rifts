@@ -11,7 +11,7 @@
 // that switches on this enum's ordinal (there isn't any today, but keep it
 // that way) silently shifts.
 // Appended, not inserted: names and tables are indexed by this order.
-enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD, BOUDA, KOBOLD, WEREWOLF };
+enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD, BOUDA, KOBOLD, WEREWOLF, WOLF };
 
 // Elite modifiers (docs/ENEMY_ROLES.md): rolled for elites and above, and now and then a
 // foot soldier late in a run. Bits, so a commander can carry two.

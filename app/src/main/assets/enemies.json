@@ -22,6 +22,7 @@
   "BOG_LIZARD": {"name": "Bog Lizardman", "show": true, "health": 90, "damage": 18, "defense": 5, "xp": 20, "attack": "WATER", "resist": {"WATER": 0.25, "WIND": -0.15}, "blurb": "The bog soaks up water; wind dries it out."},
   "BOUDA": {"name": "Bouda", "show": true, "health": 95, "damage": 19, "defense": 5, "xp": 20, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Hyena slavers who keep the Horde's captives. Earth stops the wind at their backs."},
   "KOBOLD": {"name": "Kobold", "show": true, "health": 70, "damage": 14, "defense": 0, "xp": 15, "attack": "WIND", "resist": {"WIND": 0.1, "EARTH": -0.15}, "blurb": "Dog-headed engine crews. They come in packs and pull you down."},
-  "WEREWOLF": {"name": "Werewolf", "show": true, "health": 125, "damage": 22, "defense": 5, "xp": 26, "attack": "WIND", "resist": {"WIND": 0.15, "EARTH": -0.15}, "blurb": "The Horde's berserker core. Earth holds where wind can't."}
+  "WEREWOLF": {"name": "Werewolf", "show": true, "health": 125, "damage": 22, "defense": 5, "xp": 26, "attack": "WIND", "resist": {"WIND": 0.15, "EARTH": -0.15}, "blurb": "The Horde's berserker core. Earth holds where wind can't."},
+  "WOLF": {"name": "Wolf", "show": true, "health": 150, "damage": 16, "defense": 0, "xp": 12, "attack": "NONE", "resist": {}, "blurb": "Plains wolves, lean after a dry year. They hunt as a pack and go for your flanks."}
  }
 }

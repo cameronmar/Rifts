@@ -1,0 +1,76 @@
+# In-game cutscenes
+
+Cameron (22 Nov 2026): "we also need to add some in-game cutscenes."
+
+Cutscenes play in the engine, on the story's own scenes (STORYBOARD.md, "Cutscene format"). Any story line can
+carry a camera shot. When that line comes up:
+- the camera leaves the player and frames the shot;
+- film bars slide in at the top and bottom;
+- the HUD fades away, and the lines read over the bottom bar.
+
+Each later line with a shot cuts to that shot. When the scene's last line closes, the bars go and the camera eases
+back to the player.
+
+## Writing a shot
+
+In `StoryData.h`, wrap the line in `cam(...)`:
+
+```cpp
+cam(tell("The header stops."), "world", {30, 4, 22}, {40, 2.2f, 32}, {31, 3.8f, 23}, {40, 2.2f, 32}, 5.0f)
+//       the line              anchor   eye from      look from        eye to        look to         seconds
+cam(say("Sgt. Rewi", "Eyes on the line, Corin."), "Sgt. Rewi", {0.4f, 1.65f, 1.6f}, {0, 1.55f, 0})   // held
+```
+
+The eye and the look move from their first point to their second over the shot's seconds (eased), then hold until
+the next shot.
+
+**Anchors and their axes:**
+
+| Anchor | Offsets |
+|---|---|
+| `"world"` | positions in the world (x, y, z) |
+| `"player"`, a story person by name (`"Sgt. Rewi"`), `"enemy"` | (right, up, forward) of whoever it is, from their feet |
+| `"pair:<person>"` (`"pair:Pvt. Hale"`, `"pair:enemy"`) | (side, up, along) from their feet, along running from them toward you: them, seen from your side, however far apart you stand |
+| `"hub"` | world axes from the zone's hub fire |
+
+**Cues** (the last argument) fire as the shot starts:
+
+| Cue | What it does |
+|---|---|
+| `black_in`, `white_in` | fade up from black or white |
+| `black_out`, `white_out` | fade down over the shot; it holds into the next scene's first cue (or 4 s after the scenes end) |
+| `rift_open` | the tear over silo seven draws itself down the sky |
+| `rift_close` | the tear burns shut from below |
+| `shake` | the camera shakes |
+
+**The tear.** It hangs over silo seven, x 33, z -21, from 16 to 50 m up. It is drawn with the blade-trail
+ribbons. It is open from the end of Harvest Week until Nobody Gets Left closes it, and inside a scene it waits for
+its cue.
+
+**Code:**
+- the shot rides on the line: `StoryBeat::shot` (`CamShot`, `QuestTracker.h`);
+- `StoryDirector::cinematic` says which shot is on;
+- `Renderer::cineCamera`, `cineAnchor`, `cineCue` and `drawRiftTear` do the camera, anchors, cues and tear;
+- `Cinematic.kt` draws the bars, the HUD fade and the fades;
+- `main.cpp` `cinematicState` passes the state across.
+
+## The prologue's cutscenes
+
+All lines are the storyboard's own; the shots follow its **Camera** notes.
+
+| Scene | Shots |
+|---|---|
+| P1 opening (arrival) | From black: wide over the floodlit silo row → the header in the Petersens' paddock → a track along the silos → two-shots of Rewi and Hale through the banter → out over the paddock to the back block's light → Hale close for the intake → Rewi |
+| P0 the wolves (fight start) | Over your shoulder at the pack → low on the wolf that looks up → after: pulling back from you as the last goes over the fence |
+| P1 end: the rift | You and the carbine → the header stops → the dogs, out over the paddock → low up at silo seven as the grain streams (shake) → **the tear draws down the sky** → up at its lip → Hale, Rewi |
+| P2 end: Hermes | Past your shoulder into the dark → up the side of silo seven |
+| P4 the depot | The doorway and the dead lizardman → Mary on her knees → close on her, held longer than feels natural |
+| P4 end: the pull | **The tear burns shut** → the pull (shake) → your boots → Rewi's shout (shake) → hands on jackets → up at Hermes at the rail → **white** |
+| A1.1 the cage | From black: close at the collar → pulling back off the cage to the grass and the sky |
+
+## Next
+
+- The rest of Act 1 (the raid, the den, the Pens).
+- People who move in a shot (walking to marks, set poses). For now everyone stands where the story puts them,
+  and story people within 25 m turn to face you while a cutscene is on.
+- A skip button.

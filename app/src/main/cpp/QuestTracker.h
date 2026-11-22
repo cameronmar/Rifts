@@ -36,11 +36,32 @@ struct StoryChoice {
     std::vector<StoryBeat> reply;     // played after the choice
 };
 
+// A cutscene's camera shot (Cameron, 22 Nov: "we also need to add some in-game cutscenes"), carried
+// by the story line it starts on: from that line the camera leaves the player and frames the shot,
+// moving from eye0/at0 to eye1/at1 over `seconds`, until a later line brings the next shot. The
+// scene's last line closes and the camera eases back. Offsets are from the anchor, in its frame:
+//   "world"                  world axes (x, y, z) from the origin
+//   "player", a story person (right, up, forward) of whoever it is, from their feet
+//   "enemy"                  the same, of the enemy in front of you
+//   "pair:<person>"          (side, up, along) from their feet, along running from them toward you:
+//                            them, seen from your side
+// A cue fires as the shot starts: "black_in"/"white_in" (fade up from black/white), "black_out"/
+// "white_out" (fade down over the shot), "rift_open"/"rift_close" (the tear over silo seven),
+// "shake" (the camera shakes).
+struct CamShot {
+    bool on = false;
+    std::string anchor = "world";
+    float eye0[3] = {0, 0, 0}, at0[3] = {0, 0, 0}, eye1[3] = {0, 0, 0}, at1[3] = {0, 0, 0};
+    float seconds = 6.0f;
+    std::string cue;
+};
+
 struct StoryBeat {
     std::string speaker;              // empty = narration, "You" = the player
     std::string line;
     std::string ifFlag, unlessFlag;   // play only when the flag is / isn't set
     std::vector<StoryChoice> choices; // 2 to 4; the panel waits for one
+    CamShot shot;                     // a cutscene shot starts on this line (shot.on)
 };
 
 struct QuestObjective {

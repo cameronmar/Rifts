@@ -235,6 +235,8 @@ class MainActivity : GameActivity() {
             mine = { mineVein() },
             nearbyPlot = { nearbyTownPlotLabel() },
             usePlot = { useNearbyTownPlot() })
+        // Cutscenes: film bars, the HUD out of the way, the fades (under the dialogue panel).
+        Cinematic(root, campView, hudView, { cinematicState() }, { currentUIState == UIState.HUD && !isMapFullscreen })
 
         pauseView = layoutInflater.inflate(R.layout.pause_ui, root, false) as FrameLayout
         root.addView(pauseView)
@@ -1959,6 +1961,7 @@ class MainActivity : GameActivity() {
     private external fun mineVein()
     private external fun campDialogue(npc: Int, option: Int): Array<String>
     private external fun storySceneWaiting(): Boolean
+    private external fun cinematicState(): FloatArray
     private external fun storyDemoEnded(): Boolean
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)

@@ -70,6 +70,19 @@ inline B tell(const std::string& line) { return say("", line); }
 inline B sayIf(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.ifFlag = flag; return b; }
 inline B sayUnless(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.unlessFlag = flag; return b; }
 inline B ask(const std::string& who, const std::string& line, std::vector<StoryChoice> choices) { B b = say(who, line); b.choices = std::move(choices); return b; }
+// A line that starts a cutscene shot (CamShot): framed on `anchor`, the eye moving e0 -> e1 and the
+// look a0 -> a1 over `secs`.
+struct V3 { float x, y, z; };
+inline B cam(B b, const std::string& anchor, V3 e0, V3 a0, V3 e1, V3 a1, float secs = 6.0f, const std::string& cue = "") {
+    CamShot& s = b.shot;
+    s.on = true; s.anchor = anchor; s.seconds = secs; s.cue = cue;
+    float* d[] = {s.eye0, s.at0, s.eye1, s.at1};
+    const V3* v[] = {&e0, &a0, &e1, &a1};
+    for (int i = 0; i < 4; i++) { d[i][0] = v[i]->x; d[i][1] = v[i]->y; d[i][2] = v[i]->z; }
+    return b;
+}
+// A held shot (no move).
+inline B cam(B b, const std::string& anchor, V3 e, V3 a, const std::string& cue = "") { return cam(std::move(b), anchor, e, a, e, a, 6.0f, cue); }
 inline StoryChoice pick(const std::string& label, ChoiceTone tone, std::vector<std::string> flags, std::vector<B> reply) {
     StoryChoice c; c.label = label; c.tone = tone; c.setFlags = std::move(flags); c.reply = std::move(reply); return c;
 }
@@ -170,6 +183,14 @@ public:
             e.enter = std::move(enter); e.cleared = std::move(cleared); e.placed = true; e.atX = x; e.atZ = z;
             return e;
         };
+        // --- The first fight (Cameron, 22 Nov: "the first mission should be a normal fight of some kind,
+        // some wolves or something"): wolves at the Petersens' ewes, on the boundary fence by the paddock. ---
+        z[kSiloLine].encounters.push_back(at("boundary", "The Boundary Fence",
+            { {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2}, {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2},
+              {R::WOLF, C::ELITE, "Old Grey", 1} }, 22.0f, 19.0f,
+            { cam(tell("Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick."), "pair:enemy", {-2.2f, 1.6f, 5.5f}, {0, 0.5f, 0}, {-1.8f, 1.3f, 4.2f}, {0, 0.5f, 0}, 6.0f),   // DRAFT
+              cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.5f, 0.75f, 2.4f}, {0, 0.65f, 0}, {0.35f, 0.7f, 1.8f}, {0, 0.65f, 0}, 5.0f) },   // DRAFT
+            { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f) }));   // DRAFT
         // --- Side quests' fights (protect, eliminate, escort ambushes) ---
         z[kSiloLine].encounters.push_back(at("depot_door", "Bar the Door",
             { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2}, {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2} }, -30.0f, 8.0f,
@@ -249,23 +270,23 @@ public:
                   { tell("You fire. Green light flares under its scales, and it folds over the rail."),
                     tell("Five.") } },
               },
-              { tell("The header's still running at midnight."),
-                tell("You can hear it from the silo line, a mile off across the stubble. The Petersens are racing the weather on their last forty acres."),
-                tell("Harvest week on the plains means nobody sleeps. Not the farmers, not the truckies, and not the levy."),
-                say("Sgt. Rewi", "Farmer. What's that noise?"),
+              { cam(tell("The header's still running at midnight."), "world", {-48, 16, 34}, {12, 3, -2}, {-42, 13, 28}, {14, 4, 0}, 9.0f, "black_in"),
+                cam(tell("You can hear it from the silo line, a mile off across the stubble. The Petersens are racing the weather on their last forty acres."), "world", {26, 5, 16}, {40, 2, 32}, {29, 4.5f, 19}, {40, 2, 32}, 8.0f),
+                cam(tell("Harvest week on the plains means nobody sleeps. Not the farmers, not the truckies, and not the levy."), "world", {-16, 2.5f, -9}, {-8, 7, -21}, {12, 2.5f, -9}, {20, 7, -21}, 9.0f),
+                cam(say("Sgt. Rewi", "Farmer. What's that noise?"), "pair:Sgt. Rewi", {0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 6.0f),
                 say("You", "Petersens' header, Sarge. Reel bearing's on its way out."),
                 say("Sgt. Rewi", "See? Useful."),
-                say("Pvt. Hale", "I could've told him it was a bearing."),
-                say("Sgt. Rewi", "You grew up above a laundromat."),
+                cam(say("Pvt. Hale", "I could've told him it was a bearing."), "pair:Pvt. Hale", {-0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {-0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 6.0f),
+                cam(say("Sgt. Rewi", "You grew up above a laundromat."), "pair:Sgt. Rewi", {0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 6.0f),
                 say("Pvt. Hale", "Next to a farm."),
                 say("Sgt. Rewi", "Across the road from a farm supply store."),
                 say("Pvt. Hale", "Which is basically a farm."),
                 // The intake exchange (Story Bible v2; "the collective" per book canon, 16 Nov). STORYBOARD.md P1.
-                tell("Past the Petersens' boundary, one cottage light is still burning. The family on the back block came over the line from the collective in spring, with two kids and a handcart."),
-                say("Pvt. Hale", "Their eldest turns twelve next month. That's why they ran."),
+                cam(tell("Past the Petersens' boundary, one cottage light is still burning. The family on the back block came over the line from the collective in spring, with two kids and a handcart."), "world", {-14, 3, 10}, {45, 2, 48}, {-10, 3, 13}, {45, 2, 48}, 9.0f),
+                cam(say("Pvt. Hale", "Their eldest turns twelve next month. That's why they ran."), "pair:Pvt. Hale", {0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 6.0f),
                 say("You", "Ran from what?"),
-                say("Pvt. Hale", "The intake. The collective takes them at twelve. Says it's so they eat. Family gets a stipend. Nobody ever says where the kid goes."),
-                say("Sgt. Rewi", "Eyes on the line, Corin.") } },
+                cam(say("Pvt. Hale", "The intake. The collective takes them at twelve. Says it's so they eat. Family gets a stipend. Nobody ever says where the kid goes."), "pair:Pvt. Hale", {0.3f, 1.62f, 1.3f}, {0, 1.55f, 0}, {0.25f, 1.6f, 1.05f}, {0, 1.55f, 0}, 9.0f),
+                cam(say("Sgt. Rewi", "Eyes on the line, Corin."), "pair:Sgt. Rewi", {0.4f, 1.65f, 1.5f}, {0, 1.55f, 0}) } },
 
             // 1 - Act 1: The Collar --------------------------------------------------------
             { "Act 1: The Collar", "The Horizon Steppe", "The Den", 3, 10,
@@ -312,7 +333,21 @@ public:
             const int P = kSiloLine, A = kSteppe;
 
             // --- Prologue ---------------------------------------------------------------
-            Quest harvest = quest(P, "p_harvest", "Harvest Week", QuestType::MAIN, "Sgt. Rewi", "",
+            // The first mission: a plain fight before the night goes wrong (DRAFT, Cameron 22 Nov).
+            Quest wolves = quest(P, "p_wolves", "The Boundary Fence", QuestType::MAIN, "Sgt. Rewi", "",
+                { clear("boundary", "Drive the wolves off the Petersens' ewes") }, 40, 5);
+            wolves.offer = {
+                say("Sgt. Rewi", "Hear that? Not the header. The Petersens' dogs are going spare."),        // DRAFT
+                say("Sgt. Rewi", "Something's at the ewes on the boundary fence. Go and see to it, Farmer.") };   // DRAFT
+            wolves.waitingLine = "The boundary fence, Farmer. Past the paddock gate.";   // DRAFT
+            wolves.autoComplete = true;
+            wolves.complete = {
+                say("Pvt. Hale", "Wolves. This far down the plains."),      // DRAFT
+                say("Sgt. Rewi", "Dry year. They're hungry. Back to me, Farmer.") };   // DRAFT
+            wolves.skipIfStarted = "p_harvest";   // saves made before this fight was added are past it
+            v.push_back(wolves);
+
+            Quest harvest = quest(P, "p_harvest", "Harvest Week", QuestType::MAIN, "Sgt. Rewi", "p_wolves",
                 { talkTo("Sister Mary", {
                     tell("At the end of the row, the lamp is on over the door of the Vigil depot."),
                     tell("Sister Mary stands under it with her ledger, waiting on a grain train that's running late."),
@@ -321,24 +356,24 @@ public:
             harvest.offer = { say("Sgt. Rewi", "Walk the line to the depot. Make sure the Sister's train isn't sitting out there in the dark.") };
             harvest.waitingLine = "The depot, Farmer. End of the row.";
             harvest.complete = {
-                tell("You carry a levy-issue carbine older than you are. In the pouch on your hip sit six charged rounds: mana-steel cores in ward jackets."),
+                cam(tell("You carry a levy-issue carbine older than you are. In the pouch on your hip sit six charged rounds: mana-steel cores in ward jackets."), "player", {1.0f, 1.6f, 1.7f}, {0, 1.3f, 0}, {0.7f, 1.55f, 1.3f}, {0, 1.3f, 0}, 8.0f),
                 tell("They're the only bullets in the city that can kill what comes through a rift. Nothing's ever come through here."),
-                tell("The header stops."),
-                tell("Out at the Petersens' place, the dogs start up. All of them at once."),
-                tell("Your ears pop. Grain dust lifts off the silo roofs and streams sideways, toward a point above silo seven where there's nothing at all."),
-                tell("Then there's something. A line of light draws itself down the sky, thin as fencing wire."),
-                tell("Something steps through onto the lip of the tear, tall and scaled, and tastes the air. From the other side, a great many voices answer."),
-                say("Pvt. Hale", "They're here for the wheat."),
-                say("Sgt. Rewi", "Then they can't have it. Hale, Farmer, on me. Sister, get inside and bar the door."),
+                cam(tell("The header stops."), "world", {30, 4, 22}, {40, 2.2f, 32}, {31, 3.8f, 23}, {40, 2.2f, 32}, 5.0f),
+                cam(tell("Out at the Petersens' place, the dogs start up. All of them at once."), "world", {18, 2.5f, 24}, {48, 3, 46}, {21, 2.5f, 26}, {48, 3, 46}, 6.0f),
+                cam(tell("Your ears pop. Grain dust lifts off the silo roofs and streams sideways, toward a point above silo seven where there's nothing at all."), "world", {12, 1.8f, -5}, {33, 14, -21}, {16, 1.8f, -6}, {33, 20, -21}, 7.0f, "shake"),
+                cam(tell("Then there's something. A line of light draws itself down the sky, thin as fencing wire."), "world", {16, 3, -2}, {33, 34, -21}, {17, 3, -3}, {33, 30, -21}, 8.0f, "rift_open"),
+                cam(tell("Something steps through onto the lip of the tear, tall and scaled, and tastes the air. From the other side, a great many voices answer."), "world", {24, 12, -8}, {33, 28, -21}, {26, 13, -10}, {33, 26, -21}, 7.0f),
+                cam(say("Pvt. Hale", "They're here for the wheat."), "pair:Pvt. Hale", {0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 5.0f),
+                cam(say("Sgt. Rewi", "Then they can't have it. Hale, Farmer, on me. Sister, get inside and bar the door."), "pair:Sgt. Rewi", {-0.55f, 1.66f, 2.1f}, {0, 1.5f, 0}, {-0.45f, 1.64f, 1.8f}, {0, 1.5f, 0}, 6.0f),
                 say("Sister Mary", "Yes, Sergeant."),
                 say("Sgt. Rewi", "To the silos. Move!") };   // DRAFT: the fight is at the silo row
             v.push_back(harvest);
 
             Quest rounds = scene(P, "p_six_rounds", "Six Rounds", "p_harvest", { clear("gantry", "Hold the silo gantry") });
             rounds.complete = {
-                tell("A man in an oilskin coat walks out of the dark with two short knives, and the orc in front of Rewi drops before you see him move."),
+                cam(tell("A man in an oilskin coat walks out of the dark with two short knives, and the orc in front of Rewi drops before you see him move."), "player", {-2.5f, 1.8f, -2.5f}, {0, 1.2f, 4}, {-2.2f, 1.7f, -2.0f}, {0, 1.2f, 4}, 7.0f),
                 say("Hermes", "Evening. Wardens. Well, a Warden. Call me Hermes. Please don't salute."),
-                tell("Then he's gone, up the side of silo seven.") };
+                cam(tell("Then he's gone, up the side of silo seven."), "world", {22, 2, -8}, {33, 12, -21}, {23, 2, -9}, {33, 18, -21}, 6.0f) };
             rounds.rewardXP = 60;
             v.push_back(rounds);
 
@@ -351,21 +386,21 @@ public:
 
             Quest left = scene(P, "p_left", "Nobody Gets Left", "p_silo_seven", {
                 talkTo("Sister Mary", {
-                    tell("You run the line to the depot for more rounds. A lizardman lies dead across the doorway with its own blade in its chest."),
-                    tell("Inside, Sister Mary is on her knees, gathering spilled papers."),
+                    cam(tell("You run the line to the depot for more rounds. A lizardman lies dead across the doorway with its own blade in its chest."), "world", {-32.5f, 1.7f, 4.5f}, {-38, 0.8f, -1}, {-34, 1.6f, 3}, {-38, 0.8f, -1}, 7.0f),
+                    cam(tell("Inside, Sister Mary is on her knees, gathering spilled papers."), "Sister Mary", {1.2f, 1.55f, 1.9f}, {0, 1.4f, 0}, {0.9f, 1.5f, 1.5f}, {0, 1.4f, 0}, 7.0f),
                     say("You", "Are you hurt?"),
-                    say("Sister Mary", "No. Mind the door."),
-                    tell("You don't think about it until much later.") }) });
+                    cam(say("Sister Mary", "No. Mind the door."), "Sister Mary", {0.35f, 1.45f, 1.2f}, {0, 1.4f, 0}, {0.32f, 1.45f, 1.1f}, {0, 1.4f, 0}, 5.0f),
+                    cam(tell("You don't think about it until much later."), "Sister Mary", {0.3f, 1.45f, 1.15f}, {0, 1.42f, 0}, {0.22f, 1.45f, 0.9f}, {0, 1.42f, 0}, 10.0f) }) });
             left.offer = { say("Sgt. Rewi", "Farmer! Rounds from the depot, now!") };
             left.complete = {
-                tell("On the silo roof, light crawls along the edge of the tear like a lit fuse. Hermes has done something to it."),
-                tell("It starts to close, and as it closes, it pulls. It's the whole world leaning one way: grain, nets, kobolds, the gantry rail."),
-                tell("Your boots slide."),
-                say("Sgt. Rewi", "Hold on to each other! Nobody gets left over there!"),
-                tell("Hale grabs your jacket. You grab Rewi's arm. The depot door tears off its hinges, and something small and dark in a nun's habit goes past you into the light."),
-                tell("Below, at the rail, Hermes looks up. For the first time tonight he isn't smiling."),
+                cam(tell("On the silo roof, light crawls along the edge of the tear like a lit fuse. Hermes has done something to it."), "world", {18, 4, -3}, {33, 32, -21}, {19, 4, -4}, {33, 30, -21}, 8.0f, "rift_close"),
+                cam(tell("It starts to close, and as it closes, it pulls. It's the whole world leaning one way: grain, nets, kobolds, the gantry rail."), "world", {-27, 2.5f, 9}, {20, 12, -21}, {-25, 2.5f, 7}, {20, 12, -21}, 6.0f, "shake"),
+                cam(tell("Your boots slide."), "player", {1.0f, 0.5f, 1.2f}, {0, 0.2f, 0}, {1.1f, 0.45f, 1.0f}, {0, 0.2f, 0}, 4.0f),
+                cam(say("Sgt. Rewi", "Hold on to each other! Nobody gets left over there!"), "player", {-2, 1.8f, 2.5f}, {0, 1.3f, 0}, {-1.8f, 1.7f, 2.2f}, {0, 1.3f, 0}, 5.0f, "shake"),
+                cam(tell("Hale grabs your jacket. You grab Rewi's arm. The depot door tears off its hinges, and something small and dark in a nun's habit goes past you into the light."), "player", {1.2f, 1.5f, 1.2f}, {0, 1.3f, 0}, {0.8f, 1.5f, 0.8f}, {0, 1.3f, 0}, 7.0f),
+                cam(tell("Below, at the rail, Hermes looks up. For the first time tonight he isn't smiling."), "world", {30, 1.5f, -12}, {33, 20, -21}, {30.5f, 1.5f, -12.5f}, {33, 22, -21}, 6.0f),
                 say("Hermes", "Keep your heads down! I'll come and find you!"),
-                tell("The night folds shut.") };
+                cam(tell("The night folds shut."), "world", {10, 2, -2}, {33, 30, -21}, {11, 2, -3}, {33, 30, -21}, 4.0f, "white_out") };
             left.rewardXP = 80;
             left.completeFlags = { "seeds_v2" };   // left the prologue with the three seeds in the game
             left.travelToZone = A;
@@ -374,9 +409,9 @@ public:
             // --- Act 1: The Collar -----------------------------------------------------
             Quest wake = scene(A, "a1_wake", "The Collar", "p_left");
             wake.offer = {
-                tell("It's the cold that wakes you. Iron, at your throat."),
+                cam(tell("It's the cold that wakes you. Iron, at your throat."), "player", {0.45f, 1.62f, 0.85f}, {0, 1.5f, 0}, {0.4f, 1.6f, 0.75f}, {0, 1.5f, 0}, 7.0f, "black_in"),
                 tell("A band of dark metal sits snug around your neck. No clasp. No hinge. A single raised rune at the front hums when you swallow."),
-                tell("You're in a cage of iron bars lashed to a wagon bed. Grass to the horizon, a bruise-coloured sky, two thin moons."),
+                cam(tell("You're in a cage of iron bars lashed to a wagon bed. Grass to the horizon, a bruise-coloured sky, two thin moons."), "player", {3.5f, 2.5f, 3.5f}, {0, 1, 0}, {5, 3.5f, 5}, {0, 1.4f, 0}, 9.0f),
                 say("Pvt. Hale", "Morning. Good news. I found the wheat."),
                 tell("He's in the next cage, propped against grain sacks stamped with the Canterbury co-op logo. He's wearing a collar too."),
                 say("You", "Where's Rewi?"),
