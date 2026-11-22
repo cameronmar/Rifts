@@ -725,10 +725,10 @@ void Renderer::render() {
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
-            { static const float kFarmRange[4] = {32.0f, 48.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
+            { static const float kFarmRange[4] = {32.0f, 42.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
-                static const float kWheatRange[4] = {0.0f, 24.0f, 42.0f, 60.0f};
+                static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
                 float wr = kWheatRange[std::clamp(quality(), 0, 3)];
                 if (!indoors() && wheatReady_ && wr > 0.0f && !(debugGfxOff_.load() & 128))
                     wheat_.draw(viewProjection, cameraFocus_.x, cameraFocus_.z, animClock(frameStart), wr);
