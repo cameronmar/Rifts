@@ -32,6 +32,8 @@
 #include "TextureAsset.h"
 #include "Simulation.h"
 #include "Interact.h"
+#include "Wheat.h"
+#include "Interactables.h"
 
 struct android_app;
 class Character;
@@ -187,6 +189,10 @@ public:
     inline static std::atomic<bool> debugSpendPending_{false};
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
+    // The graphics quality preset (Settings > Graphics > Quality; GAMEPLAY_UPGRADE_1 step 5):
+    // 0 Low, 1 Medium (the default), 2 High, 3 Ultra. The heavier features scale with it.
+    inline static std::atomic<int> settingQuality_{1};
+    static int quality() { return settingQuality_.load(); }
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
     // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
     // battles are top-down whatever is picked. Drags on the open screen orbit it.
@@ -584,6 +590,12 @@ public:
     // "kind|source|id|name" of the action button's target; kind 0 (Attack) when a
     // hostile is close, a fight is on, or nothing is in reach.
     std::string interactTarget() const;
+    // World objects (Interactables.h): their conversation ids start here (CampDialogue
+    // opens them like a person; Renderer::campDialogue runs them).
+    static constexpr int kObjectBase = 200;
+    bool objectUsed(const Interactables::Object& o) const;   // looted / used up (or, for the gate, open)
+    std::vector<std::string> useObject(int index);
+    long today() const;
     // The action button on a world object (Interactables.h): runs on the render thread.
     void requestUseObject(int id) { useObjectRequest_.store(id); }
     std::atomic<int> useObjectRequest_{-1};
@@ -866,6 +878,13 @@ private:
     std::mutex popupMutex_;
     std::vector<float> popupData_;
     void drawLockOnRing(const float* viewProj, float timeSeconds);
+    // The zone's standing lamps (ZoneWorld::lamps): a pool of light on the ground
+    // under each and a glow at the lamp (GAMEPLAY_UPGRADE_1 step 4).
+    void drawLamps(const float* viewProj, float timeSeconds);
+    WheatField wheat_;          // the prologue's standing wheat (built per zone)
+    bool wheatReady_ = false;
+    void buildWheat(int zone);
+    std::unique_ptr<Model> lampPool_;
     void drawFootShadows(const float* viewProj);
     // The camera's aids (docs/CAMERA.md), from threats_: a red wedge on the ground
     // in front of an enemy winding up a swing, filling out to its reach and flaring

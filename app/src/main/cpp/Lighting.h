@@ -71,8 +71,24 @@ namespace Lighting {
         GLuint shadowTex = 0;
         float shadowTexel = 1.0f / 1024.0f;
         float shadowOffset = 1.0f;   // how far the lookup is nudged off the surface (1 = world scale)
+        // The colour grade (GAMEPLAY_UPGRADE_1 step 5): shadows and highlights tinted toward
+        // the zone's grade, a gentle contrast curve; and the soft four-tap shadow edge (High).
+        float gradeShadow[3] = {1, 1, 1}, gradeHigh[3] = {1, 1, 1};
+        float gradeAmount = 0.0f, contrast = 0.0f, softShadow = 0.0f;
     };
+    // Each zone's grade: {shadow tint, highlight tint, contrast}.
+    struct Grade { float shadow[3], high[3], contrast; };
+    // The prologue's midnight: cold blue in the dark, the lamps kept warm.
+    constexpr Grade kGradeMidnight = {{0.86f, 0.95f, 1.18f}, {1.06f, 1.00f, 0.90f}, 0.16f};
+    // The steppe: dusty gold, a little rose in the shade.
+    constexpr Grade kGradeSteppe = {{1.02f, 0.94f, 0.98f}, {1.12f, 1.02f, 0.80f}, 0.12f};
+    constexpr Grade kGradeNeutral = {{1, 1, 1}, {1, 1, 1}, 0.08f};
     inline Frame gFrame;
+    inline void setGrade(const Grade& g, float amount) {
+        for (int i = 0; i < 3; i++) { gFrame.gradeShadow[i] = g.shadow[i]; gFrame.gradeHigh[i] = g.high[i]; }
+        gFrame.gradeAmount = amount;
+        gFrame.contrast = g.contrast * amount;
+    }
 
     // Lights offered this frame; the nearest kMaxPoints to the focus are kept.
     struct Point { float x, y, z, r, cr, cg, cb, d2; };
@@ -177,6 +193,7 @@ uniform vec3 uFogCol;
 uniform float uShadowOn;
 uniform highp sampler2DShadow uShadowMap;
 uniform highp float uShadowOffset;   // (also the vertex stage's; highp there by default, so highp here too)
+uniform float uSoftShadow;    // the four-tap edge (the creator, and High quality)
 
 vec3 ambientOf(vec3 n) { return mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5); }
 float sunShadow(vec3 n) {
@@ -189,7 +206,7 @@ float sunShadow(vec3 n) {
     float z = q.z - 0.0006;
     // (the creator only - uShadowOffset under 0.5 - so the game's frame doesn't pay for three more taps)
     float sh = texture(uShadowMap, vec3(q.xy, z));
-    if (uShadowOffset < 0.5)
+    if (uShadowOffset < 0.5 || uSoftShadow > 0.5)
         sh = 0.25 * (texture(uShadowMap, vec3(q.xy + vec2(-t, -t * 0.5), z)) + texture(uShadowMap, vec3(q.xy + vec2(t, t * 0.5), z))
                    + texture(uShadowMap, vec3(q.xy + vec2(-t * 0.5, t), z)) + texture(uShadowMap, vec3(q.xy + vec2(t * 0.5, -t), z)));
     vec2 e = min(q.xy, 1.0 - q.xy);
@@ -202,7 +219,8 @@ vec3 pointsAt(vec3 n) { return vPointL; }
 vec3 finish(vec3 c, float fogAmount) {
     c = mix(c, uFogCol, vFogL * fogAmount);
     vec3 over = max(c - 0.82, vec3(0.0));
-    return c - over + over / (1.0 + 1.6 * over);
+    c = c - over + over / (1.0 + 1.6 * over);
+    return c;
 }
 )glsl";
 
@@ -223,7 +241,7 @@ vec3 finish(vec3 c, float fogAmount) {
 
     // Uploads the frame's lighting to program (once a frame per program;
     // GL keeps a program's uniforms). Call after glUseProgram.
-    struct Locs { int serial = -1; GLint inv, sunDir, sunCol, sky, ground, fogCol, fogK, eye, pPos, pCol, pCount, sMat, sOn, sTexel, sMap, light, sOff, oPoint, oOn; };
+    struct Locs { int serial = -1; GLint inv, sunDir, sunCol, sky, ground, fogCol, fogK, eye, pPos, pCol, pCount, sMat, sOn, sTexel, sMap, light, sOff, oPoint, oOn, gS, gH, gA, soft; };
     inline std::unordered_map<GLuint, Locs> gLocs;
     inline void contextLost() { gLocs.clear(); }
     // The fires' light on a figure standing at (x, y, z) - lit from all round
@@ -266,6 +284,10 @@ vec3 finish(vec3 c, float fogAmount) {
             l.sOff = glGetUniformLocation(program, "uShadowOffset");
             l.oPoint = glGetUniformLocation(program, "uObjPoint");
             l.oOn = glGetUniformLocation(program, "uObjPointOn");
+            l.gS = glGetUniformLocation(program, "uGradeShadow");
+            l.gH = glGetUniformLocation(program, "uGradeHigh");
+            l.gA = glGetUniformLocation(program, "uGrade");
+            l.soft = glGetUniformLocation(program, "uSoftShadow");
             it = gLocs.emplace(program, l).first;
         }
         Locs& l = it->second;
@@ -275,9 +297,18 @@ vec3 finish(vec3 c, float fogAmount) {
         float len = std::sqrt(k.sunDir[0] * k.sunDir[0] + k.sunDir[1] * k.sunDir[1] + k.sunDir[2] * k.sunDir[2]);
         if (l.inv >= 0) glUniformMatrix4fv(l.inv, 1, GL_FALSE, gFrame.invViewProj);
         if (l.sunDir >= 0) glUniform3f(l.sunDir, k.sunDir[0] / len, k.sunDir[1] / len, k.sunDir[2] / len);
-        if (l.sunCol >= 0) glUniform3fv(l.sunCol, 1, k.sunCol);
-        if (l.sky >= 0) glUniform3fv(l.sky, 1, k.skyAmb);
-        if (l.ground >= 0) glUniform3fv(l.ground, 1, k.groundAmb);
+        // The zone's grade rides on the light itself (a per-pixel grade cost the phone 5 fps):
+        // the ambient (what lights the shadows) toward the shadow tint, the sun or moon toward
+        // the highlight tint.
+        const float ga = gFrame.gradeAmount;
+        float sun[3], sky[3], ground[3];
+        for (int i = 0; i < 3; i++) {
+            float sh = 1.0f + (gFrame.gradeShadow[i] - 1.0f) * ga, hi = 1.0f + (gFrame.gradeHigh[i] - 1.0f) * ga;
+            sun[i] = k.sunCol[i] * hi; sky[i] = k.skyAmb[i] * sh; ground[i] = k.groundAmb[i] * sh;
+        }
+        if (l.sunCol >= 0) glUniform3fv(l.sunCol, 1, sun);
+        if (l.sky >= 0) glUniform3fv(l.sky, 1, sky);
+        if (l.ground >= 0) glUniform3fv(l.ground, 1, ground);
         if (l.fogCol >= 0) glUniform3fv(l.fogCol, 1, gFrame.fogCol);
         if (l.fogK >= 0) glUniform3f(l.fogK, k.fog[0], k.fog[1], k.fog[2] * gFrame.fogScale);
         if (l.eye >= 0) glUniform3fv(l.eye, 1, gFrame.eye);
@@ -290,6 +321,7 @@ vec3 finish(vec3 c, float fogAmount) {
         if (l.sMap >= 0) glUniform1i(l.sMap, 5);   // the shadow map lives on unit 5
         if (l.light >= 0) glUniform3fv(l.light, 1, k.light);
         if (l.sOff >= 0) glUniform1f(l.sOff, gFrame.shadowOffset);
+        if (l.soft >= 0) glUniform1f(l.soft, gFrame.softShadow);
     }
 }
 

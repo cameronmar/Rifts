@@ -8,6 +8,7 @@
 // feeds a Candidate into pick(); the Renderer gathers them each frame
 // (Renderer::updateInteract) and the HUD reads the winner.
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -80,7 +81,8 @@ inline Target pick(const std::vector<Candidate>& cands, float px, float pz, floa
             if (d < bestAreaD) { bestAreaD = d; bestArea = &c; }
             continue;
         }
-        if (d > kAnyAngleRange) {
+        // Right up against it (within most of its reach), facing doesn't matter.
+        if (d > std::max(kAnyAngleRange, c.reach * 0.75f)) {
             float cosA = (dx * fx + dz * fz) / d;
             float half = (kConeHalfDeg + (held ? 12.0f : 0.0f)) * 3.14159265f / 180.0f;
             if (cosA < cosf(half)) continue;

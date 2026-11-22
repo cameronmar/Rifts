@@ -125,6 +125,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
             if (i.hasExtra("creatorscale")) debugCreatorScale(i.getFloatExtra("creatorscale", 2f))   // --ef creatorscale 1.5: the creator's supersampling
             if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
+            if (i.hasExtra("quality")) setQuality(i.getIntExtra("quality", 1))   // --ei quality N: 0 Low .. 3 Ultra (not saved)
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
             if (i.hasExtra("bstyle")) setFightingStyle(13, i.getIntExtra("bstyle", 0))   // --ei bstyle N: 0 horse-archer, 1 longbow, 2 kyudo
@@ -1175,6 +1176,7 @@ class MainActivity : GameActivity() {
     private fun applySettings() {
         val p = settingsPrefs()
         setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
+        setQuality(p.getInt("quality", 1))
         setCameraView(if (p.getBoolean("cam3p", false)) 1 else 0)
     }
     private fun showSettings() {
@@ -1190,6 +1192,22 @@ class MainActivity : GameActivity() {
                 p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).putBoolean("cam3p", on[3]).apply()
                 applySettings()
             }
+            .setNegativeButton("Back", null)
+            .setNeutralButton("Quality") { _, _ -> showQuality() }
+            .show()
+    }
+
+    // The graphics quality preset: the heavier features (standing wheat, the farm's detail,
+    // bloom, tone mapping, supersampling) scale with it. Ultra's supersampling is for PCs.
+    private fun showQuality() {
+        val p = settingsPrefs()
+        val names = arrayOf("Low (fastest: no standing wheat, less detail far off)",
+            "Medium (the phone default)", "High (the whole wheat field, more detail far off, bloom)",
+            "Ultra (everything; on a PC, supersampled)")
+        var pick = p.getInt("quality", 1)
+        android.app.AlertDialog.Builder(this).setTitle("Graphics quality")
+            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
+            .setPositiveButton("Done") { _, _ -> p.edit().putInt("quality", pick).apply(); applySettings() }
             .setNegativeButton("Back", null)
             .show()
     }
@@ -1732,7 +1750,7 @@ class MainActivity : GameActivity() {
             1 -> campDialogue.openNpc(id)
             2 -> mineVein()
             3 -> useNearbyTownPlot()
-            4 -> useWorldObject(id)
+            4 -> campDialogue.openNpc(200 + id)   // Renderer::kObjectBase: the panel runs it
         }
     }
 
@@ -1981,6 +1999,7 @@ class MainActivity : GameActivity() {
     private external fun debugCreatorScale(scale: Float)
     private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean, lowRes: Boolean)
+    private external fun setQuality(q: Int)
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String

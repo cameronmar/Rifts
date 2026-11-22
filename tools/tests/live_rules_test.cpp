@@ -460,6 +460,7 @@ int main() {
         t = pick(c, 0, 0, 51.0f, none);                        // facing the locker
         CHECK(t.kind == Kind::OPEN && t.id == 7);
         CHECK(pick(c, 0, 0, 90.0f, none).kind == Kind::NONE);  // nothing to the right
+        CHECK(pick(c, 0.0f, 0.3f, 90.0f, none).kind == Kind::TALK);   // 1.7 m off: within 75% of its reach, any facing
         // Right up against it, facing doesn't matter.
         CHECK(pick(c, 0.0f, 1.3f, 90.0f, none).kind == Kind::TALK);
         // Out of reach: nothing.

@@ -699,6 +699,14 @@ void Renderer::render() {
         Lighting::gFrame.fogCol[0] = bg_color.x; Lighting::gFrame.fogCol[1] = bg_color.y; Lighting::gFrame.fogCol[2] = bg_color.z;
         Lighting::gFrame.fogScale = (creatorMode_ || indoors()) ? 0.0f : 1.0f;
         gatherLights(animClock(frameStart));
+        {   // The zone's colour grade and the soft shadow edge, by the quality preset.
+            int q = quality();
+            const Lighting::Grade& g = creatorMode_ || indoors() ? Lighting::kGradeNeutral
+                : worldZone_ == StoryData::kSiloLine ? Lighting::kGradeMidnight
+                : worldZone_ == StoryData::kSteppe ? Lighting::kGradeSteppe : Lighting::kGradeNeutral;
+            Lighting::setGrade(g, (debugGfxOff_.load() & 1024) || q == 0 ? 0.0f : 1.0f);
+            Lighting::gFrame.softShadow = q >= 2 ? 1.0f : 0.0f;
+        }
         if (debugGfxOff_.load() & 2) Lighting::gFrame.points = 0;
         if (debugGfxOff_.load() & 4) Lighting::gFrame.fogScale = 0.0f;
 
@@ -716,7 +724,16 @@ void Renderer::render() {
             if (!indoors()) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
+            props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
+            { static const float kFarmRange[4] = {32.0f, 48.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
+            {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
+                static const float kWheatRange[4] = {0.0f, 24.0f, 42.0f, 60.0f};
+                float wr = kWheatRange[std::clamp(quality(), 0, 3)];
+                if (!indoors() && wheatReady_ && wr > 0.0f && !(debugGfxOff_.load() & 128))
+                    wheat_.draw(viewProjection, cameraFocus_.x, cameraFocus_.z, animClock(frameStart), wr);
+            }
+            if (!indoors() && !(debugGfxOff_.load() & 256)) drawLamps(viewProjection, animClock(frameStart));
             shader_->activate();
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
@@ -5331,6 +5348,9 @@ void Renderer::createModels() {
         loadGroundDetail();
         props_.contextLost();
         if (!props_.init(assetManager)) aout << "Props unavailable" << std::endl;
+        wheatReady_ = wheat_.init();
+        if (!wheatReady_) aout << "Wheat unavailable" << std::endl;
+        else if (worldZone_ >= 0) buildWheat(worldZone_);
         aout << "Terrain built in " << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
     }
 
@@ -6273,6 +6293,7 @@ void Renderer::drawStory(const float* viewProj) {
 
 std::vector<std::string> Renderer::campDialogue(int npc, int option) {
     enum Act { TRADE, FORGE, HEAL, ERRAND_ASK, ERRAND_TURN_IN, ERRAND_STATUS, KIND, HARD, LEAVE };
+    if (npc >= kObjectBase) return option < 0 ? useObject(npc - kObjectBase) : std::vector<std::string>{"@close"};
     if (npc >= StoryDirector::kScene) return story_.dialogue(npc, option);
     if (!player_ || npc < 0 || npc >= Camp::kNpcCount) return {"@close"};
     const auto& n = Camp::kNpcs[npc];
@@ -6367,6 +6388,7 @@ void Renderer::syncWorld() {
         loadGroundDetail();
         }
         props_.setWorld(zone);
+        buildWheat(zone);
         placeFigures_.clear();
         placeFiguresGone_.clear();
         gateTimer_ = 0.0f;
@@ -6403,7 +6425,15 @@ void Renderer::syncWorld() {
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
         // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
-        props_.refreshGates([this](const std::string& id) { return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id); });
+        props_.refreshGates([this](const std::string& id) {
+            if (id.rfind("flag:obj:", 0) == 0) {   // a world object's state (Interactables.h)
+                for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1))
+                    if (o.id == id.substr(9)) return objectUsed(o);
+                return false;
+            }
+            if (id.rfind("flag:", 0) == 0) return story_.hasFlag(id.substr(5));
+            return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id);
+        });
         props_.refreshRise([this](const std::string& id) { return townRise(id); });
         // The places' people go the same way (Hale's cage rolled off, the cages emptied).
         placeFiguresGone_.clear();
@@ -6725,6 +6755,23 @@ void Renderer::gatherLights(float clock) {
         if (story_.bound())
             for (const auto& p : story_.entrances())
                 if (within(p.x, p.z, 40.0f)) Lighting::offer(p.x, groundHeight(p.x, p.z) + 1.5f, p.z, 6.5f, 0.85f, 0.78f, 0.55f);
+        // Standing lamps: only the two nearest within 20 m light the scene (each point
+        // light is paid at every vertex on a vertex-bound GPU); the rest show as pools.
+        if (!(debugGfxOff_.load() & 512)) {
+            const auto& lamps = Terrain::world().lamps;
+            int best[2] = {-1, -1};
+            float bd[2] = {20.0f * 20.0f, 20.0f * 20.0f};
+            for (int i = 0; i < (int) lamps.size(); i++) {
+                float dx = lamps[i].x - playerPos_.x, dz = lamps[i].z - playerPos_.z, d = dx * dx + dz * dz;
+                if (d < bd[0]) { bd[1] = bd[0]; best[1] = best[0]; bd[0] = d; best[0] = i; }
+                else if (d < bd[1]) { bd[1] = d; best[1] = i; }
+            }
+            for (int b : best)
+                if (b >= 0) {
+                    const auto& l = lamps[b];
+                    Lighting::offer(l.x, groundHeight(l.x, l.z) + l.y, l.z, l.radius, l.r * 1.3f, l.g * 1.3f, l.b * 1.3f);
+                }
+        }
         if (inSilo_) {   // the grain chute's gold under the roof light
             const auto& in = Settlement::kSiloInside;
             Lighting::offer(in.x, groundHeight(in.x, in.z) + 4.0f, in.z - 4.5f, 15.0f, 0.95f, 0.72f, 0.40f);
@@ -7661,6 +7708,161 @@ std::string Renderer::researchAction(const std::string& action, const std::strin
     return std::string(o.ok ? "1|" : "0|") + o.message;
 }
 
+// The prologue's standing wheat: the Petersens' paddock east of the boundary fence,
+// less the ewes' grazing by the fence, the farmstead's yard and the swath the header
+// has cut behind it (docs/PROLOGUE_LAYOUT.md section 2).
+void Renderer::buildWheat(int zone) {
+    if (!wheatReady_) return;
+    wheat_.clear();
+    if (zone != StoryData::kSiloLine) return;
+    auto grows = [](float x, float z) {
+        if (x < 23.0f || z < 15.0f || x > 55.5f || z > 53.5f) return false;
+        if (x < 34.0f && z < 33.0f) return false;                       // the ewes' grazing
+        if (x > 36.0f && z > 35.0f) return false;                       // the farmstead
+        float dx = x - 40.0f, dz = z - 32.0f;                           // the header and its cut swath (east-north-east)
+        float along = dx * 0.78f - dz * 0.62f, across = dx * 0.62f + dz * 0.78f;
+        if (along > -3.0f && fabsf(across) < 3.6f) return false;
+        if (fabsf(x - 42.2f) < 1.2f && fabsf(z - 31.0f) < 1.2f) return false;   // the toolbox
+        return true;
+    };
+    wheat_.build(22.0f, 56.0f, 14.0f, 54.0f, grows, [](float x, float z) { return Terrain::height(x, z); });
+}
+
+void Renderer::drawLamps(const float* viewProj, float timeSeconds) {
+    const auto& lamps = Terrain::world().lamps;
+    if (lamps.empty()) return;
+    if (!lampPool_) {
+        // A soft disc: a radial falloff baked into a texture (bright core, long soft edge).
+        const int N = 128;
+        std::vector<uint8_t> px(N * N * 4);
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++) {
+                float dx = (x + 0.5f) / N * 2.0f - 1.0f, dy = (y + 0.5f) / N * 2.0f - 1.0f;
+                float r = sqrtf(dx * dx + dy * dy), a = std::clamp(1.0f - r, 0.0f, 1.0f);
+                a = a * a * (3.0f - 2.0f * a);
+                uint8_t* p = &px[(y * N + x) * 4];
+                p[0] = p[1] = p[2] = 255; p[3] = (uint8_t) (a * 255.0f);
+            }
+        auto tex = TextureAsset::createFromPixels(px, N, N, false);
+        std::vector<Vertex> v = {{Vector3{-1, 0, -1}, Vector2{0, 0}, Vector3{0, 1, 0}}, {Vector3{1, 0, -1}, Vector2{1, 0}, Vector3{0, 1, 0}},
+                                 {Vector3{1, 0, 1}, Vector2{1, 1}, Vector3{0, 1, 0}}, {Vector3{-1, 0, 1}, Vector2{0, 1}, Vector3{0, 1, 0}}};
+        std::vector<Index> idx = {0, 2, 1, 0, 3, 2};
+        lampPool_ = std::make_unique<Model>(std::move(v), std::move(idx), tex);
+    }
+    if (!effectSphere_) {
+        auto white = TextureAsset::createSolidColor(255, 255, 255);
+        effectRing_ = std::make_unique<Model>(buildRingModel(0.82f, 48, white));
+        effectColumn_ = std::make_unique<Model>(buildColumnModel(24, white));
+        effectSphere_ = std::make_unique<Model>(buildSphereModel(8, 16, white));
+    }
+    glDepthMask(GL_FALSE);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+    shader_->activate();
+    shader_->setEmissive(1.0f);
+    float model[16], mvp[16];
+    for (const auto& l : lamps) {
+        float dx = l.x - cameraFocus_.x, dz = l.z - cameraFocus_.z;
+        if (dx * dx + dz * dz > 60.0f * 60.0f) continue;
+        float gy = groundHeight(l.x, l.z);
+        if (l.pool && false) {   // (painted into the ground instead: Terrain's lamp pools)
+            // The pool on the ground: wide and faint, a brighter core under the lamp.
+            float r = l.radius * 0.62f;
+            Utility::buildModelMatrix(model, {l.x, gy + 0.06f, l.z}, {0, 0, 0}, {r, 1.0f, r});
+            Utility::multiplyMatrices(mvp, viewProj, model);
+            shader_->setProjectionMatrix(mvp);
+            shader_->setTintColor(l.r, l.g, l.b, 0.22f);
+            shader_->drawModel(*lampPool_);
+            Utility::buildModelMatrix(model, {l.x, gy + 0.07f, l.z}, {0, 0, 0}, {r * 0.45f, 1.0f, r * 0.45f});
+            Utility::multiplyMatrices(mvp, viewProj, model);
+            shader_->setProjectionMatrix(mvp);
+            shader_->setTintColor(l.r, l.g, l.b, 0.18f);
+            shader_->drawModel(*lampPool_);
+        }
+        // The lamp itself: a small hot glow (moths would dance here).
+        float flick = 0.92f + 0.08f * sinf(timeSeconds * 23.0f + l.x);
+        float s = l.pool ? 0.32f : 0.22f;
+        Utility::buildModelMatrix(model, {l.x, gy + l.y, l.z}, {0, 0, 0}, {s, s, s});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(l.r, l.g, l.b, 0.9f * flick);
+        shader_->drawModel(*effectSphere_);
+        if (dx * dx + dz * dz > 25.0f * 25.0f) continue;   // the halo only up close
+        Utility::buildModelMatrix(model, {l.x, gy + l.y, l.z}, {0, 0, 0}, {s * 3.0f, s * 3.0f, s * 3.0f});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(l.r, l.g, l.b, 0.12f * flick);
+        shader_->drawModel(*effectSphere_);
+    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDepthMask(GL_TRUE);
+}
+
+// --- World objects (Interactables.h) ---------------------------------------------------
+
+long Renderer::today() const { return Interactables::dayNumber((long long) time(nullptr)); }
+
+bool Renderer::objectUsed(const Interactables::Object& o) const {
+    if (o.respawn == Interactables::Respawn::ALWAYS) return false;
+    return story_.hasFlag(Interactables::stateFlag(o, today()));
+}
+
+// Runs a world object (the action button, through the dialogue panel): what it gives,
+// its sound, its state flag. Returns the panel's lines {title, text, "Close"}, or a
+// notice and "@close" for the quick ones (the gate).
+std::vector<std::string> Renderer::useObject(int index) {
+    const auto& objs = Interactables::forZone(storyBoundTo_ ? story_.zone() : -1);
+    if (!player_ || index < 0 || index >= (int) objs.size()) return {"@close"};
+    const auto& o = objs[index];
+    using R = Interactables::Respawn;
+    const std::string flag = Interactables::stateFlag(o, today());
+    auto sfxFor = [&]() {
+        if (o.id.find("gate") != std::string::npos) return (int) SFX_GATE;
+        if (o.id.find("door") != std::string::npos) return (int) SFX_DOOR;
+        switch (o.kind) {
+            case Interact::Kind::OPEN: return (int) SFX_CHEST;
+            case Interact::Kind::SEARCH: return (int) SFX_HARVEST;
+            case Interact::Kind::READ: return (int) SFX_BLIP;
+            default: return (int) SFX_PICKUP;
+        }
+    };
+    if (o.respawn == R::TOGGLE) {
+        bool open = story_.hasFlag(flag);
+        if (open) story_.clearFlag(flag); else story_.setFlag(flag);
+        playSfxAt(sfxFor(), {o.x, 0.0f, o.z});
+        gateTimer_ = 0.0f;   // the piece swaps now
+        flashNotice(open ? "You shut the " + o.name + "." : "You open the " + o.name + ".");
+        aout << "OBJECT: " << o.id << (open ? " shut" : " opened") << std::endl;
+        return {"@close"};
+    }
+    if (objectUsed(o)) return {o.name, o.usedText.empty() ? "Nothing more here." : o.usedText, "Close"};
+    playSfxAt(sfxFor(), {o.x, 0.0f, o.z});
+    std::string line = o.text;
+    if (o.gold || o.stones || o.components) {
+        DropResult d{};
+        d.gold = o.gold + (o.respawn == R::DAILY ? rand() % (o.gold + 1) : 0);
+        d.stoneRank = ManaStoneRank::COMMON;
+        d.stoneCount = o.stones;
+        d.componentCount = o.components;
+        player_->addLoot(d);
+        std::string got = d.gold ? "+" + std::to_string(d.gold) + " gold" : "";
+        if (d.stoneCount) got += (got.empty() ? "" : ", ") + std::string("a mana stone");
+        if (d.componentCount) got += (got.empty() ? "" : ", ") + std::to_string(d.componentCount) + " components";
+        if (!got.empty()) line += "\n\n(" + got + ")";
+        playSfx(SFX_PICKUP);
+    }
+    if (o.xp) player_->addOverallExperience((float) o.xp, "object");
+    if (!o.lore.empty() && !story_.hasFlag("lore:" + o.id)) {
+        story_.setFlag("lore:" + o.id);
+        line += "\n\nAdded to Mary's ledger: " + o.lore + ".";
+    }
+    if (o.respawn != R::ALWAYS) story_.setFlag(flag);
+    gateTimer_ = 0.0f;
+    requestAutosave();
+    aout << "OBJECT: " << o.id << " used (" << flag << ")" << std::endl;
+    return {o.name, line, "Close"};
+}
+
 // --- One button (Interact.h) -----------------------------------------------------
 
 // A fight is on or about to be: any living enemy within kHostileRange, or the
@@ -7687,7 +7889,12 @@ void Renderer::updateInteract(float deltaTime) {
         auto inReach = [&](float x, float z) { float dx = x - playerPos_.x, dz = z - playerPos_.z; return dx * dx + dz * dz < keep * keep; };
         for (int i = 0; i < Camp::kNpcCount && i < kNpcRangeSlots; i++)
             npcRange_[i].store(campNpcShown(Camp::kNpcs[i]) && inReach(Camp::x() + Camp::kNpcs[i].x, Camp::z() + Camp::kNpcs[i].z));
-        for (int k = 0; StoryDirector::kNpcBase + k < kNpcRangeSlots; k++) {
+        {
+            const auto& objs = Interactables::forZone(storyBoundTo_ ? story_.zone() : -1);
+            for (int i = 0; kObjectBase + i < kNpcRangeSlots; i++)
+                npcRange_[kObjectBase + i].store(i < (int) objs.size() && inReach(objs[i].x, objs[i].z));
+        }
+        for (int k = 0; StoryDirector::kNpcBase + k < kNpcRangeSlots && StoryDirector::kNpcBase + k < kObjectBase; k++) {
             bool in = false;
             if (k < (int) storyNpcs_.size() && story_.npcPresent(k)) { Vector3 at = storyNpcPos(k); in = inReach(at.x, at.z); }
             npcRange_[StoryDirector::kNpcBase + k].store(in);
@@ -7715,6 +7922,15 @@ void Renderer::updateInteract(float deltaTime) {
         const auto& vs = StoryData::veins(veinsZone_);
         for (int i = 0; i < (int) vs.size() && i < (int) veins_.size(); i++)
             if (veins_[i].hits > 0 && nearVein_.load() >= 0) interactCands_.push_back({Kind::MINE, Source::VEIN, i, vs[i].x, vs[i].z, 2.6f, false, "Ore vein"});
+        // Things to use: chests, sacks, doors, the gate, notices (Interactables.h).
+        if (storyBoundTo_ && !inHall_) {
+            const auto& objs = Interactables::forZone(story_.zone());
+            for (int i = 0; i < (int) objs.size(); i++) {
+                const auto& o = objs[i];
+                if (objectUsed(o) && o.usedText.empty() && o.respawn != Interactables::Respawn::TOGGLE) continue;
+                interactCands_.push_back({o.kind, Source::OBJECT, i, o.x, o.z, o.reach, false, o.name});
+            }
+        }
         // The settlement plot you stand on (an area: only when nothing nearer is in reach).
         int plot = nearbyTownPlot();
         if (plot >= 0) interactCands_.push_back({Kind::BUILD, Source::PLOT, plot, playerPos_.x, playerPos_.z, 1.0f, true, nearbyTownPlotLabel()});

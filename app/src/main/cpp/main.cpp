@@ -1341,6 +1341,11 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCreatorScale(JNIEnv *env, jobject thiz, jfloat s) { Renderer::creatorScale_.store(s); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setQuality(JNIEnv *env, jobject thiz, jint q) {
+    Renderer::settingQuality_.store(std::clamp((int) q, 0, 3));
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_setGraphics(JNIEnv *env, jobject thiz, jboolean shadows, jboolean fps60, jboolean lowRes) {
     Renderer::settingShadows_.store(shadows);
     Renderer::settingSwapInterval_.store(fps60 ? 1 : 2);

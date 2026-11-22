@@ -235,6 +235,10 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         return qm_ && qm_->hasFlag(f);
     }
+    void clearFlag(const std::string& f) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->clearFlag(f);
+    }
     void setFlag(const std::string& f) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (qm_) qm_->setFlag(f);
