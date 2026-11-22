@@ -572,6 +572,12 @@ private:
     Interact::Target interactShown_;             // the copy the UI thread reads
     float interactHighlight_ = 0.0f;             // the target ring's fade in (0..1)
     void updateInteract(float deltaTime);
+    // Sound in the world (GAMEPLAY_UPGRADE_1 step 3): the loops' levels, the farm dogs,
+    // the wolves' howl when a pack comes on.
+    void updateSoundWorld(float deltaTime);
+    bool headerStopped_ = false, dogsCued_ = false;
+    float dogTimer_ = 4.0f;
+    const Monster* howled_ = nullptr;
     bool hostileClose() const;
     void drawInteractHighlight(const float* viewProj, float timeSeconds);
 public:

@@ -1373,6 +1373,16 @@ Java_com_example_rifts_MainActivity_mineVein(JNIEnv *env, jobject thiz) {
     reinterpret_cast<Renderer *>(g_pApp->userData)->requestMine();
 }
 
+// The world's looped sounds: {fire gain, pan, engine gain, pan, chute gain, pan, insects}.
+JNIEXPORT jfloatArray JNICALL
+Java_com_example_rifts_MainActivity_soundLoops(JNIEnv *env, jobject thiz) {
+    std::vector<float> v(7, 0.0f);
+    if (g_pApp && g_pApp->userData) v = reinterpret_cast<Renderer *>(g_pApp->userData)->soundLoops();
+    jfloatArray out = env->NewFloatArray((jsize) v.size());
+    env->SetFloatArrayRegion(out, 0, (jsize) v.size(), v.data());
+    return out;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_npcInRange(JNIEnv *env, jobject thiz, jint npc) {
     if (!g_pApp || !g_pApp->userData) return JNI_FALSE;

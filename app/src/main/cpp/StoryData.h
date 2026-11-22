@@ -358,8 +358,8 @@ public:
             harvest.complete = {
                 cam(tell("You carry a levy-issue carbine older than you are. In the pouch on your hip sit six charged rounds: mana-steel cores in ward jackets."), "player", {1.0f, 1.6f, 1.7f}, {0, 1.3f, 0}, {0.7f, 1.55f, 1.3f}, {0, 1.3f, 0}, 8.0f),
                 tell("They're the only bullets in the city that can kill what comes through a rift. Nothing's ever come through here."),
-                cam(tell("The header stops."), "world", {30, 4, 22}, {40, 2.2f, 32}, {31, 3.8f, 23}, {40, 2.2f, 32}, 5.0f),
-                cam(tell("Out at the Petersens' place, the dogs start up. All of them at once."), "world", {18, 2.5f, 24}, {48, 3, 46}, {21, 2.5f, 26}, {48, 3, 46}, 6.0f),
+                cam(tell("The header stops."), "world", {30, 4, 22}, {40, 2.2f, 32}, {31, 3.8f, 23}, {40, 2.2f, 32}, 5.0f, "header_stop"),
+                cam(tell("Out at the Petersens' place, the dogs start up. All of them at once."), "world", {18, 2.5f, 24}, {48, 3, 46}, {21, 2.5f, 26}, {48, 3, 46}, 6.0f, "dogs"),
                 cam(tell("Your ears pop. Grain dust lifts off the silo roofs and streams sideways, toward a point above silo seven where there's nothing at all."), "world", {12, 1.8f, -5}, {33, 14, -21}, {16, 1.8f, -6}, {33, 20, -21}, 7.0f, "shake"),
                 cam(tell("Then there's something. A line of light draws itself down the sky, thin as fencing wire."), "world", {16, 3, -2}, {33, 34, -21}, {17, 3, -3}, {33, 30, -21}, 8.0f, "rift_open"),
                 cam(tell("Something steps through onto the lip of the tear, tall and scaled, and tastes the air. From the other side, a great many voices answer."), "world", {24, 12, -8}, {33, 28, -21}, {26, 13, -10}, {33, 26, -21}, 7.0f),

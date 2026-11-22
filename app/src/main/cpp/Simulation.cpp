@@ -472,6 +472,8 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
     }
     b.lastSwing = chosen;
     triggerOneShot(e.anim, e.skel, kMoves[chosen]);
+    // Now and then a cry as it comes in (a heavy move always).
+    if (chosen >= 4 || rand() % 3 == 0) if (int cry = raceCry(e.monster.getRace(), false); cry >= 0) playSfxAt(cry, e.pos, 0.8f);
     b.strikeDone = false;
     b.hitIndex = 0;
     b.rmYaw = e.yawDeg;
@@ -1062,7 +1064,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         aout << "COMBAT: caught sheathing" << std::endl;
                     }
                     if (debugTough_.load()) result.damage = 0;   // (last, so blocks and parries still log)
-                    playSfx(result.damage > 0 && !blocked ? SFX_HURT : SFX_BLOCK);
+                    playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
                         if (e.monster.has(AFFIX_VAMPIRIC) && !blocked) {
@@ -1420,6 +1422,8 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     currentMonster_->takeDamage(damage);
     monsterHitTimer_ = kHitFlashDuration;
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
+    { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
+      playSfxAt(kImpact[weaponSoundClass()], enemyPos_, 0.8f); }
     if (!noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up). A story boss at its health
@@ -1435,6 +1439,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     if (currentMonster_->isDead()) {
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
         playSfx(SFX_ENEMY_DIE);
+        if (int cry = raceCry(currentMonster_->getRace(), true); cry >= 0) playSfxAt(cry, enemyPos_);
         isMonsterDying_ = true;
         monsterDeathTimer_ = 1.0f;
         // Rigged enemies fall with their death clip and are removed when it ends.
@@ -1978,6 +1983,18 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     playerAnim_.walkClip = gsOut ? gsClip("walk") : "walk";
     playerAnim_.runClip = gsOut ? gsClip("run") : "run";
     advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
+    // Footsteps: two a locomotion cycle, by the ground underfoot (the walk and
+    // run clips plant a foot near the start and the middle of their loop).
+    if (skel && moving && playerAnim_.oneShot.empty() && !playerDying_) {
+        float d = skel->clipDuration(playerAnim_.clip);
+        if (d > 0.05f) {
+            float ph = fmodf(playerAnim_.time, d) / d;
+            for (float at : {0.02f, 0.52f})
+                if ((footPhase_ < at && ph >= at) || (footPhase_ > ph && (ph >= at || footPhase_ < at)))
+                    { pushSfx(surfaceAt(playerPos_.x, playerPos_.z), running ? 200 : 150, 128); break; }
+            footPhase_ = ph;
+        }
+    } else footPhase_ = 0.0f;
 }
 
 void Simulation::handleAttack(bool isHeavy, long long durationMs) {
@@ -2834,7 +2851,11 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     gsHeavyQueued_ = false;
     // A grip or guard change isn't a swing.
     bool swing = m.damageMul > 0.0f;
-    if (swing) playSfx(move == kHeavyMove ? SFX_SWING_HEAVY : SFX_SWING);
+    if (swing) {
+        static const int kSwing[5] = {SFX_SWING, SFX_SWING_LIGHT, SFX_SWING_BLUNT, SFX_SWING_AXE, SFX_BOW};
+        int c = weaponSoundClass();
+        playSfx(c == 0 && move == kHeavyMove ? SFX_SWING_HEAVY : kSwing[c]);
+    }
     // Mastery of the weapon in hand quickens the swing (looser and slower
     // while learning, crisp at mastery).
     {
@@ -3086,6 +3107,8 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     m.monster->takeDamage(dealt);
     m.hitFlash = kHitFlashDuration;
     playSfx(heavy ? SFX_HIT_HEAVY : SFX_HIT);
+    { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
+      playSfxAt(kImpact[weaponSoundClass()], m.pos, 0.8f); }
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
     if (!noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
     activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
@@ -3094,6 +3117,7 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     if (!m.monster->isDead()) return;
     aout << "--- SQUAD ENEMY DEFEATED! ---" << std::endl;
     playSfx(SFX_ENEMY_DIE);
+    if (int cry = raceCry(m.race, true); cry >= 0) playSfxAt(cry, m.pos);
     m.deathTimer = 1.0f;
     if (skel && skel->hasClip("death")) {
         triggerOneShot(m.anim, skel, "death");
@@ -4235,7 +4259,44 @@ namespace {
     constexpr const char* kMineClip = "ax_beard_chop";
 }
 
+int Simulation::weaponSoundClass() const {
+    if (axArmed()) return 3;
+    if (mhArmed() || stfArmed()) return 2;
+    if (dgArmed() || fstArmed() || chkArmed()) return 1;
+    if (bowArmed()) return 4;
+    return 0;
+}
+
+int Simulation::raceCry(MonsterRace race, bool dying) const {
+    switch (race) {
+        case MonsterRace::WOLF: case MonsterRace::WEREWOLF: return dying ? SFX_WOLF_YELP : SFX_WOLF_GROWL;
+        case MonsterRace::KOBOLD: return SFX_KOBOLD;
+        case MonsterRace::LIZARD_MEN: case MonsterRace::BOG_LIZARD: return SFX_LIZARD;
+        case MonsterRace::ORC: case MonsterRace::FROST_TROLL: case MonsterRace::BOUDA: return SFX_ORC;
+        case MonsterRace::BEAST_MEN: return dying ? SFX_ORC : SFX_BEAST;
+        default: return dying ? -1 : SFX_ORC;
+    }
+}
+
+// What the ground under a point sounds like: the gantry and the silo floors are
+// metal, the depot's platform and the post's boards wood, dungeon halls and the
+// silo room stone, the farm's paddocks stubble, the steppe grass, ravines dirt.
+int Simulation::surfaceAt(float x, float z) const {
+    if (inHall_) return SFX_STEP_STONE;
+    int zone = storyBoundTo_ ? story_.zone() : -1;
+    if (zone == StoryData::kSiloLine) {
+        if (fabsf(x - Settlement::kSiloInside.x) < 14.0f && fabsf(z - Settlement::kSiloInside.z) < 14.0f) return SFX_STEP_METAL;
+        if (playerPos_.y > groundHeight(x, z) + 1.2f) return SFX_STEP_METAL;   // up on the gantry
+        if (fabsf(x + 38.0f) < 4.5f && fabsf(z + 1.0f) < 4.5f) return SFX_STEP_WOOD;   // the depot
+        if (z < -16.0f && z > -26.0f && x > -24.0f && x < 40.0f) return SFX_STEP_DIRT;   // the silo row's track
+        return SFX_STEP_STUBBLE;
+    }
+    if (Terrain::ravine(x, z) > 0.05f) return SFX_STEP_DIRT;
+    return SFX_STEP_GRASS;
+}
+
 void Simulation::flashNotice(const std::string& line) {
+    playSfx(SFX_ERROR);
     { std::lock_guard<std::mutex> l(mineNoticeMutex_); mineNotice_ = line; }
     hudFlash_.store(6);
     hudFlashTimer_.store(3.0f);
@@ -4327,7 +4388,7 @@ void Simulation::mineStrike() {
     for (int i = 0; i < 6; i++)
         fx({FxEvent::DUST, face, {dx / d * 1.5f + (rand() % 100 - 50) / 40.0f, 1.0f + (rand() % 100) / 50.0f,
                                   dz / d * 1.5f + (rand() % 100 - 50) / 40.0f}});
-    playSfx(SFX_BLOCK);
+    playSfxAt(SFX_PICK, {v.x, 0.0f, v.z});
     int levelBefore = player_->miningLevel();
     player_->addSkillExperience("Mining", 40.0f);
     if (st.hits > 0) return;

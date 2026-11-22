@@ -77,9 +77,44 @@ public:
     int worldZone() const { return worldZone_; }   // the ground that's built (ambience follows it)
     // Sound: the render thread queues effects (Sfx ids, Kotlin's Sfx.kt has
     // the same list); the UI thread drains them and plays them.
+    // GAMEPLAY_UPGRADE_1 step 3 appended everything from SFX_SWING_LIGHT on (keep the order in Sfx.kt).
     enum Sfx { SFX_SWING, SFX_SWING_HEAVY, SFX_HIT, SFX_HIT_HEAVY, SFX_ENEMY_DIE, SFX_HURT, SFX_BLOCK, SFX_PARRY,
-               SFX_DODGE, SFX_SPELL, SFX_LEVEL_UP, SFX_QUEST, SFX_COIN };
-    void playSfx(int id) { std::lock_guard<std::mutex> l(sfxMutex_); if (sfxQueue_.size() < 16) sfxQueue_.push_back(id); }
+               SFX_DODGE, SFX_SPELL, SFX_LEVEL_UP, SFX_QUEST, SFX_COIN,
+               SFX_SWING_LIGHT, SFX_SWING_BLUNT, SFX_SWING_AXE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE,
+               SFX_CLANG, SFX_BOW, SFX_CARBINE, SFX_CARBINE_CHARGED, SFX_CHEST, SFX_DOOR, SFX_GATE, SFX_PICK,
+               SFX_HARVEST, SFX_BLIP, SFX_PICKUP, SFX_MENU_OPEN, SFX_MENU_CLOSE, SFX_ERROR, SFX_WOLF_GROWL,
+               SFX_WOLF_HOWL, SFX_WOLF_YELP, SFX_DOGS, SFX_KOBOLD, SFX_LIZARD, SFX_ORC, SFX_BEAST, SFX_RIFT_OPEN,
+               SFX_RIFT_CLOSE, SFX_STEP_STUBBLE, SFX_STEP_GRASS, SFX_STEP_DIRT, SFX_STEP_STONE, SFX_STEP_WOOD,
+               SFX_STEP_METAL };
+    // Queued as id | gain << 8 | pan << 16 (gain 0..255, pan 0 left .. 255 right).
+    void playSfx(int id) { pushSfx(id, 255, 128); }
+    // At a place in the world: quieter with distance, panned to its side of the camera.
+    void playSfxAt(int id, const Vector3& at, float level = 1.0f, float far = 45.0f) {
+        float dx = at.x - playerPos_.x, dz = at.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+        const float ref = 4.0f;
+        if (d > far) return;
+        float g = level * (d <= ref ? 1.0f : ref / d) * std::min(1.0f, (far - d) / 10.0f);
+        float rx = cosf(camYawRad_), rz = -sinf(camYawRad_);   // the camera's right, on the ground
+        float pan = d > 0.01f ? (dx * rx + dz * rz) / d * std::min(1.0f, d / 3.0f) : 0.0f;
+        pushSfx(id, (int) (std::clamp(g, 0.0f, 1.0f) * 255.0f), (int) ((pan * 0.5f + 0.5f) * 255.0f));
+    }
+    void pushSfx(int id, int gain, int pan) {
+        if (gain <= 3) return;
+        std::lock_guard<std::mutex> l(sfxMutex_);
+        if (sfxQueue_.size() < 24) sfxQueue_.push_back(id | (gain & 255) << 8 | (pan & 255) << 16);
+    }
+    // The weapon in hand by its sound: 0 blade, 1 light (dagger, fist, chakram), 2 blunt, 3 axe, 4 bow.
+    int weaponSoundClass() const;
+    // A race's voice: when it swings (now and then) and when it falls.
+    int raceCry(MonsterRace race, bool dying) const;
+    float footPhase_ = 0.0f;                  // the player's last locomotion phase (footsteps)
+    int surfaceAt(float x, float z) const;    // SFX_STEP_* under a point
+    // Looped sounds that sit in the world (Sfx.kt plays them): gain and pan of
+    // the fire nearest, the header's engine, silo seven's grain chute, and the
+    // night insects' level. Written by the render thread.
+    std::mutex loopMutex_;
+    std::vector<float> loopLevels_ = std::vector<float>(7, 0.0f);
+    std::vector<float> soundLoops() { std::lock_guard<std::mutex> l(loopMutex_); return loopLevels_; }
     std::vector<int> takeSfx() { std::lock_guard<std::mutex> l(sfxMutex_); std::vector<int> o; o.swap(sfxQueue_); return o; }
     std::mutex sfxMutex_;
     std::vector<int> sfxQueue_;

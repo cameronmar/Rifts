@@ -232,7 +232,8 @@ class MainActivity : GameActivity() {
             openShop = { showShop(1) },
             openForge = { openSmithy() },
             sceneWaiting = { storySceneWaiting() },
-            panelClosed = { storyPanelClosed() })
+            panelClosed = { storyPanelClosed() },
+            onLine = { if (::sfx.isInitialized) sfx.play("blip") })
         // Cutscenes: film bars, the HUD out of the way, the fades (under the dialogue panel).
         Cinematic(root, campView, hudView, { cinematicState() }, { currentUIState == UIState.HUD && !isMapFullscreen })
 
@@ -384,6 +385,12 @@ class MainActivity : GameActivity() {
         }
         val previous = currentUIState
         currentUIState = state
+        // A menu opening over the game, or closing back to it.
+        if (::sfx.isInitialized && previous != state) {
+            val game = setOf(UIState.HUD, UIState.DIALOGUE)
+            if (previous in game && state !in game && state != UIState.START_SCREEN) sfx.play("menu_open")
+            else if (previous !in game && state in game && previous != UIState.CREATOR && previous != UIState.START_SCREEN) sfx.play("menu_close")
+        }
         if (::lionMenu.isInitialized && state != UIState.HUD) lionMenu.hide()
         if (state == UIState.HUD) inSmithy = false
         // Menus freeze the battle behind them; only the HUD and dialogue run
@@ -1837,6 +1844,10 @@ class MainActivity : GameActivity() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 for (id in takeSfx() ?: IntArray(0)) sfx.playEngine(id)
+                // The world's loops (fires, the header, the chute, insects) while the world shows.
+                val inWorld = currentUIState != UIState.START_SCREEN && currentUIState != UIState.CREATOR && isEngineReady()
+                if (++loopTick % 3 == 0) sfx.loops(if (inWorld) soundLoops() else null, inWorld)
+                if (!inWorld) sfx.loops(FloatArray(7), false)
                 // The ambience follows the ground: night on the farm, wind on the steppe.
                 sfx.ambient(when {
                     currentUIState == UIState.START_SCREEN || currentUIState == UIState.CREATOR -> null
@@ -1973,6 +1984,8 @@ class MainActivity : GameActivity() {
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String
+    private external fun soundLoops(): FloatArray?
+    private var loopTick = 0
     private external fun npcInRange(npc: Int): Boolean
     private external fun useWorldObject(id: Int)
     private external fun nearbyVein(): Int

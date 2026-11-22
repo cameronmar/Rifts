@@ -6481,8 +6481,10 @@ void Renderer::cineCue(const std::string& cue, float seconds) {
     if (cue == "black_in" || cue == "white_in") { fadeWhite_ = cue == "white_in"; fadeAmt_ = 1.0f; fadeTarget_ = 0.0f; fadeRate_ = 1.0f / 2.2f; }
     else if (cue == "black_out" || cue == "white_out") {
         fadeWhite_ = cue == "white_out"; fadeTarget_ = 1.0f; fadeRate_ = 1.0f / std::max(0.5f, seconds * 0.8f);
-    } else if (cue == "rift_open") { riftCued_ = true; camShake_ = std::max(camShake_, 0.5f); }
-    else if (cue == "rift_close") { riftClosing_ = true; camShake_ = std::max(camShake_, 0.7f); }
+    } else if (cue == "rift_open") { riftCued_ = true; camShake_ = std::max(camShake_, 0.5f); playSfx(SFX_RIFT_OPEN); }
+    else if (cue == "rift_close") { riftClosing_ = true; camShake_ = std::max(camShake_, 0.7f); playSfx(SFX_RIFT_CLOSE); }
+    else if (cue == "header_stop") headerStopped_ = true;
+    else if (cue == "dogs") { dogsCued_ = true; dogTimer_ = 0.0f; }
     else if (cue == "shake") camShake_ = std::max(camShake_, 1.0f);
     aout << "CINE: cue " << cue << std::endl;
 }
@@ -7038,6 +7040,53 @@ void Renderer::afterPlayerMoved(float deltaTime) {
     updateCamp(deltaTime);
     updateStory(deltaTime);
     updateInteract(deltaTime);
+    updateSoundWorld(deltaTime);
+}
+
+void Renderer::updateSoundWorld(float deltaTime) {
+    auto level = [&](float x, float z, float ref, float far, float& g, float& pan) {
+        float dx = x - playerPos_.x, dz = z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+        g = d >= far ? 0.0f : (d <= ref ? 1.0f : ref / d) * std::min(1.0f, (far - d) / (far * 0.3f));
+        float rx = cosf(camYawRad_), rz = -sinf(camYawRad_);
+        pan = d > 0.01f ? (dx * rx + dz * rz) / d * std::min(1.0f, d / 3.0f) : 0.0f;
+    };
+    std::vector<float> L(7, 0.0f);
+    int zone = storyBoundTo_ ? story_.zone() : -1;
+    bool scene = story_.paused();
+    // The nearest lit fire.
+    float best = 1e9f, fx = 0, fz = 0;
+    auto fire = [&](float x, float z) {
+        float dx = x - playerPos_.x, dz = z - playerPos_.z, d = dx * dx + dz * dz;
+        if (d < best) { best = d; fx = x; fz = z; }
+    };
+    for (const auto& p : Terrain::world().places) {
+        for (const auto& f : p.fires) fire(f.x, f.z);
+        for (const auto& pc : p.pieces) if (pc.piece == Settlement::FIREPIT) fire(pc.x, pc.z);
+    }
+    if (best < 1e8f) level(fx, fz, 2.5f, 22.0f, L[0], L[1]);
+    if (zone == StoryData::kSiloLine && !inHall_) {
+        if (!headerStopped_ && story_.questDone("p_harvest")) headerStopped_ = true;
+        if (!headerStopped_) level(40.0f, 32.0f, 7.0f, 75.0f, L[2], L[3]);       // the Petersens' header
+        level(33.0f, -21.0f, 3.0f, 30.0f, L[4], L[5]);                             // silo seven's grain chute
+        L[6] = 0.6f;                                                                // midnight: insects over the night air
+        // The dogs at the farmstead, going spare (until the wolves are dealt with, and again on the cue).
+        bool dogs = !story_.questDone("p_wolves") || dogsCued_;
+        if (dogs && (dogTimer_ -= deltaTime) <= 0.0f) {
+            dogTimer_ = 7.0f + (float) (rand() % 900) / 100.0f;
+            playSfxAt(SFX_DOGS, {48.0f, 0.0f, 44.0f}, 1.6f, 110.0f);   // dogs at night carry across the paddocks
+        }
+    } else if (zone == StoryData::kSteppe) {
+        L[6] = 0.35f;
+    }
+    if (scene) { L[2] *= 0.7f; L[4] *= 0.7f; }
+    // A pack of wolves comes on with a howl.
+    const Monster* m = currentMonster_.get();
+    if (m && m != howled_ && !m->isDead() && m->getRace() == MonsterRace::WOLF) {
+        howled_ = m;
+        playSfxAt(SFX_WOLF_HOWL, enemyPos_, 1.8f);
+    }
+    std::lock_guard<std::mutex> lock(loopMutex_);
+    loopLevels_ = L;
 }
 
 void Renderer::solidsCollide(Vector3& pos, float radius) const { props_.collide(pos, radius); }

@@ -23,6 +23,7 @@ class CampDialogue(
     private val openForge: () -> Unit,
     private val sceneWaiting: () -> Boolean,
     private val panelClosed: () -> Unit,
+    private val onLine: () -> Unit = {},   // a soft blip as each line comes up
 ) {
     companion object {
         const val SCENE = 99   // StoryDirector::kScene
@@ -68,6 +69,7 @@ class CampDialogue(
             "@shop" -> { close(); openShop(); return }
             "@forge" -> { close(); openForge(); return }
         }
+        onLine()
         title.text = reply[0]
         line.text = reply.getOrElse(1) { "" }
         options.removeAllViews()
