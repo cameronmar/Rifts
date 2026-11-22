@@ -61,10 +61,7 @@ class TerritoryMapScreen(
     private val map = MapView(context)
     private val detail = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), px(8), px(12), px(10)) }
     private val detailScroll = ScrollView(context).apply {
-        background = GradientDrawable().apply {
-            setColor(Color.argb(225, 16, 13, 10)); cornerRadius = 8 * dp
-            setStroke((1.2f * dp).toInt(), Color.argb(200, 190, 150, 80))
-        }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         addView(detail)
     }
 
@@ -237,10 +234,7 @@ class TerritoryMapScreen(
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(px(8), px(5), px(8), px(6))
-                background = GradientDrawable().apply {
-                    setColor(Color.argb(230, 40, 28, 16)); cornerRadius = 6 * dp
-                    setStroke((1.2f * dp).toInt(), Color.rgb(200, 150, 70))
-                }
+                background = UiKit.box(context, UiKit.Box.PLAIN)
                 setOnClickListener { selected = target; map.invalidate(); fillDetail() }
             }
             val head = when (move) {
@@ -377,8 +371,8 @@ class TerritoryMapScreen(
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(cv: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
-            p.color = Color.rgb(150, 40, 34); cv.drawRoundRect(0f, 0f, w, h, h / 2, h / 2, p)
-            p.color = Color.rgb(230, 190, 90); cv.drawRoundRect(0f, 0f, maxOf(h, w * share), h, h / 2, h / 2, p)
+            UiKit.bar(cv, context, w, h, 1f, Color.rgb(150, 40, 34))                              // the Broker's
+            UiKit.bar(cv, context, w, h, maxOf(h, w * share) / w, Color.rgb(230, 190, 90), track = false)   // yours
         }
     }
 

@@ -271,10 +271,7 @@ class CounterScreen(
         }
     }
 
-    private fun picked() = GradientDrawable().apply {
-        setColor(Color.argb(150, 70, 52, 22)); cornerRadius = 6 * dp
-        setStroke((1.6f * dp).toInt(), Color.argb(255, 236, 196, 104))
-    }
+    private fun picked() = UiKit.box(ctx, UiKit.Box.LIT)
 
     private fun heading(s: String) = text(s, 10f, R.color.rifts_gold).apply { letterSpacing = 0.12f; setTypeface(typeface, Typeface.BOLD); setPadding(0, px(4), 0, px(4)) }
 
@@ -301,10 +298,7 @@ class CounterScreen(
         gravity = Gravity.CENTER
         isClickable = true
         setOnClickListener { click() }
-        background = GradientDrawable().apply {
-            setColor(Color.argb(205, 14, 12, 10)); cornerRadius = 6 * dp
-            setStroke((1.4f * dp).toInt(), Color.argb(230, 227, 184, 92))
-        }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         setPadding(px(10), px(10), px(10), px(11))
         addView(text(name, 18f, R.color.rifts_gold_light).apply { typeface = cinzel(); gravity = Gravity.CENTER })
         addView(text(about, 11f, R.color.rifts_text).apply { gravity = Gravity.CENTER })

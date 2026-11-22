@@ -1,5 +1,6 @@
 #include "Services.h"
 #include "Renderer.h"
+#include "DungeonHall.h"
 #include "MaryTest.h"
 #include "ForgeCraft.h"
 #include "Lighting.h"
@@ -520,7 +521,7 @@ void Renderer::render() {
         for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
             Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
             props_.collide(q, 0.25f, p.y);
-            if (inSilo_) siloCollide(q, 0.3f);
+            if (indoors()) siloCollide(q, 0.3f);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
         }
         Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
@@ -614,7 +615,7 @@ void Renderer::render() {
     }
 
     if (Lighting::gLook.fixedSky) bg_color = {Lighting::gLook.sky[0], Lighting::gLook.sky[1], Lighting::gLook.sky[2]};
-    if (inSilo_) bg_color = {0.01f, 0.01f, 0.012f};   // nothing outside silo seven's walls
+    if (indoors()) bg_color = {0.01f, 0.01f, 0.012f};   // nothing outside silo seven's (or a hall's) walls
     glClearColor(bg_color.x, bg_color.y, bg_color.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -666,16 +667,17 @@ void Renderer::render() {
         // This frame's light (Lighting.h): the zone's look (silo seven's room
         // has its own), the camera, fog into the sky colour, the fires and
         // spells near the player.
-        Lighting::gLook = inSilo_ ? Lighting::kSiloInside : Lighting::gWorldLook;
+        Lighting::gLook = indoors() ? Lighting::kSiloInside : Lighting::gWorldLook;
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
         }
-        Lighting::gFrame.shadowOffset = creatorMode_ ? 0.12f : 1.0f;
+        // (the creator's: 0.12 let the neck shadow itself in steps under the chin; 0.25 keeps brows and nose)
+        Lighting::gFrame.shadowOffset = creatorMode_ ? 0.25f : 1.0f;
         Lighting::gFrame.serial++;
         Lighting::invert(viewProjection, Lighting::gFrame.invViewProj);
         Lighting::gFrame.eye[0] = camEye.x; Lighting::gFrame.eye[1] = camEye.y; Lighting::gFrame.eye[2] = camEye.z;
         Lighting::gFrame.fogCol[0] = bg_color.x; Lighting::gFrame.fogCol[1] = bg_color.y; Lighting::gFrame.fogCol[2] = bg_color.z;
-        Lighting::gFrame.fogScale = (creatorMode_ || inSilo_) ? 0.0f : 1.0f;
+        Lighting::gFrame.fogScale = (creatorMode_ || indoors()) ? 0.0f : 1.0f;
         gatherLights(animClock(frameStart));
         if (debugGfxOff_.load() & 2) Lighting::gFrame.points = 0;
         if (debugGfxOff_.load() & 4) Lighting::gFrame.fogScale = 0.0f;
@@ -688,12 +690,13 @@ void Renderer::render() {
             shader_->activate();
         } else if (terrain_.ready()) {
             // Inside silo seven the room is the whole world: no field outside it.
-            if (!inSilo_) terrain_.draw(viewProjection);
+            if (!indoors()) terrain_.draw(viewProjection);
             drawSiloInside(viewProjection);
-            if (!inSilo_) terrain_.drawWater(viewProjection, animClock(frameStart));
+            drawDungeonHall(viewProjection);
+            if (!indoors()) terrain_.drawWater(viewProjection, animClock(frameStart));
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
-            if (!inSilo_) props_.draw(viewProjection, cameraFocus_, camEye);
+            if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             shader_->activate();
         } else
             renderModel(models_[MODEL_GROUND], viewProjection, {0, -kGroundThickness * 0.5f, 0}, {0, 0, 0},
@@ -749,15 +752,32 @@ void Renderer::render() {
                 // A head preset replaces the body's own head (hidden by its cover bit).
                 const HeadPreset* head = playerHeadPreset();
                 uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
+                prepareMuscle(*pSkel, look.muscle);   // swells the bones' matrices: the head and gear below reuse them
+                muscleSkel_ = pSkel;
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
                             &skinJoints_, &skinJointMatrices_, hide, &recolor, &playerPose_);
+                muscleSkel_ = nullptr;
                 if (head) {
                     float modelMatrix[16], mvp[16];
                     Utility::buildModelMatrix(modelMatrix, playerRenderPos, playerRot, drawScale);
                     Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
                     GpuSkinner::Recolor headRecolor = playerRecolor(true);
+                    gpuSkinner_.setGrain(1.0f);   // pores on the face in close-ups (not the body: its UVs span the figure)
+                    // The bust's cut at the neck fades over its last 2.5 cm into the body's own neck.
+                    auto hb = headBottom_.find(head->model.get());
+                    if (hb == headBottom_.end()) {
+                        float lo = 1e9f;
+                        for (const auto& v : head->model->vertices()) lo = std::min(lo, v.position.y);
+                        hb = headBottom_.emplace(head->model.get(), lo).first;
+                    }
+                    float bottom = hb->second;
+                    gpuSkinner_.setFade(bottom, 0.025f);
+                    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
                     gpuSkinner_.draw(*head->model, gpuBones_, mvp, pSkel->normOrigin(), pSkel->normScale(), playerTint,
                                      0.0f, 0u, &headRecolor);
+                    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+                    gpuSkinner_.setFade(0.0f, 0.0f);
+                    gpuSkinner_.setGrain(0.0f);
                 }
                 drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
             }
@@ -898,7 +918,12 @@ void Renderer::render() {
             }
         }
 
-        if (!creatorMode_) { drawPersistent_ = true; drawCamp(viewProjection); drawStory(viewProjection); drawPersistent_ = false; }
+        if (!creatorMode_) {
+            drawPersistent_ = true;
+            if (inHall_) { drawVeins(viewProjection); drawHallDrops(viewProjection); }   // underground: the hall's ore and loot only
+            else { drawCamp(viewProjection); drawStory(viewProjection); }
+            drawPersistent_ = false;
+        }
         if (creatorMode_) {
             // Only the character in the creator.
         } else if (state_ == GameState::BASE) {
@@ -1055,7 +1080,7 @@ void Renderer::render() {
                     drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
             }
             frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
-            drawTownWorkers(viewProjection);
+            if (!inHall_) drawTownWorkers(viewProjection);
 
         }
 
@@ -1592,6 +1617,14 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
                           stance, pose ? 1.0f : st.stanceWeight);
+    if (&skel == muscleSkel_ && muscleK_.size() == gpuBones_.size()) {
+        // The player's muscle: each bone's matrix takes its swell first (bind space).
+        float out[16];
+        for (size_t j = 0; j * 16 < gpuBones_.size(); j++) {
+            Utility::multiplyMatrices(out, &gpuBones_[j * 16], &muscleK_[j * 16]);
+            std::copy(out, out + 16, &gpuBones_[j * 16]);
+        }
+    }
     float modelMatrix[16], mvp[16], normalMat[9];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
@@ -2216,6 +2249,60 @@ void Renderer::drawEnemyShield(const SkeletalModel& skel, const CharacterAnimSta
     drawHeld(skel, enemyJointMatrices_, *it->second, nullptr, "LeftHand", viewProj, pos, rot, scale, tint);
 }
 
+// The muscle swell for each joint of `skel`: about the joint's bind position, across the bone's direction
+// (to its first child), by a share that grows with `muscle`; along the bone, nothing, so no limb lengthens.
+void Renderer::prepareMuscle(const SkeletalModel& skel, float muscle) {
+    if (muscleBuiltFor_ == &skel && fabsf(muscleBuiltAt_ - muscle) < 1e-4f && !muscleK_.empty()) return;
+    muscleBuiltFor_ = &skel;
+    muscleBuiltAt_ = muscle;
+    const auto& js = skel.joints();
+    size_t n = js.size();
+    muscleK_.assign(n * 16, 0.0f);
+    for (size_t j = 0; j < n; j++) muscleK_[j * 16 + 0] = muscleK_[j * 16 + 5] = muscleK_[j * 16 + 10] = muscleK_[j * 16 + 15] = 1.0f;
+    if (fabsf(muscle) < 1e-4f) return;
+    // Girth per unit of muscle: upper arms most, then the chest and shoulders, the thighs, the forearms and calves.
+    static const std::pair<const char*, float> kGirth[] = {
+        {"LeftArm", 0.34f}, {"RightArm", 0.34f}, {"LeftForeArm", 0.20f}, {"RightForeArm", 0.20f},
+        {"LeftShoulder", 0.20f}, {"RightShoulder", 0.20f}, {"Spine", 0.18f}, {"Spine01", 0.12f}, {"Spine02", 0.05f},
+        {"neck", 0.14f}, {"LeftUpLeg", 0.16f}, {"RightUpLeg", 0.16f}, {"LeftLeg", 0.13f}, {"RightLeg", 0.13f}};
+    auto bindPos = [&](int j, float* p) {
+        const float* ib = skel.inverseBind(j);
+        if (!ib) return false;
+        // The inverse bind is affine (M x + t): the joint sits where M x + t = 0, x = -M^-1 t.
+        const float a = ib[0], b = ib[4], c = ib[8], d = ib[1], e = ib[5], f = ib[9], g = ib[2], h = ib[6], i = ib[10];
+        float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        if (fabsf(det) < 1e-12f) return false;
+        float m[9] = {(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det,
+                      (f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det,
+                      (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det};   // row-major M^-1
+        const float t[3] = {ib[12], ib[13], ib[14]};
+        for (int r = 0; r < 3; r++) p[r] = -(m[r * 3] * t[0] + m[r * 3 + 1] * t[1] + m[r * 3 + 2] * t[2]);
+        return true;
+    };
+    for (const auto& [name, per] : kGirth) {
+        int j = skel.jointIndex(name);
+        if (j < 0) continue;
+        int child = -1;
+        for (size_t c = 0; c < n; c++) if (js[c].parent == j) { child = (int) c; break; }
+        float p[3], q[3];
+        if (child < 0 || !bindPos(j, p) || !bindPos(child, q)) continue;
+        float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+        float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl < 1e-6f) continue;
+        for (float& v : d) v /= dl;
+        float k = std::max(0.6f, 1.0f + per * muscle);
+        // S = I + (k - 1)(I - d d^T), then about p: K = T(p) S T(-p). Column-major.
+        float S[9];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) S[c * 3 + r] = (r == c ? 1.0f : 0.0f) + (k - 1.0f) * ((r == c ? 1.0f : 0.0f) - d[r] * d[c]);
+        float* K = &muscleK_[j * 16];
+        for (int c = 0; c < 3; c++)
+            for (int r = 0; r < 3; r++) K[c * 4 + r] = S[c * 3 + r];
+        for (int r = 0; r < 3; r++) K[12 + r] = p[r] - (S[0 * 3 + r] * p[0] + S[1 * 3 + r] * p[1] + S[2 * 3 + r] * p[2]);
+        K[3] = K[7] = K[11] = 0.0f; K[15] = 1.0f;
+    }
+}
+
 void Renderer::drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,
                            const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
     if (!carbineModel_ || !skel.socket(socket)) return;
@@ -2503,7 +2590,7 @@ float Renderer::townRise(const std::string& id) {
 }
 
 void Renderer::drawTownWorkers(const float* viewProj) {
-    if (!player_ || inSilo_ || story_.zone() != StoryData::kSteppe) return;
+    if (!player_ || indoors() || story_.zone() != StoryData::kSteppe) return;
     const Town& town = player_->getTown();
     if (!town.founded()) return;
     int builds = 0;
@@ -4784,9 +4871,14 @@ void Renderer::updateRenderArea() {
     // The render scale: the window's buffers shrink and the compositor
     // stretches them back (the EGL surface follows after the next swap).
     float want = std::clamp(settingRenderScale_.load(), 0.5f, 1.0f);
+    // The character creator draws at 1.5x the screen's resolution and the compositor scales it down
+    // (supersampling, 1.5x: 2x fell to 24 fps in the face close-up): its edges and skin come out finer
+    // (Cameron, 22 Nov: "jagged edges, blurry skin"). `--ef creatorscale` tries others.
+    if (creatorMode_) want = std::clamp(creatorScale_.load(), 1.0f, 2.0f);
     if (app_->window && nativeW_ > 0 && fabsf(want - appliedScale_) > 0.01f) {
         int w = std::max(1, (int) (nativeW_ * want)), h = std::max(1, (int) (nativeH_ * want));
-        ANativeWindow_setBuffersGeometry(app_->window, want >= 0.99f ? 0 : w, want >= 0.99f ? 0 : h, 0);
+        bool native = want >= 0.99f && want <= 1.01f;
+        ANativeWindow_setBuffersGeometry(app_->window, native ? 0 : w, native ? 0 : h, 0);
         appliedScale_ = want;
         aout << "GFX: render scale " << want << " (" << w << "x" << h << " of " << nativeW_ << "x" << nativeH_ << ")" << std::endl;
     }
@@ -6109,6 +6201,7 @@ std::vector<std::string> Renderer::campDialogue(int npc, int option) {
 //
 // (syncWorld, below, swaps the ground for each story zone.)
 float Renderer::groundHeight(float worldX, float worldZ) const {
+    if (inHall_) return 0.0f;                 // a dungeon's hall has a flat floor (DungeonHall.h)
     return Terrain::height(worldX, worldZ);   // the same function the ground mesh is built from
 }
 
@@ -6209,7 +6302,7 @@ void Renderer::shadowPass(Vector3 camEye) {
     frameStats_.casters += shadow_.staticCount() + gpuSkinner_.shadowCasts();
     frameStats_.casterVerts += shadow_.staticVerts();
     int off = debugGfxOff_.load();
-    bool props = !inSilo_ && !creatorMode_ && !(off & 8);
+    bool props = !indoors() && !creatorMode_ && !(off & 8);
     if (!props) {
         // The creator (the key turns with the camera) and silo seven: a fresh box every frame.
         shadow_.aim(centre, Lighting::gLook.sunDir, kRadius, creatorMode_ ? 8.0f : 70.0f);
@@ -6242,7 +6335,7 @@ void Renderer::shadowPass(Vector3 camEye) {
     glActiveTexture(GL_TEXTURE0);
     std::copy(shadow_.textureMatrix(), shadow_.textureMatrix() + 16, Lighting::gFrame.shadowMat);
     Lighting::gFrame.shadowTexel = shadow_.texel();
-    Lighting::gFrame.shadowOn = inSilo_ ? 0.0f : 1.0f;
+    Lighting::gFrame.shadowOn = indoors() ? 0.0f : 1.0f;
     frameStats_.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
@@ -6303,7 +6396,16 @@ bool Renderer::drawCreatorBackdrop() {
 void Renderer::gatherLights(float clock) {
     auto flick = [&](float seed) { return 0.86f + 0.08f * sinf(clock * 9.1f + seed) + 0.06f * sinf(clock * 15.7f + seed * 1.7f); };
     auto within = [&](float x, float z, float r) { float dx = x - playerPos_.x, dz = z - playerPos_.z; return dx * dx + dz * dz < r * r; };
-    if (!creatorMode_) {
+    if (!creatorMode_ && inHall_) {
+        // The hall's torches, two to a room (build_hall.py), flickering; Lighting keeps the nearest.
+        static const float kTorchZ[] = {37.15f, 50.85f, 15.15f, 28.85f, -6.85f, 6.85f, -28.85f, -15.15f, -56.85f, -35.15f};
+        for (int t = 0; t < 10; t++) {
+            if (!within(0.0f, kTorchZ[t], 30.0f)) continue;
+            float i = 1.6f * flick((float) t * 3.1f);
+            Lighting::offer(0.0f, 2.6f, kTorchZ[t] + (kTorchZ[t] > 0 ? 0.0f : 0.0f), 11.0f, 1.0f * i, 0.58f * i, 0.24f * i);
+        }
+    }
+    if (!creatorMode_ && !inHall_) {
         int k = 0;
         for (const auto& place : Terrain::world().places) {
             for (const auto& f : place.fires) {
@@ -6380,6 +6482,7 @@ void Renderer::updateSiloInside() {
 }
 
 void Renderer::siloCollide(Vector3& pos, float radius) const {
+    if (inHall_) { DungeonHall::collide(pos, radius, 0.0f, 0.0f); return; }   // the hall's walls
     if (!inSilo_) return;
     const auto& in = Settlement::kSiloInside;
     float dx = pos.x - in.x, dz = pos.z - in.z, d = sqrtf(dx * dx + dz * dz), lim = kSiloRoomR - radius;
@@ -6417,6 +6520,46 @@ void Renderer::drawSiloInside(const float* viewProj) {
     shader_->drawModel(*siloInside_);
     glDisable(GL_CULL_FACE);
     shader_->setEmissive(0.0f);
+}
+
+// A dungeon's hall (DungeonHall.h; tools/dungeons/build_hall.py): Silo Seven's concrete under the silo,
+// the Arms Wagons' stone vault. Drawn like silo seven's inside: a cut-away, a little self-lit.
+void Renderer::drawDungeonHall(const float* viewProj) {
+    if (!inHall_) return;
+    int theme = dungeon_.dungeon == 0 ? 0 : 1;
+    if (!hallModels_[theme] && !hallTried_[theme]) {
+        hallTried_[theme] = true;
+        hallModels_[theme] = GLBLoader::load(app_->activity->assetManager,
+            theme == 0 ? "models/game/settlements/dungeon_silo.glb" : "models/game/settlements/dungeon_vault.glb", 120, 120, 120, false);
+        if (!hallModels_[theme]) aout << "DUNGEON: no hall model" << std::endl;
+    }
+    if (!hallModels_[theme]) return;
+    float modelMatrix[16], mvp[16], normalMat[9];
+    Utility::buildModelMatrix(modelMatrix, {0, 0, 0}, {0, 0, 0}, {1, 1, 1});
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    normalMatrixOf(modelMatrix, normalMat);
+    shader_->activate();
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(1, 1, 1, 1);
+    shader_->setEmissive(0.22f);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    shader_->drawModel(*hallModels_[theme]);
+    glDisable(GL_CULL_FACE);
+    shader_->setEmissive(0.0f);
+}
+
+// Loot on a hall's floor: a small mana crystal turning slowly, glowing gold, until it's walked over.
+void Renderer::drawHallDrops(const float* viewProj) {
+    const Model* m = veinModels_[2].get();
+    if (!m) return;
+    float s = kPlayerDrawScale * 0.35f / 1.8f;
+    for (const auto& d : hallDrops_) {
+        float bob = 0.15f + 0.08f * sinf(d.t * 3.0f);
+        renderModel(*m, viewProj, {d.pos.x, d.pos.y + bob, d.pos.z}, {0, d.t * 90.0f, 0}, {s, s, s}, {1.4f, 1.15f, 0.6f, 1.0f});
+        spellFx_.castGlow(Element::LIGHT, 0, {d.pos.x, d.pos.y + 0.5f, d.pos.z}, {d.pos.x, d.pos.y, d.pos.z}, frameDeltaTime_);
+    }
 }
 
 void Renderer::handleTap(float x, float y) {

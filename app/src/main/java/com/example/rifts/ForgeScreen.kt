@@ -73,7 +73,7 @@ class ForgeScreen(
     private val noteLine = text("", 12f, R.color.rifts_gold)
     private val stage = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { setColor(Color.argb(165, 12, 10, 9)); cornerRadius = 8 * dp; setStroke((1 * dp).toInt(), Color.argb(150, 227, 184, 92)) }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         setPadding(px(16), px(8), px(16), px(8))
     }
     private val hint = text("", 13f, R.color.rifts_text).apply { gravity = Gravity.CENTER; setShadowLayer(6 * dp, 0f, 0f, Color.BLACK) }
@@ -467,14 +467,12 @@ class ForgeScreen(
         override fun onDraw(canvas: android.graphics.Canvas) {
             val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
             val inner = w * 0.86f   // the range; past it, Luck's overflow
-            p.color = Color.argb(150, 90, 70, 40)
-            canvas.drawRoundRect(0f, 0f, inner, h, r, r, p)
+            UiKit.bar(canvas, context, w, h, 0f, 0)   // the track (Luck's overflow is its last seventh)
             p.color = Color.argb(70, 227, 184, 92)
-            canvas.drawRoundRect(inner + 3, 0f, w, h, r, r, p)
+            canvas.drawRect(inner, h * 0.2f, w - h * 0.2f, h * 0.8f, p)
             if (at >= 0f) {
                 val x = if (over) inner + (w - inner) * 0.6f else inner * at.coerceIn(0f, 1f)
-                p.color = if (over) Color.rgb(255, 236, 150) else Color.rgb(227, 184, 92)
-                canvas.drawRoundRect(0f, 0f, x.coerceAtLeast(h), h, r, r, p)
+                UiKit.bar(canvas, context, w, h, x.coerceAtLeast(h) / w, if (over) Color.rgb(255, 236, 150) else Color.rgb(227, 184, 92), track = false)
             }
         }
     }

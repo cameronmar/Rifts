@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Slider thumb: the lit steel-and-gold socket ring. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:width="26dp" android:height="26dp" android:drawable="@drawable/ui_badge_lit" />
+</layer-list>

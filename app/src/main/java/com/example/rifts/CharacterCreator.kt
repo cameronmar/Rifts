@@ -25,7 +25,7 @@ import android.widget.Toast
 class CharacterCreator(
     private val root: View,
     private val preview: (order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                          face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
+                          face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float, bareBody: Boolean,
                           armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
     private val closeUp: (Boolean) -> Unit,
@@ -138,6 +138,7 @@ class CharacterCreator(
     private var face = 0
     private var height = 1.0f
     private var build = 1.0f
+    private var muscle = 0.0f   // -0.5 lean .. 1 heavily muscled
     private val attributes = IntArray(6)
     private val skills = IntArray(skillList.size)
     private var tab = 0
@@ -182,7 +183,7 @@ class CharacterCreator(
     // Fresh choices each time the screen opens.
     fun open() {
         faceFocus = false
-        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f
+        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
         attributes.fill(0)
         skills.fill(0)
         nameField.setText(randomNames.random())
@@ -224,7 +225,7 @@ class CharacterCreator(
     private fun sendPreview() {
         // The Look tab shows the bare body so skin, hair and shape read clearly;
         // the weapon comes out from the Kit tab on.
-        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2, tab >= 3)
+        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, muscle, tab == 2, tab >= 3)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
         closeUp(tab == 2 && faceFocus)
     }
@@ -294,6 +295,7 @@ class CharacterCreator(
         swatchRow(eyeColors, { eyes }) { eyes = it; faceFocus = true }
         slider("Height", height, 0.92f, 1.08f) { height = it; faceFocus = false }
         slider("Build", build, 0.9f, 1.1f) { build = it; faceFocus = false }
+        slider("Muscle", muscle, -0.5f, 1.0f) { muscle = it; faceFocus = false }
     }
 
     // Toggle cards, two per row.
@@ -331,15 +333,14 @@ class CharacterCreator(
         palette.forEach { c ->
             val selected = c == current()
             val swatch = View(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
+                // The colour in a steel-and-gold socket ring, lit when it's the chosen one.
+                background = UiKit.swatch(context, GradientDrawable().apply {
                     if (c == 0) {
                         // "As made": the texture's own colour.
                         colors = intArrayOf(Color.parseColor("#E6BBA6"), Color.parseColor("#6B5236"))
                         gradientType = GradientDrawable.LINEAR_GRADIENT
                     } else setColor(Color.rgb(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF))
-                    setStroke(dp(if (selected) 3 else 1), context.getColor(if (selected) R.color.rifts_gold_light else R.color.rifts_border))
-                }
+                }, selected, dp(5))
                 contentDescription = if (c == 0) "Natural" else String.format("#%06X", c)
                 setOnClickListener {
                     pick(c)
@@ -356,6 +357,11 @@ class CharacterCreator(
         val bar = SeekBar(context).apply {
             this.max = 100
             progress = ((value - min) / (max - min) * 100f).toInt()
+            // A recessed steel track and a lit ring for the thumb, not the theme's flat line and dot.
+            progressDrawable = context.getDrawable(R.drawable.slider_track)
+            thumb = context.getDrawable(R.drawable.slider_thumb)
+            minimumHeight = (12 * resources.displayMetrics.density).toInt()
+            maxHeight = (12 * resources.displayMetrics.density).toInt()
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
                     if (!fromUser) return
@@ -476,11 +482,7 @@ class CharacterCreator(
         paint.isFakeBoldText = true
         setPadding(0, 0, 0, 0)
         // Plain gold-on-dark, not the theme's ornate button art (which hid the sign).
-        background = GradientDrawable().apply {
-            cornerRadius = dp(5).toFloat()
-            setColor(Color.parseColor("#3A2C16"))
-            setStroke(dp(1), context.getColor(R.color.rifts_gold_dim))
-        }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         setTextColor(context.getColor(R.color.rifts_gold_light))
         stateListAnimator = null
         isEnabled = enabled
@@ -490,11 +492,7 @@ class CharacterCreator(
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(32)).apply { marginStart = dp(4) }
     }
 
-    private fun cardBackground(selected: Boolean) = GradientDrawable().apply {
-        cornerRadius = dp(6).toFloat()
-        setColor(Color.parseColor(if (selected) "#5A3E1A" else "#26232B"))
-        setStroke(dp(if (selected) 2 else 1), context.getColor(if (selected) R.color.rifts_gold else R.color.rifts_border))
-    }
+    private fun cardBackground(selected: Boolean) = UiKit.box(context, if (selected) UiKit.Box.LIT else UiKit.Box.PLAIN)
 
     private fun hideKeyboard(v: View) {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)

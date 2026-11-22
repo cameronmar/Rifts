@@ -70,14 +70,18 @@ namespace Dungeons {
     struct Stage {
         std::vector<std::vector<EncounterWave>> pulls;
         int level = 1;
-        bool bossStage = false;                // stage 10: the boss calls adds
+        bool bossStage = false;                // stage 10: the dungeon's own boss
+        bool bossPull = false;                 // the last pull is a boss alone in the arena (every dungeon stage)
         float par = 0.0f;
     };
 
     inline int pullsAt(int stage) { return 2 + (std::clamp(stage, 1, kStages) - 1) / 3; }   // 2,2,2,3,3,3,4,4,4,5
 
     // `extra`: stages past 10 in a rank trial's chain (stage 10's ladder, a level up for each).
-    inline Stage stage(int dungeon, int n, int tier, bool band, int extra = 0) {
+    // `hallBoss`: the hall's shape (DungeonHall.h, docs/DUNGEON_HALLS.md): up to four pulls, a room each,
+    // then a boss alone in the arena - an elite on stages 1-4, the captain on 5-9, the dungeon's boss on 10.
+    // A territory battle (out on the land) keeps the old shape.
+    inline Stage stage(int dungeon, int n, int tier, bool band, int extra = 0, bool hallBoss = true) {
         const Dungeon& d = all()[std::clamp(dungeon, 0, count() - 1)];
         n = std::clamp(n, 1, kStages);
         Stage s;
@@ -86,6 +90,24 @@ namespace Dungeons {
         int pulls = pullsAt(n);
         int foot = 2 + n / 3;                  // 2 at stage 1, 5 at stage 10
         if (band) foot = foot * 2 + 1;         // a band of four meets a bigger warband
+        if (hallBoss) {
+            s.bossPull = true;
+            int rooms = std::min(4, pulls);
+            for (int p = 0; p < rooms; ++p) {
+                std::vector<EncounterWave> g;
+                for (int i = 0; i < foot; ++i) {
+                    EncounterWave w = d.roster[(p + i + n) % d.roster.size()];
+                    w.count = 1;
+                    g.push_back(w);
+                }
+                s.pulls.push_back(std::move(g));
+            }
+            EncounterWave boss = n == kStages ? d.boss : n >= 5 ? d.captain : d.elite;
+            boss.count = 1;
+            s.pulls.push_back({boss});
+            s.par = kParPerPull * (float) rooms + 45.0f;
+            return s;
+        }
         for (int p = 0; p < pulls; ++p) {
             bool last = p == pulls - 1;
             std::vector<EncounterWave> g;

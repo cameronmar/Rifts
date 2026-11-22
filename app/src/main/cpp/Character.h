@@ -56,6 +56,9 @@ struct Appearance {
     uint32_t skin = 0, hair = 0, eyes = 0;
     int face = 0, hairStyle = 0;
     float height = 1.0f, build = 1.0f;
+    // Muscle (Cameron, 22 Nov): -0.5 lean .. 0 as modelled .. 1 heavily muscled. Swells the flesh round
+    // the arms, chest, shoulders and legs without lengthening a bone (Renderer::muscleMatrices).
+    float muscle = 0.0f;
 };
 
 // Everything chosen in character creation besides looks.
@@ -871,6 +874,7 @@ public:
         return true;
     }
     bool isDead() const { return currentHealth_ <= 0.0f; }
+    float getHealth() const { return currentHealth_; }
 
     StatusEffectManager& getEffects() { return effects_; }
     int getLevel() const { return level_; }
@@ -1032,7 +1036,7 @@ public:
             ss << "|errand" << (int)errandOrder_ << "," << errandIndex_ << "," << errandProgress_ << "," << errandTarget_;
         const Appearance& a = appearance_;
         ss << "|origin" << (int)origin_ << "|look" << (int)a.gender << "," << a.skin << "," << a.hair << ","
-           << a.eyes << "," << a.face << "," << a.hairStyle << "," << a.height << "," << a.build;
+           << a.eyes << "," << a.face << "," << a.hairStyle << "," << a.height << "," << a.build << "," << a.muscle;
         if (!name_.empty()) ss << "|name" << name_;
         // The story (StoryDirector): zone and visited zones, quest progress, story flags.
         ss << "|story" << storyZone_ << "," << storyVisited_
@@ -1180,7 +1184,7 @@ public:
             else if (item.rfind("order", 0) == 0) { order_ = (Order) num(5); sawOrder = true; }
             else if (item.rfind("name", 0) == 0) name_ = sanitizeName(item.substr(4));
             else if (item.rfind("look", 0) == 0) {
-                // gender,skin,hair,eyes,face,hairStyle,height,build
+                // gender,skin,hair,eyes,face,hairStyle,height,build[,muscle]
                 std::stringstream ls(item.substr(4));
                 std::string v;
                 Appearance a;
@@ -1192,6 +1196,7 @@ public:
                 if (std::getline(ls, v, ',')) a.hairStyle = std::stoi(v);
                 if (std::getline(ls, v, ',')) a.height = std::clamp(std::stof(v), 0.85f, 1.15f);
                 if (std::getline(ls, v, ',')) a.build = std::clamp(std::stof(v), 0.85f, 1.15f);
+                if (std::getline(ls, v, ',')) a.muscle = std::clamp(std::stof(v), -0.5f, 1.0f);   // (older saves: 0)
                 setAppearance(a);
             }
             else if (item.rfind("story", 0) == 0) {

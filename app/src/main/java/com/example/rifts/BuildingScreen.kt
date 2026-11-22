@@ -93,7 +93,7 @@ class BuildingScreen(
 
         val stage = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply { setColor(Color.argb(170, 12, 10, 9)); cornerRadius = 8 * dp; setStroke((1 * dp).toInt(), Color.argb(150, 227, 184, 92)) }
+            background = UiKit.box(context, UiKit.Box.PLAIN)
             setPadding(px(16), px(8), px(16), px(8))
         }
         val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -253,11 +253,8 @@ class BuildingScreen(
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            // Enough: a gold edge on a warm ground (the slot picture smudges when a box is stretched wide).
-            if (enough) background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.argb(150, 70, 52, 22)); cornerRadius = 6 * dp
-                setStroke((1.6f * dp).toInt(), Color.argb(255, 236, 196, 104))
-            } else setBackgroundResource(R.drawable.creator_box)
+            // Enough: the box lit gold.
+            setBackgroundResource(if (enough) R.drawable.slot_selected else R.drawable.creator_box)
             setPadding(px(7), px(4), px(6), px(4))
         }
         root.addView(ImageView(ctx).apply { ItemIcons.get(ctx, icon)?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(38), px(38)))
@@ -322,11 +319,8 @@ class BuildingScreen(
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
             p.clearShadowLayer()
-            p.color = Color.argb(170, 40, 30, 20)
-            c.drawRoundRect(0f, 0f, w, h, r, r, p)
             val x = (w * done).coerceAtLeast(h)
-            p.color = if (working) Color.rgb(227, 160, 70) else Color.rgb(110, 105, 100)
-            c.drawRoundRect(0f, 0f, x, h, r, r, p)
+            UiKit.bar(c, context, w, h, x / w, if (working) Color.rgb(227, 160, 70) else Color.rgb(110, 105, 100))
             if (working) {
                 val pulse = 0.5f + 0.5f * kotlin.math.sin(System.nanoTime() / 2.2e8).toFloat()
                 p.color = Color.argb((150 + 100 * pulse).toInt(), 255, 236, 170)

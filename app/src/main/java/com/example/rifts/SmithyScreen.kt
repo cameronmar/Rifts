@@ -140,10 +140,7 @@ class SmithyScreen(
         val plate = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(Color.argb(190, 14, 12, 10)); cornerRadius = 6 * dp
-                setStroke((1.2f * dp).toInt(), Color.argb(220, 227, 184, 92))
-            }
+            background = UiKit.box(context, UiKit.Box.PLAIN)
             setPadding(px(10), px(7), px(10), px(8))
         }
         plate.addView(text(name, 15f, R.color.rifts_gold_light).apply { typeface = cinzel(); gravity = Gravity.CENTER })

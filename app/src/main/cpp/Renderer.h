@@ -198,6 +198,7 @@ public:
     // always sharp). Settings' "Lower resolution" draws at 0.75: in the den it
     // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
     inline static std::atomic<float> settingRenderScale_{1.0f};
+    inline static std::atomic<float> creatorScale_{1.5f};   // the creator's supersampling (updateRenderArea): 2400x1080 on a 1600x720 screen
     int nativeW_ = 0, nativeH_ = 0;   // the window's own size
     float appliedScale_ = 1.0f;
     // Surface pixels to window pixels (taps in, popups out).
@@ -710,6 +711,17 @@ private:
     // The levy carbine (STORYBOARD.md A1.3b/A1.4b): on the player's back once recovered
     // (has_carbine), then on Skarn's (skarn_has_carbine). Bow convention, BowBack/CarbineBack.
     std::shared_ptr<Model> carbineModel_;
+    // Muscle (Appearance::muscle): per joint, a bind-space swell across the bone, multiplied into the
+    // skin matrices of the next drawSkinned of muscleSkel_ (the player's body; its head and gear reuse them).
+    const SkeletalModel* muscleSkel_ = nullptr;
+    const SkeletalModel* muscleBuiltFor_ = nullptr;
+    float muscleBuiltAt_ = 0.0f;
+    std::vector<float> muscleK_;
+    void prepareMuscle(const SkeletalModel& skel, float muscle);
+    std::shared_ptr<Model> hallModels_[2];
+    bool hallTried_[2] = {false, false};
+    void drawDungeonHall(const float* viewProj);
+    void drawHallDrops(const float* viewProj);
     static void mirrorLeftHand(SkeletalModel& body);
     void drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                          Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
@@ -866,6 +878,7 @@ private:
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
+    std::map<const SkeletalModel*, float> headBottom_;   // each face preset's lowest modelled point (its neck cut)
     // The body's own recolour reference (its region map and the first
     // preset's "luma"), used whichever head is worn.
     struct { std::shared_ptr<TextureAsset> map; float luma[3] = {0.7f, 0.4f, 0.35f}; } bodyRecolor_[2];

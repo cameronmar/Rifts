@@ -51,6 +51,7 @@ class DungeonScreen(
     private val tabs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val ladder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val info = text("", 12f, R.color.rifts_gold_light)
+    private val board = text("", 11f, R.color.rifts_text)   // this stage's best scores on this phone
     private val startBtn = button("START") { go() }
     private val trialBtn = button("RANK TRIAL") { sound("coin"); trial() }
     private val leaveBtn = button("LEAVE STAGE") { sound("coin"); leave(); close() }
@@ -82,6 +83,7 @@ class DungeonScreen(
         right.addView(about, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         right.addView(tabs, LinearLayout.LayoutParams(-1, px(36)).apply { topMargin = px(6) })
         right.addView(ladder, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
+        right.addView(board, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
         foot.addView(startBtn, LinearLayout.LayoutParams(px(120), px(40)))
@@ -136,12 +138,16 @@ class DungeonScreen(
             }
             ladder.addView(line, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        val pulls = 2 + (stage - 1) / 3
+        // The hall (docs/DUNGEON_HALLS.md): a room per pull, at most four, then a boss in the arena.
+        val pulls = minOf(4, 2 + (stage - 1) / 3)
         val level = d.lo + (d.hi - d.lo) * (stage - 1) / 9 + (if (tier == 1) 6 else 0)
-        val par = 35 * pulls
-        val boss = when { stage == 10 -> " · the boss"; stage == 5 -> " · the captain"; else -> "" }
+        val par = 35 * pulls + 45
+        val boss = when { stage == 10 -> "the dungeon's boss"; stage >= 5 -> "a captain"; else -> "an elite" }
+        val top = Scores.top(ctx, d.index, tier, stage)
+        board.text = if (top.isEmpty()) "Best scores: none yet. Score = speed against par, less the damage you take."
+            else "Best scores:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
         info.text = if (!d.open) "Opens at level ${d.unlock}"
-            else "Stage $stage · $pulls pulls$boss · enemies level $level · par ${par / 60}:${"%02d".format(par % 60)}" +
+            else "Stage $stage · $pulls rooms, then $boss · enemies level $level · par ${par / 60}:${"%02d".format(par % 60)}" +
                 if (band) "\nBand: a bigger warband and half again the gold. Bandmates join when companions arrive; for now you hold all four places." else ""
         startBtn.isEnabled = d.open
         startBtn.alpha = if (d.open) 1f else 0.5f
@@ -159,11 +165,7 @@ class DungeonScreen(
         setPadding(px(12), px(8), px(10), px(8))
         isClickable = true
         setOnClickListener { picked = dungeons.indexOf(d); stage = minOf(10, d.best[0] + 1); tier = 0; sound("coin"); refresh() }
-        background = GradientDrawable().apply {
-            setColor(if (d.index == dungeons.getOrNull(picked)?.index) Color.argb(220, 64, 46, 18) else Color.argb(210, 14, 12, 10))
-            cornerRadius = 6 * dp
-            setStroke((1.4f * dp).toInt(), if (d.index == dungeons.getOrNull(picked)?.index) Color.rgb(236, 196, 104) else Color.argb(160, 150, 120, 70))
-        }
+        background = UiKit.box(context, if (d.index == dungeons.getOrNull(picked)?.index) UiKit.Box.LIT else UiKit.Box.PLAIN)
         alpha = if (d.open) 1f else 0.55f
         addView(text(d.name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         addView(text(d.where, 10f, R.color.rifts_text))
@@ -178,10 +180,7 @@ class DungeonScreen(
         typeface = Typeface.DEFAULT_BOLD
         setPadding(px(12), 0, px(12), 0)
         alpha = if (enabled) 1f else 0.4f
-        background = GradientDrawable().apply {
-            setColor(if (on) Color.argb(200, 90, 62, 20) else Color.argb(150, 10, 8, 6)); cornerRadius = 4 * dp
-            setStroke((1.2f * dp).toInt(), if (on) Color.rgb(236, 196, 104) else Color.argb(120, 150, 120, 70))
-        }
+        kitBackground(context.getDrawable(if (on) R.drawable.tab_active else R.drawable.tab_inactive)!!)
         setOnClickListener { click() }
         layoutParams = LinearLayout.LayoutParams(-2, px(30)).apply { rightMargin = px(6) }
     }
@@ -198,27 +197,32 @@ class DungeonScreen(
             val r = minOf(width / 2f, height * 0.32f) - 4f * dp
             val cy = r + 6f * dp + r * 0.5f   // room above for the crown
             val rim = if (hard) Color.rgb(230, 90, 70) else Color.rgb(236, 196, 104)
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(cx, cy - r, cx, cy + r, if (open) intArrayOf(Color.rgb(84, 60, 26), Color.rgb(30, 20, 8)) else intArrayOf(Color.rgb(40, 38, 36), Color.rgb(18, 17, 16)), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r, p)
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = (if (chosen) 3.5f else 1.6f) * dp
-            p.color = if (open) rim else Color.rgb(90, 84, 74)
-            c.drawCircle(cx, cy, r, p)
-            if (chosen) { p.strokeWidth = 1.2f * dp; p.color = Color.argb(150, 255, 240, 190); c.drawCircle(cx, cy, r + 4f * dp, p) }
-            t.textSize = r * 0.95f
-            t.color = if (open) Color.rgb(255, 236, 190) else Color.rgb(110, 104, 96)
-            c.drawText(if (open) "$n" else "🔒", cx, cy + t.textSize * 0.35f, t)
+            // The steel-and-gold socket ring (lit when chosen), not a painted circle and outline.
+            val ring = context.getDrawable(if (chosen) R.drawable.ui_badge_lit else R.drawable.ui_socket_ring)!!
+            val rr = (r * 1.18f).toInt()
+            ring.setBounds((cx - rr).toInt(), (cy - rr).toInt(), (cx + rr).toInt(), (cy + rr).toInt())
+            if (!open) ring.alpha = 150
+            if (hard && open) ring.colorFilter = android.graphics.PorterDuffColorFilter(Color.rgb(255, 170, 150), android.graphics.PorterDuff.Mode.MULTIPLY)
+            ring.draw(c)
+            if (open) {
+                t.textSize = r * 0.95f
+                t.shader = LinearGradient(cx, cy - r * 0.5f, cx, cy + r * 0.5f, Color.rgb(255, 244, 200), Color.rgb(214, 150, 50), Shader.TileMode.CLAMP)
+                t.setShadowLayer(2f * dp, 0f, 1.5f * dp, Color.BLACK)
+                c.drawText("$n", cx, cy + t.textSize * 0.35f, t)
+                t.shader = null; t.clearShadowLayer()
+            } else padlock(c, cx, cy, r * 0.55f)
             // A crown over the captain's and the boss's stages.
             if (big) {
                 p.style = Paint.Style.FILL
-                p.color = if (open) rim else Color.rgb(90, 84, 74)
-                val w = r * 0.9f; val top = cy - r - 1f * dp; val h = r * 0.42f
+                val top0 = cy - r - 1f * dp
+                p.shader = LinearGradient(cx, top0 - r * 0.5f, cx, top0, if (open) intArrayOf(Color.rgb(255, 236, 160), rim, Color.rgb(120, 80, 20))
+                    else intArrayOf(Color.rgb(130, 124, 112), Color.rgb(70, 66, 58), Color.rgb(40, 38, 34)), null, Shader.TileMode.CLAMP)
+                val w = r * 0.9f; val top = top0; val h = r * 0.42f
                 val crown = Path()
                 crown.moveTo(cx - w / 2, top); crown.lineTo(cx - w / 2, top - h); crown.lineTo(cx - w / 4, top - h * 0.5f)
                 crown.lineTo(cx, top - h * 1.15f); crown.lineTo(cx + w / 4, top - h * 0.5f); crown.lineTo(cx + w / 2, top - h); crown.lineTo(cx + w / 2, top); crown.close()
                 c.drawPath(crown, p)
+                p.shader = null
             }
             // The three stars.
             val sr = minOf(7.5f * dp, width / 9f)
@@ -237,8 +241,25 @@ class DungeonScreen(
             }
             path.close()
             p.style = Paint.Style.FILL
-            p.color = if (lit) Color.rgb(255, 210, 90) else Color.argb(160, 50, 44, 36)
+            // Gold lit from above, or dark iron: shaded, not flat.
+            p.shader = LinearGradient(x, y - r, x, y + r, if (lit) Color.rgb(255, 240, 170) else Color.rgb(80, 72, 60),
+                if (lit) Color.rgb(200, 128, 30) else Color.rgb(28, 24, 20), Shader.TileMode.CLAMP)
             c.drawPath(path, p)
+            p.shader = null
+        }
+
+        // A small iron padlock with a gold shackle, shaded like metal.
+        private fun padlock(c: Canvas, x: Float, y: Float, s: Float) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = s * 0.26f
+            p.shader = LinearGradient(x - s, y - s, x + s, y, Color.rgb(250, 220, 140), Color.rgb(140, 96, 30), Shader.TileMode.CLAMP)
+            c.drawArc(x - s * 0.55f, y - s * 1.15f, x + s * 0.55f, y - s * 0.05f, 180f, 180f, false, p)
+            p.style = Paint.Style.FILL
+            p.shader = LinearGradient(x, y - s * 0.3f, x, y + s, Color.rgb(130, 128, 132), Color.rgb(36, 36, 42), Shader.TileMode.CLAMP)
+            c.drawRoundRect(x - s * 0.8f, y - s * 0.4f, x + s * 0.8f, y + s, s * 0.18f, s * 0.18f, p)
+            p.shader = null
+            p.color = Color.rgb(12, 12, 14)
+            c.drawCircle(x, y + s * 0.22f, s * 0.15f, p)
         }
     }
 
@@ -284,11 +305,15 @@ class DungeonScreen(
                 val d = f[1].toInt(); val n = f[2].toInt(); val t = f[3].toInt(); val stars = f[4].toInt()
                 val first = f[5] == "1"; val gold = f[6]; val xp = f[7]; val stoneRank = f[8].toInt(); val stones = f[9].toInt()
                 val secs = f[10].toInt(); val nextOpen = f[11] == "1"; val bandRun = f.getOrNull(12) == "1"
+                val score = f.getOrNull(13)?.toIntOrNull(); val dmg = f.getOrNull(14)?.toIntOrNull() ?: 0; val maxHp = f.getOrNull(15)?.toIntOrNull() ?: 1
+                val rank = if (score != null) Scores.record(ctx, d, t, n, Scores.Entry(score, secs, dmg, maxHp, System.currentTimeMillis())) else 0
                 resultTitle.text = if (n == 10) "BOSS DEFEATED" else "STAGE $n CLEARED"
                 resultLine.text = (names[d] ?: "") + (if (t == 1) " (Hard)" else "") + "  ·  ${secs / 60}:${"%02d".format(secs % 60)}" +
                     (if (first) "  ·  first clear" else "") + "\nStars: cleared · never below half health · beat par"
                 val stoneName = listOf("Common", "Uncommon", "Rare", "Legendary").getOrNull(stoneRank)
-                resultPay.text = "+$gold gold   +$xp XP" + (if (stones > 0 && stoneName != null) "   +$stones $stoneName mana stone" else "")
+                resultPay.text = "+$gold gold   +$xp XP" + (if (stones > 0 && stoneName != null) "   +$stones $stoneName mana stone" else "") +
+                    (if (score != null) "\nSCORE ${"%,d".format(score)}" + (if (rank == 1) "  ·  NEW BEST" else if (rank > 0) "  ·  #$rank on this phone" else "") +
+                        "\nDamage taken $dmg (${dmg * 100 / maxOf(1, maxHp)}% of your health)" else "")
                 for (i in 0..2) {
                     val s = BigStar(ctx, i < stars)
                     s.scaleX = 0f; s.scaleY = 0f
@@ -370,5 +395,27 @@ class DungeonScreen(
     private fun px(v: Int) = (v * dp).toInt()
     private fun text(s: String, size: Float, color: Int) = TextView(ctx).apply {
         text = s; textSize = size; setTextColor(ContextCompat.getColor(ctx, color))
+    }
+}
+
+// The dungeons' leaderboard (docs/DUNGEON_HALLS.md): the ten best scores of each stage, on this phone, kept
+// apart from the save. An online board waits for the server (BUILD_ORDER step 16).
+object Scores {
+    class Entry(val score: Int, val secs: Int, val damage: Int, val maxHp: Int, val at: Long)
+    private fun key(d: Int, tier: Int, stage: Int) = "d${d}_t${tier}_s$stage"
+    fun top(ctx: Context, d: Int, tier: Int, stage: Int): List<Entry> {
+        val raw = ctx.getSharedPreferences("rifts_scores", Context.MODE_PRIVATE).getString(key(d, tier, stage), "") ?: ""
+        return raw.split(";").mapNotNull { e ->
+            val f = e.split(",")
+            if (f.size < 5) null else Entry(f[0].toIntOrNull() ?: return@mapNotNull null, f[1].toIntOrNull() ?: 0,
+                f[2].toIntOrNull() ?: 0, f[3].toIntOrNull() ?: 1, f[4].toLongOrNull() ?: 0L)
+        }.sortedByDescending { it.score }
+    }
+    // Adds a run; returns its place (1 = the best), or 0 if it didn't make the ten.
+    fun record(ctx: Context, d: Int, tier: Int, stage: Int, e: Entry): Int {
+        val all = (top(ctx, d, tier, stage) + e).sortedByDescending { it.score }.take(10)
+        ctx.getSharedPreferences("rifts_scores", Context.MODE_PRIVATE).edit()
+            .putString(key(d, tier, stage), all.joinToString(";") { "${it.score},${it.secs},${it.damage},${it.maxHp},${it.at}" }).apply()
+        return all.indexOf(e) + 1
     }
 }

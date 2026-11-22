@@ -146,7 +146,7 @@ class SmithPanel(context: Context, firstIcon: String = "smithing", secondIcon: S
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { setColor(Color.argb(165, 12, 10, 9)); cornerRadius = 8 * dp; setStroke((1 * dp).toInt(), Color.argb(150, 227, 184, 92)) }
+        background = UiKit.box(context, UiKit.Box.PLAIN)
         setPadding(px(8), px(6), px(8), px(6))
         addView(block(firstIcon, skill), LinearLayout.LayoutParams(-1, -2))
         addView(block(secondIcon, luck), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })

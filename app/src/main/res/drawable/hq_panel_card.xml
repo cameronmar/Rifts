@@ -1,6 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/hq_panel" />
-    <stroke android:width="1.5dp" android:color="@color/hq_cyan_dim" />
-    <corners android:radius="6dp" />
-</shape>
+<!-- HQ holo plate: a projected cyan pane with a lit bevelled edge (tools/ui/kit_variants.py). -->
+<nine-patch xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ui_box_holo" />

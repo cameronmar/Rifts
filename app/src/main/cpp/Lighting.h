@@ -176,13 +176,22 @@ uniform vec3 uGroundAmb;
 uniform vec3 uFogCol;
 uniform float uShadowOn;
 uniform highp sampler2DShadow uShadowMap;
+uniform highp float uShadowOffset;   // (also the vertex stage's; highp there by default, so highp here too)
 
 vec3 ambientOf(vec3 n) { return mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5); }
 float sunShadow(vec3 n) {
     if (uShadowOn < 0.5) return 1.0;
     highp vec3 q = vShadowL;
     if (q.x < 0.0 || q.x > 1.0 || q.y < 0.0 || q.y > 1.0 || q.z > 1.0) return 1.0;
-    float sh = texture(uShadowMap, vec3(q.xy, q.z - 0.0006));
+    // Four taps a texel and a half apart (each a hardware 2x2 compare): soft edges, and a grazing surface's
+    // shadow breaking up into steps (a chin's on the neck in the creator) averages out.
+    const float t = 1.5 / 1536.0;
+    float z = q.z - 0.0006;
+    // (the creator only - uShadowOffset under 0.5 - so the game's frame doesn't pay for three more taps)
+    float sh = texture(uShadowMap, vec3(q.xy, z));
+    if (uShadowOffset < 0.5)
+        sh = 0.25 * (texture(uShadowMap, vec3(q.xy + vec2(-t, -t * 0.5), z)) + texture(uShadowMap, vec3(q.xy + vec2(t, t * 0.5), z))
+                   + texture(uShadowMap, vec3(q.xy + vec2(-t * 0.5, t), z)) + texture(uShadowMap, vec3(q.xy + vec2(t * 0.5, -t), z)));
     vec2 e = min(q.xy, 1.0 - q.xy);
     return mix(1.0, sh, clamp(min(e.x, e.y) * 12.0, 0.0, 1.0));
 }

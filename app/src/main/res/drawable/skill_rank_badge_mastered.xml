@@ -1,5 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <solid android:color="@color/rifts_gold_dim" />
-    <stroke android:width="3dp" android:color="@color/rifts_gold" />
-</shape>
+<!-- Mastered skill: the socket ring with its gold lit (tools/ui/kit_variants.py). -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ui_badge_lit" android:gravity="fill" />

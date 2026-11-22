@@ -122,6 +122,7 @@ class MainActivity : GameActivity() {
                 ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
             if (i.hasExtra("camview")) setCameraView(i.getIntExtra("camview", 0))   // --ei camview 1: close third person (0 top-down), not saved
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
+            if (i.hasExtra("creatorscale")) debugCreatorScale(i.getFloatExtra("creatorscale", 2f))   // --ef creatorscale 1.5: the creator's supersampling
             if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
@@ -1379,8 +1380,8 @@ class MainActivity : GameActivity() {
 
         creator = CharacterCreator(
             creatorView,
-            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed ->
-                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed)
+            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, muscle, bare, armed ->
+                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, muscle, bare, armed)
             },
             rotate = { creatorRotate(it) },
             closeUp = { creatorCloseUp(it) },
@@ -1455,7 +1456,7 @@ class MainActivity : GameActivity() {
         // A character made the way the creator makes one, with its defaults.
         creatorBegin()
         val h = mapUpdateHandler
-        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, false, true) }, 300)
+        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true) }, 300)
         h.postDelayed({
             creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
             switchUI(UIState.HUD)
@@ -1949,6 +1950,7 @@ class MainActivity : GameActivity() {
     private external fun debugSaveCheck(slot: Int, data: String)
     private external fun debugGfx(off: Int)
     private external fun debugRenderScale(scale: Float)
+    private external fun debugCreatorScale(scale: Float)
     private external fun debugEquip(name: String)
     private external fun setGraphics(shadows: Boolean, fps60: Boolean, lowRes: Boolean)
     private external fun debugSkip(quest: String)
@@ -1982,8 +1984,8 @@ class MainActivity : GameActivity() {
     private external fun creatorBegin()
     private external fun creatorCancel()
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                                       face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
-                                       armed: Boolean)
+                                       face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float,
+                                       bareBody: Boolean, armed: Boolean)
     private external fun creatorRotate(degrees: Float)
     private external fun creatorCloseUp(closeUp: Boolean)
     private external fun creatorFinish(name: String, origin: Int, attributes: IntArray,

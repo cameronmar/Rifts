@@ -188,10 +188,7 @@ class HoloTable(context: Context, private val onPick: (String) -> Unit) : FrameL
         onPick(id)
     }
 
-    private fun plate(on: Boolean) = GradientDrawable().apply {
-        setColor(if (on) Color.argb(235, 18, 52, 78) else Color.argb(220, 8, 12, 18)); cornerRadius = 3 * dp
-        setStroke((1.2f * dp).toInt(), if (on) Color.rgb(140, 225, 255) else Color.argb(200, 70, 150, 200))
-    }
+    private fun plate(on: Boolean) = UiKit.box(context, if (on) UiKit.Box.HOLO_LIT else UiKit.Box.HOLO)
 
     private fun ax(x: Float) = artX + x * artScale
     private fun ay(y: Float) = artY + y * artScale

@@ -1,8 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Small creator boxes (name, summary): the panel frame's colours without
-     its ornate border, which has too large a minimum size for them. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#E01B1B24" />
-    <stroke android:width="1.5dp" android:color="@color/rifts_gold_dim" />
-    <corners android:radius="6dp" />
-</shape>
+<!-- Small boxes (creator name/summary, forge and counter boxes, list cards): the steel-and-gold
+     panel cut small (tools/ui/kit_variants.py), no padding of its own. -->
+<nine-patch xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ui_box" />
