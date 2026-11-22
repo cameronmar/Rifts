@@ -1380,8 +1380,8 @@ class MainActivity : GameActivity() {
 
         creator = CharacterCreator(
             creatorView,
-            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed ->
-                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, bare, armed)
+            preview = { order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, muscle, bare, armed ->
+                creatorUpdate(order, kit, gender, skin, hair, eyes, face, hairStyle, height, build, muscle, bare, armed)
             },
             rotate = { creatorRotate(it) },
             closeUp = { creatorCloseUp(it) },
@@ -1456,7 +1456,7 @@ class MainActivity : GameActivity() {
         // A character made the way the creator makes one, with its defaults.
         creatorBegin()
         val h = mapUpdateHandler
-        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, false, true) }, 300)
+        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true) }, 300)
         h.postDelayed({
             creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
             switchUI(UIState.HUD)
@@ -1984,8 +1984,8 @@ class MainActivity : GameActivity() {
     private external fun creatorBegin()
     private external fun creatorCancel()
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                                       face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
-                                       armed: Boolean)
+                                       face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float,
+                                       bareBody: Boolean, armed: Boolean)
     private external fun creatorRotate(degrees: Float)
     private external fun creatorCloseUp(closeUp: Boolean)
     private external fun creatorFinish(name: String, origin: Int, attributes: IntArray,

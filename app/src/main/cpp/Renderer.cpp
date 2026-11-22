@@ -671,7 +671,8 @@ void Renderer::render() {
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
         }
-        Lighting::gFrame.shadowOffset = creatorMode_ ? 0.12f : 1.0f;
+        // (the creator's: 0.12 let the neck shadow itself in steps under the chin; 0.25 keeps brows and nose)
+        Lighting::gFrame.shadowOffset = creatorMode_ ? 0.25f : 1.0f;
         Lighting::gFrame.serial++;
         Lighting::invert(viewProjection, Lighting::gFrame.invViewProj);
         Lighting::gFrame.eye[0] = camEye.x; Lighting::gFrame.eye[1] = camEye.y; Lighting::gFrame.eye[2] = camEye.z;
@@ -751,16 +752,31 @@ void Renderer::render() {
                 // A head preset replaces the body's own head (hidden by its cover bit).
                 const HeadPreset* head = playerHeadPreset();
                 uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
+                prepareMuscle(*pSkel, look.muscle);   // swells the bones' matrices: the head and gear below reuse them
+                muscleSkel_ = pSkel;
                 drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
                             &skinJoints_, &skinJointMatrices_, hide, &recolor, &playerPose_);
+                muscleSkel_ = nullptr;
                 if (head) {
                     float modelMatrix[16], mvp[16];
                     Utility::buildModelMatrix(modelMatrix, playerRenderPos, playerRot, drawScale);
                     Utility::multiplyMatrices(mvp, viewProjection, modelMatrix);
                     GpuSkinner::Recolor headRecolor = playerRecolor(true);
                     gpuSkinner_.setGrain(1.0f);   // pores on the face in close-ups (not the body: its UVs span the figure)
+                    // The bust's cut at the neck fades over its last 2.5 cm into the body's own neck.
+                    auto hb = headBottom_.find(head->model.get());
+                    if (hb == headBottom_.end()) {
+                        float lo = 1e9f;
+                        for (const auto& v : head->model->vertices()) lo = std::min(lo, v.position.y);
+                        hb = headBottom_.emplace(head->model.get(), lo).first;
+                    }
+                    float bottom = hb->second;
+                    gpuSkinner_.setFade(bottom, 0.025f);
+                    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
                     gpuSkinner_.draw(*head->model, gpuBones_, mvp, pSkel->normOrigin(), pSkel->normScale(), playerTint,
                                      0.0f, 0u, &headRecolor);
+                    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+                    gpuSkinner_.setFade(0.0f, 0.0f);
                     gpuSkinner_.setGrain(0.0f);
                 }
                 drawPlayerGear(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint, cloakFrame);
@@ -1601,6 +1617,14 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
                           stance, pose ? 1.0f : st.stanceWeight);
+    if (&skel == muscleSkel_ && muscleK_.size() == gpuBones_.size()) {
+        // The player's muscle: each bone's matrix takes its swell first (bind space).
+        float out[16];
+        for (size_t j = 0; j * 16 < gpuBones_.size(); j++) {
+            Utility::multiplyMatrices(out, &gpuBones_[j * 16], &muscleK_[j * 16]);
+            std::copy(out, out + 16, &gpuBones_[j * 16]);
+        }
+    }
     float modelMatrix[16], mvp[16], normalMat[9];
     Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
@@ -2223,6 +2247,60 @@ void Renderer::drawEnemyShield(const SkeletalModel& skel, const CharacterAnimSta
     auto it = shieldModels_.find("round_shield.glb");
     if (it == shieldModels_.end() || !it->second || !skel.socket("LeftHand")) return;
     drawHeld(skel, enemyJointMatrices_, *it->second, nullptr, "LeftHand", viewProj, pos, rot, scale, tint);
+}
+
+// The muscle swell for each joint of `skel`: about the joint's bind position, across the bone's direction
+// (to its first child), by a share that grows with `muscle`; along the bone, nothing, so no limb lengthens.
+void Renderer::prepareMuscle(const SkeletalModel& skel, float muscle) {
+    if (muscleBuiltFor_ == &skel && fabsf(muscleBuiltAt_ - muscle) < 1e-4f && !muscleK_.empty()) return;
+    muscleBuiltFor_ = &skel;
+    muscleBuiltAt_ = muscle;
+    const auto& js = skel.joints();
+    size_t n = js.size();
+    muscleK_.assign(n * 16, 0.0f);
+    for (size_t j = 0; j < n; j++) muscleK_[j * 16 + 0] = muscleK_[j * 16 + 5] = muscleK_[j * 16 + 10] = muscleK_[j * 16 + 15] = 1.0f;
+    if (fabsf(muscle) < 1e-4f) return;
+    // Girth per unit of muscle: upper arms most, then the chest and shoulders, the thighs, the forearms and calves.
+    static const std::pair<const char*, float> kGirth[] = {
+        {"LeftArm", 0.34f}, {"RightArm", 0.34f}, {"LeftForeArm", 0.20f}, {"RightForeArm", 0.20f},
+        {"LeftShoulder", 0.20f}, {"RightShoulder", 0.20f}, {"Spine", 0.18f}, {"Spine01", 0.12f}, {"Spine02", 0.05f},
+        {"neck", 0.14f}, {"LeftUpLeg", 0.16f}, {"RightUpLeg", 0.16f}, {"LeftLeg", 0.13f}, {"RightLeg", 0.13f}};
+    auto bindPos = [&](int j, float* p) {
+        const float* ib = skel.inverseBind(j);
+        if (!ib) return false;
+        // The inverse bind is affine (M x + t): the joint sits where M x + t = 0, x = -M^-1 t.
+        const float a = ib[0], b = ib[4], c = ib[8], d = ib[1], e = ib[5], f = ib[9], g = ib[2], h = ib[6], i = ib[10];
+        float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+        if (fabsf(det) < 1e-12f) return false;
+        float m[9] = {(e * i - f * h) / det, (c * h - b * i) / det, (b * f - c * e) / det,
+                      (f * g - d * i) / det, (a * i - c * g) / det, (c * d - a * f) / det,
+                      (d * h - e * g) / det, (b * g - a * h) / det, (a * e - b * d) / det};   // row-major M^-1
+        const float t[3] = {ib[12], ib[13], ib[14]};
+        for (int r = 0; r < 3; r++) p[r] = -(m[r * 3] * t[0] + m[r * 3 + 1] * t[1] + m[r * 3 + 2] * t[2]);
+        return true;
+    };
+    for (const auto& [name, per] : kGirth) {
+        int j = skel.jointIndex(name);
+        if (j < 0) continue;
+        int child = -1;
+        for (size_t c = 0; c < n; c++) if (js[c].parent == j) { child = (int) c; break; }
+        float p[3], q[3];
+        if (child < 0 || !bindPos(j, p) || !bindPos(child, q)) continue;
+        float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+        float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (dl < 1e-6f) continue;
+        for (float& v : d) v /= dl;
+        float k = std::max(0.6f, 1.0f + per * muscle);
+        // S = I + (k - 1)(I - d d^T), then about p: K = T(p) S T(-p). Column-major.
+        float S[9];
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) S[c * 3 + r] = (r == c ? 1.0f : 0.0f) + (k - 1.0f) * ((r == c ? 1.0f : 0.0f) - d[r] * d[c]);
+        float* K = &muscleK_[j * 16];
+        for (int c = 0; c < 3; c++)
+            for (int r = 0; r < 3; r++) K[c * 4 + r] = S[c * 3 + r];
+        for (int r = 0; r < 3; r++) K[12 + r] = p[r] - (S[0 * 3 + r] * p[0] + S[1 * 3 + r] * p[1] + S[2 * 3 + r] * p[2]);
+        K[3] = K[7] = K[11] = 0.0f; K[15] = 1.0f;
+    }
 }
 
 void Renderer::drawCarbine(const SkeletalModel& skel, const std::vector<float>& joints, const char* socket,

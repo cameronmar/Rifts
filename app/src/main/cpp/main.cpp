@@ -1185,7 +1185,7 @@ Java_com_example_rifts_MainActivity_creatorCancel(JNIEnv *env, jobject thiz) {
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_creatorUpdate(JNIEnv *env, jobject thiz, jint order, jint kit, jint gender,
                                                  jint skin, jint hair, jint eyes, jint face, jint hairStyle,
-                                                 jfloat height, jfloat build, jboolean bareBody, jboolean armed) {
+                                                 jfloat height, jfloat build, jfloat muscle, jboolean bareBody, jboolean armed) {
     Appearance a;
     a.gender = gender == 1 ? Gender::FEMALE : Gender::MALE;
     a.skin = (uint32_t) skin & 0xFFFFFF;
@@ -1195,6 +1195,7 @@ Java_com_example_rifts_MainActivity_creatorUpdate(JNIEnv *env, jobject thiz, jin
     a.hairStyle = hairStyle;
     a.height = std::clamp((float) height, 0.85f, 1.15f);
     a.build = std::clamp((float) build, 0.85f, 1.15f);
+    a.muscle = std::clamp((float) muscle, -0.5f, 1.0f);
     Renderer::updateCreator(order, kit, a, bareBody, armed);
 }
 

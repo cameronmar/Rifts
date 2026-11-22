@@ -23,6 +23,7 @@ in vec4 inWeights;
 out vec2 fragUV;
 out vec3 fragNormal;
 out vec4 fragTangent;
+out float fragBindY;   // the vertex's height as modelled (a face preset fades out at its bottom edge)
 
 uniform mat4 uMVP;
 uniform mat4 uBones[48];
@@ -40,6 +41,7 @@ void main() {
     fragNormal = uNormalMat * (mat3(skin) * inNormal);
     fragTangent = vec4(uNormalMat * (mat3(skin) * inTangent.xyz), inTangent.w);
     fragUV = inUV;
+    fragBindY = inPosition.y;
     gl_Position = uMVP * vec4((p - uNormOrigin) * uNormScale, 1.0);
     passWorld(fragNormal);
 }
@@ -54,6 +56,11 @@ precision mediump float;
 in vec2 fragUV;
 in vec3 fragNormal;
 in vec4 fragTangent;
+in float fragBindY;
+// A face preset's bottom edge (Cameron, 22 Nov: the throat): from uFadeY up over uFadeW it fades in,
+// through the MSAA samples (alpha to coverage), so the bust's cut melts into the body's neck.
+uniform float uFadeY;
+uniform float uFadeW;
 
 uniform sampler2D uTexture;
 uniform sampler2D uNormalMap;
@@ -191,7 +198,8 @@ void main() {
         lighting = mix(lighting, heroLight, uHero);
     }
     vec3 lit = finish(c.rgb * lighting + spec, 1.0 - uHero);
-    outColor = vec4(mix(lit, c.rgb, uEmissive) * uTintColor.rgb, c.a * uTintColor.a);
+    float fade = uFadeW > 0.0 ? smoothstep(uFadeY, uFadeY + uFadeW, fragBindY) : 1.0;
+    outColor = vec4(mix(lit, c.rgb, uEmissive) * uTintColor.rgb, c.a * uTintColor.a * fade);
 }
 )fragment";
 
@@ -287,6 +295,8 @@ bool GpuSkinner::init() {
     uViewDir_ = glGetUniformLocation(p, "uViewDir");
     uHero_ = glGetUniformLocation(p, "uHero");
     uGrain_ = glGetUniformLocation(p, "uGrain");
+    uFadeY_ = glGetUniformLocation(p, "uFadeY");
+    uFadeW_ = glGetUniformLocation(p, "uFadeW");
     uKeyDir_ = glGetUniformLocation(p, "uKeyDir");
     uFillDir_ = glGetUniformLocation(p, "uFillDir");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
@@ -542,6 +552,8 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     if (uHero_ != -1) {
         glUniform1f(uHero_, hero_);
         glUniform1f(uGrain_, grain_);
+        glUniform1f(uFadeY_, fadeY_);
+        glUniform1f(uFadeW_, fadeW_);
         glUniform3f(uKeyDir_, keyDir_.x, keyDir_.y, keyDir_.z);
         glUniform3f(uFillDir_, fillDir_.x, fillDir_.y, fillDir_.z);
     }

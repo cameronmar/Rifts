@@ -711,6 +711,13 @@ private:
     // The levy carbine (STORYBOARD.md A1.3b/A1.4b): on the player's back once recovered
     // (has_carbine), then on Skarn's (skarn_has_carbine). Bow convention, BowBack/CarbineBack.
     std::shared_ptr<Model> carbineModel_;
+    // Muscle (Appearance::muscle): per joint, a bind-space swell across the bone, multiplied into the
+    // skin matrices of the next drawSkinned of muscleSkel_ (the player's body; its head and gear reuse them).
+    const SkeletalModel* muscleSkel_ = nullptr;
+    const SkeletalModel* muscleBuiltFor_ = nullptr;
+    float muscleBuiltAt_ = 0.0f;
+    std::vector<float> muscleK_;
+    void prepareMuscle(const SkeletalModel& skel, float muscle);
     std::shared_ptr<Model> hallModels_[2];
     bool hallTried_[2] = {false, false};
     void drawDungeonHall(const float* viewProj);
@@ -871,6 +878,7 @@ private:
     };
     static constexpr uint32_t kHeadCoverBit = 6;
     std::vector<HeadPreset> playerHeads_[2];   // [0] male, [1] female
+    std::map<const SkeletalModel*, float> headBottom_;   // each face preset's lowest modelled point (its neck cut)
     // The body's own recolour reference (its region map and the first
     // preset's "luma"), used whichever head is worn.
     struct { std::shared_ptr<TextureAsset> map; float luma[3] = {0.7f, 0.4f, 0.35f}; } bodyRecolor_[2];

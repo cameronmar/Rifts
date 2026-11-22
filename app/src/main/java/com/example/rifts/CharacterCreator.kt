@@ -25,7 +25,7 @@ import android.widget.Toast
 class CharacterCreator(
     private val root: View,
     private val preview: (order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
-                          face: Int, hairStyle: Int, height: Float, build: Float, bareBody: Boolean,
+                          face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float, bareBody: Boolean,
                           armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
     private val closeUp: (Boolean) -> Unit,
@@ -138,6 +138,7 @@ class CharacterCreator(
     private var face = 0
     private var height = 1.0f
     private var build = 1.0f
+    private var muscle = 0.0f   // -0.5 lean .. 1 heavily muscled
     private val attributes = IntArray(6)
     private val skills = IntArray(skillList.size)
     private var tab = 0
@@ -182,7 +183,7 @@ class CharacterCreator(
     // Fresh choices each time the screen opens.
     fun open() {
         faceFocus = false
-        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f
+        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
         attributes.fill(0)
         skills.fill(0)
         nameField.setText(randomNames.random())
@@ -224,7 +225,7 @@ class CharacterCreator(
     private fun sendPreview() {
         // The Look tab shows the bare body so skin, hair and shape read clearly;
         // the weapon comes out from the Kit tab on.
-        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, tab == 2, tab >= 3)
+        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, muscle, tab == 2, tab >= 3)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
         closeUp(tab == 2 && faceFocus)
     }
@@ -294,6 +295,7 @@ class CharacterCreator(
         swatchRow(eyeColors, { eyes }) { eyes = it; faceFocus = true }
         slider("Height", height, 0.92f, 1.08f) { height = it; faceFocus = false }
         slider("Build", build, 0.9f, 1.1f) { build = it; faceFocus = false }
+        slider("Muscle", muscle, -0.5f, 1.0f) { muscle = it; faceFocus = false }
     }
 
     // Toggle cards, two per row.

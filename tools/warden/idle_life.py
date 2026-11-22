@@ -176,6 +176,13 @@ def main():
     times = np.linspace(0, D, frames)
     rest = {i: [list(n.get("translation", [0, 0, 0])), list(n.get("rotation", [0, 0, 0, 1])), list(n.get("scale", [1, 1, 1]))]
             for i, n in enumerate(nodes)}
+    # Each foot's pitch (ankle to ball, degrees below level) as the model stands at rest: flat on the floor.
+    R0 = Pose(nodes, parent, {i: [list(v) for v in rest[i]] for i in rest})
+    rest_pitch, rest_toe = {}, {}
+    for side in ("Left", "Right"):
+        d = R0.pos(idx[side + "ToeBase"]) - R0.pos(idx[side + "Foot"])
+        rest_pitch[side] = math.degrees(math.atan2(d[1], math.hypot(d[0], d[2])))
+        rest_toe[side] = float(R0.pos(idx[side + "ToeBase"])[1])
     out = {}   # node -> path -> [values per frame]
     worst = 0.0
     for t in times:
@@ -189,6 +196,7 @@ def main():
         # The planted feet, as Idle_02 has them (turned in if splayed far out).
         feet = {}
         feet_z = {}
+        flat = {}
         hips_i = idx["Hips"]
         for side, sgn in (("Left", 1), ("Right", -1)):
             f, toe = idx[side + "Foot"], idx[side + "ToeBase"]
@@ -198,6 +206,25 @@ def main():
             if out_deg > SPLAY:
                 Y = axis_angle(UP, -(out_deg - SPLAY) * sgn)
                 R = Y @ R; tp = ap + Y @ (tp - ap)
+            # Flat on the floor: Idle_02 tips each foot about 26 deg toe-up from the model's own
+            # stance (toes 4-6 cm off the ground, Cameron 22 Nov: "the feet are not standing flat").
+            # Turn the foot about the ankle back to its rest pitch; the toes go with it.
+            fd = tp - ap
+            pitch_now = math.degrees(math.atan2(fd[1], math.hypot(fd[0], fd[2])))
+            lat0 = unit(np.cross(UP, fd))
+            best = None
+            for sgnp in (1.0, -1.0):
+                Xf = axis_angle(lat0, sgnp * (rest_pitch[side] - pitch_now))
+                d2 = Xf @ fd
+                err = abs(math.degrees(math.atan2(d2[1], math.hypot(d2[0], d2[2]))) - rest_pitch[side])
+                if best is None or err < best[0]: best = (err, Xf)
+            Xf = best[1]
+            R = Xf @ R; tp = ap + Xf @ fd
+            flat[side] = Xf
+            # And on the floor: Idle_02 stands one foot ~2 cm higher than the other. Ball of the foot
+            # down to where it sits at rest (the soles at y 0).
+            dy = rest_toe[side] - tp[1]
+            ap = ap + UP * dy; tp = tp + UP * dy
             # The free heel lifts about the toes at the far end of a shift.
             free = max(0.0, -shift * sgn) ** 2
             if free > 0:
@@ -210,7 +237,7 @@ def main():
             shift_in = np.array([(mid[0] - ap[0]) * FEET_IN, 0.0, 0.0])
             ap, tp = ap + shift_in, tp + shift_in
             feet_z[side] = ap[2]
-            feet[side] = (ap, R, P.rot(toe) if out_deg <= SPLAY else axis_angle(UP, -(out_deg - SPLAY) * sgn) @ P.rot(toe),
+            feet[side] = (ap, R, flat[side] @ (P.rot(toe) if out_deg <= SPLAY else axis_angle(UP, -(out_deg - SPLAY) * sgn) @ P.rot(toe)),
                           P.pos(idx[side + "Leg"]) + FWD * 0.3)
         # Feet level with each other (to within STAGGER, about their mean).
         zm = (feet_z["Left"] + feet_z["Right"]) / 2

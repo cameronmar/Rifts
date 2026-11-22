@@ -199,6 +199,11 @@ public:
                           std::vector<float> *jointMatrices = nullptr,
                           const PoseOverlay *overlay = nullptr, float overlayWeight = 0.0f) const;
     size_t jointCount() const { return joints_.size(); }
+    const std::vector<Joint> &joints() const { return joints_; }
+    // Joint j's inverse bind matrix (16 column-major floats), or null.
+    const float *inverseBind(int j) const {
+        return j >= 0 && (size_t) (j + 1) * 16 <= inverseBindMatrices_.size() ? &inverseBindMatrices_[j * 16] : nullptr;
+    }
     const std::shared_ptr<const std::vector<Index>> &sharedIndices() const { return indices_; }
     const std::shared_ptr<TextureAsset> &texture() const { return texture_; }
     // Tangent-space normal map (glTF normalTexture), or null.
