@@ -343,7 +343,11 @@ namespace Terrain {
     const Settlement::ZoneWorld& world() { return ::world(); }
     float meshHalfExtent() { return ::world().playHalfExtent + ::world().westExtra * 0.5f + 24.0f; }
     float meshCentreX() { return -::world().westExtra * 0.5f; }
-    PlayArea playArea() { const auto& w = ::world(); return {-(w.playHalfExtent + w.westExtra), w.playHalfExtent, w.playHalfExtent}; }
+    PlayArea playArea() {
+        const auto& w = ::world();
+        if (w.box[1] > w.box[0]) return {w.box[0], w.box[1], std::max(-w.box[2], w.box[3]), w.box[2], w.box[3]};
+        return {-(w.playHalfExtent + w.westExtra), w.playHalfExtent, w.playHalfExtent, -w.playHalfExtent, w.playHalfExtent};
+    }
     int meshCells() { return std::min(kMaxGridCells, std::max(kGridCells, (int) (meshHalfExtent() / 124.0f * kGridCells + 0.5f))); }
 
     Biome biome(float x, float z) {
@@ -521,6 +525,18 @@ namespace Terrain {
                     float wear = trample(x, z);
                     Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
                     g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
+                    // The standing lamps' pools (ZoneWorld::lamps), painted into the ground:
+                    // free to draw, where blended quads cost the phone 5 fps (GAMEPLAY_UPGRADE_1 step 4).
+                    for (const auto& lp : ::world().lamps) {
+                        if (!lp.pool) continue;
+                        float ddx = x - lp.x, ddz = z - lp.z, r = lp.radius * 0.62f;
+                        float dd = ddx * ddx + ddz * ddz;
+                        if (dd > r * r) continue;
+                        float k = 1.0f - sqrtf(dd) / r;
+                        k = k * k * (3.0f - 2.0f * k);
+                        Rgb lit{std::min(1.0f, g.r * 1.7f + 0.10f * lp.r), std::min(1.0f, g.g * 1.7f + 0.10f * lp.g), std::min(1.0f, g.b * 1.6f + 0.08f * lp.b)};
+                        g = lerp(g, lit, k);
+                    }
                     // Rock where it's steep, banded in layers (a ravine's walls),
                     // and darker the steeper it gets so the cut reads from above.
                     float bands = 0.5f + 0.5f * sinf(h * 2.6f + d1 * 1.8f);

@@ -26,6 +26,7 @@ add_library(rifts SHARED
         SpellFx.cpp
         Terrain.cpp
         Props.cpp
+        Wheat.cpp
         Shadows.cpp
         Simulation.cpp)
 

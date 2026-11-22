@@ -30,6 +30,11 @@ enum Piece {
     // Free Ground's own buildings (stone cottage style; tools/settlements pieces.json town_*)
     TOWN_HALL, TOWN_HOUSE, TOWN_FARM, TOWN_WHEAT, TOWN_MINE, TOWN_SMITHY, TOWN_TRADER, TOWN_STORE,
     TOWN_HEALER, TOWN_WAR_ROOM, TOWN_YARD, TOWN_RESEARCH, TOWN_PLOT,
+    // The Canterbury farm (GAMEPLAY_UPGRADE_1 step 4; tools/settlements pieces.json farm_*)
+    FARM_FLOODLIGHT, FARM_FENCE, FARM_GATE, FARM_EWE, FARM_HOUSE, FARM_BARN, FARM_KENNEL, FARM_TANK,
+    FARM_WINDMILL, FARM_SHELTERBELT, FARM_IRRIGATOR, FARM_GRAIN_TRUCK, FARM_WEIGHBRIDGE, FARM_AUGER,
+    FARM_UTE, FARM_AMMO_LOCKER, FARM_NOTICE_BOARD, FARM_TOOLBOX, FARM_RAIL, FARM_PLATFORM,
+    CHEST, CHEST_OPEN,
     PIECE_COUNT
 };
 
@@ -54,6 +59,11 @@ inline const PieceSpec& spec(int p) {
         {"town_smithy", 8.26f}, {"town_trader", 8.21f}, {"town_storehouse", 9.07f}, {"town_healer", 8.02f}, {"town_war_room", 8.74f},
         {"town_training_yard", 3.42f}, {"town_research_hall", 9.24f}, {"town_plot", 1.85f},
         // END_TOWN_HEIGHTS
+        {"farm_floodlight", 9.0f}, {"farm_fence", 1.3f}, {"farm_gate", 1.8f}, {"farm_ewe", 1.0f}, {"farm_house", 6.0f},
+        {"farm_barn", 7.0f}, {"farm_kennel", 1.6f}, {"farm_tank", 4.0f}, {"farm_windmill", 10.0f}, {"farm_shelterbelt", 12.0f},
+        {"farm_irrigator", 7.0f}, {"farm_grain_truck", 4.2f}, {"farm_weighbridge", 3.0f}, {"farm_auger", 6.0f}, {"farm_ute", 2.4f},
+        {"farm_ammo_locker", 1.8f}, {"farm_notice_board", 2.2f}, {"farm_toolbox", 0.4f}, {"farm_rail", 0.6f}, {"farm_platform", 2.2f},
+        {"chest", 0.9f}, {"chest_open", 1.3f},
     };
     return k[p];
 }
@@ -130,6 +140,12 @@ struct ZoneWorld {
     // Extra play area west of -playHalfExtent (the steppe's settlement ground):
     // the play area is x in [-(half + westExtra), half], z in [-half, half].
     float westExtra = 0.0f;
+    // A play box of its own (min x, max x, min z, max z), inside the half extent:
+    // the prologue's is shrunk to the story (docs/PROLOGUE_LAYOUT.md section 1). All zero: none.
+    float box[4] = {0, 0, 0, 0};
+    // Lights standing in the world: floodlights on the silo line, a porch lamp (x, height, z, radius, r, g, b).
+    struct Lamp { float x, y, z, radius, r, g, b; bool pool; };
+    std::vector<Lamp> lamps;
 };
 
 namespace detail {
@@ -528,6 +544,74 @@ inline const ZoneWorld& forZone(int zone) {
         w.places.push_back(field);
         // Level, clear ground under the silo seven room (no name: not on the map).
         w.places.push_back(Place{"", "Inside", kSiloInside.x, kSiloInside.z, 27.0f, 0.0f, {}, {}, {}});
+
+        // --- GAMEPLAY_UPGRADE_1 step 4 (docs/PROLOGUE_LAYOUT.md sections 1-2) ---
+        // The play box: the story's ground and no rim (every cutscene camera is inside it).
+        w.box[0] = -46.0f; w.box[1] = 56.0f; w.box[2] = -28.0f; w.box[3] = 54.0f;
+        const float kPi = 3.14159265f;
+        // Floodlights along the silo row (on the yard side of the silos, between them):
+        // pools of light with dark between.
+        Place lights{"", "Lights", 4.0f, -16.0f, 0.0f, 0.0f, {}, {}, {}};
+        for (int i = 0; i < 7; i++) {
+            float x = -22.0f + i * 8.5f;
+            lights.pieces.push_back({FARM_FLOODLIGHT, x, -15.8f, kPi, 1.0f});
+            w.lamps.push_back({x, 8.6f, -14.5f, 15.0f, 0.95f, 0.92f, 0.80f, true});
+        }
+        w.places.push_back(lights);
+        // The levy post: the ute, the ammo locker, a floodlight on a pole.
+        Place postKit{"", "Post", -25.0f, 10.0f, 0.0f, 0.0f, {}, {}, {}};
+        postKit.pieces.push_back({FARM_UTE, -32.0f, 12.5f, 0.35f});
+        postKit.pieces.push_back({FARM_AMMO_LOCKER, -21.5f, 16.2f, kPi});
+        postKit.pieces.push_back({FARM_FLOODLIGHT, -29.5f, 5.0f, 0.6f});
+        w.lamps.push_back({-29.0f, 8.6f, 6.0f, 13.0f, 0.95f, 0.92f, 0.80f, true});
+        w.places.push_back(postKit);
+        // The silo line's traffic: two grain trucks queued with their parking lights on,
+        // the weighbridge and the co-op notice board, an auger into silo three.
+        Place yard{"", "Yard", 40.0f, -8.0f, 0.0f, 0.0f, {}, {}, {}};
+        yard.pieces.push_back({FARM_GRAIN_TRUCK, 45.5f, -14.5f, -kPi * 0.5f});
+        yard.pieces.push_back({FARM_GRAIN_TRUCK, 52.5f, -6.0f, -kPi * 0.5f - 0.25f});
+        yard.pieces.push_back({FARM_WEIGHBRIDGE, 46.0f, -2.0f, -kPi * 0.5f});
+        yard.pieces.push_back({FARM_NOTICE_BOARD, 41.0f, 1.0f, -kPi * 0.75f});
+        yard.pieces.push_back({FARM_AUGER, -1.5f, -15.0f, 0.15f});
+        yard.pieces.push_back({FARM_AUGER, 24.0f, -15.5f, -0.2f});
+        w.lamps.push_back({46.0f, 2.6f, -0.5f, 7.0f, 0.95f, 0.85f, 0.60f, true});   // the weighbridge hut's lamp
+        w.places.push_back(yard);
+        // The depot's siding: the rail on its embankment past the depot (the west edge)
+        // and the empty platform where Mary's train is late.
+        Place rail{"", "Rail", -44.5f, 13.0f, 0.0f, 0.0f, {}, {}, {}};
+        for (float z = -15.0f; z < 66.0f; z += 26.5f) rail.pieces.push_back({FARM_RAIL, -44.8f, z, kPi * 0.5f});
+        rail.pieces.push_back({FARM_PLATFORM, -41.6f, 0.0f, kPi * 0.5f});
+        w.places.push_back(rail);
+        // The Petersens' land. The boundary fence along x = 22 from z 10 to 54, the
+        // paddock gate at its north end (docs: about (8, 14); moved to the fence line,
+        // where the gate belongs).
+        Place land{"", "Paddock", 38.0f, 34.0f, 0.0f, 0.0f, {}, {}, {}};
+        // The gate: shut, or swung open on its hinge (the action button; Interactables.h paddock_gate).
+        land.pieces.push_back({FARM_GATE, 22.0f, 11.4f, kPi * 0.5f, 1.0f, "flag:obj:paddock_gate", 0.0f, ""});
+        land.pieces.push_back({FARM_GATE, 23.3f, 10.1f, 0.0f, 1.0f, "", 0.0f, "flag:obj:paddock_gate"});
+        for (float z = 13.9f; z < 54.0f; z += 2.2f) land.pieces.push_back({FARM_FENCE, 22.0f, z, kPi * 0.5f});
+        // The ewes behind the fence.
+        const float ewes[][3] = {{25.5f, 21.0f, 0.4f}, {27.0f, 23.5f, 2.2f}, {26.0f, 26.5f, -0.9f}, {28.8f, 20.2f, 1.1f},
+                                 {29.5f, 25.0f, -2.4f}, {25.2f, 29.5f, 0.2f}, {27.6f, 31.0f, 2.8f}, {30.4f, 28.4f, -1.5f}};
+        for (const auto& e : ewes) land.pieces.push_back({FARM_EWE, e[0], e[1], e[2], 1.0f, "", 0.0f, ""});
+        // The farmstead round (48, 44): house and porch light, barn, kennels (the dogs that
+        // go spare), the tank and the old windmill pump; the cottage's one lit window past it.
+        land.pieces.push_back({FARM_HOUSE, 49.0f, 44.0f, -kPi * 0.5f});
+        land.pieces.push_back({FARM_BARN, 39.0f, 48.5f, 0.0f});
+        land.pieces.push_back({FARM_KENNEL, 50.5f, 37.5f, -kPi * 0.5f});
+        land.pieces.push_back({FARM_TANK, 44.5f, 38.5f, 0.0f});
+        land.pieces.push_back({FARM_WINDMILL, 54.0f, 32.0f, 0.0f});
+        land.pieces.push_back({FARM_HOUSE, 44.0f, 53.0f, kPi, 0.75f});   // the cottage
+        land.pieces.push_back({FARM_TOOLBOX, 42.2f, 31.0f, 0.8f});       // by the header (the reel bearing)
+        w.lamps.push_back({45.0f, 2.3f, 44.0f, 9.0f, 1.0f, 0.78f, 0.45f, true});     // the porch light
+        w.lamps.push_back({44.0f, 2.0f, 50.5f, 6.0f, 1.0f, 0.75f, 0.40f, false});    // the cottage window
+        w.places.push_back(land);
+        // The edges: a macrocarpa shelterbelt north and south, the irrigator across the east paddock.
+        Place edges{"", "Edges", 5.0f, 13.0f, 0.0f, 0.0f, {}, {}, {}};
+        for (float x = -32.0f; x < 60.0f; x += 29.0f) edges.pieces.push_back({FARM_SHELTERBELT, x, -31.0f, 0.0f});
+        for (float x = -33.0f; x < 20.0f; x += 29.0f) edges.pieces.push_back({FARM_SHELTERBELT, x, 57.5f, kPi});
+        for (float z = -8.0f; z < 56.0f; z += 13.2f) edges.pieces.push_back({FARM_IRRIGATOR, 59.0f, z, kPi * 0.5f});
+        w.places.push_back(edges);
         w.stands = {{"Sister Mary", -36.5f, 2.5f, -25.0f, 10.0f}};   // under the depot lamp
         w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};
         return w;
@@ -554,6 +638,17 @@ inline const ZoneWorld& forZone(int zone) {
         w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
         w.places.push_back(den.place);
         w.places.push_back(detail::freeGround());
+        // Chests out on the steppe (Interactables.h): shut, or open once looted today.
+        Place chests{"", "Chests", 0.0f, 0.0f, 0.0f, 0.0f, {}, {}, {}};
+        const struct { const char* id; float x, z, yaw; } kChests[] = {
+            {"chest_downs", -10.0f, 72.0f, 0.6f}, {"chest_road", -40.0f, -70.0f, 2.0f},
+            {"chest_ravine", -70.0f, 75.0f, -1.0f}, {"chest_east", 75.0f, 30.0f, 3.0f}};
+        for (const auto& c : kChests) {
+            std::string gate = std::string("flag:obj:") + c.id;
+            chests.pieces.push_back({CHEST, c.x, c.z, c.yaw, 1.0f, gate, 0.0f, ""});
+            chests.pieces.push_back({CHEST_OPEN, c.x, c.z, c.yaw, 1.0f, "", 0.0f, gate});
+        }
+        w.places.push_back(chests);
         w.wake = den.wake;
         w.ravines.push_back(den.ravine);
         w.stands = den.stands;

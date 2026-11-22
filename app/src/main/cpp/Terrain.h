@@ -32,7 +32,7 @@ namespace Terrain {
     float meshHalfExtent();
     float meshCentreX();
     // The play area: x in [minX, maxX], z in [-halfZ, halfZ].
-    struct PlayArea { float minX, maxX, halfZ; };
+    struct PlayArea { float minX, maxX, halfZ, minZ, maxZ; };
     PlayArea playArea();
 
     float height(float x, float z);

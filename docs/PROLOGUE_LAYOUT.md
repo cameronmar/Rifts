@@ -100,3 +100,24 @@ Mining rocks and real chests start in Act 1 on the steppe.
 4. Standing wheat geometry.
 5. Shelterbelt, rail embankment, irrigator.
 6. The `Interactable` system and the prologue's objects, then chests and rocks across Eden.
+
+## Build notes (GAMEPLAY_UPGRADE_1, 23 Nov 2026)
+
+Where the build differs from this brief, and why:
+
+- **The paddock gate** sits on the boundary fence's north end at (22, 11.4), not at about (8, 14): a gate
+  belongs in the fence line it opens. It swings open and shut with the action button (`paddock_gate`).
+- **The edges.** North is -z. The shelterbelt runs along the north edge (z -30.5) and the south edge west of
+  the fence (z 57); the rail embankment runs along the **west** edge (x -44.8) past the depot, with the empty
+  platform beside the depot. The brief puts the rail south and the shelterbelt north and west; the depot is on
+  the west side, so a line "past the depot" runs west. The irrigator spans stand across the east paddock (x 59).
+- **The ewes** graze a strip east of the fence (x 23-34, z 15-33) where the wheat stops, so the wolf fight is
+  still where stubble meets the fence, with standing wheat beyond. The three down ewes for the fight's opening
+  shot aren't in: the ewe model stands only (a lying pose needs a second model).
+- **The cottage** is a smaller copy of the farmhouse at (44, 53) with one lit window; the farmhouse with its
+  porch light is at (49, 44).
+- **Floodlights** stand on poles on the yard side of the silo row (z -15.8), not on the silo tops: the light
+  pools fall where the player walks. Seven along the row, one at the levy post, the weighbridge hut's lamp.
+- **The fence, rail, platform, toolbox and ewes don't block movement** (the wolf fight is at the fence).
+- Not yet: moths around the lights, grain dust on the wind, the radio on a crate, the depot's hand cart and
+  ledger crates, the conveyor and the gantry rail.

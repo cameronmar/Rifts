@@ -274,8 +274,227 @@
    "polys": 1500,
    "prompt": "An empty square building plot of raked bare brown earth, its edge marked by a single row of small rough fieldstones laid flat in the grass, a short wooden survey peg at each of the four corners, completely empty in the middle",
    "style": "_ground_style"
+  },
+  "farm_floodlight": {
+   "size": [
+    1.5,
+    9,
+    1.5
+   ],
+   "polys": 3000,
+   "prompt": "A tall galvanised steel light pole with a pair of large rectangular stadium floodlights bolted at the top, angled down, a cable junction box low on the pole, a concrete footing",
+   "style": "_farm_style"
+  },
+  "farm_fence": {
+   "size": [
+    4,
+    1.3,
+    0.3
+   ],
+   "polys": 1500,
+   "prompt": "A short straight section of New Zealand farm fence: three treated pine posts with seven taut plain steel wires strung between them and a top barbed wire, about four metres long",
+   "style": "_farm_style"
+  },
+  "farm_gate": {
+   "size": [
+    4.2,
+    1.5,
+    0.4
+   ],
+   "polys": 2500,
+   "prompt": "A galvanised steel tube farm gate, five horizontal rails with a diagonal brace, hung between two thick treated pine strainer posts, with a chain latch",
+   "style": "_farm_style"
+  },
+  "farm_ewe": {
+   "size": [
+    1.3,
+    1.0,
+    0.5
+   ],
+   "polys": 4000,
+   "prompt": "A single woolly Romney ewe sheep standing on all four legs, side view, thick off-white fleece, black nose, ear tag, the only object in the picture, nothing behind or around it",
+   "style": "_farm_style"
+  },
+  "farm_house": {
+   "size": [
+    12,
+    6,
+    9
+   ],
+   "polys": 8000,
+   "prompt": "A single-storey New Zealand farmhouse clad in painted white weatherboards with a red corrugated iron hip roof, a front verandah with a porch light on, sash windows, a brick chimney",
+   "style": "_farm_style"
+  },
+  "farm_barn": {
+   "size": [
+    14,
+    7,
+    10
+   ],
+   "polys": 6000,
+   "prompt": "A large open-fronted farm implement shed and hay barn, corrugated iron walls and gable roof on treated pole frame, round hay bales stacked inside",
+   "style": "_farm_style"
+  },
+  "farm_kennel": {
+   "size": [
+    5,
+    1.6,
+    2
+   ],
+   "polys": 3000,
+   "prompt": "A row of three wooden farm dog kennels with corrugated iron roofs, each with a chain and a steel water bowl, a small wire run in front",
+   "style": "_farm_style"
+  },
+  "farm_tank": {
+   "size": [
+    3,
+    4,
+    3
+   ],
+   "polys": 3000,
+   "prompt": "A round corrugated galvanised steel water tank on a low timber stand, a pipe and tap at the bottom, a ladder up the side",
+   "style": "_farm_style"
+  },
+  "farm_windmill": {
+   "size": [
+    3,
+    10,
+    3
+   ],
+   "polys": 4000,
+   "prompt": "An old farm windmill water pump: a tall steel lattice tower with a multi-bladed fan wheel and a tail vane at the top, a pump rod down to a small concrete well cap",
+   "style": "_farm_style"
+  },
+  "farm_shelterbelt": {
+   "size": [
+    10,
+    12,
+    3
+   ],
+   "polys": 6000,
+   "prompt": "A long straight row of tall dark green macrocarpa pine trees planted close together as a farm shelterbelt windbreak, trimmed flat on the sides, about ten metres long",
+   "style": "_farm_style"
+  },
+  "farm_irrigator": {
+   "size": [
+    30,
+    5,
+    4
+   ],
+   "polys": 6000,
+   "prompt": "One span of a centre-pivot farm irrigator: a long arched galvanised steel water pipe held up by a steel truss, resting on an A-frame tower with two large rubber tyres, drop sprinklers hanging under the pipe",
+   "style": "_farm_style"
+  },
+  "farm_grain_truck": {
+   "size": [
+    11,
+    3.8,
+    2.6
+   ],
+   "polys": 8000,
+   "prompt": "A large grain truck: a cab-over truck with a tipping steel grain bin on the back covered by a canvas tarp, orange parking lights, mud on the wheels",
+   "style": "_farm_style"
+  },
+  "farm_weighbridge": {
+   "size": [
+    8,
+    3,
+    4
+   ],
+   "polys": 5000,
+   "prompt": "A small rural weighbridge station: a low steel weighing deck plate set in concrete beside a little prefab office hut with a window and a light over the door",
+   "style": "_farm_style"
+  },
+  "farm_auger": {
+   "size": [
+    9,
+    6,
+    1.5
+   ],
+   "polys": 4000,
+   "prompt": "A long portable grain auger: an angled steel tube on a wheeled frame with a hopper at the low end and a spout at the high end, painted green and worn",
+   "style": "_farm_style"
+  },
+  "farm_ute": {
+   "size": [
+    5,
+    1.9,
+    2
+   ],
+   "polys": 6000,
+   "prompt": "A battered military-style four door utility vehicle with an open tray at the back, olive drab paint, a spotlight on the cab roof, a whip radio aerial",
+   "style": "_farm_style"
+  },
+  "farm_ammo_locker": {
+   "size": [
+    1.2,
+    1.8,
+    0.6
+   ],
+   "polys": 2500,
+   "prompt": "A tall olive green steel military ammunition locker with two doors and a heavy padlock, stencil markings without readable text, chipped paint",
+   "style": "_farm_style"
+  },
+  "farm_notice_board": {
+   "size": [
+    2.2,
+    2.2,
+    0.4
+   ],
+   "polys": 2500,
+   "prompt": "A wooden farm co-operative notice board on two posts with a small pitched tin roof, papers and notices pinned to it",
+   "style": "_farm_style"
+  },
+  "farm_toolbox": {
+   "size": [
+    0.7,
+    0.4,
+    0.35
+   ],
+   "polys": 2000,
+   "prompt": "A red steel mechanic's toolbox with the lid open, spanners, a hammer and a rag inside, the only object in the picture, plain light grey studio background, nothing behind it",
+   "style": "_farm_style"
+  },
+  "farm_rail": {
+   "size": [
+    12,
+    1.0,
+    4
+   ],
+   "polys": 4000,
+   "prompt": "A straight section of railway track on a low gravel ballast embankment: two steel rails on timber sleepers, about twelve metres long",
+   "style": "_farm_style"
+  },
+  "farm_platform": {
+   "size": [
+    10,
+    1.4,
+    4
+   ],
+   "polys": 4000,
+   "prompt": "A small rural railway siding platform: a low timber deck on a concrete edge with a single lamp post and a wooden bench, about ten metres long",
+   "style": "_farm_style"
+  },
+  "chest": {
+   "size": [
+    1.2,
+    0.9,
+    0.8
+   ],
+   "polys": 3000,
+   "prompt": "A closed sturdy wooden storage chest bound with dark iron bands and a heavy hasp, the lid shut, the only object in the picture"
+  },
+  "chest_open": {
+   "size": [
+    1.2,
+    1.3,
+    0.8
+   ],
+   "polys": 3000,
+   "prompt": "The same sturdy wooden storage chest bound with dark iron bands, its lid thrown open and resting back, empty inside, the only object in the picture"
   }
  },
  "_town_style": "Single game building, isolated on a plain light grey background, three-quarter view from slightly above, whole building in frame, stylised realistic with hand-painted textures, warm muted earthy colours, stone cottage style: thick rough-cut fieldstone walls with timber lintels and doorframes, small leaded windows, steep thatched or slate roofs with stone chimneys, a settled frontier village built by freed captives on the open steppe, tidy and well kept, no people, no animals, no ground plane, no text",
- "_ground_style": "Single flat game ground piece, isolated on a plain light grey background, seen from above at a steep angle, stylised realistic with hand-painted textures, warm muted earthy colours, a settled frontier village on the open steppe, nothing standing on it, no buildings, no walls taller than a stone, no people, no animals, no text"
+ "_ground_style": "Single flat game ground piece, isolated on a plain light grey background, seen from above at a steep angle, stylised realistic with hand-painted textures, warm muted earthy colours, a settled frontier village on the open steppe, nothing standing on it, no buildings, no walls taller than a stone, no people, no animals, no text",
+ "_farm_style": "Single game asset, isolated on a plain light grey background, three-quarter view from slightly above, whole object in frame, stylised realistic with hand-painted textures, a working arable farm on the Canterbury plains of New Zealand in the present day, practical, worn and weathered, galvanised steel, corrugated iron and treated pine, no logos, no brand names, no text, no people, no ground plane"
 }

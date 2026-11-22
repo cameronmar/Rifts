@@ -155,7 +155,10 @@ bool Props::init(AAssetManager* assets) {
             kind.building = true;
             // The ground's own pieces: you walk onto them (a plot is where you stand to build).
             const int piece = k - BIOME_KINDS;
-            kind.walkOn = piece == Settlement::TOWN_PLOT || piece == Settlement::TOWN_WHEAT || piece == Settlement::TOWN_YARD;
+            kind.walkOn = piece == Settlement::TOWN_PLOT || piece == Settlement::TOWN_WHEAT || piece == Settlement::TOWN_YARD ||
+                          // the farm's low and thin things don't stop you (the fight is at the fence)
+                          piece == Settlement::FARM_FENCE || piece == Settlement::FARM_RAIL || piece == Settlement::FARM_PLATFORM ||
+                          piece == Settlement::FARM_TOOLBOX || piece == Settlement::FARM_EWE;
         }
         kind.model = GLBLoader::load(assets, file, 120, 120, 120, true);
         if (!kind.model || kind.model->getVertexCount() > 65535) {
@@ -369,7 +372,11 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         glVertexAttribPointer(aPos_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) 0);
         glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) sizeof(Vector3));
         glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (sizeof(Vector3) + sizeof(Vector2)));
-        const float range = kind.building ? kBuildingRange : kDrawRange;
+        if (hideFarm && k >= BIOME_KINDS + Settlement::FARM_FLOODLIGHT) continue;
+        // Small pieces (a fence section, a ewe, a toolbox) aren't seen on the skyline.
+        float range = kind.building && kind.height > 2.5f ? kBuildingRange : kDrawRange;
+        if (k >= BIOME_KINDS + Settlement::FARM_FLOODLIGHT)   // the farm's detail follows the quality preset
+            range = std::min(range, kind.height > 2.5f ? farmRange : farmRange * 0.6f);
         for (const auto& in : instances_) {
             if (in.kind != k || in.hidden || in.riseGate >= 0) continue;
             float dx = in.x - focus.x, dz = in.z - focus.z;
