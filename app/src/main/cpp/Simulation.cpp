@@ -4099,14 +4099,14 @@ float Simulation::poseTimeOf(const SkeletalModel* skel, const CharacterAnimState
 
 bool Simulation::isPlayerWithinMapBounds(float worldX, float worldZ) const {
     const auto a = Terrain::playArea();
-    return worldX >= a.minX && worldX <= a.maxX && fabsf(worldZ) <= a.halfZ;
+    return worldX >= a.minX && worldX <= a.maxX && worldZ >= a.minZ && worldZ <= a.maxZ;
 }
 
 void Simulation::clampToMapBounds(Vector3& pos) const {
     constexpr float kClampInset = 0.5f;
     const auto a = Terrain::playArea();
     pos.x = std::max(a.minX + kClampInset, std::min(pos.x, a.maxX - kClampInset));
-    pos.z = std::max(-a.halfZ + kClampInset, std::min(pos.z, a.halfZ - kClampInset));
+    pos.z = std::max(a.minZ + kClampInset, std::min(pos.z, a.maxZ - kClampInset));
 }
 
 bool Simulation::heldMatrix(const SkeletalModel& skel, const std::vector<float>& jointMatrices,
