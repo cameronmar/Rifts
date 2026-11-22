@@ -707,6 +707,13 @@ bool SkeletalModel::loadSockets(AAssetManager *assetManager, const std::string &
 
 Quaternion quatNlerp(Quaternion a, const Quaternion &b, float t) { return nlerp(a, b, t); }
 
+Quaternion quatMul(const Quaternion &a, const Quaternion &b) {
+    return {a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+            a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+            a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+            a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+
 Quaternion quatAxisAngle(const Vector3 &axis, float radians) {
     float s = std::sin(radians * 0.5f);
     return {axis.x * s, axis.y * s, axis.z * s, std::cos(radians * 0.5f)};
@@ -841,6 +848,7 @@ void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeco
         }
         if (overlay && k < overlay->weight.size() && overlay->weight[k] * overlayWeight > 0.0f)
             r = nlerp(r, overlay->rotation[k], overlay->weight[k] * overlayWeight);
+        if (overlay && k < overlay->add.size() && overlay->add[k].w < 0.99999f) r = quatMul(r, overlay->add[k]);
         localMatrices[k] = Mat4::fromTRS(t, r, s);
     }
 

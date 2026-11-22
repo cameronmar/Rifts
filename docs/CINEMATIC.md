@@ -70,3 +70,35 @@ dodge, the block and the hits. To add the drive to a move, give it `body=dict(..
 
 **Next:** the same for the short sword and twin blades (`ss_`, `tb_`), whose scripts share `gs_styles.build`.
 
+
+## F. Every weapon (GAMEPLAY_UPGRADE_1 step 2, 23 Nov 2026)
+
+- **Body drive for every weapon.** The longsword's still-standing cuts got hand-set drives (`ls_styles.py`:
+  zornhau, zwerchhau, krumphau, schielhau, the combo, Fiore's fendente, the half-sword thrust). Every other
+  weapon's attack clip that stands on a still source (an idle or a held stance frame) and keys no body of its
+  own now gets a default drive by weapon weight (`gs_styles.py` `AUTO_BODY`): light (daggers, fists, the
+  chakram) a short quick step, one-handed a lunge, heavy (axe, mace and hammer, spear, staff) a deep sink with
+  the hips carrying the swing. 42 clips across the short sword, twin blades and daggers, axe, mace and hammer,
+  spear, katana, fists, staff and chakram; bows have no blows and are untouched. `body=False` opts a clip out;
+  `NO_AUTO_BODY=1` turns it off for an audit. No clip gained an audit flag (bent wrist, reach, blade through
+  the body, foot out of reach).
+- **The cinematic layer covers every melee weapon** (`Simulation::cineClip`: `ls_`, `ax_`, `mh_`, `spr_`,
+  `dg_`, `kat_`, `fst_`, `stf_`, `chk_` added).
+- **Weight** (`Simulation::weaponWeight`): a dagger barely loads before the snap and recovers fast; a
+  greatsword, axe or hammer coils and holds longer, and carries its follow-through further. The hit freeze is
+  45 / 65 / 85 ms by weight (110 ms on a heavy blow).
+- **Upper-body layering.** A light or one-handed weapon's first two combo cuts, started while moving, play on
+  the chest and arms (blended in down the spine: Spine 45%, Spine01 80%, Spine02 and up 100%) while the legs
+  keep walking at 55% speed. Heavies, finishers, and every heavy weapon take the whole body.
+- **Hit reactions.** A flinch laid over any clip (`PoseOverlay::add`, `Renderer::playerAdditives`): the
+  trunk snaps the way the blow pushes (front, back or a side), twists away from a side blow, and springs back.
+  The heavier the blow (its share of your health), the further (8-24 degrees). Heavy blows still play the
+  weapon's stagger clip.
+- **Look-at.** The head turns (up to about 57 degrees) to the enemy you fight, or to the person the action
+  button is on.
+- **Finishing blows.** The last enemy's fall gets a close-up now and then (a heavy blow's kill, the first
+  fight's, and every third after): the camera swings 40 degrees round and in to half the distance for about a
+  second, in slow motion.
+
+Not yet: foot IK on slopes and stairs (the feet are planted by the clips' own leg IK on flat ground only), the
+carbine (no firing moveset exists), enemy-side directional flinches.

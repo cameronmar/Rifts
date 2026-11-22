@@ -121,12 +121,17 @@ struct Socket {
 struct PoseOverlay {
     std::vector<Quaternion> rotation;
     std::vector<float> weight;
+    // Added on top after the blend, in each joint's own frame (local rotation
+    // times add[k]): flinches and the head turning to a target ride on any clip.
+    std::vector<Quaternion> add;
 };
 
 // Normalized lerp between rotations (the shorter way round).
 Quaternion quatNlerp(Quaternion a, const Quaternion &b, float t);
 // A rotation of `radians` about unit `axis`.
 Quaternion quatAxisAngle(const Vector3 &axis, float radians);
+// a then b (Hamilton product a * b).
+Quaternion quatMul(const Quaternion &a, const Quaternion &b);
 
 // The finger joints tools/warden/finger_rig.py adds: per hand (0 right,
 // 1 left) and digit (thumb, index, middle, ring, pinky), its two joints and

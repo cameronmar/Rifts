@@ -474,6 +474,10 @@ private:
     // What's laid over the player's clip this frame: the weapon stance (or
     // the creator's draw), and the fingers.
     PoseOverlay playerPose_;
+    // The additive layer over the player's pose: the hit flinch (Simulation::flinch_)
+    // and the head turning to what you fight or talk to (GAMEPLAY_UPGRADE_1 step 2).
+    float lookYaw_ = 0.0f;
+    void playerAdditives(const SkeletalModel& skel);
     void buildPlayerPose(const SkeletalModel& skel);
     std::vector<float> gearBones_;   // a glove's bones (its own finger joints)
     const SkeletalModel* currentPlayerSkeletal() const;

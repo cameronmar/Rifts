@@ -1076,6 +1076,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             playerVelocity_.z += dz / dist * mv.shove;
                         }
                         float share = result.damage / std::max(1.0f, player_->getMaxHealth());
+                        if (!blocked) flinchFrom(e.pos, share);
                         if (blocked) {
                             // Held on the shield: no flinch.
                         } else if (styled() && !gsSheathed_) {
@@ -1250,6 +1251,7 @@ void Simulation::updateEnemyArrows(float deltaTime) {
         if (dmg <= 0.0f) continue;
         player_->takeDamage(dmg);
         playerHitTimer_ = kHitFlashDuration;
+        flinchFrom({a.pos.x - a.vel.x, 0.0f, a.pos.z - a.vel.z}, dmg / std::max(1.0f, player_->getMaxHealth()));
         activeDamageTexts_.push_back({dmg, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
         playSfx(SFX_HURT);
         if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
@@ -1532,6 +1534,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     // Stick -> unit direction + 0..1 throw (rescaled past the deadzone).
     float sx = moveInputX_.load(), sy = moveInputY_.load();
     float stickLen = sqrtf(sx * sx + sy * sy);
+    lastStick_ = canMove ? stickLen : 0.0f;
     Vector3 stickDir = {0, 0, 0};
     float stick = 0.0f;
     if (canMove && stickLen > kStickDeadzone) {
@@ -1925,6 +1928,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 targetSpeed = runSpeed * (0.8f + (1.0f - 0.8f) * t);
             }
         }
+        if (playerAnim_.layered && !current.empty()) targetSpeed = std::min(targetSpeed, walkSpeed * kLayeredSpeed);
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
@@ -2845,7 +2849,11 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         if (dx * dx + dz * dz < kBowRange * kBowRange) playerYawDeg_ = yawDegFromDirection(dx, dz);   // archers aim further
     }
     rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
-    playerVelocity_ = {0, 0, 0};
+    // On the move, a light weapon's first two combo cuts swing over walking legs;
+    // heavies, finishers and the heavy weapons take the whole body.
+    playerAnim_.layered = swing && (move == 0 || move == 1) && lastStick_ > 0.25f && weaponWeight(clipName) <= 1 &&
+                          cineClip(clipName) && !skel->hasRootMotion(clipName);
+    if (!playerAnim_.layered) playerVelocity_ = {0, 0, 0};
     currentMove_ = move;
     strikeDone_ = false;
     if (skel->clipEvent(clipName, "hit_open") < 0.0f && skel->clipEvent(clipName, "release") < 0.0f &&
@@ -3197,6 +3205,7 @@ void Simulation::applyMonsterAttack() {
     if (result.damage > 0) {
         player_->takeDamage(result.damage);
         playerHitTimer_ = kHitFlashDuration;
+        flinchFrom(enemyPos_, result.damage / std::max(1.0f, player_->getMaxHealth()));
         aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
              << player_->getHealthPercent() << "% !!!" << std::endl;
     } else {
@@ -3927,9 +3936,18 @@ void Simulation::advanceAnimState(CharacterAnimState& st, const SkeletalModel* s
             beginCrossfade(st);
             st.oneShot.clear();
             st.oneShotTime = 0.0f;
+            st.layered = false;
+        }
+        // Layered: the legs keep walking under the swing (no crossfade: the swing hides the switch).
+        if (st.layered && !st.oneShot.empty()) {
+            std::string legs = moving ? (running ? st.runClip : st.walkClip) : st.idleClip;
+            if (!skel->hasClip(legs)) legs = moving ? "walk" : "idle";
+            if (legs != st.clip && skel->hasClip(legs)) { st.clip = legs; st.time = 0.0f; }
+            st.time += deltaTime * playbackRate;
         }
         return; // let attack/hit-react play to completion before resuming locomotion
     }
+    st.layered = false;
 
     std::string desired = moving ? (running ? st.runClip : st.walkClip) : st.idleClip;
     if (!skel->hasClip(desired)) desired = moving ? (running ? "run" : "walk") : "idle";
@@ -3971,10 +3989,35 @@ void Simulation::beginCrossfade(CharacterAnimState& st) {
 }
 
 // --- Cinematic timing (docs/CINEMATIC.md) ---------------------------------
+void Simulation::flinchFrom(const Vector3& from, float share) {
+    float dx = playerPos_.x - from.x, dz = playerPos_.z - from.z;   // the way the blow pushes
+    float d = sqrtf(dx * dx + dz * dz);
+    if (d < 1e-3f) {
+        float y = playerYawDeg_ * (3.14159265f / 180.0f);
+        dx = -sinf(y); dz = -cosf(y); d = 1.0f;
+    }
+    flinch_.dirX = dx / d;
+    flinch_.dirZ = dz / d;
+    flinch_.deg = std::clamp(8.0f + share * 110.0f, 8.0f, 24.0f);
+    flinch_.t = 0.0f;
+}
+
+// Every melee weapon gets the cinematic layer (GAMEPLAY_UPGRADE_1 step 2; bows don't swing).
 bool Simulation::cineClip(const std::string& c) {
-    static const char* kPrefixes[] = {"gs_", "mt_", "zw_", "sp_", "ss_", "tb_"};
+    static const char* kPrefixes[] = {"gs_", "mt_", "zw_", "sp_", "ss_", "tb_", "ls_", "ax_", "mh_", "spr_", "dg_",
+                                      "kat_", "fst_", "stf_", "chk_"};
     for (const char* p : kPrefixes) if (c.rfind(p, 0) == 0) return true;
     return false;
+}
+
+// How heavy the weapon behind a clip is: 0 light (daggers, fists, the chakram),
+// 1 one-handed and the longsword, 2 heavy (greatsword, axe, mace and hammer, spear, staff).
+int Simulation::weaponWeight(const std::string& c) {
+    static const char* kLight[] = {"dg_", "fst_", "chk_"};
+    static const char* kHeavy[] = {"gs_", "mt_", "zw_", "sp_", "ax_", "mh_", "spr_", "stf_"};
+    for (const char* p : kLight) if (c.rfind(p, 0) == 0) return 0;
+    for (const char* p : kHeavy) if (c.rfind(p, 0) == 0) return 2;
+    return 1;
 }
 
 namespace {
@@ -4005,16 +4048,22 @@ float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, f
     }
     float dur = skel->clipDuration(clip);
     if (open <= 0.0f || close < open || t <= 0.0f || t >= dur) return t;
+    int weight = weaponWeight(clip);
     if (t < open) {
         // Wind-up: most of the way to the chamber in the first 45%, a held
         // breath, then the snap into the cut. Short wind-ups (chained cuts) less.
-        static const float X[] = {0.0f, 0.45f, 0.85f, 1.0f}, Y[] = {0.0f, 0.62f, 0.74f, 1.0f};
+        // Weight: a dagger barely loads; a greatsword or hammer coils and holds longer.
+        static const float X[] = {0.0f, 0.45f, 0.85f, 1.0f};
+        static const float Ys[3][4] = {{0.0f, 0.55f, 0.80f, 1.0f}, {0.0f, 0.62f, 0.74f, 1.0f}, {0.0f, 0.66f, 0.71f, 1.0f}};
         float k = std::clamp((open - 0.12f) / 0.25f, 0.0f, 1.0f), u = t / open;
-        return open * (u + (monoCurve(X, Y, 4, u) - u) * k);
+        return open * (u + (monoCurve(X, Ys[weight], 4, u) - u) * k);
     }
     if (t <= close) return t;
-    // Follow-through: whipped through in the first fifth, then a slow settle.
-    static const float X[] = {0.0f, 0.22f, 1.0f}, Y[] = {0.0f, 0.55f, 1.0f};
+    // Follow-through: whipped through in the first fifth, then a slow settle -
+    // light blades snap back sooner, heavy ones carry their momentum further.
+    static const float X[] = {0.0f, 0.22f, 1.0f};
+    static const float Yf[3][3] = {{0.0f, 0.62f, 1.0f}, {0.0f, 0.55f, 1.0f}, {0.0f, 0.44f, 1.0f}};
+    const float* Y = Yf[weight];
     float rest = dur - close, k = std::clamp((rest - 0.15f) / 0.3f, 0.0f, 1.0f), u = (t - close) / rest;
     return close + rest * (u + (monoCurve(X, Y, 3, u) - u) * k);
 }

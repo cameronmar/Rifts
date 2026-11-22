@@ -1245,6 +1245,33 @@ def compact(g):
     g.bin = new_bin
 
 
+# The whole body in every cut (GAMEPLAY_UPGRADE_1 step 2): an attack clip that
+# stands on a still source (an idle, a held stance frame) and keys no body of
+# its own gets a default drive scaled to the weapon's weight - daggers and fists
+# a short quick step, one-handers a lunge, the heavy weapons a deep sink with the
+# hips carrying the swing. body=False opts a clip out.
+STILL_SOURCES = ('Idle_02', 'Idle_Life', 'Idle')
+WEIGHT_OF = [   # clip-name prefix -> weight class (the longest prefix wins)
+    ('tb_dg_', 'light'), ('dg_', 'light'), ('fst_', 'light'), ('chk_', 'light'),
+    ('ss_', 'one'), ('tb_', 'one'), ('kat_', 'one'), ('ls_', 'one'), ('bow_', 'one'),
+    ('spr_', 'heavy'), ('stf_', 'heavy'), ('ax_', 'heavy'), ('mh_', 'heavy'), ('gs_', 'heavy'),
+]
+AUTO_BODY = {
+    'light': dict(step='Left', stride=0.20, drop=0.05, shift=0.09, lean=6.0, hips=0.35),
+    'one': dict(step='Left', stride=0.28, drop=0.08, shift=0.13, lean=8.0, hips=0.45),
+    'heavy': dict(step='Left', stride=0.34, drop=0.12, shift=0.17, lean=10.0, hips=0.55),
+}
+
+
+def auto_body(spec):
+    """The default drive for a still-standing attack clip, or None (see AUTO_BODY)."""
+    if os.environ.get('NO_AUTO_BODY') or 'body' in spec or spec.get('loop'): return None
+    if not any(n == 'hit_open' for n, _ in spec.get('events', [])): return None
+    if not all(s[3] == 0 or s[0] in STILL_SOURCES for s in spec['src']): return None
+    w = next((c for p, c in sorted(WEIGHT_OF, key=lambda x: -len(x[0])) if spec['name'].startswith(p)), 'one')
+    return dict(AUTO_BODY[w])
+
+
 def main(clips=None, prefix=None, sheath=None):
     """clips/prefix: a weapon's clip list and the prefixes its clips own (a
     rerun replaces those); sheath: (socket name, joint, the draw clip whose
@@ -1273,6 +1300,9 @@ def main(clips=None, prefix=None, sheath=None):
     print('%-22s %5s %7s %5s %10s %10s %16s  events' % ('clip', 'len', 'miss mm', 'pulls', 'swing', 'twist', 'blade clear m'))
     for spec in CLIPS:
         if only and spec['name'] not in only: continue
+        ab = auto_body(spec)
+        if ab is not None: spec['body'] = ab; spec['_auto'] = True
+        if spec.get('body') is False: spec.pop('body')
         times, out_L, events, rep, srcs = build(rig, spec, sock, sock_l)
         write(g, rig, spec, times, out_L, events, srcs)
         flag = ''
@@ -1281,7 +1311,8 @@ def main(clips=None, prefix=None, sheath=None):
         if rep['miss'] > 0.02: flag += ' REACH(%s)' % rep.get('miss_at', '')
         if rep['clear'] < -0.02: flag += ' THROUGH(%s)' % rep['clear_part']
         if rep['body'].get('leg_miss', 0.0) > 0.015: flag += ' LEG(%.0fmm@%.2f)' % (rep['body']['leg_miss'] * 1000, rep['body']['leg_miss_t'])
-        bad += bool(flag)
+        if spec.get('_auto'): flag += ' (auto body)'
+        bad += bool(flag.replace(' (auto body)', ''))
         print('%-22s %5.2f %7.1f %5d %4.0f @%.2f %4.0f @%.2f %6.2f @%.2f %-6s %s%s' % (
             spec['name'], spec['length'], rep['miss'] * 1000, rep['pulls'], rep['bend'], rep['bend_t'], rep['twist'], rep['twist_t'], rep['clear'], rep['clear_t'],
             rep['clear_part'][:6] + ' yaw%s' % (spec['_match'],), ' '.join('%s@%.2f' % e for e in events if not e[0].startswith('foot')), flag))

@@ -54,20 +54,22 @@ clip('ls_death', [('dying_backwards', 0.0, 2.17, 1.0)], 2.17, [k(0, GUARD), k(0.
 clip('ls_lich_idle', IDLE, 1.83, [k(0, VOM_TAG), k(0.9, ((0.16, 0.03, 0.19), (0.13, 0.95, -0.24))), k(1.83, VOM_TAG)], loop=True)
 clip('ls_lich_zornhau', IDLE, 1.10, [k(0, VOM_TAG)] + path(0.18, 0.56, ZORN) + [k(0.90, GUARD), k(1.10, VOM_TAG)],
      twist=[(0, 10), (0.18, 22), (0.42, 0), (0.56, -18), (1.0, 0)],
-     events=hits((0.36, 0.50)) + trail(0.28, 0.58) + [('cancel_open', 0.60)])
+     events=hits((0.36, 0.50)) + trail(0.28, 0.58) + [('cancel_open', 0.60)], body=dict(step='Left', stride=0.30))
 clip('ls_lich_zwerchhau', IDLE, 1.00,
      [k(0, VOM_TAG), k(0.16, ((0.20, 0.20, 0.10), (0.85, 0.30, -0.42))), k(0.34, ((0.06, 0.12, 0.48), (-0.10, 0.05, 0.99)), edge=(-1, 0, 0)),
       k(0.48, ((-0.18, 0.14, 0.34), (-0.88, 0.05, 0.46))), k(0.80, VOM_TAG), k(1.0, VOM_TAG)],
      twist=[(0, 10), (0.16, 26), (0.34, 0), (0.48, -20), (0.9, 0)],
-     events=hits((0.28, 0.44)) + trail(0.22, 0.50) + [('cancel_open', 0.56)])
+     events=hits((0.28, 0.44)) + trail(0.22, 0.50) + [('cancel_open', 0.56)], body=dict(step='Left', stride=0.26, drop=0.09, hips=0.15))
 clip('ls_lich_krumphau', IDLE, 1.00,
      [k(0, VOM_TAG), k(0.18, ((0.22, 0.10, 0.10), (0.30, 0.80, -0.50))), k(0.36, ((-0.10, -0.15, 0.48), (-0.70, -0.10, 0.70))),
       k(0.48, ((-0.16, -0.25, 0.40), (-0.80, -0.30, 0.52))), k(0.85, VOM_TAG), k(1.0, VOM_TAG)],
-     twist=[(0, 10), (0.36, -14), (0.9, 0)], events=hits((0.30, 0.44)) + [('disarm', 0.40), ('cancel_open', 0.58)])
+     twist=[(0, 10), (0.36, -14), (0.9, 0)], events=hits((0.30, 0.44)) + [('disarm', 0.40), ('cancel_open', 0.58)],
+     body=dict(step='Right', stride=0.28, drop=0.08))
 clip('ls_lich_schielhau', IDLE, 1.00,
      [k(0, VOM_TAG), k(0.18, ((0.16, 0.20, 0.10), (0.10, 0.90, -0.40))), k(0.36, ((0.12, 0.10, 0.46), (0.20, -0.10, 0.97)), edge=(0, 1, 0)),
       k(0.48, ((0.12, 0.08, 0.48), (0.18, -0.15, 0.97)), edge=(0, 1, 0)), k(0.85, VOM_TAG), k(1.0, VOM_TAG)],
-     events=hits((0.30, 0.46)) + [('cancel_open', 0.58)])
+     twist=[(0, 6), (0.18, 12), (0.36, -4), (0.8, 0)],
+     events=hits((0.30, 0.46)) + [('cancel_open', 0.58)], body=dict(step='Left', stride=0.28, drop=0.08, hips=0.4))
 clip('ls_lich_scheitelhau', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.20,
      [k(0, VOM_TAG), k(0.25, ((0.04, 0.30, 0.12), (0.0, 0.90, -0.40))), k(0.45, ((0.0, 0.0, 0.62), (0.0, 0.25, 0.97))),
       k(0.56, ((0.0, -0.18, 0.64), (0.0, -0.45, 0.89))), k(0.95, VOM_TAG), k(1.20, VOM_TAG)],
@@ -77,13 +79,15 @@ clip('ls_lich_combo', IDLE, 2.00, [k(0, VOM_TAG)] + path(0.18, 0.56, ZORN) +
       k(1.12, ((-0.18, 0.14, 0.34), (-0.88, 0.05, 0.46))), k(1.36, ((0.10, -0.20, 0.20), (0.0, 0.10, 0.99))),
       k(1.50, ((0.04, -0.16, 0.62), (0.0, 0.08, 1.0))), k(1.80, GUARD), k(2.0, VOM_TAG)],
      twist=[(0, 10), (0.18, 22), (0.56, -18), (0.80, 26), (1.12, -20), (1.5, 6), (1.9, 0)],
-     events=hits((0.36, 0.50), (0.92, 1.08), (1.44, 1.58)) + trail(0.28, 1.60) + [('cancel_open', 1.70)])
+     events=hits((0.36, 0.50), (0.92, 1.08), (1.44, 1.58)) + trail(0.28, 1.60) + [('cancel_open', 1.70)],
+     body=dict(step='Left', stride=0.30, drop=0.10, shift=0.14))
 
 # --- Fiore: guards, the cross, the grapple ---
 clip('ls_fior_idle', IDLE, 1.83, [k(0, DONNA), k(1.83, DONNA)], loop=True)
 clip('ls_fior_guard_window', IDLE, 0.60, [k(0, DONNA), k(0.45, FINESTRA), k(0.60, FINESTRA)], guard='window')
 clip('ls_fior_fendente', IDLE, 1.20, [k(0, DONNA)] + path(0.16, 0.52, ZORN) + [k(0.70, BOAR), k(1.0, BOAR), k(1.20, DONNA)],
-     twist=[(0, 18), (0.40, 0), (0.6, -14), (1.1, 0)], events=hits((0.34, 0.48)) + trail(0.26, 0.56) + [('cancel_open', 0.70)])
+     twist=[(0, 18), (0.40, 0), (0.6, -14), (1.1, 0)], events=hits((0.34, 0.48)) + trail(0.26, 0.56) + [('cancel_open', 0.70)],
+     body=dict(step='Left', stride=0.32, drop=0.12))
 clip('ls_fior_boar_thrust', [('Thrust_Slash', 0.2, 1.4, 1.0)], 1.40,
      [k(0, BOAR), k(0.25, BOAR), k(0.55, ((0.04, -0.02, 0.62), (0.10, 0.45, 0.89))), k(0.70, ((0.04, 0.0, 0.60), (0.10, 0.50, 0.86))),
       k(1.15, DONNA), k(1.40, DONNA)],
@@ -108,7 +112,8 @@ clip('ls_harn_idle', STANCE, 3.0, [k(0, HARN), k(1.5, ((0.12, -0.39, -0.03), (-0
      gap=[(0, HALF)], lean=[(0, 6), (1.5, 8), (3.0, 6)], loop=True, **LONG)
 clip('ls_harn_thrust', STANCE, 1.10, [k(0, HARN), k(0.22, ((0.20, -0.36, -0.04), (-0.10, 0.28, 0.95))), k(0.40, ((0.04, -0.30, 0.30), (-0.06, 0.20, 0.98))),
                                       k(0.52, ((0.04, -0.31, 0.29), (-0.06, 0.20, 0.98))), k(0.85, HARN), k(1.10, HARN)],
-     gap=[(0, HALF)], lean=[(0, 6), (0.4, 16), (0.85, 6)], events=hits((0.34, 0.50)) + [('armor_open', 0.15), ('armor_close', 0.55), ('cancel_open', 0.62)], **LONG)
+     gap=[(0, HALF)], lean=[(0, 6), (0.4, 16), (0.85, 6)], events=hits((0.34, 0.50)) + [('armor_open', 0.15), ('armor_close', 0.55), ('cancel_open', 0.62)],
+     body=dict(step='Right', stride=0.30, drop=0.05, lean=4), **LONG)
 clip('ls_harn_mordhau', [('Attack', 0.0, 2.79, 1.0)], 2.20,
      [k(0, HARN), k(0.40, ((0.10, -0.10, 0.20), (0.10, -0.40, -0.91))), k(0.80, ((0.06, 0.30, 0.10), (0.05, -0.60, -0.80))),
       k(1.02, ((0.0, -0.20, 0.50), (0.0, -0.10, -0.99))), k(1.30, ((0.0, -0.40, 0.40), (0.0, 0.10, -0.99))),

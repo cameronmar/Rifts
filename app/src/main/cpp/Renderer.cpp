@@ -393,8 +393,9 @@ void Renderer::render() {
             case FxEvent::SLASH_HIT:
                 spellFx_.slashHit(e.pos, e.dir, swipeColor(), e.heavy);
                 if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
-                    // One freeze per blow, however many it cuts through.
-                    if (hitStopCooldown_ <= 0.0f) { hitStop_ = e.heavy ? 0.11f : 0.065f; hitStopCooldown_ = 0.2f; }
+                    // One freeze per blow, however many it cuts through; a heavier weapon bites longer.
+                    static const float kFreeze[3] = {0.045f, 0.065f, 0.085f};
+                    if (hitStopCooldown_ <= 0.0f) { hitStop_ = e.heavy ? 0.11f : kFreeze[weaponWeight(playerAnim_.oneShot)]; hitStopCooldown_ = 0.2f; }
                     camShake_ = std::max(camShake_, e.heavy ? 0.75f : 0.45f);
                     camPunch_ = std::max(camPunch_, e.heavy ? 1.0f : 0.55f);
                     spellFx_.slashCrescent(e.pos, e.dir, swipeColor(), e.heavy);
@@ -416,7 +417,12 @@ void Renderer::render() {
         { std::lock_guard<std::mutex> lock(squadMutex_);
           for (const auto& m : squadMonsters_) if (m.monster && !m.monster->isDead()) { left = true; break; } }
         if (gCineOn.load() && cineClip(playerAnim_.oneShot)) {
-            if (!left) { slowMo_ = 0.7f; camPunch_ = 1.0f; }
+            if (!left) {
+                slowMo_ = 0.7f; camPunch_ = 1.0f;
+                // Now and then the camera swings in for the finishing blow: a heavy
+                // blow's kill, the first fight's, and every third after.
+                if (cineKill_ == 2 || killCount_++ % 3 == 0) { killCam_ = 1.15f; slowMo_ = 0.9f; }
+            }
             else if (cineKill_ == 2) slowMo_ = std::max(slowMo_, 0.25f);
         }
         cineKill_ = 0;
@@ -554,6 +560,18 @@ void Renderer::render() {
     if (!creatorMode_) cineCamera(worldPaused_.load() ? 0.0f : wallDt, camEye);
     camShake_ = std::max(0.0f, camShake_ - wallDt * 3.0f);
     camPunch_ = std::max(0.0f, camPunch_ - wallDt * 3.5f);
+    if (killCam_ > 0.0f && !creatorMode_) {
+        // The finishing blow's close-up: in beside the player's shoulder, 40 degrees
+        // round and half the distance, easing in and back out.
+        killCam_ = std::max(0.0f, killCam_ - wallDt);
+        float u = 1.15f - killCam_, s = std::min({1.0f, u / 0.18f, killCam_ / 0.3f});
+        s = s * s * (3.0f - 2.0f * s);
+        Vector3 tgt = camera_->getTarget();
+        float ox = camEye.x - tgt.x, oz = camEye.z - tgt.z;
+        const float c = cosf(0.7f), sn = sinf(0.7f);
+        Vector3 close = {tgt.x + (ox * c - oz * sn) * 0.5f, tgt.y + (camEye.y - tgt.y) * 0.45f + 0.15f, tgt.z + (ox * sn + oz * c) * 0.5f};
+        camEye = {camEye.x + (close.x - camEye.x) * s, camEye.y + (close.y - camEye.y) * s, camEye.z + (close.z - camEye.z) * s};
+    }
     if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
         // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
         // punch in toward the player that eases back out.
@@ -746,9 +764,12 @@ void Renderer::render() {
             cloakFrame.normOrigin = pSkel->normOrigin();
             Vector3 drawScale = {bodyScale * look.build, bodyScale * look.height, bodyScale * look.build};
             GpuSkinner::Recolor recolor = playerRecolor();
+            // Layered (a light cut on the move): the legs' clip underneath, the swing in playerPose_.
+            CharacterAnimState drawAnim = playerAnim_;
+            if (drawAnim.layered && !drawAnim.oneShot.empty()) { drawAnim.oneShot.clear(); drawAnim.cine = false; }
             if (pSkel == playerSkeletalMale_.get() && playerCloak_.ready()) {
                 // Cloth moves vertices after skinning, so this one is CPU-skinned.
-                Model skinned = skinFor(*pSkel, playerAnim_, &playerCloak_, &cloakFrame, &playerPose_);
+                Model skinned = skinFor(*pSkel, drawAnim, &playerCloak_, &cloakFrame, &playerPose_);
                 renderModel(skinned, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             } else {
                 // A head preset replaces the body's own head (hidden by its cover bit).
@@ -756,7 +777,7 @@ void Renderer::render() {
                 uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
                 prepareMuscle(*pSkel, look.muscle);   // swells the bones' matrices: the head and gear below reuse them
                 muscleSkel_ = pSkel;
-                drawSkinned(*pSkel, playerAnim_, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
+                drawSkinned(*pSkel, drawAnim, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
                             &skinJoints_, &skinJointMatrices_, hide, &recolor, &playerPose_);
                 muscleSkel_ = nullptr;
                 if (head) {
@@ -1587,7 +1608,104 @@ void Renderer::buildPlayerPose(const SkeletalModel& skel) {
             }
         }
     }
+    if (playerAnim_.layered && !playerAnim_.oneShot.empty() && skel.hasClip(playerAnim_.oneShot)) {
+        // Upper-body layering: the swing's chest and arms over the walking legs,
+        // blended in down the spine (not a hard cut at the waist).
+        static const std::pair<const char*, float> kUpper[] = {
+            {"Spine", 0.45f}, {"Spine01", 0.8f}, {"Spine02", 1.0f}, {"neck", 1.0f}, {"Head", 1.0f},
+            {"RightShoulder", 1.0f}, {"RightArm", 1.0f}, {"RightForeArm", 1.0f}, {"RightHand", 1.0f},
+            {"LeftShoulder", 1.0f}, {"LeftArm", 1.0f}, {"LeftForeArm", 1.0f}, {"LeftHand", 1.0f}};
+        float t = poseTimeOf(&skel, playerAnim_);
+        for (const auto& [name, w] : kUpper) {
+            int j = skel.jointIndex(name);
+            if (j < 0 || j >= (int) n) continue;
+            playerPose_.rotation[j] = skel.clipRotation(playerAnim_.oneShot, j, t);
+            playerPose_.weight[j] = w;
+        }
+    }
     addHands(playerPose_, skel, playerHands_);
+    playerAdditives(skel);
+}
+
+void Renderer::playerAdditives(const SkeletalModel& skel) {
+    size_t n = skel.jointCount();
+    playerPose_.add.assign(n, Quaternion{});
+    if (creatorMode_ || skinJointMatrices_.size() < n * 16) return;
+    const float* J = skinJointMatrices_.data();
+    auto pos = [&](const char* name, Vector3& p) {
+        int j = skel.jointIndex(name);
+        if (j < 0 || j >= (int) n) return false;
+        p = {J[j * 16 + 12], J[j * 16 + 13], J[j * 16 + 14]};
+        return true;
+    };
+    // The character's frame in model space, from its shoulders (last frame's pose).
+    Vector3 ls, rs;
+    if (!pos("LeftArm", ls) || !pos("RightArm", rs)) return;
+    float rx = rs.x - ls.x, rz = rs.z - ls.z, rl = sqrtf(rx * rx + rz * rz);
+    if (rl < 1e-5f) return;
+    rx /= rl; rz /= rl;
+    const Vector3 R = {rx, 0.0f, rz}, F = {rz, 0.0f, -rx}, L = {-rx, 0.0f, -rz};   // right, forward (UP x RIGHT), left
+    // A model-space rotation about `axis` laid on joint `name` (in its own frame).
+    auto turn = [&](const char* name, Vector3 axis, float rad) {
+        int j = skel.jointIndex(name);
+        if (j < 0 || j >= (int) n || fabsf(rad) < 1e-4f) return;
+        const float* m = J + j * 16;
+        Vector3 c[3] = {{m[0], m[1], m[2]}, {m[4], m[5], m[6]}, {m[8], m[9], m[10]}};
+        Vector3 a{};
+        float* out[3] = {&a.x, &a.y, &a.z};
+        for (int i = 0; i < 3; i++) {
+            float cl = sqrtf(c[i].x * c[i].x + c[i].y * c[i].y + c[i].z * c[i].z);
+            *out[i] = cl > 1e-8f ? (c[i].x * axis.x + c[i].y * axis.y + c[i].z * axis.z) / cl : 0.0f;
+        }
+        float al = sqrtf(a.x * a.x + a.y * a.y + a.z * a.z);
+        if (al < 1e-6f) return;
+        a = {a.x / al, a.y / al, a.z / al};
+        playerPose_.add[j] = quatMul(playerPose_.add[j], quatAxisAngle(a, rad));
+    };
+    const float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    const float fwx = sinf(yaw), fwz = cosf(yaw), rtx = -cosf(yaw), rtz = sinf(yaw);   // world forward, right
+
+    // The flinch: the chest snaps the way the blow pushes, then springs back.
+    flinch_.t += frameDeltaTime_;
+    if (flinch_.t < 0.7f && !playerDying_) {
+        float t = flinch_.t, e;
+        if (t < 0.07f) e = sinf(t / 0.07f * 1.5708f);
+        else e = expf(-(t - 0.07f) * 7.0f) * cosf((t - 0.07f) * 9.0f);
+        float f = flinch_.dirX * fwx + flinch_.dirZ * fwz, r = flinch_.dirX * rtx + flinch_.dirZ * rtz;
+        Vector3 d = {F.x * f + R.x * r, 0.0f, F.z * f + R.z * r};   // the push, in model space
+        Vector3 axis = {d.z, 0.0f, -d.x};                            // UP x d: tilts the top toward d
+        float rad = flinch_.deg * e * (3.14159265f / 180.0f);
+        turn("Spine", axis, rad * 0.25f);
+        turn("Spine01", axis, rad * 0.35f);
+        turn("Spine02", axis, rad * 0.30f);
+        turn("neck", axis, rad * 0.25f);
+        // A blow from the side also twists the shoulders away from it.
+        turn("Spine02", {0.0f, 1.0f, 0.0f}, -r * rad * 0.6f);
+    }
+
+    // Look-at: the head turns to the enemy you fight, or the person you're about to talk to.
+    float want = 0.0f;
+    bool have = false;
+    Vector3 tgt{};
+    if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead()) {
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+        if (dx * dx + dz * dz < 14.0f * 14.0f) { tgt = enemyPos_; have = true; }
+    }
+    if (!have && interactTarget_.source == Interact::Source::NPC) { tgt = {interactTarget_.x, 0.0f, interactTarget_.z}; have = true; }
+    if (have && !playerDying_) {
+        float dx = tgt.x - playerPos_.x, dz = tgt.z - playerPos_.z;
+        float f = dx * fwx + dz * fwz, r = dx * rtx + dz * rtz;
+        float a = atan2f(-r, f);   // + turns toward the character's left (UP x FORWARD)
+        if (fabsf(a) < 1.75f) want = std::clamp(a, -1.0f, 1.0f);
+    }
+    if (!playerAnim_.oneShot.empty()) want *= 0.5f;   // a move already faces its target
+    lookYaw_ += (want - lookYaw_) * std::min(1.0f, frameDeltaTime_ * 6.0f);
+    if (fabsf(lookYaw_) > 1e-3f) {
+        const Vector3 up = {0.0f, 1.0f, 0.0f};
+        turn("neck", up, lookYaw_ * 0.4f);
+        turn("Head", up, lookYaw_ * 0.6f);
+    }
+    (void) L;
 }
 
 Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st, ClothSim* cloth, const ClothFrame* frame,

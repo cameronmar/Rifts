@@ -261,6 +261,9 @@ protected:
         float stanceWeight = 0.0f;
         // Cinematic timing (docs/CINEMATIC.md): the pose is drawn at cineWarp(oneShotTime).
         bool cine = false;
+        // Upper-body layering (GAMEPLAY_UPGRADE_1 step 2): a light move started on
+        // the run plays on the chest and arms while clip/time keep walking the legs.
+        bool layered = false;
         const SkeletalModel* cineSkel = nullptr;   // the rig it last played on (advanceAnimState)
     };
     // Cinematic timing for the sword clips (greatsword, short sword, twin blades):
@@ -268,6 +271,9 @@ protected:
     // whips through the follow-through and settles slowly. The hit window and the
     // clip's length are fixed points, so events, parries and chains keep their times.
     static bool cineClip(const std::string& clip);
+    static int weaponWeight(const std::string& clip);
+    float lastStick_ = 0.0f;   // the stick's throw this frame (for startMove's layering choice)
+    static constexpr float kLayeredSpeed = 0.55f;   // of walking speed, swinging on the move
     static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
     static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot
@@ -852,6 +858,15 @@ protected:
     CharacterAnimState playerAnim_ = [] { CharacterAnimState s; s.cine = true; return s; }();
     // Cinematic beats: hit freeze, slow motion on a kill, camera jolt (Renderer::cineScale).
     float hitStop_ = 0.0f, slowMo_ = 0.0f, camShake_ = 0.0f, camPunch_ = 0.0f;
+    // A finishing blow's close-up (seconds left): the camera swings in beside the player.
+    float killCam_ = 0.0f;
+    int killCount_ = 0;
+    // Hit reactions laid over any clip (GAMEPLAY_UPGRADE_1 step 2): the trunk
+    // snaps away from where the blow came from (front, back or a side) and
+    // springs back; a heavier blow bends it further.
+    struct Flinch { float t = 10.0f; float dirX = 0.0f, dirZ = 0.0f; float deg = 0.0f; };
+    Flinch flinch_;
+    void flinchFrom(const Vector3& from, float share);
     int cineKill_ = 0;   // set by a kill this step: 1, 2 heavy
     CharacterAnimState enemyAnim_;
 
