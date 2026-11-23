@@ -13,6 +13,15 @@
 // Appended, not inserted: names and tables are indexed by this order.
 enum class MonsterRace { BEAST_MEN, CAEL_HARAN, HREN_DAR, DEMON, FALLEN, ANGELIC, HUMAN, LIZARD_MEN, ORC, FROST_TROLL, BOG_LIZARD, BOUDA, KOBOLD, WEREWOLF, WOLF };
 
+// The soul rule (docs/story/DIALOGUE_AND_STANDING.md §11): beings with a soul leave a body; the
+// soulless crumble into ash and black fragments, with whatever they carried in the pile. Souled:
+// humans, Earth's wolves, the Ironblood (once Hren'dar). Fallen and angelic hosts are left with
+// bodies until the story says otherwise [OPEN]. Cael'haran are born soulless (RacesOfEden.md).
+inline bool hasSoul(MonsterRace r) {
+    return r == MonsterRace::HUMAN || r == MonsterRace::WOLF || r == MonsterRace::HREN_DAR ||
+           r == MonsterRace::FALLEN || r == MonsterRace::ANGELIC;
+}
+
 // Elite modifiers (docs/ENEMY_ROLES.md): rolled for elites and above, and now and then a
 // foot soldier late in a run. Bits, so a commander can carry two.
 enum MonsterAffix : uint8_t {

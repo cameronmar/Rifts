@@ -118,6 +118,7 @@ void Simulation::step(float deltaTime) {
     }
 
     updateMining(deltaTime);
+    updateAshPiles(deltaTime);
     player_->update(deltaTime);
     if (player_->isDead()) {
         const SkeletalModel* skel = currentPlayerSkeletal();
@@ -1462,13 +1463,26 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
     // rather than a flat y, so they don't pop out of thin air above/below
     // the visible (undulating) forest terrain.
     float deathGroundY = groundHeight(pos.x, pos.z);
-    for (int i = 0; i < 30; ++i) {
-        Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
-        fx({FxEvent::DUST, {pos.x, deathGroundY + 1, pos.z}, vel});
-    }
+    const bool crumbles = !hasSoul(monster.getRace());   // the soul rule: the soulless go to ash (updateAshPiles)
+    if (!crumbles)
+        for (int i = 0; i < 30; ++i) {
+            Vector3 vel = { (float)(rand()%100-50)/20.0f, (float)(rand()%100)/20.0f, (float)(rand()%100-50)/20.0f };
+            fx({FxEvent::DUST, {pos.x, deathGroundY + 1, pos.z}, vel});
+        }
 
     auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel());
     if (inHall_ && dungeon_.on) hallDrops_.push_back({{pos.x, groundHeight(pos.x, pos.z), pos.z}, drops});   // on the floor: walk over it
+    else if (crumbles) {
+        // The pile forms as the death clip ends (the body falls, then goes to ash).
+        AshPile p;
+        p.pos = {pos.x, deathGroundY, pos.z};
+        p.loot = drops;
+        p.serial = ++ashSerial_;
+        const SkeletalModel* skel = kindFor(monster.getRace(), monster.getMonsterClass()).skel;
+        p.delay = skel && skel->hasClip("death") ? std::max(0.6f, skel->clipDuration("death") - 0.1f) : 0.9f;
+        ashPiles_.push_back(p);
+        if ((int) ashPiles_.size() > kAshPileCap) ashPiles_.erase(ashPiles_.begin());   // the oldest blows away
+    }
     else player_->addLoot(drops);
     player_->incrementKills();
     story_.onKill((int) monster.getRace(), monster.getName());
@@ -3740,6 +3754,39 @@ void Simulation::collectHallDrops() {
     for (const auto& d : hallDrops_) player_->addLoot(d.loot);
     if (!hallDrops_.empty()) aout << "LOOT: " << hallDrops_.size() << " drops gathered at the clear" << std::endl;
     hallDrops_.clear();
+}
+
+// Ash piles (the soul rule, DIALOGUE_AND_STANDING §11): the body goes to ash as its death clip
+// ends; the pile waits two minutes to be looted (the action button), then blows away.
+void Simulation::updateAshPiles(float deltaTime) {
+    int want = lootRequest_.exchange(-1);
+    for (auto it = ashPiles_.begin(); it != ashPiles_.end();) {
+        AshPile& p = *it;
+        p.t += deltaTime;
+        if (!p.burst && p.t >= p.delay) {
+            p.burst = true;
+            playSfxAt(SFX_CRUMBLE, p.pos, 0.9f);
+            for (int i = 0; i < 26; ++i) {   // ash and black fragments, up and out
+                Vector3 vel = {(rand() % 100 - 50) / 40.0f, 0.6f + (rand() % 100) / 45.0f, (rand() % 100 - 50) / 40.0f};
+                fx({FxEvent::ASH, {p.pos.x + (rand() % 100 - 50) / 120.0f, p.pos.y + 0.3f + (rand() % 100) / 90.0f, p.pos.z + (rand() % 100 - 50) / 120.0f}, vel});
+            }
+        }
+        bool looted = p.burst && want == p.serial && player_;
+        if (looted) {
+            player_->addLoot(p.loot);
+            playSfx(SFX_COIN);
+            for (int i = 0; i < 8; ++i)
+                fx({FxEvent::LOOT_GOLD, {p.pos.x, p.pos.y + 0.4f, p.pos.z}, {(rand() % 100 - 50) / 40.0f, 2.0f + (rand() % 100) / 50.0f, (rand() % 100 - 50) / 40.0f}});
+            aout << "LOOT: ash pile " << p.serial << ": " << p.loot.gold << " gold, " << p.loot.stoneCount << " stones, "
+                 << p.loot.componentCount << " parts" << std::endl;
+        }
+        if (looted || p.t > p.delay + kAshPileLife) {
+            if (!looted)   // the wind takes it
+                for (int i = 0; i < 10; ++i)
+                    fx({FxEvent::ASH, {p.pos.x, p.pos.y + 0.15f, p.pos.z}, {1.2f + (rand() % 100) / 80.0f, 0.3f + (rand() % 100) / 150.0f, (rand() % 100 - 50) / 60.0f}});
+            it = ashPiles_.erase(it);
+        } else ++it;
+    }
 }
 
 // Out of the arena, back where they came in.

@@ -22,6 +22,7 @@ used, so there is nothing to attribute. They are the project's own work.
 | Creatures | wolf_growl, wolf_howl, wolf_yelp, dogs_bark, kobold, lizard_hiss, orc_grunt, beast_roar | same |
 | The prologue | rift_open, rift_close, loop_engine (the header), loop_chute (silo seven's grain chute) | same |
 | World loops | loop_fire (camp fires), amb_insects (night insects) | same |
+| Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md) | crumble (a soulless creature to ash), approve, disapprove, interrupt (the timed prompt), collar_hum, collar_crack | `python tools/sfx/make_sfx.py standing` |
 
 Licence: project-owned (Future Foundries). Free to change or replace.
 

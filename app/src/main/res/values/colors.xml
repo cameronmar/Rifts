@@ -29,4 +29,13 @@
     <color name="hq_cyan_glow">#8036C7E0</color>
     <color name="hq_text">#DFF6FF</color>
     <color name="hq_text_dim">#7FA8B8</color>
+    <!-- Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md): bands, Mercy and Iron, tags. -->
+    <color name="band_green">#7FD67A</color>
+    <color name="band_white">#EDE6D6</color>
+    <color name="band_amber">#F0A93C</color>
+    <color name="band_red">#E5534B</color>
+    <color name="tone_mercy">#6FB8FF</color>
+    <color name="tone_iron">#E0485A</color>
+    <color name="tone_locked">#6E6A64</color>
+    <color name="tag_gold">#B89A5E</color>
 </resources>

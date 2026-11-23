@@ -598,6 +598,9 @@ public:
     long today() const;
     // The action button on a world object (Interactables.h): runs on the render thread.
     void requestUseObject(int id) { useObjectRequest_.store(id); }
+    // The action button's LOOT on an ash pile (DIALOGUE_AND_STANDING §11), by its serial.
+    void lootPile(int serial) { lootRequest_.store(serial); }
+    void drawAshPiles(const float* viewProj);
     std::atomic<int> useObjectRequest_{-1};
     // A conversation stays open while its person is this close (a little past talking range).
     bool npcInRange(int npc) const { return npcRange_[std::max(0, std::min(npc, kNpcRangeSlots - 1))].load() && npc >= 0 && npc < kNpcRangeSlots; }
@@ -858,6 +861,7 @@ private:
         Vector3 pos;
         Vector3 vel;
         float life;
+        bool ash = false;   // ash and black fragments (a soulless creature's end), drawn dark
     };
     std::vector<DustParticle> activeDust_;
 

@@ -234,7 +234,8 @@ class MainActivity : GameActivity() {
             openForge = { openSmithy() },
             sceneWaiting = { storySceneWaiting() },
             panelClosed = { storyPanelClosed() },
-            onLine = { if (::sfx.isInitialized) sfx.play("blip") })
+            onLine = { if (::sfx.isInitialized) sfx.play("blip") },
+            sound = { name -> if (::sfx.isInitialized) sfx.play(name) })
         // Cutscenes: film bars, the HUD out of the way, the fades (under the dialogue panel).
         Cinematic(root, campView, hudView, { cinematicState() }, { currentUIState == UIState.HUD && !isMapFullscreen })
 
@@ -1751,6 +1752,7 @@ class MainActivity : GameActivity() {
             2 -> mineVein()
             3 -> useNearbyTownPlot()
             4 -> campDialogue.openNpc(200 + id)   // Renderer::kObjectBase: the panel runs it
+            5 -> lootAshPile(id)                  // an ash pile (DIALOGUE_AND_STANDING section 11)
         }
     }
 
@@ -2003,6 +2005,7 @@ class MainActivity : GameActivity() {
     private external fun debugSkip(quest: String)
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String
+    private external fun lootAshPile(serial: Int)
     private external fun soundLoops(): FloatArray?
     private var loopTick = 0
     private external fun npcInRange(npc: Int): Boolean

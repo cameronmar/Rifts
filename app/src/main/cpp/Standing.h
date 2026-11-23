@@ -74,6 +74,7 @@ inline const char* giftName(Gift g) {
     return n[(int) g];
 }
 constexpr Gift kNoGift = Gift::COUNT;
+inline bool giftObtainable(Gift g) { return g == Gift::Iron || g == Gift::Steel || g == Gift::Mana || g == Gift::Parts; }
 
 // --- §9 Roles at the war table [PROPOSAL] -----------------------------------------------------
 enum class Role { None, Gate, Beasts, Tunnels, Healers, Ironblood, Quays, Mages, COUNT };
@@ -101,6 +102,27 @@ inline const FactionDef* faction(const std::string& id) {
     return nullptr;
 }
 
+// Who holds each story zone (StoryData::zones order): its faction's band sets market prices there
+// (ShopSystem::price) and bars a Red player from buying. Nobody's yet: the prologue is Earth, and
+// Act 1's market is the resistance camp's own quartermaster. Free Cities' towns (Havenmere...)
+// get theirs as they're built.
+inline const char* zoneFaction(int zone) {
+    switch (zone) {
+        default: return "";
+    }
+}
+// §4 What a faction's band does to prices: Green better, Amber worse; Red: barred (0).
+inline float priceFactor(Band b) {
+    switch (b) {
+        case Band::Friendly: return 0.9f;
+        case Band::Neutral: return 1.0f;
+        case Band::Displeased: return 1.15f;
+        default: return 0.0f;
+    }
+}
+// Land can be bought (a village founded) at White or Green (§4).
+inline bool landOpen(Band b) { return b >= Band::Neutral; }
+
 // --- §2/§3 Named NPCs --------------------------------------------------------------------------
 // id = the name the story uses for them (StoryBeat::speaker, StoryZone::npcs).
 struct NpcDef {
@@ -116,7 +138,8 @@ struct NpcDef {
     Gift liked[2] = {kNoGift, kNoGift};
     Role suits[2] = {Role::None, Role::None};
     const char* whyRed = "";     // "Why don't you like me?" - their reason (DRAFT)
-    Gift amends = kNoGift;       // the amends task: bring them this (DRAFT, open item 7)
+    Gift amends = kNoGift;       // the amends task: bring them this (DRAFT, open item 7); only what the
+                                 // game drops (giftObtainable), so a Red NPC can always be won back
     int amendsCount = 0;
 };
 
@@ -155,24 +178,24 @@ inline const std::vector<NpcDef>& npcs() {
         d = npc("Pvt. Hale", "ironblood", "l.lLd.H", 30); d.mainStory = true; d.companion = true;
         d.loved[0] = G::Sweet; d.suits[0] = R::Ironblood;
         d.whyRed = "You used to be the one who looked out for people. I don't know who you are now.";   // DRAFT
-        d.amends = G::Sweet; d.amendsCount = 1; v.push_back(d);
+        d.amends = G::Parts; d.amendsCount = 2; v.push_back(d);
         d = npc("Sister Mary", "", "Ll...H.", 0); d.mainStory = true; d.bookProtected = true;
         d.loved[0] = G::Seeds; d.loved[1] = G::Thread;
         d.whyRed = "I keep a wall of names. I won't keep yours beside the people who put them there.";   // DRAFT
-        d.amends = G::Thread; d.amendsCount = 1; v.push_back(d);
+        d.amends = G::Mana; d.amendsCount = 1; v.push_back(d);
         d = npc("Haska", "council", "L.lL.Hd", 0); d.mainStory = true; d.companion = true; d.suits[0] = R::Beasts;
         d.loved[0] = G::Food;
         d.whyRed = "You hurt things that can't hurt you back. Wolves smell that.";   // DRAFT
-        d.amends = G::Food; d.amendsCount = 2; v.push_back(d);
+        d.amends = G::Iron; d.amendsCount = 3; v.push_back(d);
         d = npc("Ardan", "council", ".Lld...", -20); d.mainStory = true; d.companion = true; d.suits[0] = R::Gate;
         d.whyRed = "You lie, and you lie well. That's worse.";   // DRAFT
         d.amends = G::Mana; d.amendsCount = 1; v.push_back(d);
         d = npc("Mother Vell", "council", "Ll...Hd", 0); d.mainStory = true;
         d.whyRed = "The den took you in. You've given it nothing but cruelty since.";   // DRAFT
-        d.amends = G::Food; d.amendsCount = 2; v.push_back(d);
+        d.amends = G::Mana; d.amendsCount = 1; v.push_back(d);
         d = npc("Tarrow", "council", "..Lld.H", 0); d.companion = true; d.suits[0] = R::Beasts;
         d.whyRed = "Every time it matters, you shrug. I'm done waiting for you to care.";   // DRAFT
-        d.amends = G::Food; d.amendsCount = 1; v.push_back(d);
+        d.amends = G::Iron; d.amendsCount = 2; v.push_back(d);
         d = npc("Ennis Marlow", "free_cities", "Ll...d.", 0); d.mainStory = true; d.companion = true; d.suits[0] = R::Mages;
         d.loved[0] = G::Mana;
         d.whyRed = "I was collared once. I know what a collar-maker sounds like.";   // DRAFT
@@ -192,7 +215,7 @@ inline const std::vector<NpcDef>& npcs() {
         d = npc("Grell", "", "LL.l.H.", 0); d.companion = true; d.suits[0] = R::Gate; d.suits[1] = R::Tunnels;
         d.loved[0] = G::Food;
         d.whyRed = "Grell was a thing that hurt people. Grell chose not to be. You are choosing to be.";   // DRAFT
-        d.amends = G::Food; d.amendsCount = 2; v.push_back(d);
+        d.amends = G::Iron; d.amendsCount = 2; v.push_back(d);
         d = npc("Skarn Grey-Hide", "horde", "H.Ld.L.", 0); d.enemy = true; v.push_back(d);   // his approval: enjoying the hunt
         d = npc("The Broker", "", ".ld.Ll.", 0); d.enemy = true; v.push_back(d);             // his score: how much he rates you
         // Ship captains for the quays (§9), not yet in the story.
@@ -408,18 +431,19 @@ public:
     void fall(const std::string& id) { fallen_.insert(id); }
     bool fallen(const std::string& id) const { return fallen_.count(id) > 0; }
 
-    // --- Save: one story-flag entry, "~st|key:value|..." (no commas: flags are comma-separated) ---
-    static constexpr const char* kPrefix = "~st|";
+    // --- Save: one story-flag entry, "~st/key:value/..." (no commas: flags are comma-separated; no
+    // bars: the character save is bar-separated; no semicolons: the quests are) ---
+    static constexpr const char* kPrefix = "~st/";
     std::string serialize() const {
         std::ostringstream s;
-        s << kPrefix << "m=" << mercy_ << "|i=" << iron_ << "|c=" << collars_;
-        for (const auto& [k, v] : npc_) s << "|n:" << k << "=" << v;
-        for (const auto& [k, v] : faction_) s << "|f:" << k << "=" << v;
-        for (const auto& k : made_) s << "|p:" << k;
-        for (const auto& [k, v] : giftDay_) s << "|g:" << k << "=" << v;
-        for (const auto& [k, v] : favourDay_) s << "|v:" << k << "=" << v;
-        for (const auto& [k, v] : roles_) s << "|r:" << k << "=" << (int) v;
-        for (const auto& k : fallen_) s << "|x:" << k;
+        s << kPrefix << "m=" << mercy_ << "/i=" << iron_ << "/c=" << collars_;
+        for (const auto& [k, v] : npc_) s << "/n:" << k << "=" << v;
+        for (const auto& [k, v] : faction_) s << "/f:" << k << "=" << v;
+        for (const auto& k : made_) s << "/p:" << k;
+        for (const auto& [k, v] : giftDay_) s << "/g:" << k << "=" << v;
+        for (const auto& [k, v] : favourDay_) s << "/v:" << k << "=" << v;
+        for (const auto& [k, v] : roles_) s << "/r:" << k << "=" << (int) v;
+        for (const auto& k : fallen_) s << "/x:" << k;
         return s.str();
     }
     bool deserialize(const std::string& data) {
@@ -427,7 +451,7 @@ public:
         *this = Ledger();
         std::stringstream all(data.substr(4));
         std::string e;
-        while (std::getline(all, e, '|')) {
+        while (std::getline(all, e, '/')) {
             if (e.size() < 2) continue;
             auto eq = e.rfind('=');
             std::string val = eq == std::string::npos ? "" : e.substr(eq + 1);

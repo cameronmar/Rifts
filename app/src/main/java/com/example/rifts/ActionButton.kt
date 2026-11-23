@@ -24,7 +24,7 @@ class ActionButton(
     companion object {
         val ICONS = intArrayOf(R.drawable.act_attack, R.drawable.act_talk, R.drawable.act_open, R.drawable.act_mine,
             R.drawable.act_harvest, R.drawable.act_use, R.drawable.act_build, R.drawable.act_search, R.drawable.act_read)
-        val LABELS = arrayOf("", "TALK", "OPEN", "MINE", "HARVEST", "USE", "BUILD", "SEARCH", "READ")
+        val LABELS = arrayOf("", "TALK", "OPEN", "MINE", "HARVEST", "USE", "BUILD", "SEARCH", "READ", "LOOT")
     }
 
     private val handler = Handler(Looper.getMainLooper())

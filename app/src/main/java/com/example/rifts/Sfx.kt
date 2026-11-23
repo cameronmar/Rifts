@@ -28,7 +28,8 @@ class Sfx(context: Context) {
         "clang", "bow_release", "carbine", "carbine_charged", "chest_open", "door", "gate", "pick_rock",
         "harvest", "blip", "pickup", "menu_open", "menu_close", "error", "wolf_growl",
         "wolf_howl", "wolf_yelp", "dogs_bark", "kobold", "lizard_hiss", "orc_grunt", "beast_roar", "rift_open",
-        "rift_close", "step_stubble", "step_grass", "step_dirt", "step_stone", "step_wood", "step_metal")
+        "rift_close", "step_stubble", "step_grass", "step_dirt", "step_stone", "step_wood", "step_metal",
+        "crumble")   // DIALOGUE_AND_STANDING: a soulless creature going to ash
     private val steps = listOf("stubble", "grass", "dirt", "stone", "wood", "metal")
     private val levels = mapOf("swing" to 0.55f, "swing_heavy" to 0.65f, "dodge" to 0.5f, "tap" to 0.4f, "quench" to 0.8f,
         "swing_light" to 0.5f, "swing_blunt" to 0.6f, "swing_axe" to 0.6f, "impact_blade" to 0.6f, "impact_blunt" to 0.7f,
@@ -42,7 +43,8 @@ class Sfx(context: Context) {
         val all = engineIds.filter { !it.startsWith("step_") } +
             steps.flatMap { listOf("step_${it}0", "step_${it}1") } +
             listOf("anvil", "anvil_dull", "quench", "steel_down", "tap", "amb_wind", "amb_night",
-                "loop_fire", "loop_engine", "loop_chute", "amb_insects")
+                "loop_fire", "loop_engine", "loop_chute", "amb_insects",
+                "approve", "disapprove", "interrupt", "collar_hum", "collar_crack")   // DIALOGUE_AND_STANDING
         for (n in all) {
             val res = context.resources.getIdentifier("sfx_$n", "raw", context.packageName)
             if (res != 0) ids[n] = pool.load(context, res, 1)

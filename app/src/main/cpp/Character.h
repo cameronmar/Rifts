@@ -79,6 +79,32 @@ public:
     void recalculateStats();
     void addLoot(const DropResult& loot);
     void addMetal(MetalType type, int count) { metals_[type] += count; }
+    // Gifts and amends (docs/story/DIALOGUE_AND_STANDING.md §10): what can be handed over, by
+    // Standing::Gift order - 0 iron, 1 steel, 2 mana stones (the lowest rank first), 3 parts.
+    int giftableCount(int kind) const {
+        switch (kind) {
+            case 0: return getMetalCount(MetalType::IRON);
+            case 1: return getMetalCount(MetalType::STEEL);
+            case 2: { int n = 0; for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY; ++r) n += getManaStoneCount((ManaStoneRank) r); return n; }
+            case 3: return componentCount_;
+        }
+        return 0;
+    }
+    bool giveAway(int kind, int n) {
+        if (n <= 0 || giftableCount(kind) < n) return false;
+        switch (kind) {
+            case 0: metals_[MetalType::IRON] -= n; break;
+            case 1: metals_[MetalType::STEEL] -= n; break;
+            case 2: for (int r = 0; r <= (int) ManaStoneRank::LEGENDARY && n > 0; ++r) {
+                        int take = std::min(n, getManaStoneCount((ManaStoneRank) r));
+                        manaStones_[(ManaStoneRank) r] -= take; n -= take;
+                    }
+                    break;
+            case 3: componentCount_ -= n; break;
+            default: return false;
+        }
+        return true;
+    }
 
     // --- Titles ---
     void addTitle(Title t) { unlockedTitles_.push_back(t); }
@@ -970,6 +996,12 @@ public:
     ReputationManager& getReputation() { return reputation_; }
     PersonalityStats& getPersonality() { return personality_; }
     QuestManager& getQuestManager() { return questManager_; }
+    const QuestManager& getQuestManager() const { return questManager_; }
+    // The band of whoever holds the zone you're in (Standing::zoneFaction); White where nobody does.
+    Standing::Band zoneFactionBand() const {
+        const char* f = Standing::zoneFaction(storyZone_);
+        return f[0] ? questManager_.standing.factionBand(f) : Standing::Band::Neutral;
+    }
 
     // The Warden's starting gear (placeholder stats): each piece is drawn by
     // its slot from the character's gear manifest (models/<name>_gear.json).

@@ -217,6 +217,24 @@ void Renderer::render() {
         story_.bind(player_->getQuestManager(), player_->getStoryZone(), player_->getStoryVisited(),
                     player_->getSavedQuests(), player_->getSavedFlags());
         if (!player_->getSavedTracked().empty()) story_.setTracked(player_->getSavedTracked());
+        // The dialogue's questions about the player (docs/story/DIALOGUE_AND_STANDING.md §7, §10).
+        Character* pc = player_.get();
+        StoryDirector::Host host;
+        host.tag = [pc](const std::string& tag) {
+            if (tag == "Farmer") return true;   // every player is Earth-born (the levy's "Farmer")
+            if (tag == Character::getOrderName(pc->getOrder())) return true;
+            if (tag == Character::getOriginName(pc->getOrigin())) return true;
+            // Resistance rank (TownSystem::rankForHall): Unchained, Runner, Fang, Packleader, Banner - at least.
+            static const std::pair<const char*, MilitaryRank> kRanks[] = {
+                {"Unchained", MilitaryRank::CORPORAL}, {"Runner", MilitaryRank::SERGEANT}, {"Fang", MilitaryRank::CAPTAIN},
+                {"Packleader", MilitaryRank::MAJOR}, {"Banner", MilitaryRank::COLONEL}};
+            for (const auto& [name, rank] : kRanks) if (tag == name) return (int) pc->getRank() >= (int) rank;
+            return false;
+        };
+        host.giftCount = [pc](Standing::Gift g) { return pc->giftableCount((int) g); };
+        host.takeGift = [pc](Standing::Gift g, int n) { return pc->giveAway((int) g, n); };
+        host.day = [] { return Board::localDay(); };
+        story_.setHost(std::move(host));
         storyBoundTo_ = player_.get();
         storyNpcsZone_ = -1;
     }
@@ -407,6 +425,7 @@ void Renderer::render() {
             case FxEvent::ARROW: spellFx_.arrow(e.pos, e.dir); break;
             case FxEvent::CHAKRAM: spellFx_.chakram(e.pos, e.dir); break;
             case FxEvent::DUST: activeDust_.push_back({e.pos, e.dir, 1.0f}); break;
+            case FxEvent::ASH: activeDust_.push_back({e.pos, e.dir, 1.4f, true}); break;
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
         }
@@ -652,6 +671,7 @@ void Renderer::render() {
         d.pos.x += d.vel.x * deltaTime;
         d.pos.y += d.vel.y * deltaTime;
         d.pos.z += d.vel.z * deltaTime;
+        if (d.ash) d.vel.y -= 2.5f * deltaTime;   // fragments fall back; the fine ash drifts on
         d.life -= deltaTime;
     }
     activeDust_.erase(std::remove_if(activeDust_.begin(), activeDust_.end(), [](const DustParticle& d){ return d.life <= 0; }), activeDust_.end());
@@ -962,6 +982,7 @@ void Renderer::render() {
             drawPersistent_ = true;
             if (inHall_) { drawVeins(viewProjection); drawHallDrops(viewProjection); }   // underground: the hall's ore and loot only
             else { drawCamp(viewProjection); drawStory(viewProjection); }
+            drawAshPiles(viewProjection);
             drawPersistent_ = false;
         }
         if (creatorMode_) {
@@ -1167,7 +1188,8 @@ void Renderer::render() {
 
         // 6. Draw Dust (Exploding Monster)
         for (const auto& d : activeDust_) {
-            renderModel(models_[MODEL_DUST], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
+            if (d.ash) renderModel(models_[MODEL_DUST], viewProjection, d.pos, {d.life * 200.0f, d.life * 140.0f, 0}, {0.06f, 0.04f, 0.06f}, {0.09f, 0.08f, 0.08f, 1.0f});
+            else renderModel(models_[MODEL_DUST], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
         }
 
         // 6b. Draw Loot Pop
@@ -6900,6 +6922,23 @@ void Renderer::drawDungeonHall(const float* viewProj) {
     shader_->setEmissive(0.0f);
 }
 
+// Ash piles (the soul rule, DIALOGUE_AND_STANDING §11): a low heap of ash and black fragments
+// where a soulless creature fell, a faint ember in it while there's something to take.
+void Renderer::drawAshPiles(const float* viewProj) {
+    const Model* m = veinModels_[0].get();
+    if (!m) return;
+    for (const auto& p : ashPiles_) {
+        if (!p.burst) continue;
+        float left = kAshPileLife - (p.t - p.delay);
+        float shrink = std::clamp(left / 6.0f, 0.0f, 1.0f);   // the last seconds: blown thin
+        float grow = std::clamp((p.t - p.delay) / 0.35f, 0.0f, 1.0f);
+        float s = kPlayerDrawScale * 0.42f / 1.8f * grow;
+        renderModel(*m, viewProj, {p.pos.x, p.pos.y - 0.05f, p.pos.z}, {0, (float) (p.serial * 47 % 360), 0},
+                    {s * 1.4f, s * 0.32f * shrink, s * 1.4f}, {0.11f, 0.10f, 0.10f, 1.0f});
+        spellFx_.castGlow(Element::FIRE, 0, {p.pos.x, p.pos.y + 0.12f, p.pos.z}, {p.pos.x, p.pos.y, p.pos.z}, frameDeltaTime_ * 0.25f);
+    }
+}
+
 // Loot on a hall's floor: a small mana crystal turning slowly, glowing gold, until it's walked over.
 void Renderer::drawHallDrops(const float* viewProj) {
     const Model* m = veinModels_[2].get();
@@ -7269,6 +7308,20 @@ std::string Renderer::debugLive(const std::string& cmd) {
         for (const auto& e : a.recent(12)) aout << "LIVE: audit #" << e.seq << " @" << e.when << " " << e.what << std::endl;
         return "Audit log: " + std::to_string(a.auditCount()) + " entries. Shards " + std::to_string(acc.shards) +
                ", clock +" + std::to_string(a.debugOffset() / 3600) + " h (logcat LIVE:)";
+    }
+    // Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md): "standing" prints the ledger,
+    // "standing Haska=-60" / "standing council=30" / "standing mercy=40" sets a score.
+    if (cmd.rfind("standing", 0) == 0) {
+        if (cmd.size() > 9) story_.debugStanding(cmd.substr(9));
+        std::string line = story_.standingDebug();
+        aout << "STANDING: " << line << std::endl;
+        return line;
+    }
+    if (cmd == "giftkit" && player_) {   // something to give: iron, steel, mana stones, parts
+        player_->addMetal(MetalType::IRON, 5); player_->addMetal(MetalType::STEEL, 5);
+        player_->grantManaStone(ManaStoneRank::COMMON, 3);
+        DropResult parts{}; parts.componentCount = 5; player_->addLoot(parts);
+        return "Gift kit: 5 iron, 5 steel, 3 mana stones, 5 parts";
     }
     if (cmd == "buy100") return Services::hub().store.purchase("shards_100") ? "Store (fake): +100 Creation Shards" : "Store refused";
     if (cmd == "craft49") { a.debugSetCrafted(a.config().craftDailyCap - 1); return "Crafted today: " + std::to_string(a.craftedToday()) + " (one left)"; }
@@ -7931,6 +7984,9 @@ void Renderer::updateInteract(float deltaTime) {
                 interactCands_.push_back({o.kind, Source::OBJECT, i, o.x, o.z, o.reach, false, o.name});
             }
         }
+        // Ash piles: what a soulless creature carried (DIALOGUE_AND_STANDING §11).
+        for (const auto& p : ashPiles_)
+            if (p.burst) interactCands_.push_back({Kind::LOOT, Source::PILE, p.serial, p.pos.x, p.pos.z, 1.8f, false, "Ash"});
         // The settlement plot you stand on (an area: only when nothing nearer is in reach).
         int plot = nearbyTownPlot();
         if (plot >= 0) interactCands_.push_back({Kind::BUILD, Source::PLOT, plot, playerPos_.x, playerPos_.z, 1.0f, true, nearbyTownPlotLabel()});

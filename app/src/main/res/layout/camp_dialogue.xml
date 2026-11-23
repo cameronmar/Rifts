@@ -46,5 +46,49 @@
             android:layout_marginTop="8dp"
             android:gravity="end"
             android:orientation="vertical" />
+
+        <!-- "Haska approves" lines under the responses (DIALOGUE_AND_STANDING section 3),
+             each in the NPC's band colour. -->
+        <TextView
+            android:id="@+id/camp_approvals"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textSize="12sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
     </LinearLayout>
+
+    <!-- Approval lines after the panel has closed (the last choice of a scene). -->
+    <TextView
+        android:id="@+id/camp_approvals_float"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="96dp"
+        android:background="@drawable/creator_box"
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="6dp"
+        android:textSize="12sp"
+        android:textStyle="italic"
+        android:visibility="gone" />
+
+    <!-- An interrupt (section 6): blue on the left, red on the right, for about three seconds. -->
+    <Button
+        android:id="@+id/camp_interrupt"
+        android:layout_width="wrap_content"
+        android:layout_height="64dp"
+        android:layout_gravity="center_vertical|start"
+        android:layout_marginStart="40dp"
+        android:layout_marginEnd="40dp"
+        android:background="@drawable/pause_row_button_primary"
+        android:paddingStart="18dp"
+        android:paddingEnd="18dp"
+        android:textAllCaps="false"
+        android:textColor="@color/white"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>

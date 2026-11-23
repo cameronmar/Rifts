@@ -580,8 +580,79 @@ def extras():
     write_sr("amb_insects", insects(), 22050, 0.5)
 
 
+# --- Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md) ---------------------
+def crumble():
+    """A soulless creature going to ash: a dry rushing collapse, a scatter of brittle ticks."""
+    d = 1.1
+    rush = sweep_noise(d, 2200, 500, 0.8) * env(d, 0.03, 0.45, 1.4)
+    grit = np.zeros(len(t(d)))
+    for _ in range(38):   # fragments landing
+        k = int(rng.uniform(0.02, 0.8) * SR)
+        n = int(0.006 * SR)
+        click = band(rng.standard_normal(n * 4), 2500, 7000)[:n] * np.exp(-np.arange(n) / (0.0015 * SR))
+        grit[k:k + n] += click * rng.uniform(0.2, 0.7)
+    sigh = tone(d, 140, 70) * env(d, 0.01, 0.25) * 0.3
+    return rush + grit * 0.8 + sigh
+
+
+def approve():
+    """An NPC approves: two soft rising bell notes."""
+    return arpeggio([659.25, 987.77], 0.09, 0.6) * 0.7
+
+
+def disapprove():
+    """An NPC disapproves: two low falling notes, muted."""
+    s = arpeggio([392.0, 311.13], 0.11, 0.55)
+    return band(s, 120, 1800) * 0.8
+
+
+def interrupt_prompt():
+    """An interrupt flashes up: a quick bright swell, then a ringing tick."""
+    d = 0.5
+    swell = sweep_noise(d, 900, 4200, 0.4) * env(d, 0.12, 0.12) * 0.5
+    b = bell(1760.0, 0.35)
+    swell[:len(b)] += b[:len(swell)] * 0.6
+    return swell
+
+
+def collar_hum():
+    """A collar's rune humming: a beating pair of tones with a slow wobble (a loop)."""
+    d = 3.0
+    x = t(d)
+    wob = 1.0 + 0.004 * np.sin(2 * np.pi * 0.7 * x)
+    sig = np.sin(2 * np.pi * 220.0 * x * wob) + 0.6 * np.sin(2 * np.pi * 223.5 * x) + 0.25 * np.sin(2 * np.pi * 661.0 * x)
+    return loop_fade(sig * 0.5, SR, 0.5)
+
+
+def collar_crack():
+    """The collar breaks: a rising whine, then a crack like ice on a trough."""
+    d = 1.4
+    whine = tone(0.7, 600, 2400) * env(0.7, 0.6, 0.05) * 0.4
+    crack_d = 0.7
+    crack = band(rng.standard_normal(len(t(crack_d))), 1200, 9000) * env(crack_d, 0.001, 0.06)
+    ring = metal(1900, crack_d, 1.3) * 0.5
+    out = np.zeros(len(t(d)))
+    out[:len(whine)] += whine
+    k = len(whine) - int(0.02 * SR)
+    tail = crack + ring[:len(crack)]
+    out[k:k + len(tail)] += tail[:len(out) - k]
+    return out
+
+
+def standing():
+    """Everything DIALOGUE_AND_STANDING added (python make_sfx.py standing)."""
+    write("crumble", crumble(), 0.75)
+    write("approve", approve(), 0.45)
+    write("disapprove", disapprove(), 0.45)
+    write("interrupt", interrupt_prompt(), 0.6)
+    write("collar_hum", collar_hum(), 0.5)
+    write("collar_crack", collar_crack(), 0.9)
+
+
 if __name__ == "__main__" and len(__import__("sys").argv) > 1 and __import__("sys").argv[1] == "extras":
     extras()
+elif __name__ == "__main__" and len(__import__("sys").argv) > 1 and __import__("sys").argv[1] == "standing":
+    standing()
 elif __name__ == "__main__":
     write("swing", swing(), 0.7)
     write("swing_heavy", swing(True), 0.8)

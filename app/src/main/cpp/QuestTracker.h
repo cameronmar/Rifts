@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include "AndroidOut.h"
+#include "Standing.h"
 
 enum class QuestStatus { NOT_STARTED, IN_PROGRESS, READY_TO_TURN_IN, COMPLETED, FAILED };
 enum class QuestType { MAIN, SIDE, DUNGEON, RAID, RADIANT };
@@ -34,6 +35,31 @@ struct StoryChoice {
     ChoiceTone tone = ChoiceTone::NONE;
     std::vector<std::string> setFlags;
     std::vector<StoryBeat> reply;     // played after the choice
+    // --- Standing (docs/story/DIALOGUE_AND_STANDING.md, Standing.h) ---
+    std::vector<Standing::Trait> traits;   // one or two; none = moves nobody (Mary's order tests)
+    Standing::Size size = Standing::Size::Small;
+    Standing::Tone color = Standing::Tone::Plain;   // blue (Mercy) / red (Iron) responses
+    int needsMercy = 0, needsIron = 0;     // a blue/red response that fails shows greyed with a lock
+    std::string tag;                       // shown first, "[Farmer]"; also a condition (StoryDirector::tagHeld)
+    std::string ifFlag, unlessFlag;        // an ordinary response that fails is hidden
+    std::vector<std::pair<std::string, int>> overrides;   // writer-set change for one NPC
+    std::vector<std::pair<std::string, int>> factions;    // moves a faction directly
+    std::vector<std::pair<int, int>> giveItems;           // handed over with it ({kind, count} as Quest::rewardItems)
+    std::string action;                    // generated menus: "@gift", "@give:N", "@favour", "@why", "@amends"
+};
+
+// A timed prompt during a scene (§6): blue on the left, red on the right, ~3 s; let it pass and
+// the scene plays on. Taking it cuts the line and plays `reply`.
+struct StoryInterrupt {
+    bool on = false;
+    std::string label;
+    Standing::Tone color = Standing::Tone::Mercy;
+    float window = 3.0f;
+    int needsMercy = 0, needsIron = 0;
+    std::vector<Standing::Trait> traits;
+    Standing::Size size = Standing::Size::Notable;
+    std::vector<std::string> setFlags;
+    std::vector<StoryBeat> reply;
 };
 
 // A cutscene's camera shot (Cameron, 22 Nov: "we also need to add some in-game cutscenes"), carried
@@ -62,6 +88,10 @@ struct StoryBeat {
     std::string ifFlag, unlessFlag;   // play only when the flag is / isn't set
     std::vector<StoryChoice> choices; // 2 to 4; the panel waits for one
     CamShot shot;                     // a cutscene shot starts on this line (shot.on)
+    std::string choiceId;             // fires once per character; empty = speaker + line (Standing::autoChoiceId)
+    std::vector<std::string> witnesses;   // NPCs present but not spoken to: half the change
+    std::vector<StoryInterrupt> interrupt; // 0 or 1: a prompt while this line shows
+    std::string sfx;                  // a sound as the line comes up (Sfx.kt name: "collar_crack")
 };
 
 struct QuestObjective {
@@ -141,6 +171,9 @@ public:
     }
 
     bool isAvailable(const Quest& q) const {
+        // DIALOGUE_AND_STANDING §3: a Red NPC gives no side work; their main story still plays.
+        if (q.type != QuestType::MAIN && !q.giver.empty() && Standing::npc(q.giver) &&
+            standing.npcBand(q.giver) == Standing::Band::Hated) return false;
         return q.status == QuestStatus::NOT_STARTED &&
                (q.prereq.empty() || getQuestStatus(q.prereq) == QuestStatus::COMPLETED) &&
                (q.requiresFlag.empty() || hasFlag(q.requiresFlag)) &&
@@ -150,7 +183,24 @@ public:
     }
 
     // --- Story flags: choices that pay off later (saved with the quests) ---
-    bool hasFlag(const std::string& f) const { return flags_.count(f) > 0; }
+    bool hasFlag(const std::string& f) const { return flags_.count(f) > 0 || standingFlag(f); }
+    // Standing as conditions (DIALOGUE_AND_STANDING §1): "green:Haska", "amber:council" (an NPC's or
+    // faction's band), "mercy:10", "iron:25" (at least). Never set, never saved: read from the ledger.
+    bool standingFlag(const std::string& f) const {
+        auto c = f.find(':');
+        if (c == std::string::npos || c > 6) return false;
+        std::string k = f.substr(0, c), v = f.substr(c + 1);
+        if (k == "mercy") return standing.mercy() >= std::atoi(v.c_str());
+        if (k == "iron") return standing.iron() >= std::atoi(v.c_str());
+        static const char* kBands[] = {"red", "amber", "white", "green"};
+        for (int b = 0; b < 4; b++)
+            if (k == kBands[b]) {
+                bool isFaction = Standing::faction(v) != nullptr;
+                Standing::Band have = isFaction ? standing.factionBand(v) : standing.npcBand(v);
+                return (int) have == b;
+            }
+        return false;
+    }
     void setFlag(const std::string& f) {
         if (f.empty() || !flags_.insert(f).second) return;
         aout << "STORY FLAG: " << f << std::endl;
@@ -411,16 +461,25 @@ public:
         }
     }
 
+    // The standing ledger rides along as one more entry ("~st|...", Standing::Ledger::serialize).
     std::string serializeFlags() const {
         std::string s;
         for (const auto& f : flags_) s += (s.empty() ? "" : ",") + f;
+        s += (s.empty() ? "" : ",") + standing.serialize();
         return s;
     }
     void deserializeFlags(const std::string& data) {
         std::stringstream ss(data);
         std::string f;
-        while (std::getline(ss, f, ',')) if (!f.empty()) flags_.insert(f);
+        while (std::getline(ss, f, ',')) {
+            if (f.empty()) continue;
+            if (f.rfind(Standing::Ledger::kPrefix, 0) == 0) standing.deserialize(f);
+            else flags_.insert(f);
+        }
     }
+
+    // Standing with NPCs and factions, Mercy and Iron (Standing.h): saved with the flags.
+    Standing::Ledger standing;
 
 private:
     template <typename Match>

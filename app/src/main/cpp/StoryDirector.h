@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -37,6 +38,19 @@ public:
         std::string text;
     };
 
+    // The game's answers to the dialogue's questions (DIALOGUE_AND_STANDING): which tags the player
+    // holds ("Farmer", "Templar", "Fang"), what they carry to give, and today's date for gifts and
+    // favours. Set by the Simulation; called under the story's lock, on the UI thread.
+    struct Host {
+        std::function<bool(const std::string&)> tag;
+        std::function<int(Standing::Gift)> giftCount;
+        std::function<bool(Standing::Gift, int)> takeGift;
+        std::function<long long()> day;
+    };
+    void setHost(Host h) { std::lock_guard<std::mutex> lock(mutex_); host_ = std::move(h); }
+    // An interrupt taken (the panel's timed prompt): dialogue(who, kInterrupt).
+    static constexpr int kInterrupt = 1000;
+
     // Ties the story to a character's quests. Registers the quests the first
     // time, applies saved progress, and enters the saved zone.
     void bind(QuestManager& qm, int zone, int visited, const std::string& savedQuests, const std::string& savedFlags) {
@@ -45,6 +59,7 @@ public:
         qm = QuestManager();
         for (const auto& q : StoryData::quests()) qm.addQuest(q);
         for (const auto& q : Territory::unseatQuests()) qm.addQuest(q);   // started from the territory map
+        for (const auto& q : favourQuests()) qm.addQuest(q);              // DIALOGUE_AND_STANDING §10
         qm.deserialize(savedQuests);
         qm.deserializeFlags(savedFlags);
         queue_.clear();
@@ -156,7 +171,11 @@ public:
 
     // The panel's contents: {title, line, button labels...} or {"@close"}.
     // option < 0 opens the conversation with `who`; otherwise it's the
-    // button pressed on the line showing.
+    // button pressed on the line showing (kInterrupt: the timed prompt).
+    // Extra fields ride after a \x1f in the title and the labels (CampDialogue.kt reads them):
+    // title "band=G" (the speaker's band colour), "irq=M:3:<label>" (an interrupt on this line),
+    // "ok=Haska approves:G" (approval lines); a label "t=M"/"t=I" (blue/red), "lock=Mercy 10",
+    // "tag=Farmer". A "@close" can carry "ok=" fields too.
     std::vector<std::string> dialogue(int who, int option) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (!qm_) return {"@close"};
@@ -166,21 +185,50 @@ public:
             int k = who - kNpcBase;
             if (who != kScene && queue_.empty() && z && k >= 0 && k < (int)z->npcs.size()) {
                 const std::string& npc = z->npcs[k];
-                TalkResult r = qm_->talk(npc);
-                for (auto& b : r.beats) queue_.push_back(b);
-                if (r.completed) completedLocked(*r.completed);
-                settleLocked();
-                if (queue_.empty()) queue_.push_back(story::say(npc, idleLine(npc)));
+                const Standing::NpcDef* def = Standing::npc(npc);
+                bool refuses = def && qm_->standing.refuses(npc);
+                // §3 Red: they won't deal with you - except main-story people, whose story still plays.
+                if (refuses && !def->mainStory) queue_.push_back(redBeatLocked(npc));
+                else {
+                    TalkResult r = qm_->talk(npc);
+                    for (auto& b : r.beats) queue_.push_back(b);
+                    if (r.completed) completedLocked(*r.completed);
+                    settleLocked();
+                    if (queue_.empty()) queue_.push_back(refuses ? redBeatLocked(npc) : idleBeatLocked(npc));
+                    else if (!refuses) attachMenuLocked(npc);   // gifts and favours after whatever they had to say
+                }
+            }
+        } else if (option == kInterrupt) {
+            if (!queue_.empty() && interruptOpenLocked(queue_.front())) {
+                StoryBeat front = queue_.front();
+                queue_.pop_front();
+                const StoryInterrupt& it = front.interrupt[0];
+                Standing::Reaction r; r.traits = it.traits; r.size = it.size;
+                addNotices(qm_->standing.respond("irq:" + choiceIdOf(front), r, npcOrEmpty(front.speaker), front.witnesses));
+                for (const auto& f : it.setFlags) qm_->setFlag(f);
+                auto reply = qm_->resolve(it.reply);
+                for (auto rit = reply.rbegin(); rit != reply.rend(); ++rit) queue_.push_front(*rit);
+                aout << "STORY: interrupt taken: " << it.label << std::endl;
             }
         } else if (!queue_.empty()) {
-            StoryBeat front = queue_.front();
-            queue_.pop_front();
-            if (!front.choices.empty()) {
-                const StoryChoice& c = front.choices[std::clamp(option, 0, (int)front.choices.size() - 1)];
+            const StoryBeat& cur = queue_.front();
+            if (cur.choices.empty()) queue_.pop_front();
+            else if (option < (int) shown_.size() && !shown_[option].locked) {
+                StoryBeat front = cur;
+                queue_.pop_front();
+                const StoryChoice& c = front.choices[shown_[option].index];
                 if (c.tone != ChoiceTone::NONE) events_.push_back({Event::TONE, (int)c.tone});
-                auto reply = qm_->choose(c);
-                for (auto it = reply.rbegin(); it != reply.rend(); ++it) queue_.push_front(*it);
+                if (!c.action.empty()) runActionLocked(front, c);
+                else {
+                    Standing::Reaction r; r.traits = c.traits; r.size = c.size; r.overrides = c.overrides; r.factions = c.factions;
+                    if (!r.empty())
+                        addNotices(qm_->standing.respond(choiceIdOf(front), r, npcOrEmpty(front.speaker), front.witnesses));
+                    for (const auto& it : c.giveItems) events_.push_back({Event::ITEM, it.first, it.second, c.label});
+                    auto reply = qm_->choose(c);
+                    for (auto it = reply.rbegin(); it != reply.rend(); ++it) queue_.push_front(*it);
+                }
             }
+            // (a locked or stale button: the same line shows again)
             if (queue_.empty()) settleLocked();
         }
         // A line's flag condition is checked as it comes up, so a choice made
@@ -196,15 +244,72 @@ public:
             open_ = false;
             shot_.on = false;   // the scene is read: the camera goes back to you
             if (pendingTravel_ >= 0) { int z = pendingTravel_; pendingTravel_ = -1; enterZoneLocked(z); }
-            return {"@close"};
+            std::vector<std::string> out = {"@close"};
+            if (!notices_.empty()) out.push_back(takeNoticesLocked());
+            return out;
         }
         const StoryBeat& b = queue_.front();
         if (b.shot.on) { shot_ = b.shot; shotSerial_++; }
-        std::vector<std::string> out = {b.speaker.empty() ? zoneTitle() : b.speaker, b.line};
+        std::string title = b.speaker.empty() ? zoneTitle() : b.speaker;
+        if (Standing::npc(b.speaker)) title += std::string(kSep) + "band=" + Standing::bandLetter(qm_->standing.npcBand(b.speaker));
+        if (interruptOpenLocked(b)) {
+            const StoryInterrupt& it = b.interrupt[0];
+            char secs[16]; snprintf(secs, sizeof secs, "%.1f", it.window);
+            title += std::string(kSep) + "irq=" + (it.color == Standing::Tone::Iron ? "I" : "M") + ":" + secs + ":" + it.label;
+        }
+        if (!b.sfx.empty()) title += std::string(kSep) + "sfx=" + b.sfx;
+        title += takeNoticesLocked();
+        std::vector<std::string> out = {title, b.line};
         bool more = std::any_of(queue_.begin() + 1, queue_.end(), [&](const StoryBeat& n) { return !isMarker(n) && visibleLocked(n); });
+        shown_.clear();
         if (b.choices.empty()) out.push_back(more ? "Continue" : "Close");
-        else for (const auto& c : b.choices) out.push_back(c.label);
+        else {
+            for (int i = 0; i < (int) b.choices.size(); i++) {
+                const StoryChoice& c = b.choices[i];
+                if (!choiceAllowedLocked(c)) continue;   // an ordinary response that fails: hidden
+                bool locked = qm_->standing.mercy() < c.needsMercy || qm_->standing.iron() < c.needsIron;
+                if (locked && c.color == Standing::Tone::Plain) continue;
+                shown_.push_back({i, locked});
+                std::string label = c.label;
+                if (c.color != Standing::Tone::Plain) label += std::string(kSep) + "t=" + (c.color == Standing::Tone::Mercy ? "M" : "I");
+                if (locked) label += std::string(kSep) + "lock=" + (c.needsMercy > 0 ? "Mercy " + std::to_string(c.needsMercy) : "Iron " + std::to_string(c.needsIron));
+                if (!c.tag.empty()) label += std::string(kSep) + "tag=" + c.tag;
+                out.push_back(label);
+            }
+            if (std::none_of(shown_.begin(), shown_.end(), [](const Shown& s) { return !s.locked; })) {
+                // Nothing the player can pick (a writer's slip): the first response, whatever it needs.
+                shown_.insert(shown_.begin(), {0, false});
+                out.insert(out.begin() + 2, b.choices[0].label);
+            }
+        }
         return out;
+    }
+
+    // --- Standing (DIALOGUE_AND_STANDING) ----------------------------------
+    // Boss verdicts (§5): kill, trial, collar.
+    void bossVerdict(Standing::Ledger::Verdict v) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->standing.verdict(v);
+    }
+    std::string standingDebug() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return qm_ ? qm_->standing.debugLine() : "unbound";
+    }
+    // Device tests: set an NPC's or faction's score, or the meters ("Haska=-60", "council=30",
+    // "mercy=40", "iron=40").
+    void debugStanding(const std::string& kv) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return;
+        auto eq = kv.find('=');
+        if (eq == std::string::npos) return;
+        std::string k = kv.substr(0, eq);
+        int v = std::atoi(kv.c_str() + eq + 1);
+        auto& L = qm_->standing;
+        if (k == "mercy") L.addMeters(std::max(0, v - L.mercy()), 0);
+        else if (k == "iron") L.addMeters(0, std::max(0, v - L.iron()));
+        else if (Standing::faction(k)) L.setFaction(k, v);
+        else L.setNpc(k, v);
+        aout << "STANDING: " << L.debugLine() << std::endl;
     }
 
     // --- People ------------------------------------------------------------
@@ -640,6 +745,11 @@ private:
     }
 
     void completedLocked(const Quest& q) {
+        if (q.id.rfind("favour:", 0) == 0) {   // §10: a favour done, +2 with whoever asked
+            std::vector<Standing::Notice> n;
+            qm_->standing.favourDone(q.turnIn, &n);
+            addNotices(n);
+        }
         if (q.rewardXP > 0 || q.rewardGold > 0) events_.push_back({Event::REWARD, q.rewardXP, q.rewardGold, q.title});
         for (const auto& it : q.rewardItems) events_.push_back({Event::ITEM, it.first, it.second, q.title});
         // A side quest says what it paid.
@@ -683,10 +793,179 @@ private:
         return z ? z->act : "";
     }
 
-    static std::string idleLine(const std::string& npc) {
+    static std::string idleLine(const std::string& npc, Standing::Band band) {
+        if (band == Standing::Band::Displeased) return "What.";   // DRAFT: curt (§3 Amber)
         if (npc == "Sister Mary") return "Goodnight.";
         if (npc == "Pvt. Hale") return "Don't look at me, Farmer. I just work here.";
+        if (band == Standing::Band::Friendly) return "Good to see you. Sit a while.";   // DRAFT
         return "Nothing more for now.";
+    }
+
+    // --- Standing: the dialogue's side ---
+    static constexpr const char* kSep = "\x1f";
+    struct Shown { int index; bool locked; };   // the buttons on screen -> the beat's choices
+
+    static std::string npcOrEmpty(const std::string& speaker) { return Standing::npc(speaker) ? speaker : std::string(); }
+    static std::string choiceIdOf(const StoryBeat& b) {
+        return b.choiceId.empty() ? Standing::autoChoiceId(b.speaker, b.line) : b.choiceId;
+    }
+    long long dayLocked() const { return host_.day ? host_.day() : 0; }
+
+    void addNotices(const std::vector<Standing::Notice>& n) {
+        for (const auto& x : n) {
+            notices_.push_back(x);
+            aout << "STANDING: " << x.text() << " (" << Standing::bandName(x.band) << ")" << std::endl;
+        }
+    }
+    std::string takeNoticesLocked() {
+        std::string s;
+        for (const auto& n : notices_) s += std::string(kSep) + "ok=" + n.text() + ":" + Standing::bandLetter(n.band);
+        notices_.clear();
+        return s;
+    }
+
+    // A tag the player holds (§7): their order, background and rank (the Host), or a faction's
+    // band, "Council: Green" (at least that band).
+    bool tagHeldLocked(const std::string& tag) const {
+        auto colon = tag.find(':');
+        if (colon != std::string::npos) {
+            std::string name = tag.substr(0, colon), band = tag.substr(colon + 1);
+            while (!band.empty() && band[0] == ' ') band.erase(0, 1);
+            for (const auto& f : Standing::factions()) {
+                if (std::string(f.name).find(name) == std::string::npos) continue;
+                for (int b = 0; b < 4; b++)
+                    if (band == Standing::bandName((Standing::Band) b)) return (int) qm_->standing.factionBand(f.id) >= b;
+            }
+            return false;
+        }
+        return host_.tag && host_.tag(tag);
+    }
+    bool choiceAllowedLocked(const StoryChoice& c) const {
+        return (c.ifFlag.empty() || qm_->hasFlag(c.ifFlag)) && (c.unlessFlag.empty() || !qm_->hasFlag(c.unlessFlag)) &&
+               (c.tag.empty() || tagHeldLocked(c.tag));
+    }
+    bool interruptOpenLocked(const StoryBeat& b) const {
+        if (b.interrupt.empty() || !b.interrupt[0].on) return false;
+        const StoryInterrupt& it = b.interrupt[0];
+        return qm_->standing.mercy() >= it.needsMercy && qm_->standing.iron() >= it.needsIron &&
+               !qm_->standing.made("irq:" + choiceIdOf(b));
+    }
+
+    // An NPC's menu (§10): a gift (once a day, if you carry something), a favour (White and up,
+    // once a day). Only the NPCs Standing.h knows; never enemies. Empty when there's nothing.
+    std::vector<StoryChoice> menuLocked(const std::string& npc) {
+        std::vector<StoryChoice> out;
+        const Standing::NpcDef* def = Standing::npc(npc);
+        if (!def || def->enemy) return out;
+        auto& L = qm_->standing;
+        long long day = dayLocked();
+        bool anyGift = false;
+        for (int g = 0; g < (int) Standing::Gift::COUNT; g++)
+            anyGift |= Standing::giftObtainable((Standing::Gift) g) && host_.giftCount && host_.giftCount((Standing::Gift) g) > 0;
+        if (anyGift && !L.giftedToday(npc, day) && L.npcBand(npc) != Standing::Band::Hated) out.push_back(action("Give a gift", "@gift"));
+        const Quest* fav = qm_->find("favour:" + npc);
+        if (fav && fav->status == QuestStatus::NOT_STARTED && L.favourOpen(npc, day))
+            out.push_back(action("Any small jobs?", "@favour"));
+        if (!out.empty()) out.push_back(action("Farewell", "@bye"));
+        return out;
+    }
+    StoryBeat idleBeatLocked(const std::string& npc) {
+        const Standing::NpcDef* def = Standing::npc(npc);
+        StoryBeat b = story::say(npc, idleLine(npc, def ? qm_->standing.npcBand(npc) : Standing::Band::Neutral));
+        b.choices = menuLocked(npc);
+        return b;
+    }
+    // The menu on the last line `npc` says in this conversation, if that line asks nothing itself.
+    void attachMenuLocked(const std::string& npc) {
+        for (auto it = queue_.rbegin(); it != queue_.rend(); ++it) {
+            if (isMarker(*it)) continue;
+            if (it->speaker == npc && it->choices.empty() && it->interrupt.empty()) it->choices = menuLocked(npc);
+            return;
+        }
+    }
+    // §3 Red: the only option is "Why don't you like me?"; then the amends task.
+    StoryBeat redBeatLocked(const std::string& npc) {
+        const Standing::NpcDef* def = Standing::npc(npc);
+        StoryBeat b = story::say(npc, "I've nothing to say to you.");   // DRAFT
+        if (qm_->hasFlag("amends:" + npc)) {
+            b.line = "Well?";   // DRAFT
+            if (def && def->amends != Standing::kNoGift && host_.giftCount && host_.giftCount(def->amends) >= def->amendsCount)
+                b.choices.push_back(action("I brought what you asked for.", "@amends"));
+            b.choices.push_back(action("Not yet.", "@bye"));
+        } else b.choices.push_back(action("Why don't you like me?", "@why"));
+        return b;
+    }
+    static StoryChoice action(const std::string& label, const std::string& act) { StoryChoice c; c.label = label; c.action = act; return c; }
+
+    static std::string countOf(Standing::Gift g, int n) {
+        if (g == Standing::Gift::Mana) return n == 1 ? "a mana stone" : std::to_string(n) + " mana stones";
+        return std::to_string(n) + " " + Standing::giftName(g);
+    }
+
+    void runActionLocked(const StoryBeat& from, const StoryChoice& c) {
+        const std::string npc = from.speaker;
+        const Standing::NpcDef* def = Standing::npc(npc);
+        auto& L = qm_->standing;
+        long long day = dayLocked();
+        if (c.action == "@bye") return;
+        if (c.action == "@gift") {
+            StoryBeat ask = story::say(npc, "For me?");   // DRAFT
+            for (int g = 0; g < (int) Standing::Gift::COUNT; g++) {
+                auto gift = (Standing::Gift) g;
+                if (Standing::giftObtainable(gift) && host_.giftCount && host_.giftCount(gift) > 0)
+                    ask.choices.push_back(action(std::string("Give ") + Standing::giftName(gift), "@give:" + std::to_string(g)));
+            }
+            ask.choices.push_back(action("Never mind", "@bye"));
+            queue_.push_front(ask);
+        } else if (c.action.rfind("@give:", 0) == 0) {
+            auto gift = (Standing::Gift) std::atoi(c.action.c_str() + 6);
+            if (!host_.takeGift || !host_.takeGift(gift, 1)) return;
+            std::vector<Standing::Notice> n;
+            auto r = L.give(npc, gift, day, &n);
+            addNotices(n);
+            using GR = Standing::Ledger::GiftResult;
+            std::string line = r == GR::Loved ? npc + " is delighted." : r == GR::Liked ? npc + " thanks you for it."
+                                                                                       : npc + " takes it, politely.";   // DRAFT
+            queue_.push_front(story::tell(line));
+        } else if (c.action == "@favour") {
+            if (!qm_->start("favour:" + npc)) return;
+            L.markFavourTaken(npc, day);
+            queue_.push_front(story::say(npc, "There's always something on the roads. Clear three of them off for me."));   // DRAFT
+        } else if (c.action == "@why") {
+            qm_->setFlag("amends:" + npc);
+            if (def && def->amends != Standing::kNoGift)
+                queue_.push_front(story::say(npc, "Bring me " + countOf(def->amends, def->amendsCount) + ". Then we'll talk."));   // DRAFT
+            if (def) queue_.push_front(story::say(npc, def->whyRed));
+        } else if (c.action == "@amends") {
+            if (!def || !host_.takeGift || !host_.takeGift(def->amends, def->amendsCount)) return;
+            L.finishAmends(npc);
+            qm_->clearFlag("amends:" + npc);
+            notices_.push_back({npc, true, L.npcBand(npc), false});
+            aout << "STANDING: amends made with " << npc << std::endl;
+            queue_.push_front(story::say(npc, "...Fine. We start again. Don't make me regret it."));   // DRAFT
+        }
+    }
+
+    // §10 Favours: a small repeatable job for each named NPC in the story's zones (White and up, once a day).
+    static const std::vector<Quest>& favourQuests() {
+        static const std::vector<Quest> k = [] {
+            std::vector<Quest> v;
+            for (int zi = 0; zi < (int) StoryData::zones().size(); zi++)
+                for (const auto& npc : StoryData::zones()[zi].npcs) {
+                    const Standing::NpcDef* d = Standing::npc(npc);
+                    if (!d || d->enemy) continue;
+                    Quest q;
+                    q.id = "favour:" + npc; q.title = "A Favour for " + npc; q.type = QuestType::RADIANT; q.zone = zi;
+                    q.turnIn = npc; q.repeatable = true;
+                    QuestObjective o{ObjectiveType::KILL_RACE, ""}; o.value = -1; o.required = 3; o.label = "Clear three creatures off the roads";
+                    q.objectives = {o};
+                    q.complete = {story::say(npc, "That's a help. Thank you.")};   // DRAFT
+                    q.rewardXP = 20; q.rewardGold = 10;
+                    v.push_back(q);
+                }
+            return v;
+        }();
+        return k;
     }
 
     mutable std::mutex mutex_;
@@ -703,6 +982,9 @@ private:
     int wave_ = 0;
     int phase_ = 1;
     std::vector<Event> events_;
+    Host host_;
+    std::vector<Shown> shown_;                // the buttons of the line on screen
+    std::vector<Standing::Notice> notices_;   // approval lines waiting for the next reply
 };
 
 #endif //RIFTS_STORYDIRECTOR_H

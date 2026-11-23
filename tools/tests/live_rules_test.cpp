@@ -557,7 +557,7 @@ int main() {
         CHECK(B.musterStrength(0.0f) == 0 + 1 + 1 && B.musterStrength(1.0f) == 6);
         // Save round trip.
         std::string s = L.serialize();
-        CHECK(s.find(',') == std::string::npos);
+        CHECK(s.find(',') == std::string::npos && s.find('|') == std::string::npos && s.find(';') == std::string::npos);
         Ledger L2;
         CHECK(L2.deserialize(s) && L2.serialize() == s && L2.npcScore("Haska") == 17 && L2.made("cp1") && L2.giftedToday("Grell", 102));
         CHECK(!L2.deserialize("not a ledger"));

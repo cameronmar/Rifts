@@ -87,6 +87,35 @@ inline StoryChoice pick(const std::string& label, ChoiceTone tone, std::vector<s
     StoryChoice c; c.label = label; c.tone = tone; c.setFlags = std::move(flags); c.reply = std::move(reply); return c;
 }
 
+// --- Standing (docs/story/DIALOGUE_AND_STANDING.md) ---
+// A response's traits and size: who approves (each NPC's tastes), and Mercy or Iron.
+using Tr = Standing::Trait;
+using Sz = Standing::Size;
+inline StoryChoice traits(StoryChoice c, std::vector<Standing::Trait> t, Standing::Size size = Standing::Size::Small) {
+    c.traits = std::move(t); c.size = size; return c;
+}
+// Blue (Mercy) and red (Iron) responses: better outcomes, for a score of at least `needs`
+// (writers' guide, Standing::actThreshold). Below it they show greyed with a lock.
+inline StoryChoice mercy(StoryChoice c, int needs) { c.color = Standing::Tone::Mercy; c.needsMercy = needs; return c; }
+inline StoryChoice iron(StoryChoice c, int needs) { c.color = Standing::Tone::Iron; c.needsIron = needs; return c; }
+// A tagged option only some players see: "Farmer", "Templar", "Fang", "Council: Green".
+inline StoryChoice tagged(StoryChoice c, const std::string& tag) { c.tag = tag; return c; }
+// Items a response hands over ({kind, count} as Quest::rewardItems).
+inline StoryChoice giving(StoryChoice c, std::vector<std::pair<int, int>> items) { c.giveItems = std::move(items); return c; }
+// NPCs present but not spoken to: half the change.
+inline B witnessed(B b, std::vector<std::string> who) { b.witnesses = std::move(who); return b; }
+// A sound as the line comes up (Sfx.kt's names).
+inline B sound(B b, const std::string& name) { b.sfx = name; return b; }
+// A timed prompt while this line shows (§6): blue on the left, red on the right.
+inline B interrupt(B b, const std::string& label, Standing::Tone color, std::vector<Standing::Trait> t, Standing::Size size,
+                   std::vector<std::string> flags, std::vector<B> reply, int needs = 0) {
+    StoryInterrupt it; it.on = true; it.label = label; it.color = color; it.traits = std::move(t); it.size = size;
+    it.setFlags = std::move(flags); it.reply = std::move(reply);
+    if (color == Standing::Tone::Iron) it.needsIron = needs; else it.needsMercy = needs;
+    b.interrupt = {it};
+    return b;
+}
+
 inline QuestObjective killNamed(const std::string& name, int n) { QuestObjective o{ObjectiveType::KILL_NAMED, name}; o.required = n; o.label = "Defeat " + name; return o; }
 inline QuestObjective killRace(MonsterRace r, int n, const std::string& label) { QuestObjective o{ObjectiveType::KILL_RACE, ""}; o.value = (int)r; o.required = n; o.label = label; return o; }
 inline QuestObjective talkTo(const std::string& npc, std::vector<B> beats) { QuestObjective o{ObjectiveType::TALK_TO, npc}; o.label = "Talk to " + npc; o.talkBeats = std::move(beats); return o; }
@@ -298,7 +327,11 @@ public:
                   true,
                   { tell("The bear reaches your cage and pulls the door off like a lid. You're out."),
                     tell("A bouda comes at you out of the smoke, chains swinging, and you have nothing but your hands and a collar that drinks whatever your hands try to do.") },
-                  { tell("When it's down, Mary's at the gap in the wall, helping an old woman over the rubble. She waves you on.") } },
+                  { // DRAFT interrupt (DIALOGUE_AND_STANDING §6): blue, always open.
+                    witnessed(interrupt(tell("When it's down, Mary's at the gap in the wall, helping an old woman over the rubble. She waves you on."),
+                        "Help them over", Standing::Tone::Mercy, {Tr::Kind}, Sz::Notable, {"helped_at_gap"},
+                        { tell("You take the old woman's other arm. Between you, she's over the rubble in three steps."),
+                          tell("Mary gives you a quick look, and a nod.") }), {"Sister Mary"}) } },
                 { "arms_wagons", "The Arms Wagons", EncounterKind::DUNGEON,
                   { {R::KOBOLD, C::FOOT_SOLDIER, "Wagon Hand", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Wagon Guard", 2},
                     {R::ORC, C::ELITE, "The Collar-Master", 1} },
@@ -311,7 +344,11 @@ public:
                   { {R::BOUDA, C::FOOT_SOLDIER, "Pen Guard", 2}, {R::WEREWOLF, C::CAPTAIN, "Skarn Grey-Hide", 1} },
                   false,
                   { tell("The resistance hits the camp at moonrise. Every cage in the pens is full."),     // DRAFT
-                    say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back.") }, // DRAFT
+                    // DRAFT interrupt (§6): red, cut him off mid-speech. Skarn loves it (he's enjoying the hunt).
+                    witnessed(interrupt(say("Skarn Grey-Hide", "The Earthborn came back. Good. I like it when they come back."),
+                        "Hit him first", Standing::Tone::Iron, {Tr::Brave, Tr::Ruthless}, Sz::Notable, {"hit_skarn_first"},
+                        { tell("You don't let him finish. You're across the ground and into him before the pen guards move."),
+                          say("Skarn Grey-Hide", "Ha! Yes. Like that.") }), {"Haska"}) }, // DRAFT
                   { tell("Skarn breaks off at the palisade and goes over it. Your carbine is still across his back."),   // STORYBOARD.md A1.8: he escapes (needs encounter code: break off at his last third)
                     tell("At the edge of the camp, a closed wagon waits. The man in the fine coat is watching from inside."),
                     say("The Broker", "Mark it. Earthborn, collar broken, worth watching."),
@@ -462,10 +499,11 @@ public:
                 sayIf("went_back", "Ardan", "Leashes do whatever they're told."),
                 sayUnless("went_back", "Ardan", "This one ran. Haska had to go back for the old man."),
                 sayUnless("went_back", "Haska", "Everyone runs, the first time."),
-                ask("Mother Vell", "What are you, child?", {
-                    pick("A soldier. Levy, from a free city on Earth.", ChoiceTone::FRIENDLY, {}, {}),
-                    pick("Someone who's going to pull that camp apart.", ChoiceTone::AGGRESSIVE, {}, {}),
-                    pick("Tired. Ask me in the morning.", ChoiceTone::APATHETIC, {}, {}) }),
+                witnessed(ask("Mother Vell", "What are you, child?", {
+                    traits(pick("A soldier. Levy, from a free city on Earth.", ChoiceTone::FRIENDLY, {}, {}), {Tr::Honest}, Sz::Notable),
+                    traits(pick("Someone who's going to pull that camp apart.", ChoiceTone::AGGRESSIVE, {}, {}), {Tr::Brave, Tr::Ruthless}, Sz::Notable),
+                    traits(pick("Tired. Ask me in the morning.", ChoiceTone::APATHETIC, {}, {}), {Tr::Funny, Tr::Dismissive}) }),
+                    {"Ardan", "Haska"}),
                 ask("Ardan", "Then tell me, soldier. What does that collar do?", {
                     pick("I don't know.", ChoiceTone::NONE, { "sentinel_t1" },
                          { say("Ardan", "Hm. At least that's honest.") }),
@@ -528,7 +566,20 @@ public:
                   talkTo("The Collar-Smith", {
                       say("The Collar-Smith", "You want to know who made these? He made us. He banded us first, so we'd never choose to leave. Then he made these."),
                       say("The Collar-Smith", "Barzuel collars every human mage in his service. The rest he sells to the host, and to every Judge."),
-                      tell("He touches the old iron band on his arm, the way Ennis touches his collar.") }) }, 300, 40);
+                      tell("He touches the old iron band on his arm, the way Ennis touches his collar."),
+                      // DRAFT (DIALOGUE_AND_STANDING): the first blue and red responses, at Act 1's threshold.
+                      witnessed(ask("The Collar-Smith", "So. What happens to me now?", {
+                          giving(traits(mercy(pick("You're free. Nobody puts a band on you again.", ChoiceTone::FRIENDLY, { "smith_trusts" },
+                              { say("The Collar-Smith", "...Then take this. I kept it back from the Collar-Master. It's more yours than mine."),
+                                tell("He presses a mana stone into your hand, warm from his pocket.") }), Standing::actThreshold(1)),
+                              {Tr::Kind}, Sz::Notable), {{11, 1}}),
+                          giving(traits(iron(pick("You work for us now. Or you go back on the wagons.", ChoiceTone::AGGRESSIVE, { "smith_cowed" },
+                              { say("The Collar-Smith", "...There's steel under the false floor of the third wagon. Take it. Take it."),
+                                tell("He doesn't look at you again.") }), Standing::actThreshold(1)),
+                              {Tr::Ruthless}, Sz::Notable), {{1, 3}}),
+                          traits(pick("That's up to the beasts.", ChoiceTone::NONE, {},
+                              { say("The Collar-Smith", "Then I'll wait. I'm good at that.") }), {Tr::Practical}) }),
+                          {"Ennis Marlow", "Haska"}) }) }, 300, 40);
             smith.offer = {
                 say("Haska", "There's a smith travelling with the next train of wagons. Ironblood. If anyone knows how a collar works, he does."), // DRAFT
                 say("Haska", "Bring him back alive.") };                                                                                         // DRAFT
@@ -548,9 +599,9 @@ public:
             breakIt.autoComplete = true;
             breakIt.completeFlags = { "collar_broken" };
             breakIt.complete = {
-                tell("You close your eyes and pull. The rune at your throat hums, then whines."),        // DRAFT
+                sound(tell("You close your eyes and pull. The rune at your throat hums, then whines."), "collar_hum"),        // DRAFT
                 tell("Past empty, the world goes grey at the edges. You keep pulling."),                 // DRAFT
-                tell("The collar cracks like ice on a trough, and the warmth in your hands doesn't drain this time."), // DRAFT
+                sound(tell("The collar cracks like ice on a trough, and the warmth in your hands doesn't drain this time."), "collar_crack"), // DRAFT
                 ask("", "Something under your skin wakes all the way. It answers to one element.", {
                     pick("Fire", ChoiceTone::NONE, { "affinity_fire" }, { tell("It pours and bursts.") }),
                     pick("Water", ChoiceTone::NONE, { "affinity_water" }, { tell("It flows, freezes and anchors.") }),
@@ -571,11 +622,12 @@ public:
                 say("Ardan", "A year, then."),
                 say("Mother Vell", "Hear me, child. You owe us nothing now. The collar's gone, and so is the debt."),
                 say("Mother Vell", "Havenmere is east, past the downs. People make lives there. Some of them even make good ones."),
-                ask("Mother Vell", "Or you stay, and fight, and the pay stays terrible.", {
-                    pick("I'm staying. Hale's out there.", ChoiceTone::FRIENDLY, { "stay_resistance" }, {}),
-                    pick("I need to see Havenmere first.", ChoiceTone::APATHETIC, { "free_path" }, {}),
-                    pick("Can I do both?", ChoiceTone::NONE, { "both_paths" },
-                         { say("Haska", "Both. The Earthborn wants both. I like this one.") }) }),
+                witnessed(ask("Mother Vell", "Or you stay, and fight, and the pay stays terrible.", {
+                    traits(pick("I'm staying. Hale's out there.", ChoiceTone::FRIENDLY, { "stay_resistance" }, {}), {Tr::Brave, Tr::Kind}, Sz::Notable),
+                    traits(pick("I need to see Havenmere first.", ChoiceTone::APATHETIC, { "free_path" }, {}), {Tr::Practical}),
+                    traits(pick("Can I do both?", ChoiceTone::NONE, { "both_paths" },
+                         { say("Haska", "Both. The Earthborn wants both. I like this one.") }), {Tr::Funny}) }),
+                    {"Haska", "Ardan"}),
                 say("Mother Vell", "The chains have held longer than any of us have lived. They'll hold a while longer. Come back when you're ready.") };
             sleep.completeFlags = { "free_play" };
             sleep.skipIfStarted = "a1_pens";
@@ -623,9 +675,9 @@ public:
             thread.requiresSomeOnlyWith = "seeds_v2";   // saves that left the prologue before the seeds existed are let through
             thread.offer = {
                 ask("Sister Mary", "The captives' clothes are in rags. If you come across any blue thread, I could mend them.", {
-                    pick("I'll find some.", ChoiceTone::FRIENDLY, {}, { say("Sister Mary", "Thank you.") }),
-                    pick("Mend them yourself.", ChoiceTone::AGGRESSIVE, { "mary_closed" }, { tell("She nods, and goes back to her ledger.") }),
-                    pick("If I see any.", ChoiceTone::APATHETIC, {}, { say("Sister Mary", "That's all I ask.") }) }) };
+                    traits(pick("I'll find some.", ChoiceTone::FRIENDLY, {}, { say("Sister Mary", "Thank you.") }), {Tr::Kind}),
+                    traits(pick("Mend them yourself.", ChoiceTone::AGGRESSIVE, { "mary_closed" }, { tell("She nods, and goes back to her ledger.") }), {Tr::Dismissive}, Sz::Notable),
+                    traits(pick("If I see any.", ChoiceTone::APATHETIC, {}, { say("Sister Mary", "That's all I ask.") }), {Tr::Practical}) }) };
             thread.waitingLine = "Blue, if you can. It's for the captives.";
             thread.complete = {
                 tell("Mary stitches by the stream, quick and neat."),

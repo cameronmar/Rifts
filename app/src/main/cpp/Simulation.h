@@ -85,7 +85,8 @@ public:
                SFX_HARVEST, SFX_BLIP, SFX_PICKUP, SFX_MENU_OPEN, SFX_MENU_CLOSE, SFX_ERROR, SFX_WOLF_GROWL,
                SFX_WOLF_HOWL, SFX_WOLF_YELP, SFX_DOGS, SFX_KOBOLD, SFX_LIZARD, SFX_ORC, SFX_BEAST, SFX_RIFT_OPEN,
                SFX_RIFT_CLOSE, SFX_STEP_STUBBLE, SFX_STEP_GRASS, SFX_STEP_DIRT, SFX_STEP_STONE, SFX_STEP_WOOD,
-               SFX_STEP_METAL };
+               SFX_STEP_METAL,
+               SFX_CRUMBLE };   // DIALOGUE_AND_STANDING: a soulless creature going to ash
     // Queued as id | gain << 8 | pan << 16 (gain 0..255, pan 0 left .. 255 right).
     void playSfx(int id) { pushSfx(id, 255, 128); }
     // At a place in the world: quieter with distance, panned to its side of the camera.
@@ -221,7 +222,7 @@ public:
 
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
-        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM } kind;
+        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH } kind;
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
@@ -355,6 +356,16 @@ protected:
     void enterHall();
     void updateHallDrops(float deltaTime);
     void collectHallDrops();
+    // The soul rule (docs/story/DIALOGUE_AND_STANDING.md §11): a soulless creature crumbles into a
+    // pile of ash and black fragments holding whatever it carried. The action button loots it; it
+    // lasts two minutes or until looted, then blows away. `delay`: the death clip plays first.
+    struct AshPile { Vector3 pos; DropResult loot; float t = 0.0f, delay = 1.0f; int serial = 0; bool burst = false; };
+    std::vector<AshPile> ashPiles_;
+    int ashSerial_ = 0;
+    std::atomic<int> lootRequest_{-1};   // a pile's serial, from the UI thread (Renderer::lootPile)
+    static constexpr float kAshPileLife = 120.0f;
+    static constexpr int kAshPileCap = 40;
+    void updateAshPiles(float deltaTime);
     float outOfCombat_ = 0.0f;   // seconds since the last fight ended (health comes back)
 
     // Where the off (left) hand is in the world, for spells to leave from.

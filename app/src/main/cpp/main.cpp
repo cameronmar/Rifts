@@ -1400,6 +1400,13 @@ Java_com_example_rifts_MainActivity_useWorldObject(JNIEnv *env, jobject thiz, ji
     reinterpret_cast<Renderer *>(g_pApp->userData)->requestUseObject(id);
 }
 
+// The action button's LOOT on an ash pile (DIALOGUE_AND_STANDING section 11).
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_lootAshPile(JNIEnv *env, jobject thiz, jint serial) {
+    if (!g_pApp || !g_pApp->userData) return;
+    reinterpret_cast<Renderer *>(g_pApp->userData)->lootPile(serial);
+}
+
 // The one action button (Interact.h): "kind|source|id|name".
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_interactTarget(JNIEnv *env, jobject thiz) {

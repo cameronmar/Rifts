@@ -117,7 +117,11 @@ public:
 
     static int price(ShopKind kind, const ShopItem& item, const Character& c) {
         float d = kind == ShopKind::QUARTERMASTER ? quartermasterDiscount(c) : marketDiscount(c);
-        return std::max(1, (int)(item.basePrice * (1.0f - d)));
+        // The market answers to whoever holds the zone (DIALOGUE_AND_STANDING §4); the
+        // quartermaster is the resistance's own.
+        Standing::Band band = c.zoneFactionBand();
+        float f = kind == ShopKind::MARKET && band != Standing::Band::Hated ? Standing::priceFactor(band) : 1.0f;   // Red: barred (buy)
+        return std::max(1, (int)(item.basePrice * (1.0f - d) * f));
     }
 
     enum class BuyResult { OK, NO_GOLD, LOCKED, BAD_INDEX };
@@ -126,6 +130,7 @@ public:
         if (index < 0 || index >= (int)s.size()) return BuyResult::BAD_INDEX;
         const auto& item = s[index];
         if (c.getRank() < item.minRank && kind == ShopKind::QUARTERMASTER) return BuyResult::LOCKED;
+        if (kind == ShopKind::MARKET && c.zoneFactionBand() == Standing::Band::Hated) return BuyResult::LOCKED;   // barred (§4 Red)
         if (!c.spendGold(price(kind, item, c), "shop")) return BuyResult::NO_GOLD;
         switch (item.grant) {
             case ShopItem::Grant::RESTORE: c.restoreAll(); break;

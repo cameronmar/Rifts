@@ -16,7 +16,7 @@
 namespace Interact {
 
 // The order is the JNI contract with MainActivity.kt (ActionKind there).
-enum class Kind : int { NONE = 0, TALK, OPEN, MINE, HARVEST, USE, BUILD, SEARCH, READ };
+enum class Kind : int { NONE = 0, TALK, OPEN, MINE, HARVEST, USE, BUILD, SEARCH, READ, LOOT };
 
 inline const char* label(Kind k) {
     switch (k) {
@@ -28,6 +28,7 @@ inline const char* label(Kind k) {
         case Kind::BUILD: return "BUILD";
         case Kind::SEARCH: return "SEARCH";
         case Kind::READ: return "READ";
+        case Kind::LOOT: return "LOOT";
         default: return "ATK";
     }
 }
@@ -35,7 +36,7 @@ inline const char* label(Kind k) {
 // Where the sources come from (the id's meaning): an NPC (campNearbyNpc's
 // numbering), a vein (StoryData::veins index), a town plot (BuildingType), a
 // world object (Interactables.h index).
-enum class Source : int { NONE = 0, NPC, VEIN, PLOT, OBJECT };
+enum class Source : int { NONE = 0, NPC, VEIN, PLOT, OBJECT, PILE };   // PILE: an ash pile's serial
 
 struct Candidate {
     Kind kind = Kind::NONE;
