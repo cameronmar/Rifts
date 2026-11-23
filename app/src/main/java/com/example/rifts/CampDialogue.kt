@@ -189,7 +189,7 @@ class CampDialogue(
                     isAllCaps = false
                     gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
                     setBackgroundResource(if (option == 0 && lock == null) R.drawable.pause_row_button_primary else R.drawable.pause_row_button)
-                    setPadding((14 * density).toInt(), 0, (14 * density).toInt(), 0)
+                    setPadding((30 * density).toInt(), 0, (30 * density).toInt(), 0)   // clear of the frame's end caps
                     if (lock != null) {
                         alpha = 0.75f
                         val icon = context.getDrawable(R.drawable.ic_lock)?.mutate()
