@@ -14,6 +14,7 @@
 #include "Services.h"
 #include "Alts.h"
 #include "Interact.h"
+#include "Standing.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -476,6 +477,92 @@ int main() {
         CHECK(pick(c, 0, 0, 36.0f, none).kind == Kind::OPEN);   // fresh, the nearer locker
         CHECK(pick(c, 0, 0, 40.0f, held).kind == Kind::TALK);
         CHECK(pick(c, 0, 0, 44.0f, held).kind == Kind::OPEN);   // past the held margin
+    }
+
+    // Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md).
+    {
+        using namespace Standing;
+        Ledger L;
+        // Starting scores and bands.
+        CHECK(L.npcScore("Sgt. Rewi") == 30 && L.npcBand("Sgt. Rewi") == Band::Friendly);
+        CHECK(L.npcScore("Ardan") == -20 && L.npcBand("Ardan") == Band::Displeased);
+        CHECK(L.factionScore("horde") == -30 && L.factionScore("free_cities") == 0);
+        CHECK(bandOf(25) == Band::Friendly && bandOf(24) == Band::Neutral && bandOf(-14) == Band::Neutral);
+        CHECK(bandOf(-15) == Band::Displeased && bandOf(-49) == Band::Displeased && bandOf(-50) == Band::Hated);
+        // Two traits add: Haska loves Kind (+5 notable) and loves Funny (+5).
+        Reaction kf; kf.traits = {Trait::Kind, Trait::Funny}; kf.size = Size::Notable;
+        CHECK(Ledger::deltaFor("Haska", kf) == 10);
+        // A response: Haska spoken to, Rewi and Hale witnesses (half, towards zero).
+        auto n = L.respond("cp1", kf, "Haska", {"Sgt. Rewi", "Pvt. Hale"});
+        CHECK(L.npcScore("Haska") == 10);
+        CHECK(L.npcScore("Sgt. Rewi") == 30 - 1);   // Funny disliked: -3 notable, halved towards zero = -1
+        CHECK(L.npcScore("Pvt. Hale") == 30 + 4);   // Kind liked +3, Funny loved +5 = 8, halved = 4
+        CHECK(L.mercy() == 3 && L.iron() == 0);      // Kind feeds Mercy once per response
+        CHECK(L.factionScore("council") == -20 + 2); // Haska's +10, a quarter = 2; witnesses don't feed
+        CHECK(n.size() == 3 && n[0].who == "Haska" && n[0].approves && n[1].who == "Sgt. Rewi" && !n[1].approves);
+        // No farming: the same choice point again changes nothing.
+        CHECK(L.respond("cp1", kf, "Haska").empty() && L.npcScore("Haska") == 10 && L.mercy() == 3);
+        // An override replaces the tastes for that NPC.
+        Reaction ov; ov.traits = {Trait::Ruthless}; ov.size = Size::Major; ov.overrides = {{"Haska", 7}};
+        L.respond("cp2", ov, "Haska");
+        CHECK(L.npcScore("Haska") == 17 && L.iron() == 5);
+        // Clamp, Red, refusal and amends.
+        L.setNpc("Tarrow", -95);
+        Reaction dm; dm.traits = {Trait::Dismissive}; dm.size = Size::Major;
+        L.respond("cp3", dm, "Tarrow");
+        CHECK(L.npcScore("Tarrow") == -100 && L.refuses("Tarrow"));
+        L.finishAmends("Tarrow");
+        CHECK(L.npcScore("Tarrow") == kAmendsScore && L.npcBand("Tarrow") == Band::Displeased && !L.refuses("Tarrow"));
+        L.setNpc("The Broker", -80);
+        CHECK(!L.refuses("The Broker"));   // enemies never refuse
+        // Gifts: loved +2, once a day, never past +50, not at Red.
+        L.setNpc("Grell", 49);
+        CHECK(L.give("Grell", Gift::Food, 100) == Ledger::GiftResult::Loved && L.npcScore("Grell") == 50);
+        CHECK(L.give("Grell", Gift::Food, 100) == Ledger::GiftResult::AlreadyToday);
+        CHECK(L.give("Grell", Gift::Food, 101) == Ledger::GiftResult::Loved && L.npcScore("Grell") == 50);
+        CHECK(L.give("Grell", Gift::Iron, 102) == Ledger::GiftResult::Nothing);
+        L.setNpc("Harrow", -60);
+        CHECK(L.give("Harrow", Gift::Steel, 100) == Ledger::GiftResult::Refused);
+        // Favours: White and up, once a day, +2.
+        CHECK(!L.favourOpen("Harrow", 100) && L.favourOpen("Grell", 100));
+        L.markFavourTaken("Grell", 100);
+        CHECK(!L.favourOpen("Grell", 100) && L.favourOpen("Grell", 101));
+        L.favourDone("Ennis Marlow");
+        CHECK(L.npcScore("Ennis Marlow") == 2);
+        // Boss verdicts and reputation.
+        Ledger R;
+        for (int i = 0; i < 4; i++) R.verdict(Ledger::Verdict::Trial);
+        CHECK(R.mercy() == 20 && R.reputation() == Reputation::Just);
+        for (int i = 0; i < 5; i++) R.verdict(Ledger::Verdict::Collar);
+        CHECK(R.collars() == 5 && R.reputation() == Reputation::LikeHim);
+        // Faction moves directly; quarter rule rounds towards zero.
+        Reaction fx; fx.factions = {{"deep", -25}};
+        L.respond("cp4", fx, "");
+        CHECK(L.factionScore("deep") == -55 && L.factionBand("deep") == Band::Hated);
+        L.payFine("deep");
+        CHECK(L.factionScore("deep") == kAmendsScore);
+        // The last battle.
+        Ledger B;
+        B.setNpc("Haska", 40); B.setRole("Haska", Role::Beasts);
+        CHECK(B.lastBattleFate("Haska", true, false) == BattleFate::HeroMoment);
+        CHECK(B.lastBattleFate("Haska", false, false) == BattleFate::Survives);
+        B.setRole("Haska", Role::Quays);
+        CHECK(B.lastBattleFate("Haska", false, false) == BattleFate::Falls);
+        B.setNpc("Tamsin", 0); B.setRole("Tamsin", Role::Healers);
+        CHECK(B.lastBattleFate("Tamsin", false, false) == BattleFate::Falls);
+        CHECK(B.lastBattleFate("Tamsin", false, true) == BattleFate::Survives);
+        B.setNpc("Grell", -20);
+        CHECK(B.lastBattleFate("Grell", true, true) == BattleFate::Absent);
+        CHECK(B.lastBattleFate("Sister Mary", false, false) == BattleFate::Survives);   // book-protected
+        CHECK(B.musterStrength(0.0f) == 0 + 1 + 1 && B.musterStrength(1.0f) == 6);
+        // Save round trip.
+        std::string s = L.serialize();
+        CHECK(s.find(',') == std::string::npos);
+        Ledger L2;
+        CHECK(L2.deserialize(s) && L2.serialize() == s && L2.npcScore("Haska") == 17 && L2.made("cp1") && L2.giftedToday("Grell", 102));
+        CHECK(!L2.deserialize("not a ledger"));
+        // Choice ids are stable and distinct.
+        CHECK(autoChoiceId("Haska", "a") == autoChoiceId("Haska", "a") && autoChoiceId("Haska", "a") != autoChoiceId("Haska", "b"));
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);
