@@ -279,3 +279,13 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    `swap_mesh.py <that> <the full rig> models/game/wolf.glb` keeps the clips). Left as they are: head_f1/m3
    (their hero copies' hair is open), the dungeon halls (open floor/wall panels), farm pieces whose Meshy
    originals are open.
+37. Back plates (2026-11-26): the Meshy torso armours (made from front concepts) left the upper back and the
+   shoulder tops bare - from the game camera, a pale band between cloak and neck. `add_backplate.py <body>
+   <body out> <torso> <bit>...` lifts the body's own surface there 1.6 cm (neck base to mid-back, a low collar
+   at the nape, the shoulder slope), skins it with the body's weights, textures it from the piece's breastplate
+   island nearest its main colour, appends it to the piece, and sets the torso's cover bit on the body under it;
+   `--cover` does the same hiding on the hero bodies. Run on warden.glb with the 4 male torsos and warden_f.glb
+   with the 4 _f torsos (bits 0, 8, 16, 24), then make_lod 0.25 on the torsos and 0.12 on the bodies. A piece is
+   marked extras.backplate and skipped on a second run. (Blender's rest-pose renders misplace the female
+   pieces against the female body - check them in the engine.) Under-clothes are already per slot: an empty
+   slot shows them, an armoured one never does (Renderer::wornPiece, poseFigure).
