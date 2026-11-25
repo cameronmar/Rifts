@@ -23,6 +23,7 @@ for n in $names; do
   src="3D Assets/Settlements/$n/model/model.glb"
   [ -f "$src" ] || { echo "no model for $n"; continue; }
   case $n in farm_house|farm_barn|farm_grain_truck|farm_irrigator|farm_shelterbelt) px=1024 ;; *) px=512 ;; esac
-  "$BLENDER" -b -P tools/settlements/decimate_static.py -- "$(ratio_of $n)" "$src" "$tmp/$n.glb" 2>&1 | grep DECIMATE
+  # (gltfpack, not decimate_static.py's Blender Decimate: that cracked every piece open along its UV seams.)
+  python tools/warden/decimate_piece.py "$src" "$tmp/$n.glb" "$(ratio_of $n)" 4096 | sed 's/, images.*//'
   python tools/warden/strip_textures.py "$tmp/$n.glb" "$out/$n.glb" $px >/dev/null
 done

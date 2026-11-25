@@ -270,3 +270,12 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    the Meshy rig into each, keeping their clips and textures (joints matched by name, bind poses checked). All 10
    enemy LODs rebuilt at 0.15: Meshy UV islands stop most at 0.3-0.8 (no -sp/-sa: -sa scrambles the texture),
    and a werewolf horde still ran 30-40 fps against 22-26 with the old cracked files (same test, same phone).
+36. The crack audit (2026-11-25, last): every shipped glb measured (open edges per triangle, welded by position,
+   against its hero/source copy). Fixed: the female gear (refit_gear.py pushes each side of a UV seam apart,
+   up to 7 cm: `python weld_refit.py --all <models/game>` after every refit, then make_lod 0.25 on the _f pieces);
+   under_boots(_f) and the Regal Beasts (ardan, bear, haska, vell) re-made from their hero copies with
+   decimate_piece.py; the farm and chests (build_farm.sh now uses decimate_piece.py, not decimate_static.py);
+   the wolf (wolf_rig.py decimates in Blender: rig with tris=10000000, gltfpack the result to 9000, then
+   `swap_mesh.py <that> <the full rig> models/game/wolf.glb` keeps the clips). Left as they are: head_f1/m3
+   (their hero copies' hair is open), the dungeon halls (open floor/wall panels), farm pieces whose Meshy
+   originals are open.
