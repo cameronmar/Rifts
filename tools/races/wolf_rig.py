@@ -9,9 +9,12 @@ the paws are planted by IK and the body, head and tail are keyed over them, then
 thing is baked to the deforming bones and exported with them alone.
 
 Clips (the engine's enemy names): idle, walk, run, attack, attack2, hit, death, taunt,
-strafeL, strafeR, back.
+strafeL, strafeR, back; and for the Regal Beasts (BUILD_ORDER step 7) roar and land.
 
-Usage: blender -b -P wolf_rig.py -- <model.glb> <out.glb> [tris=9000] [height=0.80]
+The Regal Beasts (haska, ardan, vell, bear) are rigged with this too, at wolf size (withers 0.80):
+the engine draws them up to their own height. tools/races/rig_regal.sh.
+
+Usage: blender -b -P wolf_rig.py -- <model.glb> <out.glb> [tris=9000] [height=0.80] [stride=1.0] [drapes]
   height: at the withers (top of the shoulders), metres. A grey wolf is 0.7-0.85 m.
 """
 import bpy, math, os, shutil, subprocess, sys
@@ -23,6 +26,8 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 SRC, DST = argv[0], argv[1]
 TRIS = int(argv[2]) if len(argv) > 2 else 9000
 WITHERS = float(argv[3]) if len(argv) > 3 else 0.80
+STRIDE = float(argv[4]) if len(argv) > 4 else 1.0   # the walk's stride and lift (an elephant's: 0.55)
+DRAPES = len(argv) > 5 and argv[5] == "drapes"       # cloth or chains hanging between the legs (vell, bear)
 FPS = 30
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -101,7 +106,12 @@ print("wolf_rig: belly %.2f, legs below %.2f, front/back split at y %.2f" % (bel
 
 # The tail hangs as low as the hocks, behind the hind legs and on the centre line: leave it out.
 ground = P[P[:, 2] < 0.04]
-back_paw_y = ground[ground[:, 1] > cut][:, 1].max()
+# The hind paws' back edge. A long tail can rest its tip on the ground behind them (the lion's):
+# that's past a gap along Y, so stop at the first gap wider than 8 cm.
+gy = np.sort(ground[ground[:, 1] > cut][:, 1])
+gap = np.nonzero(np.diff(gy) > 0.08)[0]
+back_paw_y = gy[gap[0]] if len(gap) else gy[-1]
+print("wolf_rig: hind paws end at y %.2f (ground y %.2f..%.2f, gaps %s)" % (back_paw_y, gy[0], gy[-1], [round(gy[i], 2) for i in gap[:4]]))
 is_tail = (P[:, 1] > back_paw_y + 0.02) & (np.abs(P[:, 0]) < 0.045)
 legP = P[(P[:, 2] < legs_z) & ~is_tail]
 
@@ -154,9 +164,23 @@ head_base = Vector((0, skull.y + 0.06, skull.z - 0.01))
 neck_mid = (chest + head_base) / 2 + Vector((0, 0, 0.02))
 # Tail: behind the hips, under the rump.
 rump = P[(np.abs(P[:, 0]) < 0.05) & (np.abs(P[:, 2] - spine_z - 0.05) < 0.06)]
-tail_base = Vector((0, rump[:, 1].max() - 0.04, spine_z + 0.05))
-tailP = P[(P[:, 1] > tail_base.y - 0.05) & (np.abs(P[:, 0]) < 0.05) & (P[:, 2] < tail_base.z)]
-tail_tip = Vector(tailP[np.argmin(tailP[:, 2])]); tail_tip.x = 0
+# The tail: what's behind the hind paws on the centre line, its tip the point farthest from the hips
+# (a wolf's hangs to the hocks, a lion's arcs up off the rump and back down to the ground).
+tailS = P[(P[:, 1] > back_paw_y + 0.03) & (np.abs(P[:, 0]) < 0.07)]
+if len(tailS) < 10:   # a stub (the bear's): the rump's back end, above the belly
+    tailS = P[(P[:, 1] > pelvis.y) & (np.abs(P[:, 0]) < 0.07) & (P[:, 2] > belly)]
+    tailS = tailS[tailS[:, 1] > tailS[:, 1].max() - 0.06]
+far = np.linalg.norm(tailS[:, 1:] - np.array([pelvis.y, pelvis.z]), axis=1)
+tail_tip = Vector(tailS[np.argmax(far)]); tail_tip.x = 0
+tail_base = Vector((0, min(rump[:, 1].max() - 0.04, back_paw_y + 0.06), spine_z + 0.05))
+# The middle joints follow the tail's own curve: the mean of its points a third and two thirds of the way out.
+dist = np.linalg.norm(tailS - np.array(tail_base[:]), axis=1)
+dtip = (tail_tip - tail_base).length
+def tail_at(f):
+    sel = tailS[np.abs(dist - f * dtip) < 0.06 * dtip]
+    if len(sel) < 3: return tail_base.lerp(tail_tip, f)
+    v = Vector(sel.mean(0)); v.x = 0
+    return v
 print("wolf_rig: joints", {k: tuple(round(x, 2) for x in v) for k, v in J.items() if k.endswith('L')})
 print("wolf_rig: chest %s pelvis %s snout %s tail tip %s" % (tuple(round(v, 2) for v in chest), tuple(round(v, 2) for v in pelvis),
                                                             tuple(round(v, 2) for v in snout), tuple(round(v, 2) for v in tail_tip)))
@@ -193,7 +217,7 @@ bone('neck', chest, neck_mid, 'Spine02', connect=True)
 bone('neck1', neck_mid, head_base, 'neck', connect=True)
 bone('Head', head_base, snout, 'neck1', connect=True)
 bone('Tail', pelvis + Vector((0, 0.04, 0.02)), tail_base, 'Hips')
-t1 = lerp(tail_base, tail_tip, 0.33); t2 = lerp(tail_base, tail_tip, 0.66)
+t1 = tail_at(0.33); t2 = tail_at(0.66)
 bone('Tail1', tail_base, t1, 'Tail', connect=True)
 bone('Tail2', t1, t2, 'Tail1', connect=True)
 bone('Tail3', t2, tail_tip, 'Tail2', connect=True)
@@ -282,15 +306,34 @@ for k, n in enumerate(names):
     b = bones[n]
     D[:, k] = seg_dist(P, np.array(b.head_local[:]), np.array(b.tail_local[:]))
 side_of = np.where(P[:, 0] > 0, 'L', 'R')
-tail_mask = (P[:, 1] > tail_base.y - 0.02) & (np.abs(P[:, 0]) < 0.06) & (P[:, 2] < tail_base.z + 0.04)
+tail_mask = (P[:, 1] > max(tail_base.y - 0.02, back_paw_y + 0.03)) & (np.abs(P[:, 0]) < 0.06) & (P[:, 2] < tail_base.z + 0.04)
 front = P[:, 1] < cut
+# Whatever hangs in front of the front paws (an elephant's trunk, tusks, a lion's mane fringe) is the
+# head's and neck's, never a leg's.
+ahead = P[:, 1] < min(J['toeFL'].y, J['toeFR'].y) - 0.05
+# Below the belly, only what's in a leg's own column follows that leg: a blanket or chain hanging
+# between the legs (the elephant's, the bear's) stays with the body instead of tearing as they swing.
+def hdist(p, a, b):
+    a2, b2 = np.array(a[:2]), np.array(b[:2]); ab = b2 - a2
+    t = np.clip(((p[:, :2] - a2) @ ab) / max(ab @ ab, 1e-9), 0, 1)
+    return np.linalg.norm(p[:, :2] - (a2 + t[:, None] * ab), axis=1)
+off_leg = {}
+for side in ('L', 'R'):
+    for is_front, chain in ((True, ('elbow', 'wrist', 'pawF', 'toeF')), (False, ('knee', 'hock', 'pawB', 'toeB'))):
+        cl = leg_cluster(is_front, side)
+        cl = cl[(cl[:, 2] > 0.06) & (cl[:, 2] < legs_z)]
+        segs = [(J[u + side], J[v + side]) for u, v in zip(chain, chain[1:])]
+        hd = lambda p: np.min([hdist(p, a, b) for a, b in segs], axis=0)
+        R = np.percentile(hd(cl), 70) * 1.5 + 0.015 if len(cl) > 10 else 0.08
+        off_leg[(side, is_front)] = (P[:, 2] < belly + 0.02) & (hd(P) > R) & DRAPES
+        print("wolf_rig: %s %s leg column radius %.3f" % (side, "front" if is_front else "hind", R))
 for k, n in enumerate(names):
     if n.endswith('_L') or n.endswith('_R'):
         sd = n[-1]
         is_front = n.startswith(('UpperArm', 'ForeArm', 'Wrist', 'FrontPaw'))
         own = (side_of == sd) & (front == is_front)
         # Leg bones only take their own leg's column and the flank just over it.
-        D[~own, k] = 1e3
+        D[~own | ahead | off_leg[(sd, is_front)], k] = 1e3
         if n.startswith(('ForeArm', 'Wrist', 'FrontPaw', 'Shin', 'Hock', 'HindPaw')):
             D[P[:, 2] > belly + 0.02, k] = 1e3
     if n.startswith('Tail'):
@@ -299,6 +342,10 @@ for k, n in enumerate(names):
         D[tail_mask, k] = 1e3     # the tail moves with its own bones and the hips only
     if n in ('Head', 'neck1'):
         D[P[:, 1] > chest.y - 0.02, k] = 1e3
+        # What hangs well below the jaw (a chain off the mane) swings from the neck, not the head -
+        # unless the head itself hangs low (an elephant's trunk).
+        if snout.z > chest.z - 0.15:
+            D[P[:, 2] < snout.z - 0.14, k] = 1e3
 # Body bones may not reach into the lower legs.
 for k, n in enumerate(names):
     if not (n.endswith('_L') or n.endswith('_R')):
@@ -445,7 +492,7 @@ def gait(t, period, duty, stride, lift, phases, bob, pitch_amp, tail_lift, head_
 
 # walk: a four-beat walk, 1.1 s a stride (about 1.2 m/s).
 WALK = {('B', 'L'): 0.0, ('F', 'L'): 0.25, ('B', 'R'): 0.5, ('F', 'R'): 0.75}
-clip('walk', 1.1, lambda t: gait(t, 1.1, 0.62, 0.55, 0.07, WALK, 0.02, 2.0, 4, 6, 4.0), loop=True)
+clip('walk', 1.1, lambda t: gait(t, 1.1, 0.62, 0.55 * STRIDE, 0.07 * STRIDE, WALK, 0.02, 2.0, 4, 6, 4.0), loop=True)
 # run: a gallop, 0.5 s a stride (about 6 m/s).
 RUN = {('B', 'L'): 0.0, ('B', 'R'): 0.08, ('F', 'L'): 0.45, ('F', 'R'): 0.55}
 clip('run', 0.5, lambda t: gait(t, 0.5, 0.38, 0.62, 0.12, RUN, 0.06, 7.0, -6, 10), loop=True)
@@ -540,6 +587,28 @@ def taunt(t):
     return body_pose(t, hips=(0, 0.04 * s, -0.06 * s), hips_rot=(-4 * s, 0, 0), spine=(6 * s, 0, 0),
                      neck=(24 * s, 0, shake), head=(-16 * s, 0, 0), tail=(-20 * s, 0, 0))
 clip('taunt', 1.4, taunt)
+
+
+# roar: the head thrown up, the chest out, a long call, back down. 2.4 s (the Regal Beasts' war cry).
+def roar(t):
+    s = curve([(0, 0), (0.35, -0.3), (0.7, 1), (1.8, 1), (2.4, 0)], t)
+    shake = math.sin(t * 30) * 1.5 * max(0.0, s)
+    return body_pose(t, hips=(0, 0.03 * s, 0.02 * s), hips_rot=(-5 * s, 0, 0), spine=(-8 * s, 0, 0),
+                     neck=(-30 * s, 0, shake), head=(-14 * s, 0, shake * 0.5), tail=(-10 * s, 0, 0))
+clip('roar', 2.4, roar)
+
+
+# land: coming down from a height (a cage roof, a wall): front paws first, the body sinks to take it,
+# then rises. 1.0 s from touch-down (the engine moves the body down to the ground before it plays).
+def land(t):
+    sink = curve([(0, 0.2), (0.12, 1), (0.35, 0.8), (1.0, 0)], t)
+    reach = curve([(0, 0.18), (0.10, 0.10), (0.4, 0.02), (1.0, 0)], t)
+    return body_pose(t, hips=(0, 0.02 * sink, -0.14 * sink), hips_rot=(4 * sink, 0, 0), spine=(10 * sink, 0, 0),
+                     neck=(14 * sink - 6, 0, 0), head=(-10 * sink, 0, 0), tail=(14 * sink, 0, 0),
+                     paws={('F', 'L'): (reach, 0, 0), ('F', 'R'): (reach * 0.9, 0, 0),
+                           ('B', 'L'): (curve([(0, -0.10), (0.18, 0), (1.0, 0)], t), curve([(0, 0.08), (0.18, 0), (1.0, 0)], t), 0),
+                           ('B', 'R'): (curve([(0, -0.12), (0.22, 0), (1.0, 0)], t), curve([(0, 0.10), (0.22, 0), (1.0, 0)], t), 0)})
+clip('land', 1.0, land)
 
 
 def bake_clip(name, length, fn, loop):

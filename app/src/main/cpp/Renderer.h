@@ -664,6 +664,18 @@ private:
     std::map<std::string, std::shared_ptr<Model>> storyBeasts_;
     const Model* storyBeast(const char* file);
     float beastClock_ = 0.0f;   // the beasts' breathing
+    // The Regal Beasts rigged and keyed (BUILD_ORDER step 7; tools/races/rig_regal.sh):
+    // models/game/<name>_rig.glb, rigged at wolf size and drawn up to their own heights.
+    // regalRig() is null when a beast has no rig shipped: its static model stands in.
+    std::map<std::string, std::shared_ptr<SkeletalModel>> regalRigs_;
+    const SkeletalModel* regalRig(const std::string& name);   // "haska", "ardan", "vell", "bear"
+    struct BeastActor { CharacterAnimState anim; float roarIn = -1.0f; };
+    std::map<int, BeastActor> beastActors_;   // story people (kBeastNpc + index), placed pieces (place * 1000 + piece)
+    static constexpr int kBeastNpc = 1000000;
+    // Idles, and now and then roars (the raid's beasts).
+    void animateBeast(BeastActor& a, const SkeletalModel* rig, bool roars, int seed, Vector3 at);
+    // The settlements' beast pieces (Settlement::BEAST_*): the raid, the bear at the den.
+    void drawRegalPieces(const float* viewProj);
     int storyNpcsZone_ = -1;
     Vector3 storyNpcPos(int k) const;
     const Settlement::Stand* storyStand(int k) const;

@@ -51,6 +51,7 @@ private:
         float solidRadius = 0.0f;   // trunk/boulder radius at height, 0 = walk-through
         bool building = false;      // solid as a box: halfX, halfZ at height
         bool walkOn = false;        // a building kind you walk onto (a plot's marker, a field, the yard)
+        bool animated = false;      // a Regal Beast: solid and casting its shadow here, drawn rigged by the Renderer
         float halfX = 0.5f, halfZ = 0.5f;
     };
     struct Instance {

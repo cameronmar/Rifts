@@ -981,7 +981,7 @@ void Renderer::render() {
         if (!creatorMode_) {
             drawPersistent_ = true;
             if (inHall_) { drawVeins(viewProjection); drawHallDrops(viewProjection); }   // underground: the hall's ore and loot only
-            else { drawCamp(viewProjection); drawStory(viewProjection); }
+            else { drawCamp(viewProjection); drawStory(viewProjection); drawRegalPieces(viewProjection); }
             drawAshPiles(viewProjection);
             drawPersistent_ = false;
         }
@@ -6060,6 +6060,71 @@ namespace {
     constexpr float kStoryRingRadius = 6.2f;   // round the camp fire, outside the camp's own people
 }
 
+// The rigs' height to the top of the head at rest, in their own units (wolf_rig.py prints it:
+// "<L> m long, <H> m to the ear tips"): each is drawn at (its height in metres) / this.
+static float kRegalRigHeight(const std::string& name) {
+    if (name == "haska") return 0.92f;
+    if (name == "ardan") return 0.88f;
+    if (name == "vell") return 0.82f;
+    if (name == "bear") return 0.81f;
+    return 0.9f;
+}
+
+const SkeletalModel* Renderer::regalRig(const std::string& name) {
+    auto it = regalRigs_.find(name);
+    if (it == regalRigs_.end()) {
+        AAssetManager* am = app_->activity->assetManager;
+        auto rig = SkeletalModel::load(am, modelFile(am, name + "_rig.glb"), "", {}, 130, 120, 110,
+                {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"roar", "roar"}, {"land", "land"},
+                 {"taunt", "taunt"}, {"hit", "hit"}, {"attack", "attack"}});
+        aout << "STORY: " << name << (rig ? " rigged" : " has no rig: static") << std::endl;
+        it = regalRigs_.emplace(name, std::move(rig)).first;
+    }
+    return it->second.get();
+}
+
+void Renderer::animateBeast(BeastActor& a, const SkeletalModel* rig, bool roars, int seed, Vector3 at) {
+    if (a.roarIn < 0.0f) {   // first sight: out of step with the others
+        a.anim.time = fmodf(seed * 0.73f, 3.0f);
+        a.roarIn = 4.0f + fmodf(seed * 2.9f, 6.0f);
+    }
+    if (roars && a.anim.oneShot.empty() && (a.roarIn -= frameDeltaTime_) <= 0.0f) {
+        triggerOneShot(a.anim, rig, "roar");
+        playSfxAt(SFX_BEAST, at, 0.8f, 70.0f);
+        a.roarIn = 9.0f + fmodf(seed * 3.7f + beastClock_, 8.0f);
+    }
+    advanceAnimState(a.anim, rig, false, false, frameDeltaTime_);
+}
+
+void Renderer::drawRegalPieces(const float* viewProj) {
+    const Vector4 tint = {1, 1, 1, 1};
+    const auto& places = Terrain::world().places;
+    for (int p = 0; p < (int) places.size(); p++) {
+        for (int i = 0; i < (int) places[p].pieces.size(); i++) {
+            const auto& pc = places[p].pieces[i];
+            if (pc.piece < Settlement::BEAST_WOLF || pc.piece > Settlement::BEAST_BEAR) continue;
+            if (!pc.goneAfter.empty() && story_.bound() && story_.questDone(pc.goneAfter)) continue;
+            if (!pc.shownAfter.empty() && (!story_.bound() || !story_.questDone(pc.shownAfter))) continue;
+            float dx = pc.x - playerPos_.x, dz = pc.z - playerPos_.z;
+            if (dx * dx + dz * dz > 80.0f * 80.0f) continue;
+            const auto& sp = Settlement::spec(pc.piece);
+            std::string name(sp.file + 1);   // "@haska" -> "haska"
+            Vector3 at{pc.x, Terrain::height(pc.x, pc.z) - 0.05f + pc.lift, pc.z};
+            float yawDeg = pc.yaw * (180.0f / 3.14159265f), h = sp.height * pc.scale;
+            if (const SkeletalModel* rig = regalRig(name)) {
+                BeastActor& a = beastActors_[p * 1000 + i];
+                // The raid's beasts (shown once you wake in the cage) roar now and then.
+                animateBeast(a, rig, pc.shownAfter == "a1_wake", p * 31 + i, at);
+                float rs = h / kRegalRigHeight(name);
+                drawSkinned(*rig, a.anim, viewProj, at, {0, yawDeg, 0}, {rs, rs, rs}, tint);
+            } else if (const Model* m = storyBeast((name + ".glb").c_str())) {
+                float s = h / 2.0f;   // the static models are 2 units tall
+                renderModel(*m, viewProj, at, {0, yawDeg, 0}, {s, s, s}, tint);
+            }
+        }
+    }
+}
+
 const Model* Renderer::storyBeast(const char* file) {
     auto it = storyBeasts_.find(file);
     if (it == storyBeasts_.end()) {
@@ -6317,9 +6382,19 @@ void Renderer::drawStory(const float* viewProj) {
         float s = beast ? kPlayerDrawScale * look.heightM / 1.8f
                         : kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
         if (beast) {
-            // Breathing: the beasts have no rig, so the chest rises and falls a little.
-            float breath = 1.0f + 0.012f * sinf(beastClock_ * 1.7f + 1.3f * k);
-            renderModel(*beast, viewProj, at, {0, st.yawDeg + 2.0f * sinf(beastClock_ * 0.4f + k)}, {s, s * breath, s}, tint);
+            std::string name(look.beast);
+            name = name.substr(0, name.size() - 4);   // "haska.glb" -> "haska"
+            if (const SkeletalModel* rig = regalRig(name)) {
+                // Rigged: it breathes, looks round and shifts its weight (the idle clip).
+                BeastActor& a = beastActors_[kBeastNpc + k];
+                animateBeast(a, rig, false, k, at);
+                float rs = look.heightM / kRegalRigHeight(name);
+                drawSkinned(*rig, a.anim, viewProj, at, {0, st.yawDeg, 0}, {rs, rs, rs}, tint);
+            } else {
+                // Breathing: the static model's chest rises and falls a little.
+                float breath = 1.0f + 0.012f * sinf(beastClock_ * 1.7f + 1.3f * k);
+                renderModel(*beast, viewProj, at, {0, st.yawDeg + 2.0f * sinf(beastClock_ * 0.4f + k)}, {s, s * breath, s}, tint);
+            }
         }
         if (!beast)
             for (const Model& m : figureModels(st, at, look.female, look.head, look.gearSet, 7 + k))

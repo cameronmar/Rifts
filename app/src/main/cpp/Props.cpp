@@ -159,6 +159,7 @@ bool Props::init(AAssetManager* assets) {
                           // the farm's low and thin things don't stop you (the fight is at the fence)
                           piece == Settlement::FARM_FENCE || piece == Settlement::FARM_RAIL || piece == Settlement::FARM_PLATFORM ||
                           piece == Settlement::FARM_TOOLBOX || piece == Settlement::FARM_EWE;
+            kind.animated = piece >= Settlement::BEAST_WOLF && piece <= Settlement::BEAST_BEAR;   // Renderer::drawRegalPieces
         }
         kind.model = GLBLoader::load(assets, file, 120, 120, 120, true);
         if (!kind.model || kind.model->getVertexCount() > 65535) {
@@ -364,7 +365,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     const float sx = eye.x - focus.x, sz = eye.z - focus.z, sl2 = sx * sx + sz * sz;
     for (int k = 0; k < (int) kinds_.size(); k++) {
         const Kind& kind = kinds_[k];
-        if (!kind.model || !kind.vbo) continue;
+        if (!kind.model || !kind.vbo || kind.animated) continue;
         glBindTexture(GL_TEXTURE_2D, kind.model->getTexture().getTextureID());
         glBindBuffer(GL_ARRAY_BUFFER, kind.vbo);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, kind.ibo);
