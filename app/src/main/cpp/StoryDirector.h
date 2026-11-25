@@ -334,8 +334,12 @@ public:
         if (b.speaker == "You") {
             if (!lastSpeaker_.empty()) anchor = "rpair:" + lastSpeaker_;
         } else {
+            // The zone's people while present; anyone else (a place's named figure - Hale in his cage)
+            // goes to the camera, which holds the shot if nobody by that name stands here.
+            bool zoneNpc = false, here = false;
             for (int k = 0; k < (int)z->npcs.size(); k++)
-                if (z->npcs[k] == b.speaker && presentLocked(k)) { anchor = "pair:" + b.speaker; lastSpeaker_ = b.speaker; }
+                if (z->npcs[k] == b.speaker) { zoneNpc = true; here = presentLocked(k); }
+            if (here || !zoneNpc) { anchor = "pair:" + b.speaker; lastSpeaker_ = b.speaker; }
         }
         if (anchor.empty() || (shot_.frame && shot_.anchor == anchor)) return;   // (the same speaker again: hold)
         CamShot f;

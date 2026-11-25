@@ -6521,6 +6521,17 @@ bool Renderer::cineAnchor(const std::string& anchor, Vector3& at, Vector3& right
                     yaw = k < (int) storyNpcs_.size() ? storyNpcs_[k].yawDeg : storyNpcRestYaw(k, p);
                     return true;
                 }
+        // A place's named figure (Hale in his cage, the broker): only while it's there.
+        size_t i = 0;
+        for (const auto& place : Terrain::world().places)
+            for (const auto& f : place.people) {
+                bool gone = i < placeFiguresGone_.size() && placeFiguresGone_[i];
+                i++;
+                if (gone || !f.name || who != f.name) continue;
+                p = {f.x, groundHeight(f.x, f.z) + f.lift, f.z};
+                yaw = f.yaw * 57.2957795f;
+                return true;
+            }
         return false;
     };
     float yaw = 0.0f;
@@ -6594,11 +6605,17 @@ void Renderer::cineCamera(float realDt, Vector3& camEye) {
     bool on = story_.bound() && story_.cinematic(shot, serial) && !inSubMap_;
     if (on && serial != cineSerial_) {
         cineSerial_ = serial;
-        cineShot_ = shot;
-        if (shot.frame) frameShot(cineShot_);
-        cineTime_ = 0.0f;
-        cineCue(shot.cue, shot.seconds);
-        aout << "CINE: shot " << serial << " on " << shot.anchor << std::endl;
+        Vector3 o, r, f;
+        if (shot.frame && !cineAnchor(shot.anchor, o, r, f)) {
+            // Framing someone who isn't standing here (a voice off, or a speaker with no figure): hold the shot.
+            aout << "CINE: shot " << serial << " holds (no " << shot.anchor << ")" << std::endl;
+        } else {
+            cineShot_ = shot;
+            if (shot.frame) frameShot(cineShot_);
+            cineTime_ = 0.0f;
+            cineCue(shot.cue, shot.seconds);
+            aout << "CINE: shot " << serial << " on " << shot.anchor << std::endl;
+        }
     }
     if (on) cineTime_ += realDt;
     cineIdle_ = on ? 0.0f : cineIdle_ + realDt;

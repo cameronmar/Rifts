@@ -82,8 +82,9 @@ Cameron: "make the cutscenes focus where it needs, e.g. upper body, and save det
 - **Auto-framing.** Inside a scene (once a line with a `cam(...)` shot has started one), a spoken line with no
   shot of its own frames the speaker, from the waist up, seen from your side (`pair:<speaker>`). Your own lines
   cut to the reverse (`rpair:<them>`: you, from their side, kept on the same side of the line between you).
-  Narration and a repeat of the same speaker hold the shot. A speaker who isn't one of the zone's people
-  standing here (Pvt. Hale in the wagon scene) keeps the shot too. Code: `StoryDirector::frameSpeakerLocked`,
+  Narration and a repeat of the same speaker hold the shot. A speaker can also be a place's named figure
+  (`Figure::name` in Settlement.h: Pvt. Hale in his cage, The Broker) - name a figure to let the camera find it.
+  A speaker with no figure here (a voice off, a zone person who has gone) holds the shot. Code: `StoryDirector::frameSpeakerLocked`,
   `CamShot::frame`, `Renderer::frameShot` (sized from the person's height, so the Regal Beasts frame the same way).
   A written `cam(...)` on a line always wins.
 - **Detail where the camera looks.** People within 5 m of the camera's eye (`Renderer::kFigureFullNear`) wear the

@@ -139,7 +139,11 @@ namespace {
         std::vector<float> out;
         if (accessorIndex < 0) return out;
         const tinygltf::Accessor &accessor = model.accessors[accessorIndex];
-        if (accessor.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) return out;
+        // Floats, or normalized unsigned bytes/shorts (gltfpack writes WEIGHTS_0 as bytes - before
+        // 2026-11-25 these came back empty and the piece failed to load).
+        int ct = accessor.componentType;
+        bool unorm = accessor.normalized && (ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE || ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT);
+        if (ct != TINYGLTF_COMPONENT_TYPE_FLOAT && !unorm) return out;
         const tinygltf::BufferView &bv = model.bufferViews[accessor.bufferView];
         const tinygltf::Buffer &buf = model.buffers[bv.buffer];
         int stride = accessor.ByteStride(bv);
@@ -148,8 +152,11 @@ namespace {
 
         out.resize(accessor.count * numComponents);
         for (size_t i = 0; i < accessor.count; i++) {
-            const auto *src = reinterpret_cast<const float *>(buf.data.data() + base + i * stride);
-            for (int c = 0; c < numComponents; c++) out[i * numComponents + c] = src[c];
+            const unsigned char *at = buf.data.data() + base + i * stride;
+            for (int c = 0; c < numComponents; c++)
+                out[i * numComponents + c] = ct == TINYGLTF_COMPONENT_TYPE_FLOAT ? reinterpret_cast<const float *>(at)[c]
+                                           : ct == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT ? reinterpret_cast<const uint16_t *>(at)[c] / 65535.0f
+                                           : at[c] / 255.0f;
         }
         return out;
     }

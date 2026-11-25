@@ -94,6 +94,7 @@ struct Figure {
     float lift = 0.0f;            // metres above the ground (standing in a cage)
     std::string goneAfter;        // quest id: gone once it's complete
     const char* gear = "under";   // worn set (Renderer::gearSetOf names)
+    const char* name = nullptr;   // who, for one who speaks in a scene: the cutscene camera frames them (Renderer::cineAnchor)
 };
 
 // Where a story person stands in the hub (by name), and what they face.
@@ -263,17 +264,17 @@ namespace detail {
             // east of the wagon's, its straw floor 1.15 m up with 1.7 m of
             // headroom, so people stand a little sunk into the bed.
             const float cageX = 36.8f, floorLift = 0.95f, faceWest = -kPi / 2;
-            auto inCage = [&](int k, float dx, float dz, float yaw, bool female, int head, const char* gone) {
-                p.people.push_back({cx + cageX + dx, cz - 11.0f + k * 4.4f + dz, yaw, female, head, floorLift, gone});
+            auto inCage = [&](int k, float dx, float dz, float yaw, bool female, int head, const char* gone, const char* name = nullptr) {
+                p.people.push_back({cx + cageX + dx, cz - 11.0f + k * 4.4f + dz, yaw, female, head, floorLift, gone, "under", name});
             };
             inCage(0, 0.3f, 0.2f, faceWest + 0.5f, false, 3, "a1_raid");
             inCage(1, -0.2f, -0.3f, faceWest - 0.3f, true, 2, "a1_raid");
-            inCage(3, -0.3f, 0.3f, faceWest - 0.4f, false, 1, "a1_wake");      // Pvt. Hale
+            inCage(3, -0.3f, 0.3f, faceWest - 0.4f, false, 1, "a1_wake", "Pvt. Hale");
             p.pieces.push_back({SACKS, cx + cageX + 0.7f, cz - 11.0f + 3 * 4.4f - 0.2f, 1.2f, 0.7f, "a1_wake", 1.15f});
             inCage(4, -0.6f, 0.0f, faceWest, true, 3, "a1_raid");              // Sister Mary, very straight, at the bars
             inCage(5, 0.4f, -0.2f, faceWest + 0.25f, false, 2, "a1_raid");     // Ennis Marlow
             // The broker at his tally table, facing the cages.
-            p.people.push_back({cx + 29.6f, cz - 15.5f, kPi / 2, false, 2, 0.0f, "a1_raid", "sentinel"});
+            p.people.push_back({cx + 29.6f, cz - 15.5f, kPi / 2, false, 2, 0.0f, "a1_raid", "sentinel", "The Broker"});
         }
         put(SACKS, 36.5f, 15.5f, 0.4f);                // grain stamped with the Canterbury co-op's sheaf
         put(SACKS, 33.5f, 14.0f, 2.1f, 0.9f);

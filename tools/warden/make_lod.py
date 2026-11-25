@@ -108,4 +108,5 @@ def main():
                                                  triangles(lod) / max(1, triangles(full))))
 
 
-main()
+if __name__ == "__main__":   # (decimate_piece.py imports the helpers)
+    main()

@@ -257,3 +257,16 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    `-se 0.02` halves that). Audit a LOD: open edges per triangle (welded by position) should be near the full piece's.
    Cost on the phone (same camp cutscene, 60 fps setting): 42 fps with the old cracked LODs, 31 with these -
    mostly the heads (~3.2k tris, were 0.5k) and work boots (~3.8k, were 0.8k) over ~25 figures.
+   (Those 31 fps were wrong: see 35 - the gltfpack LODs didn't load at all and the full pieces were drawn.)
+35. gltfpack everywhere, and the weights fix (2026-11-25, later): gltfpack writes WEIGHTS_0 as normalized bytes,
+   which SkeletalModel's readFloatAttribute rejected, so every gltfpack piece failed to load (the camp fell back
+   to the full pieces). The reader now takes float or normalized u8/u16. With the LODs really in use the camp runs
+   ~56 fps (was 31-42). `decimate_piece.py` (the game tier) is gltfpack too - plain Python now, as are the calls
+   in bust_head.sh, build_race.sh and build_static.sh; its ratios aren't Blender's (a 78k bust at 0.075 is
+   the old game head's ~6k). The 8 game heads were rebuilt from the hero heads with the old game heads' images
+   (`--images-from`: the hero copies carry AO the game ones don't) - their Blender cracks were the dark flecks on
+   faces in cutscene close-ups. Enemies: kobold, werewolf and bouda's game models were cracked too (Blender
+   decimate, ~1.3 open edges per triangle); `swap_mesh.py <simplified.glb> <game.glb>` put a gltfpack mesh from
+   the Meshy rig into each, keeping their clips and textures (joints matched by name, bind poses checked). All 10
+   enemy LODs rebuilt at 0.15: Meshy UV islands stop most at 0.3-0.8 (no -sp/-sa: -sa scrambles the texture),
+   and a werewolf horde still ran 30-40 fps against 22-26 with the old cracked files (same test, same phone).

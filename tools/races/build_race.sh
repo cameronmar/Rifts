@@ -29,6 +29,6 @@ import json,struct,sys
 b=open(sys.argv[1],'rb').read(); l=struct.unpack('<I',b[12:16])[0]; j=json.loads(b[20:20+l])
 print(sum(j['accessors'][p['indices']]['count']//3 for m in j['meshes'] for p in m['primitives']))" "$d/rigged.glb")
 ratio=$(python -c "print(min(1.0, $TARGET_TRIS / $tris))")
-"$B" -b -P tools/warden/decimate_piece.py -- "$d/rigged.glb" "$d/game_mesh.glb" "$ratio" 1024 > "$d/decimate.log" 2>&1
+python tools/warden/decimate_piece.py "$d/rigged.glb" "$d/game_mesh.glb" "$ratio" 1024 > "$d/decimate.log" 2>&1
 "$B" -b -P tools/warden/retarget_clips.py -- "$CLIPS" "$d/game_mesh.glb" "$GAME/$out.glb" > "$d/game.log" 2>&1
 echo "$out: hero $tris tris, game $(grep -o -- '-> [0-9]* tris' "$d/decimate.log" | head -1)"
