@@ -549,10 +549,22 @@ private:
     // (body with covered skin dropped, gear, head) and drawn as static
     // meshes - GPU-skinning half a dozen dressed figures costs more than the
     // whole fight on a phone.
-    struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed; };
+    // posed: on the low-detail pieces (the _lod files); posedFull: on the full pieces, for when the
+    // camera is close (a framed shot, or walking past) - posed the first time it's needed, dropped
+    // again once the camera is well away.
+    struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed, posedFull; };
+    // Within this of the camera's eye, people are drawn with the full pieces (beyond it the
+    // low-detail ones); the full pose is let go past kFigureFullDrop.
+    static constexpr float kFigureFullNear = 5.0f, kFigureFullDrop = 12.0f;
+    bool figureNear(Vector3 p) const {
+        float dx = p.x - lastCamEye_.x, dy = p.y + 1.2f - lastCamEye_.y, dz = p.z - lastCamEye_.z;
+        return dx * dx + dy * dy + dz * dz < kFigureFullNear * kFigureFullNear;
+    }
+    // A posed figure, the full or the low-detail set by how near the camera is.
+    const std::vector<Model>& figureModels(CampNpcState& st, Vector3 at, bool female, int head, const std::string& gearSet, int seed);
     void poseCampNpc(int i);
     bool campNpcShown(const Camp::Npc& n) const;
-    void poseFigure(CampNpcState& st, bool female, int head, const std::string& gearSet, int seed);
+    void poseFigure(CampNpcState& st, bool female, int head, const std::string& gearSet, int seed, bool full = false);
     CampNpcState campNpcs_[Camp::kNpcCount];
     bool campSpoke_[Camp::kNpcCount] = {};   // a kind/hard word already said this visit
     std::vector<int> campOptions_;           // actions behind the open dialogue's buttons
@@ -643,6 +655,7 @@ private:
     int riftZone_ = -1;
     std::atomic<float> cineBars_{0.0f}, cineFade_{0.0f}, cineWhite_{0.0f};
     void cineCamera(float realDt, Vector3& camEye);
+    void frameShot(CamShot& shot);   // a framed shot's eye and look, from the person's height
     void cineCue(const std::string& cue, float seconds);
     bool cineAnchor(const std::string& anchor, Vector3& at, Vector3& right, Vector3& fwd);
     void drawRiftTear(Vector3 camEye);

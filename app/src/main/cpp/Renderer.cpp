@@ -1116,6 +1116,7 @@ void Renderer::render() {
                 const auto& heads = playerHeads_[a.female ? 1 : 0];
                 const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) a.look % heads.size()];
                 if (head && !head->model) head = nullptr;
+                const bool nearCam = figureNear(a.pos);   // close to the camera: the full pieces
                 const std::string set = a.mage ? "under" : "vanguard";
                 uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
                 const SkeletalModel* gear[8];
@@ -1123,14 +1124,14 @@ void Renderer::render() {
                 for (const auto& g : playerGear_)
                     if (g.set == set && g.female == a.female && g.model && gearN < 7 &&
                         (fullDress || g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
-                        gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                        gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
                         hide |= 1u << g.coverBit;
                     }
-                if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+                if (head) gear[gearN++] = head->lod && !nearCam ? head->lod.get() : head->model.get();
                 Vector3 rot = {0, a.yawDeg, 0};
                 float bs = playerBodyScale();
                 Vector3 scale = {bs, bs, bs};
-                const SkeletalModel* lodBody = a.female ? allyBodyFemale_.get() : allyBodyMale_.get();
+                const SkeletalModel* lodBody = nearCam ? nullptr : a.female ? allyBodyFemale_.get() : allyBodyMale_.get();
                 drawSkinned(*skel, a.anim, viewProjection, a.pos, rot, scale, tint, nullptr, &allyJointMatrices_, hide, nullptr, nullptr, lodBody);
                 float modelMatrix[16], mvp[16];
                 Utility::buildModelMatrix(modelMatrix, a.pos, rot, scale);
@@ -2788,19 +2789,20 @@ void Renderer::drawTownWorkers(const float* viewProj) {
             st.time = workerClock_ * (0.9f + 0.07f * (k % 4)) + 0.61f * k;
             const auto& heads = playerHeads_[female ? 1 : 0];
             const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) (k + 2) % heads.size()];
+            const bool nearCam = figureNear(pos);   // close to the camera: the full pieces
             if (head && !head->model) head = nullptr;
             uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
             const SkeletalModel* gear[4];
             int gearN = 0;
             for (const auto& g : playerGear_)   // working clothes: shirt and trousers
                 if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
-                    gear[gearN++] = g.lod ? g.lod.get() : g.model.get();
+                    gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
                     hide |= 1u << g.coverBit;
                 }
-            if (head) gear[gearN++] = head->lod ? head->lod.get() : head->model.get();
+            if (head) gear[gearN++] = head->lod && !nearCam ? head->lod.get() : head->model.get();
             float bs = playerBodyScale();
             Vector3 scale = {bs, bs, bs};
-            const SkeletalModel* lodBody = female ? allyBodyFemale_.get() : allyBodyMale_.get();
+            const SkeletalModel* lodBody = nearCam ? nullptr : female ? allyBodyFemale_.get() : allyBodyMale_.get();
             drawSkinned(*skel, st, viewProj, pos, rot, scale, tint, nullptr, &workerJointMatrices_, hide, nullptr, nullptr, lodBody);
             float modelMatrix[16], mvp[16];
             Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
@@ -5924,8 +5926,22 @@ void Renderer::poseCampNpc(int i) {
     poseFigure(campNpcs_[i], n.female, n.head, n.gearSet, i);
 }
 
-void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const std::string& gearSet, int i) {
-    st.posed.clear();
+const std::vector<Model>& Renderer::figureModels(CampNpcState& st, Vector3 at, bool female, int head,
+                                                const std::string& gearSet, int seed) {
+    if (figureNear(at)) {
+        if (st.posedFull.empty()) poseFigure(st, female, head, gearSet, seed, true);
+        if (!st.posedFull.empty()) return st.posedFull;
+    } else if (!st.posedFull.empty()) {
+        float dx = at.x - lastCamEye_.x, dz = at.z - lastCamEye_.z;
+        if (dx * dx + dz * dz > kFigureFullDrop * kFigureFullDrop) st.posedFull.clear();
+    }
+    if (st.posed.empty()) poseFigure(st, female, head, gearSet, seed);
+    return st.posed;
+}
+
+void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const std::string& gearSet, int i, bool full) {
+    std::vector<Model>& posed = full ? st.posedFull : st.posed;
+    posed.clear();
     const SkeletalModel* skel = female ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
     if (!skel) return;
     const auto& heads = playerHeads_[female ? 1 : 0];
@@ -5934,7 +5950,7 @@ void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const st
     uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
     for (const auto& g : playerGear_)
         if (g.set == gearSet && g.female == female && g.model) {
-            gear.push_back(g.lod ? g.lod.get() : g.model.get());
+            gear.push_back(g.lod && !full ? g.lod.get() : g.model.get());
             hide |= 1u << g.coverBit;
         }
     std::vector<float> bones, joints;
@@ -5960,14 +5976,14 @@ void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const st
         for (int k = 0; k < 3 && hidden; k++) hidden = (src[all[t + k]].coverMask & hide) != 0;
         if (!hidden) kept.insert(kept.end(), {all[t], all[t + 1], all[t + 2]});
     }
-    st.posed.emplace_back(body.vertices(), std::move(kept), body.sharedTexture());
-    if (head) gear.push_back(head->lod ? head->lod.get() : head->model.get());
+    posed.emplace_back(body.vertices(), std::move(kept), body.sharedTexture());
+    if (head) gear.push_back(head->lod && !full ? head->lod.get() : head->model.get());
     for (const SkeletalModel* piece : gear) {
         std::vector<float> own = bones;
         if (skel->hands().firstJoint >= 0 && piece->jointCount() == skel->jointCount())
             piece->reposeFrom(skel->hands().firstJoint, joints, &pose, own);
         piece->skinWith(own, pos, nrm);
-        st.posed.push_back(piece->assembleModel(pos, nrm, skel->normOrigin(), skel->normScale()));
+        posed.push_back(piece->assembleModel(pos, nrm, skel->normOrigin(), skel->normScale()));
     }
 }
 
@@ -5994,11 +6010,10 @@ void Renderer::drawCamp(const float* viewProj) {
                 if (gone) continue;
                 float dx = playerPos_.x - f.x, dz = playerPos_.z - f.z;
                 if (dx * dx + dz * dz > kFigureDrawDistance * kFigureDrawDistance) continue;
-                if (st.posed.empty()) poseFigure(st, f.female, f.head, f.gear, 20 + (int) i);
                 float s = kPlayerDrawScale * (f.female ? 1.70f / 1.80f : 1.0f);
                 Vector3 pos = {f.x, groundHeight(f.x, f.z) + f.lift, f.z};
                 float yaw = f.yaw * 57.2957795f;
-                for (const Model& m : st.posed) renderModel(m, viewProj, pos, {0, yaw, 0}, {s, s, s}, plain);
+                for (const Model& m : figureModels(st, pos, f.female, f.head, f.gear, 20 + (int) i)) renderModel(m, viewProj, pos, {0, yaw, 0}, {s, s, s}, plain);
             }
         }
     }
@@ -6014,11 +6029,10 @@ void Renderer::drawCamp(const float* viewProj) {
         float x = Camp::x() + n.x, z = Camp::z() + n.z;
         float ndx = playerPos_.x - x, ndz = playerPos_.z - z;
         if (ndx * ndx + ndz * ndz > kCampDrawDistance * kCampDrawDistance) continue;
-        if (campNpcs_[i].posed.empty()) poseCampNpc(i);
         float s = kPlayerDrawScale * (n.female ? 1.70f / 1.80f : 1.0f);
         Vector3 pos = {x, groundHeight(x, z), z};
         Vector3 rot = {0, campNpcs_[i].yawDeg, 0};
-        for (const Model& m : campNpcs_[i].posed) renderModel(m, viewProj, pos, rot, {s, s, s}, tint);
+        for (const Model& m : figureModels(campNpcs_[i], pos, n.female, n.head, n.gearSet, i)) renderModel(m, viewProj, pos, rot, {s, s, s}, tint);
     }
 }
 
@@ -6275,7 +6289,9 @@ void Renderer::drawVeins(const float* viewProj) {
 void Renderer::drawStory(const float* viewProj) {
     if (!player_ || !story_.bound()) return;
     drawVeins(viewProj);
-    // Entrances the quests are waiting on: a beacon of light at the clearing.
+    // Entrances the quests are waiting on: a beacon of light at the clearing (not in a cutscene's
+    // shot: one at your feet filled the close-ups).
+    if (cineBlend_ <= 0.0f)
     for (const auto& p : story_.entrances()) {
         float y = groundHeight(p.x, p.z);
         spellFx_.castGlow(Element::LIGHT, 3, {p.x, y + 1.4f, p.z}, {p.x, y, p.z}, frameDeltaTime_);
@@ -6297,7 +6313,6 @@ void Renderer::drawStory(const float* viewProj) {
         auto& st = storyNpcs_[k];
         if (!st.placed) { st.yawDeg = storyNpcRestYaw(k, at); st.placed = true; }
         const Model* beast = look.beast ? storyBeast(look.beast) : nullptr;
-        if (st.posed.empty() && !beast) poseFigure(st, look.female, look.head, look.gearSet, 7 + k);
         // Models are 2 units tall; the player's 1.8 m draws at kPlayerDrawScale.
         float s = beast ? kPlayerDrawScale * look.heightM / 1.8f
                         : kPlayerDrawScale * (look.female ? 1.70f / 1.80f : 1.0f);
@@ -6306,7 +6321,9 @@ void Renderer::drawStory(const float* viewProj) {
             float breath = 1.0f + 0.012f * sinf(beastClock_ * 1.7f + 1.3f * k);
             renderModel(*beast, viewProj, at, {0, st.yawDeg + 2.0f * sinf(beastClock_ * 0.4f + k)}, {s, s * breath, s}, tint);
         }
-        for (const Model& m : st.posed) renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
+        if (!beast)
+            for (const Model& m : figureModels(st, at, look.female, look.head, look.gearSet, 7 + k))
+                renderModel(m, viewProj, at, {0, st.yawDeg, 0}, {s, s, s}, tint);
         // Over their heads: gold for new work (!), blue for work to hand in (?).
         if (int mark = story_.marker(k))
             spellFx_.castGlow(mark == 2 ? Element::WATER : Element::FIRE, 1, {at.x, at.y + 2.0f * s + 0.35f, at.z}, at, frameDeltaTime_);
@@ -6517,6 +6534,16 @@ bool Renderer::cineAnchor(const std::string& anchor, Vector3& at, Vector3& right
         right = {-fwd.z, 0.0f, fwd.x};
         return true;
     }
+    if (anchor.rfind("rpair:", 0) == 0) {
+        // The reverse: on you, looking from their side (forward runs from you toward them).
+        Vector3 a, b; float ya, yb;
+        if (!person("player", a, ya) || !person(anchor.substr(6), b, yb)) return false;
+        at = a;
+        float dx = b.x - a.x, dz = b.z - a.z, l = sqrtf(dx * dx + dz * dz);
+        fwd = l > 0.01f ? Vector3{dx / l, 0.0f, dz / l} : Vector3{0, 0, 1};
+        right = {-fwd.z, 0.0f, fwd.x};
+        return true;
+    }
     if (anchor == "world" || anchor.empty()) { at = {0, 0, 0}; right = {1, 0, 0}; fwd = {0, 0, 1}; return true; }
     if (anchor == "hub") {
         const auto& w = Terrain::world();
@@ -6526,6 +6553,26 @@ bool Renderer::cineAnchor(const std::string& anchor, Vector3& at, Vector3& right
     if (!person(anchor, at, yaw)) return false;
     facing(yaw);
     return true;
+}
+
+// A framed shot (CamShot::frame): the person's upper body, from the waist up, a three-quarter view
+// a little above the eyes' line, pushing in slowly. Sized from their height (the camera's 45 degrees
+// with the film bars on leave about 1.3 m of a 1.8 m man in view at 1.57 m), so the Regal Beasts
+// fill the frame the same way. "rpair" (your lines) sits on the other side of you so both
+// shots keep to one side of the line between you (the 180-degree rule).
+void Renderer::frameShot(CamShot& shot) {
+    bool reverse = shot.anchor.rfind("rpair:", 0) == 0;
+    std::string who = shot.anchor.substr(shot.anchor.find(':') + 1);
+    float h = 1.8f;
+    if (reverse) h = playerIsFemale() ? 1.70f : 1.80f;
+    else {
+        StoryLook look = storyLook(who);
+        h = look.beast ? look.heightM : look.female ? 1.70f : 1.80f;
+    }
+    float side = (reverse ? -0.25f : 0.25f) * h, along = 0.87f * h, look = 0.79f * h, eye = 0.85f * h;
+    float e0[3] = {side, eye, along}, a[3] = {0, look, 0}, e1[3] = {side * 0.9f, eye - 0.01f * h, along * 0.88f};
+    std::copy(e0, e0 + 3, shot.eye0); std::copy(e1, e1 + 3, shot.eye1);
+    std::copy(a, a + 3, shot.at0); std::copy(a, a + 3, shot.at1);
 }
 
 void Renderer::cineCue(const std::string& cue, float seconds) {
@@ -6548,6 +6595,7 @@ void Renderer::cineCamera(float realDt, Vector3& camEye) {
     if (on && serial != cineSerial_) {
         cineSerial_ = serial;
         cineShot_ = shot;
+        if (shot.frame) frameShot(cineShot_);
         cineTime_ = 0.0f;
         cineCue(shot.cue, shot.seconds);
         aout << "CINE: shot " << serial << " on " << shot.anchor << std::endl;

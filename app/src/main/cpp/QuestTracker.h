@@ -80,6 +80,10 @@ struct CamShot {
     float eye0[3] = {0, 0, 0}, at0[3] = {0, 0, 0}, eye1[3] = {0, 0, 0}, at1[3] = {0, 0, 0};
     float seconds = 6.0f;
     std::string cue;
+    // A framed shot (StoryDirector makes them for spoken lines in a scene that has none of their own):
+    // the renderer sets the eye and look from the person's height - their upper body, from the waist up,
+    // with a slow push in. Its anchor is "pair:<speaker>" or "rpair:<listener>" (you, seen from them).
+    bool frame = false;
 };
 
 struct StoryBeat {

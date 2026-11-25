@@ -247,3 +247,13 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    walk, run, attack, attack2, hit, death, taunt, strafeL/R and back, under the engine's enemy names.
    `python ../races/clip_render.py <glb> <out dir> [clips] [--frames N] [--bones]` renders any skinned glb's clips.
    The wolf's mesh is "3D Assets/Races/Beasts/3d/wolf/model.glb".
+34. Closed LODs (2026-11-25): every `_lod.glb` made by Blender's Decimate was cracked open along its UV seams
+   (about one open edge per triangle; the camp's people, allies and workers looked shredded). `make_lod.py` now
+   runs gltfpack (meshoptimizer: seams kept paired, UVs exact) - `python make_lod.py <ratio> <piece.glb>...`
+   (Blender invocation still works), needs node/npx or `$GLTFPACK`. Bodies and cloth reach the ratio; Meshy
+   pieces with many UV islands (heads, templar/sentinel gear) stop at 0.5-0.75 rather than tear. All the
+   bodies', heads' and gear LODs were rebuilt; cloaks (already closed) and enemies were not - the enemies' LODs
+   are still cracked, and closed ones would cost ~3x the triangles in a horde (measure fps first; gltfpack 1.x
+   `-se 0.02` halves that). Audit a LOD: open edges per triangle (welded by position) should be near the full piece's.
+   Cost on the phone (same camp cutscene, 60 fps setting): 42 fps with the old cracked LODs, 31 with these -
+   mostly the heads (~3.2k tris, were 0.5k) and work boots (~3.8k, were 0.8k) over ~25 figures.

@@ -74,3 +74,19 @@ All lines are the storyboard's own; the shots follow its **Camera** notes.
 - People who move in a shot (walking to marks, set poses). For now everyone stands where the story puts them,
   and story people within 25 m turn to face you while a cutscene is on.
 - A skip button.
+
+## Framing who speaks (2026-11-25)
+
+Cameron: "make the cutscenes focus where it needs, e.g. upper body, and save detail that way."
+
+- **Auto-framing.** Inside a scene (once a line with a `cam(...)` shot has started one), a spoken line with no
+  shot of its own frames the speaker, from the waist up, seen from your side (`pair:<speaker>`). Your own lines
+  cut to the reverse (`rpair:<them>`: you, from their side, kept on the same side of the line between you).
+  Narration and a repeat of the same speaker hold the shot. A speaker who isn't one of the zone's people
+  standing here (Pvt. Hale in the wagon scene) keeps the shot too. Code: `StoryDirector::frameSpeakerLocked`,
+  `CamShot::frame`, `Renderer::frameShot` (sized from the person's height, so the Regal Beasts frame the same way).
+  A written `cam(...)` on a line always wins.
+- **Detail where the camera looks.** People within 5 m of the camera's eye (`Renderer::kFigureFullNear`) wear the
+  full body, head and gear; further off, the `_lod` pieces (`tools/warden/make_lod.py`). A framed shot is always
+  inside that, so the person speaking is drawn at full detail and the crowd behind stays cheap.
+- Quest beacons are hidden while a scene's shot is on.

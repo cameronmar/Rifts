@@ -243,6 +243,7 @@ public:
         if (queue_.empty()) {
             open_ = false;
             shot_.on = false;   // the scene is read: the camera goes back to you
+            lastSpeaker_.clear();
             if (pendingTravel_ >= 0) { int z = pendingTravel_; pendingTravel_ = -1; enterZoneLocked(z); }
             std::vector<std::string> out = {"@close"};
             if (!notices_.empty()) out.push_back(takeNoticesLocked());
@@ -250,6 +251,7 @@ public:
         }
         const StoryBeat& b = queue_.front();
         if (b.shot.on) { shot_ = b.shot; shotSerial_++; }
+        else if (shot_.on) frameSpeakerLocked(b);
         std::string title = b.speaker.empty() ? zoneTitle() : b.speaker;
         if (Standing::npc(b.speaker)) title += std::string(kSep) + "band=" + Standing::bandLetter(qm_->standing.npcBand(b.speaker));
         if (interruptOpenLocked(b)) {
@@ -321,6 +323,25 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         const StoryZone* z = zoneData();
         return z && k >= 0 && k < (int)z->npcs.size() ? z->npcs[k] : std::string();
+    }
+    // In a scene (a shot is on), a spoken line with no shot of its own frames whoever speaks: a
+    // story person from the waist up, seen from your side; your own lines the other way, on you
+    // from the one you're talking to. Narration, and people who aren't standing here, keep the shot.
+    void frameSpeakerLocked(const StoryBeat& b) {
+        const StoryZone* z = zoneData();
+        if (!z || b.speaker.empty()) return;
+        std::string anchor;
+        if (b.speaker == "You") {
+            if (!lastSpeaker_.empty()) anchor = "rpair:" + lastSpeaker_;
+        } else {
+            for (int k = 0; k < (int)z->npcs.size(); k++)
+                if (z->npcs[k] == b.speaker && presentLocked(k)) { anchor = "pair:" + b.speaker; lastSpeaker_ = b.speaker; }
+        }
+        if (anchor.empty() || (shot_.frame && shot_.anchor == anchor)) return;   // (the same speaker again: hold)
+        CamShot f;
+        f.on = true; f.frame = true; f.anchor = anchor; f.seconds = 7.0f;
+        shot_ = f;
+        shotSerial_++;
     }
     bool presentLocked(int k) const {
         const StoryZone* z = zoneData();
@@ -975,6 +996,7 @@ private:
     int visited_ = 0;
     std::deque<StoryBeat> queue_;
     CamShot shot_;               // the cutscene shot on screen
+    std::string lastSpeaker_;    // the last story person framed speaking (your lines are shot from them)
     int shotSerial_ = 0;
     bool open_ = false;
     int pendingTravel_ = -1;
