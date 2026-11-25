@@ -1191,6 +1191,23 @@ void Simulation::updateEnemies(float deltaTime) {
     enemyKnock_ = {enemyKnock_.x * knockDecay, 0.0f, enemyKnock_.z * knockDecay};
     advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime, engagedRate);
 
+    // The music's cue (Music.kt): a fight once an enemy has noticed the player, a
+    // boss fight against a captain or worse (or a story boss that can't fall yet),
+    // the underground, the Horizon Camp's music near its hub, else the ground's own.
+    {
+        bool alert = engagedActive && enemyBrain_.ai != EnemyAI::Idle;
+        if (fighting && !alert) {
+            std::lock_guard<std::mutex> lock(squadMutex_);
+            for (const auto& m : squadMonsters_) if (!m.falling() && m.brain.ai != EnemyAI::Idle) { alert = true; break; }
+        }
+        bool boss = alert && (currentMonster_->getMonsterClass() >= MonsterClass::CAPTAIN || currentMonster_->healthFloor() > 0.0f);
+        const auto& hub = Terrain::world().hub;
+        float hx = playerPos_.x - hub.x, hz = playerPos_.z - hub.z;
+        int cue = boss ? kMusicBoss : alert ? kMusicBattle : indoors() || inDungeon() ? kMusicUnder
+                : worldZone_ == StoryData::kSteppe && hx * hx + hz * hz < 50.0f * 50.0f ? kMusicCamp : kMusicGround;
+        musicCue_.store(cue);
+    }
+
     // The rest of the wave fight at the same time.
     {
         std::lock_guard<std::mutex> lock(squadMutex_);

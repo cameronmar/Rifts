@@ -35,9 +35,12 @@ class Sfx(context: Context) {
         "swing_light" to 0.5f, "swing_blunt" to 0.6f, "swing_axe" to 0.6f, "impact_blade" to 0.6f, "impact_blunt" to 0.7f,
         "impact_axe" to 0.65f, "blip" to 0.35f, "menu_open" to 0.35f, "menu_close" to 0.3f, "error" to 0.45f,
         "step" to 0.32f, "dogs_bark" to 0.5f, "wolf_howl" to 0.7f, "rift_open" to 1f, "rift_close" to 1f)
-    private val varied = setOf("swing", "swing_heavy", "hit", "hit_heavy", "enemy_die", "hurt", "block", "dodge", "anvil", "anvil_dull",
+    private val varied = setOf("swing", "swing_heavy", "hit", "hit_heavy", "enemy_die", "hurt", "block", "parry", "dodge", "anvil", "anvil_dull",
         "swing_light", "swing_blunt", "swing_axe", "impact_blade", "impact_blunt", "impact_axe", "clang", "pick_rock",
         "wolf_growl", "wolf_yelp", "kobold", "lizard_hiss", "orc_grunt", "step")
+
+    // name -> how many takes it has (tools/sfx/battle_sfx.py writes sfx_<name>, _2, _3).
+    private val takes = HashMap<String, Int>()
 
     init {
         val all = engineIds.filter { !it.startsWith("step_") } +
@@ -48,13 +51,18 @@ class Sfx(context: Context) {
         for (n in all) {
             val res = context.resources.getIdentifier("sfx_$n", "raw", context.packageName)
             if (res != 0) ids[n] = pool.load(context, res, 1)
+            for (k in 2..3) {
+                val more = context.resources.getIdentifier("sfx_${n}_$k", "raw", context.packageName)
+                if (more != 0) { ids["${n}_$k"] = pool.load(context, more, 1); takes[n] = k }
+            }
         }
     }
 
     // pan: -1 left .. 1 right (equal power).
     fun play(name: String, gain: Float = 1f, pan: Float = 0f) {
         val step = name.startsWith("step_")
-        val file = if (step) name + Random.nextInt(2) else name
+        val take = takes[name]?.let { Random.nextInt(it) + 1 } ?: 1
+        val file = if (step) name + Random.nextInt(2) else if (take > 1) "${name}_$take" else name
         val id = ids[file] ?: return
         val kind = if (step) "step" else name
         val v = (levels[kind] ?: 0.8f) * gain * volume

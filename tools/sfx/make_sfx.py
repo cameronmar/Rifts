@@ -5,7 +5,11 @@ Every sound is built from noise, pitched sweeps and inharmonic partials:
 whooshes are noise swept through a moving band, hits are a falling thud plus
 a crack, metal is a set of decaying inharmonic partials (anvil, parry,
 block), bells are partials at 1, 2.76, 5.4 (chimes), the quench is a
-bubbling high hiss. Tune a sound by its function below and rerun."""
+bubbling high hiss. Tune a sound by its function below and rerun.
+
+The battle sounds (hit, hit_heavy, impact_*, parry, clang, block) moved to
+battle_sfx.py (second pass, three takes each); the first-pass functions for
+them below are kept only because other sounds reuse metal() and hit()."""
 import os
 import wave
 import numpy as np
@@ -548,9 +552,6 @@ def extras():
             write(f"step_{surf}{k}", step(surf, k), 0.5)
     for kind in ("light", "blunt", "axe"):
         write(f"swing_{kind}", swing_class(kind), 0.7)
-    for kind in ("blade", "blunt", "axe"):
-        write(f"impact_{kind}", impact(kind), 0.9)
-    write("clang", clang(), 0.8)
     write("bow_release", bow_release(), 0.7)
     write("carbine", carbine_shot(), 0.95)
     write("carbine_charged", carbine_shot(True), 0.95)
@@ -656,12 +657,8 @@ elif __name__ == "__main__" and len(__import__("sys").argv) > 1 and __import__("
 elif __name__ == "__main__":
     write("swing", swing(), 0.7)
     write("swing_heavy", swing(True), 0.8)
-    write("hit", hit(), 0.85)
-    write("hit_heavy", hit(True), 0.95)
     write("enemy_die", enemy_die(), 0.85)
     write("hurt", hurt(), 0.8)
-    write("block", block(), 0.75)
-    write("parry", parry(), 0.8)
     write("dodge", dodge(), 0.6)
     write("spell", spell(), 0.7)
     write("anvil", anvil(True), 0.9)

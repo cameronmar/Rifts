@@ -75,6 +75,11 @@ public:
     static constexpr float kAutosaveSeconds = 180.0f;
     void requestAutosave() { autosaveWanted_.store(true); }
     int worldZone() const { return worldZone_; }   // the ground that's built (ambience follows it)
+    // Which music fits (Music.kt; set each frame in the fight update): the ground's
+    // own (by worldZone), a fight, a boss, underground, or the Horizon Camp.
+    static constexpr int kMusicGround = 0, kMusicBattle = 1, kMusicBoss = 2, kMusicUnder = 3, kMusicCamp = 4;
+    int musicCue() const { return musicCue_.load(); }
+    std::atomic<int> musicCue_{kMusicGround};
     // Sound: the render thread queues effects (Sfx ids, Kotlin's Sfx.kt has
     // the same list); the UI thread drains them and plays them.
     // GAMEPLAY_UPGRADE_1 step 3 appended everything from SFX_SWING_LIGHT on (keep the order in Sfx.kt).

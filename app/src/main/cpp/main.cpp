@@ -233,6 +233,12 @@ Java_com_example_rifts_MainActivity_getWorldZone(JNIEnv *env, jobject thiz) {
     return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->worldZone() : -1;
 }
 
+// The music's cue: Simulation::kMusic* (0 the ground's own, 1 battle, 2 boss, 3 underground, 4 camp).
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_getMusicCue(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->musicCue() : 0;
+}
+
 JNIEXPORT jintArray JNICALL
 Java_com_example_rifts_MainActivity_takeSfx(JNIEnv *env, jobject thiz) {
     std::vector<int> ids;

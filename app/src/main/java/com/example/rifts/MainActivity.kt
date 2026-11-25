@@ -60,6 +60,7 @@ class MainActivity : GameActivity() {
     private var inSmithy = false
     private lateinit var inventoryScreen: InventoryScreen
     private lateinit var sfx: Sfx
+    private lateinit var music: Music
     private lateinit var characterScreen: CharacterScreen
     private var journalReturn = UIState.HUD
     private var isMapFullscreen = false
@@ -252,6 +253,8 @@ class MainActivity : GameActivity() {
         root.addView(questJournal.view)
 
         sfx = Sfx(this)
+        music = Music(this)
+        applySound()
         forgeScreen = ForgeScreen(this,
             sound = { sfx.play(it) },
             options = { forgeOptions() },
@@ -1181,6 +1184,49 @@ class MainActivity : GameActivity() {
         setCameraView(if (p.getBoolean("cam3p", false)) 1 else 0)
     }
     private fun showSettings() {
+        android.app.AlertDialog.Builder(this).setTitle("Settings")
+            .setItems(arrayOf("Graphics", "Graphics quality", "Sound")) { _, which ->
+                when (which) { 0 -> showGraphics(); 1 -> showQuality(); else -> showSound() }
+            }
+            .setNegativeButton("Back", null)
+            .show()
+    }
+
+    // Music and effects volume (kept in "rifts_settings", 0..100).
+    private fun applySound() {
+        val p = settingsPrefs()
+        if (::music.isInitialized) music.volume = p.getInt("music_vol", 60) / 100f
+        if (::sfx.isInitialized) sfx.volume = p.getInt("sfx_vol", 100) / 100f
+    }
+    private fun showSound() {
+        val p = settingsPrefs()
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        fun slider(label: String, key: String, def: Int) {
+            val text = TextView(this).apply { textSize = 16f }
+            val bar = SeekBar(this).apply { max = 100; progress = p.getInt(key, def) }
+            fun show() { text.text = "$label: ${bar.progress}%" }
+            show()
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, v: Int, user: Boolean) {
+                    show(); p.edit().putInt(key, v).apply(); applySound()
+                    if (key == "sfx_vol" && user && v % 10 == 0) sfx.play("clang")
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+            box.addView(text); box.addView(bar)
+        }
+        slider("Music", "music_vol", 60)
+        slider("Effects", "sfx_vol", 100)
+        android.app.AlertDialog.Builder(this).setTitle("Sound").setView(box)
+            .setPositiveButton("Done", null).show()
+    }
+
+    private fun showGraphics() {
         val p = settingsPrefs()
         val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)",
             "Lower resolution (a little faster, softer: the world drawn at three quarters)",
@@ -1875,6 +1921,8 @@ class MainActivity : GameActivity() {
                     getWorldZone() >= 0 -> "amb_wind"
                     else -> null
                 })
+                music.want(musicFor())
+                music.tick(0.03f)
                 mapUpdateHandler.postDelayed(this, 30)
             }
         })
@@ -2114,6 +2162,27 @@ class MainActivity : GameActivity() {
     }
     private external fun pollAutosave(): Boolean
     private external fun takeSfx(): IntArray?
+    private external fun getMusicCue(): Int
+
+    // The music for now (Music.kt): the title on the start screen and in the creator;
+    // in the world the engine's cue (Simulation::kMusic*) - a fight, a boss, underground,
+    // the Horizon Camp - else the ground's own: the midnight farm, the steppe.
+    private fun musicFor(): String? {
+        if (currentUIState == UIState.START_SCREEN || currentUIState == UIState.CREATOR) return "title"
+        if (!isEngineReady()) return null
+        return when (getMusicCue()) {
+            1 -> "battle"
+            2 -> "boss"
+            3 -> "dungeon"
+            4 -> "camp"
+            else -> when (getWorldZone()) {
+                0 -> "night"
+                90 -> "dungeon"
+                -1 -> null
+                else -> "steppe"
+            }
+        }
+    }
     private external fun getWorldZone(): Int
     private external fun getGearRows(): Array<String>?
     private external fun getDerivedStats(): Array<String>?
@@ -2485,11 +2554,13 @@ class MainActivity : GameActivity() {
     override fun onPause() {
         super.onPause()
         if (::sfx.isInitialized) sfx.pause()
+        if (::music.isInitialized) music.pause()
     }
 
     override fun onResume() {
         super.onResume()
         if (::sfx.isInitialized) sfx.resume()
+        if (::music.isInitialized) music.resume()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
