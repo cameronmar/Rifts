@@ -11,6 +11,7 @@
 #include "GameEnums.h"
 #include "Skill.h"
 #include "SkillTreeData.h"
+#include "CinematicSkills.h"
 #include "MagicSystem.h"
 #include "Item.h"
 #include "SpellSystem.h"
@@ -265,7 +266,34 @@ public:
         std::vector<std::string> names;
         for (auto const& [element, spellList] : spells_)
             for (auto const& spell : spellList) names.push_back(spell.name);
+        // The cinematic skills learned for the skill buttons sit beside the spells.
+        for (const auto& d : Cinematic::kSkills)
+            if (!d.onAttack && knowsCinematic(d.id)) names.push_back(d.name);
         return names;
+    }
+    // Cinematic skills (CinematicSkills.h): each opens at level 5 of its tree's rank.
+    bool knowsCinematic(Cinematic::Id id) const {
+        const auto& d = Cinematic::kSkills[id];
+        if (!d.built) return false;
+        const char* node = rankNode(d.tree, d.rank);
+        return node && getSkillLevel(node) >= Cinematic::kUnlockLevel;
+    }
+    static const char* rankNode(const std::string& tree, int rank) {
+        using namespace SkillTreeData;
+        if (rank < 0 || rank > 4) return nullptr;
+        if (tree == "One-Handed") return kOneHandedTree[rank].name;
+        if (tree == "Two-Handed") return kTwoHandedTree[rank].name;
+        if (tree == "Ranged") return kRangedTree[rank].name;
+        if (tree == "Shield") return kShieldTree[rank].name;
+        return nullptr;
+    }
+    // Test kit (--ez cineskills true): the One- and Two-Handed ranks raised to 5, every built skill open.
+    void debugCinematicRanks() {
+        for (const char* tree : {"One-Handed", "Two-Handed"})
+            for (int r = 0; r < 4; r++) {
+                auto it = skills_.find(rankNode(tree, r));
+                if (it != skills_.end() && it->second->getLevel() < Cinematic::kUnlockLevel) it->second->setLevel(Cinematic::kUnlockLevel);
+            }
     }
     const Spell* findSpellByName(const std::string& name) const {
         for (auto const& [element, spellList] : spells_)

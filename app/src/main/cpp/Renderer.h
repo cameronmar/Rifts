@@ -181,6 +181,8 @@ public:
     // Attack, Constitution and Dexterity, and skill points down the
     // One-Handed line, as a fighter would.
     static void debugSpend() { debugSpendPending_.store(true); }
+    static void debugCineSkills() { debugCinePending_.store(true); }   // --ez cineskills true: every built cinematic skill learned
+    inline static std::atomic<bool> debugCinePending_{false};
     static void debugGauntlet() { debugGauntletPending_.store(true); }
     static void debugAwaken() { debugAwakenPending_.store(true); }
     static void debugTough(bool on) { debugTough_.store(on); }

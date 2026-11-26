@@ -147,6 +147,7 @@ void Simulation::step(float deltaTime) {
     }
 
     updatePlayerMovement(deltaTime);
+    stepShowpiece(deltaTime);
     afterPlayerMoved(deltaTime);   // (the camp and the story, drawing-side for now)
 
     playerGroundedPos_ = playerPos_;
@@ -163,7 +164,7 @@ void Simulation::step(float deltaTime) {
             constexpr float kGroundFollowRate = 8.0f; // higher = snappier, lower = smoother
             playerGroundedY_ += (targetGroundY - playerGroundedY_) * std::min(1.0f, kGroundFollowRate * deltaTime);
         }
-        playerGroundedPos_.y = playerGroundedY_;
+        playerGroundedPos_.y = playerGroundedY_ + show_.lift;   // a leaping slam in the air
     } else {
         // Walked past the terrain edge - start (or continue) free-falling
         // from wherever they were last grounded instead of the ground clamp.
@@ -2941,6 +2942,7 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     castCharge_ = 1.0f;
     if (currentMoveset_ == SS_WALL_SET && alliesNear(playerPos_, 3.0f) > 0) strikeDamage_ *= 1.15f;
     if (!swing) { aout << "COMBAT: " << clipName << std::endl; return; }
+    if (!clipOverride) startShowpiece(move == kHeavyMove, move > 0 && move < kHeavyMove, skel);   // cinematic combat C
     // Which skill the swing feeds comes from the equipped weapon's type
     // (see Item::getWeaponType); unarmed/untyped falls back to Athleticism.
     strikeSkill_ = "Athleticism";
@@ -3197,6 +3199,7 @@ int Simulation::blowTier(const Monster& m, float size, bool blocked) const {
     bool special = currentMove_ >= kHeavyMove;   // the held move or the extra one: at least a stagger
     int tier = strikeHeavy_ ? 2 : (finisher || special || blunt || weight == 2) ? 1 : 0;
     if (strikeHeavy_ && weight == 2) tier = 3;   // a heavy weapon's heavy blow throws it
+    if (forceTier_ >= 0) tier = std::max(tier, forceTier_);   // a cinematic skill's blow (startCinematic)
     if (blocked) tier = 0;
     // The big stand their ground: a captain or worse, a troll, a story boss.
     if (m.getMonsterClass() >= MonsterClass::CAPTAIN || size >= 1.3f || m.healthFloor() > 0.0f) tier -= 1;
@@ -3323,8 +3326,400 @@ void Simulation::stepReaction(EnemyBrain& b, Vector3& pos, Vector3& knock, float
     if (dead && r.active()) { r.lean *= expf(-dt * 8.0f); r.peak *= expf(-dt * 8.0f); }
 }
 
+// --- Cinematic combat C: showpiece moves and the cinematic skills (CinematicSkills.h) ---------------
+
+// When the current move's blow lands (clip time): its first hit window, or for a move without
+// markers (the plain sets' combo1..) its impact moment; 0 if it has none.
+float Simulation::blowTime(const SkeletalModel* skel, const std::string& clip) const {
+    float open = skel ? skel->clipEvent(clip, "hit_open") : -1.0f;
+    if (open > 0.0f) return open;
+    if (currentMove_ >= 0 && currentMove_ < movesIn(currentMoveset_)) {
+        const AttackMove& m = movesOf(currentMoveset_)[currentMove_];
+        if (clip == m.clip && m.damageMul > 0.0f) return m.impact;
+    }
+    return 0.0f;
+}
+
+const char* Simulation::heldTree() const {
+    auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
+    if (!w) return nullptr;
+    switch (w->getWeaponType()) {
+        case WeaponType::ONE_HANDED: return "One-Handed";
+        case WeaponType::TWO_HANDED: return "Two-Handed";
+        case WeaponType::RANGED: return "Ranged";
+        default: return nullptr;
+    }
+}
+
+std::vector<std::pair<const Monster*, Vector3>> Simulation::foesNear(const Vector3& at, float r) {
+    std::vector<std::pair<const Monster*, Vector3>> out;
+    auto take = [&](const Monster* m, const Vector3& p) {
+        float dx = p.x - at.x, dz = p.z - at.z;
+        if (dx * dx + dz * dz <= r * r) out.push_back({m, p});
+    };
+    if (currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead()) take(currentMonster_.get(), enemyPos_);
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (const auto& m : squadMonsters_) if (m.monster && !m.falling()) take(m.monster.get(), m.pos);
+    return out;
+}
+
+bool Simulation::canShow(Cinematic::Id id) const {
+    const char* tree = heldTree();
+    return gCineOn.load() && player_ && player_->knowsCinematic(id) && tree && !strcmp(tree, Cinematic::kSkills[id].tree);
+}
+
+void Simulation::endShow() {
+    if (show_.held) playerAnim_.oneShotRate = show_.rate;
+    show_ = Showpiece{};
+    forceTier_ = -1;
+}
+
+void Simulation::startShowpiece(bool heavy, bool chained, const SkeletalModel* skel) {
+    if (cineBusy_) return;   // a cinematic skill is starting this move itself
+    if (show_.kind != Showpiece::NONE) endShow();
+    const std::string& clip = playerAnim_.oneShot;
+    if (!skel || state_ != GameState::COMBAT || chained) return;
+    bool dash = !heavy && canShow(Cinematic::DASH_STRIKE), leap = heavy && canShow(Cinematic::LEAP_SLAM);
+    if (!dash && !leap) return;   // not learned yet, or the weapon in hand is another tree's
+    float open = blowTime(skel, clip);
+    if (open <= 0.05f) return;   // a move with no blow (a guard change) or one that cuts at once
+    if (!currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return;
+    float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+    if (d < 0.01f) return;
+    float ux = dx / d, uz = dz / d;
+    float stop = kStrikeOffset + 0.45f * engagedSize();   // where the cut reaches it
+    int near = (int) foesNear(playerPos_, 3.5f).size();
+    if (leap && leapCool_ <= 0.0f && (near >= 2 || (d > 3.0f && d < 8.0f))) {
+        float go = d > 3.0f ? d - stop : 0.0f;   // to the target, or straight up among them
+        beginLeap({playerPos_.x + ux * go, playerPos_.y, playerPos_.z + uz * go}, open, 1.2f + 0.12f * go, 3.0f, 1.6f);
+        leapCool_ = Cinematic::kSkills[Cinematic::LEAP_SLAM].cooldown;
+        aout << "COMBAT: showpiece - leaping slam (" << go << " m, " << near << " near)" << std::endl;
+    } else if (dash && dashCool_ <= 0.0f && d > 3.5f && d < 9.0f) {
+        show_.kind = Showpiece::DASH;
+        show_.from = playerPos_;
+        float go = d - stop;
+        show_.to = {playerPos_.x + ux * go, playerPos_.y, playerPos_.z + uz * go};
+        show_.dur = std::clamp(go / 22.0f, 0.12f, 0.3f);
+        dashCool_ = Cinematic::kSkills[Cinematic::DASH_STRIKE].cooldown;
+        playSfx(SFX_DODGE);
+        aout << "COMBAT: showpiece - dash-strike (" << go << " m)" << std::endl;
+    } else return;
+    show_.clip = clip;
+    playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ux, uz);
+    playerVelocity_ = {0, 0, 0};
+    camPunch_ = std::max(camPunch_, 0.6f);
+}
+
+void Simulation::beginLeap(const Vector3& to, float openTime, float height, float radius, float strength) {
+    show_.kind = Showpiece::LEAP;
+    show_.from = playerPos_;
+    show_.to = to;
+    show_.dur = openTime;
+    show_.height = height;
+    show_.radius = radius;
+    show_.strength = strength;
+    fx({FxEvent::SLAM, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, {0, 0, 0}, Element::NONE, 0, false, 0.45f});
+}
+
+// The cinematic skills on the skill buttons: handleSpell (UI thread) asks, the step starts it here.
+void Simulation::startCinematic(int id, const SkeletalModel* skel) {
+    using namespace Cinematic;
+    if (id < 0 || id >= COUNT || !player_ || !skel) return;
+    const Def& def = kSkills[id];
+    auto say = [&](const char* why) { aout << "CINE: " << def.name << " - " << why << std::endl; };
+    if (!player_->knowsCinematic((Id) id)) return say("not learned");
+    if (!canShow((Id) id)) return say("needs a weapon of its tree in hand");
+    if (state_ != GameState::COMBAT || playerDying_) return say("not in a fight");
+    if (cineCool_[id] > 0.0f) return say("not ready");
+    if (!currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return say("no foe");
+    float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+    float ux = d > 0.01f ? dx / d : sinf(playerYawDeg_ * 0.0174533f), uz = d > 0.01f ? dz / d : cosf(playerYawDeg_ * 0.0174533f);
+    float stop = kStrikeOffset + 0.45f * engagedSize();
+    float reachOf[COUNT] = {};
+    reachOf[RISING_SLASH] = 6.0f; reachOf[WHIRLWIND] = 99.0f; reachOf[BLADE_STORM] = 10.0f;
+    reachOf[EARTHSPLITTER] = 99.0f; reachOf[CYCLONE] = 99.0f; reachOf[METEOR_DROP] = 12.0f;
+    if (d > reachOf[id]) return say("the foe is too far");
+    if (def.stamina > 0.0f && !player_->consumeStamina(def.stamina)) return say("out of breath");
+    if (show_.kind != Showpiece::NONE) endShow();
+    auto play = [&](int move) {
+        cineBusy_ = true;
+        currentMove_ = -1;   // a fresh move, not a combo's next
+        startMove(move, skel);
+        cineBusy_ = false;
+        show_.clip = playerAnim_.oneShot;
+        return blowTime(skel, show_.clip);
+    };
+    playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ux, uz);
+    playerVelocity_ = {0, 0, 0};
+    float open = 0.0f;
+    switch (id) {
+        case RISING_SLASH:
+            open = play(0);
+            show_.kind = Showpiece::RISE;
+            show_.from = playerPos_;
+            show_.to = d > stop ? Vector3{playerPos_.x + ux * (d - stop), playerPos_.y, playerPos_.z + uz * (d - stop)} : playerPos_;
+            show_.dur = std::clamp((d - stop) / 22.0f, 0.05f, 0.2f);
+            forceTier_ = 3;   // the cut throws it up
+            break;
+        case WHIRLWIND: case CYCLONE:
+            open = play(id == CYCLONE ? kHeavyMove : 1);
+            show_.kind = Showpiece::SPIN;
+            show_.turns = id == CYCLONE ? 3.0f : 2.0f;
+            show_.dur = id == CYCLONE ? 1.1f : 0.8f;
+            show_.radius = id == CYCLONE ? 3.3f : 2.7f;
+            if (id == CYCLONE) forceTier_ = 2;
+            break;
+        case BLADE_STORM:
+            show_.kind = Showpiece::STORM;
+            show_.hops = 0;
+            show_.phase = 1;   // straight to the first hop
+            show_.t = 1.0f;
+            visited_.clear();
+            open = 1.0f;
+            break;
+        case EARTHSPLITTER:
+            open = play(kHeavyMove);
+            show_.kind = Showpiece::SPLIT;
+            show_.dir = {ux, 0.0f, uz};
+            forceTier_ = 3;
+            break;
+        case METEOR_DROP: {
+            open = play(kHeavyMove);
+            float go = std::max(0.0f, d - stop);
+            beginLeap({playerPos_.x + ux * go, playerPos_.y, playerPos_.z + uz * go}, open, 3.0f + 0.1f * go, 4.5f, 2.4f);
+            // A slower clip while it soars, so the leap has time to tower.
+            show_.held = true;
+            show_.rate = playerAnim_.oneShotRate;
+            playerAnim_.oneShotRate *= 0.55f;
+            forceTier_ = 3;
+            break;
+        }
+        default: return say("not built yet");
+    }
+    if (open <= 0.0f) { endShow(); return say("this weapon's move has no blow to carry it"); }
+    cineCool_[id] = def.cooldown;
+    camPunch_ = std::max(camPunch_, 0.8f);
+    aout << "CINE: " << def.name << " (" << d << " m)" << std::endl;
+}
+
+void Simulation::stepShowpiece(float dt) {
+    dashCool_ = std::max(0.0f, dashCool_ - dt);
+    leapCool_ = std::max(0.0f, leapCool_ - dt);
+    for (float& c : cineCool_) c = std::max(0.0f, c - dt);
+    int req = cineRequest_.exchange(-1);
+    if (req >= 0) startCinematic(req, currentPlayerSkeletal());
+    if (show_.kind == Showpiece::NONE) return;
+    // Cut short (a dodge, a hit that staggers, the move changed): it ends where it is.
+    if ((show_.kind != Showpiece::STORM && playerAnim_.oneShot != show_.clip) || playerDying_ || state_ != GameState::COMBAT) {
+        show_.lift = 0.0f;
+        endShow();
+        return;
+    }
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    auto settle = [](float x) { return x * x * (3.0f - 2.0f * x); };
+    float dx = show_.to.x - show_.from.x, dz = show_.to.z - show_.from.z, len = sqrtf(dx * dx + dz * dz);
+    Vector3 dir = len > 0.01f ? Vector3{dx / len, 0.0f, dz / len} : Vector3{0, 0, 0};
+    auto groundFx = [&](const Vector3& at, float k) {
+        fx({FxEvent::SLAM, {at.x, groundHeight(at.x, at.z), at.z}, {0, 0, 0}, Element::NONE, 0, false, k});
+    };
+    // Strike everyone within r of `at` now (a skill's blow beside the blade's own).
+    auto strikeAround = [&](const Vector3& at, float r, bool heavy) {
+        bool wasHeavy = strikeHeavy_;
+        strikeHeavy_ = heavy;
+        strikeCaught([&](const Vector3& pos, float radius) {
+            float ex = pos.x - at.x, ez = pos.z - at.z;
+            return ex * ex + ez * ez <= (r + radius) * (r + radius);
+        });
+        strikeHeavy_ = wasHeavy;
+    };
+    float t = playerAnim_.oneShotTime;
+    float open = blowTime(skel, show_.clip);
+    float close = -1.0f;
+    if (skel) for (const auto& e : skel->clipEvents(show_.clip)) if (e.first == "hit_close") close = e.second;
+    if (close < 0.0f && open > 0.0f) close = open + 0.12f;   // a plain move: its impact moment
+
+    switch (show_.kind) {
+        case Showpiece::DASH: {
+            show_.t += dt;
+            float u = std::min(1.0f, show_.t / show_.dur);
+            float e = 1.0f - (1.0f - u) * (1.0f - u);   // fast off the mark, easing in
+            playerPos_.x = show_.from.x + dx * e;
+            playerPos_.z = show_.from.z + dz * e;
+            fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, dir});
+            if (u >= 1.0f) endShow();
+            return;
+        }
+        case Showpiece::LEAP: {
+            // The leap rides the clip's own time: off the ground at once, landing as the blow opens.
+            float u = std::clamp(t / show_.dur, 0.0f, 1.0f);
+            float e = settle(u);
+            playerPos_.x = show_.from.x + dx * e;
+            playerPos_.z = show_.from.z + dz * e;
+            // Up fast, a hang at the top, then driven down.
+            float w = u < 0.45f ? sinf(u / 0.45f * 1.5708f) : 1.0f - powf((u - 0.45f) / 0.55f, 2.2f);
+            show_.lift = show_.height * std::max(0.0f, w);
+            if (u > 0.05f && u < 0.98f && len > 0.3f)
+                fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z) + show_.lift, playerPos_.z}, dir});
+            if (u >= 1.0f) {
+                // The landing: the ground bursts and the blow lands on everyone close.
+                show_.lift = 0.0f;
+                groundFx(playerPos_, show_.strength);
+                playSfxAt(SFX_THUD, playerPos_);
+                camShake_ = std::max(camShake_, 0.6f + 0.2f * show_.strength);
+                hitStop_ = std::max(hitStop_, 0.09f);
+                strikeAround(playerPos_, show_.radius, true);
+                aout << "COMBAT: showpiece - the slam lands on " << strikeHits_.size() << std::endl;
+                endShow();
+            }
+            return;
+        }
+        case Showpiece::RISE: {
+            if (show_.phase == 0) {
+                // In to the foe, the rising cut; once it lands, up after it.
+                show_.t += dt;
+                float u = std::min(1.0f, show_.t / show_.dur);
+                playerPos_.x = show_.from.x + dx * u;
+                playerPos_.z = show_.from.z + dz * u;
+                if (strikeDone_ && t > open) {
+                    float o2 = 0.0f;
+                    cineBusy_ = true;
+                    currentMove_ = -1;
+                    startMove(1, skel);
+                    cineBusy_ = false;
+                    show_.clip = playerAnim_.oneShot;
+                    o2 = blowTime(skel, show_.clip);
+                    if (o2 <= 0.0f) { endShow(); return; }
+                    show_.phase = 1;
+                    show_.height = 1.5f;
+                    show_.dur = o2;
+                    playSfx(SFX_DODGE);
+                }
+                return;
+            }
+            // In the air with it: rise to the cut, hang through it, drop after.
+            float up = std::clamp(t / std::max(0.05f, show_.dur), 0.0f, 1.0f);
+            float down = close > 0.0f ? std::clamp((t - close) / 0.3f, 0.0f, 1.0f) : 0.0f;
+            show_.lift = show_.height * sinf(up * 1.5708f) * (1.0f - down * down);
+            // Keep with the thrown foe.
+            float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z, el = sqrtf(ex * ex + ez * ez);
+            float want = kStrikeOffset + 0.4f * engagedSize();
+            if (el > want && el < 6.0f && down < 1.0f) {
+                float step = std::min(el - want, 9.0f * dt);
+                playerPos_.x += ex / el * step;
+                playerPos_.z += ez / el * step;
+                playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ex, ez);
+            }
+            if (up > 0.05f && down < 1.0f)
+                fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z) + show_.lift, playerPos_.z}, {0.0f, 0.0f, 0.0f}});
+            if (down >= 1.0f) {
+                show_.lift = 0.0f;
+                groundFx(playerPos_, 0.6f);
+                endShow();
+            }
+            return;
+        }
+        case Showpiece::SPIN: {
+            if (show_.phase == 0) {
+                if (open <= 0.0f || t < open) return;
+                // The blade out at full stretch: the clip holds there while the body spins.
+                show_.phase = 1;
+                show_.held = true;
+                show_.rate = playerAnim_.oneShotRate;
+                playerAnim_.oneShotRate = 0.0f;
+                show_.t = 0.0f;
+                show_.spin = 0.0f;
+                show_.nextTick = 0.0f;
+            }
+            show_.t += dt;
+            float deg = show_.turns * 360.0f / show_.dur * dt;
+            show_.spin += deg;
+            playerYawDeg_ += deg;
+            rootMotionYawDeg_ = playerYawDeg_;
+            if (show_.spin >= show_.nextTick) {
+                // Each half turn sweeps everyone round you again.
+                show_.nextTick += 180.0f;
+                strikeHits_.clear();
+                strikeAround(playerPos_, show_.radius, forceTier_ >= 2);
+                playSfx(SFX_SWING_HEAVY);
+                fx({FxEvent::SKID, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, {0, 0, 0}});
+            }
+            if (show_.spin >= show_.turns * 360.0f) endShow();   // the clip finishes its cut from here
+            return;
+        }
+        case Showpiece::STORM: {
+            show_.t += dt;
+            if (show_.phase == 1) {
+                // Between hops: a breath, then on to the next foe not yet cut.
+                if (show_.t < 0.1f) return;
+                const Monster* next = nullptr;
+                Vector3 at{};
+                float best = 1e9f;
+                for (const auto& [m, p] : foesNear(playerPos_, 10.0f)) {
+                    if (std::find(visited_.begin(), visited_.end(), m) != visited_.end()) continue;
+                    float ex = p.x - playerPos_.x, ez = p.z - playerPos_.z, e2 = ex * ex + ez * ez;
+                    if (e2 < best) { best = e2; next = m; at = p; }
+                }
+                if (!next || show_.hops >= 5) { endShow(); return; }
+                visited_.push_back(next);
+                cineBusy_ = true;
+                currentMove_ = -1;
+                startMove(show_.hops % 2, skel);
+                cineBusy_ = false;
+                show_.clip = playerAnim_.oneShot;
+                float el = sqrtf(best), ex = at.x - playerPos_.x, ez = at.z - playerPos_.z;
+                float go = std::max(0.0f, el - kStrikeOffset - 0.3f);
+                show_.from = playerPos_;
+                show_.to = el > 0.01f ? Vector3{playerPos_.x + ex / el * go, playerPos_.y, playerPos_.z + ez / el * go} : playerPos_;
+                show_.target = at;
+                show_.dur = std::clamp(go / 26.0f, 0.06f, 0.2f);
+                show_.t = 0.0f;
+                show_.phase = 2;
+                if (el > 0.01f) playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ex, ez);
+                playSfx(SFX_DODGE);
+                return;
+            }
+            float u = std::min(1.0f, show_.t / show_.dur);
+            playerPos_.x = show_.from.x + dx * u;
+            playerPos_.z = show_.from.z + dz * u;
+            fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, dir});
+            if (u >= 1.0f) {
+                // Arrived: the cut lands on it as you pass.
+                strikeHits_.clear();
+                strikeAround(show_.target, 0.8f, false);
+                hitStop_ = std::max(hitStop_, 0.05f);
+                ++show_.hops;
+                show_.phase = 1;
+                show_.t = 0.0f;
+            }
+            return;
+        }
+        case Showpiece::SPLIT: {
+            if (open <= 0.0f || t < open) return;
+            // The blow lands and the ground splits ahead: a burst every 50 ms, a metre further each time.
+            show_.t += dt;
+            int due = std::min(7, (int) (show_.t / 0.05f) + 1);
+            while (show_.hops < due) {
+                ++show_.hops;
+                Vector3 at = {playerPos_.x + show_.dir.x * show_.hops, playerPos_.y, playerPos_.z + show_.dir.z * show_.hops};
+                groundFx(at, 0.75f);
+                strikeAround(at, 1.2f, true);
+                if (show_.hops == 1) { playSfxAt(SFX_THUD, at); camShake_ = std::max(camShake_, 0.7f); }
+            }
+            if (show_.hops >= 7) endShow();
+            return;
+        }
+        default: endShow(); return;
+    }
+}
+
 void Simulation::handleSpell(int index) {
     if (!player_) return;
+    {
+        // A cinematic skill on the button: the step plays it (startCinematic). The collar takes magic, not swordplay.
+        auto names = player_->getEquippedSpells();
+        if (index >= 0 && index < (int) names.size())
+            if (const Cinematic::Def* cine = Cinematic::byName(names[index])) { cineRequest_.store(cine->id); return; }
+    }
     if (storyBoundTo_ && story_.collared()) {
         // On Earth there's nothing there yet; in Eden the collar takes it.
         hudFlash_.store(story_.zone() == StoryData::kSiloLine ? 1 : 2);
@@ -3332,7 +3727,7 @@ void Simulation::handleSpell(int index) {
         return;
     }
     auto equippedNames = player_->getEquippedSpells();
-    if (index >= 0 && index < equippedNames.size()) {
+    if (index >= 0 && index < (int) equippedNames.size()) {
         const Spell* spell = player_->findSpellByName(equippedNames[index]);
         if (!spell) {
             aout << "COMBAT: Equipped spell '" << equippedNames[index] << "' not found." << std::endl;

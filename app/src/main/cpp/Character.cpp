@@ -1012,7 +1012,9 @@ void Character::syncTreeSpells() {
 }
 
 bool Character::setSpellSlot(int slot, const std::string& spellName) {
-    if (slot < 0 || slot >= 4 || !findSpellByName(spellName)) return false;
+    const Cinematic::Def* cine = Cinematic::byName(spellName);
+    bool skill = cine && !cine->onAttack && knowsCinematic(cine->id);
+    if (slot < 0 || slot >= 4 || (!findSpellByName(spellName) && !skill)) return false;
     unequipSpell(spellName);
     if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
     else equippedSpellNames_.push_back(spellName);

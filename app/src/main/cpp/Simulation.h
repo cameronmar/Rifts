@@ -229,7 +229,7 @@ public:
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
         enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH,
-                    SLAM, SKID } kind;   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
+                    SLAM, SKID, DASH } kind;   // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
@@ -576,6 +576,54 @@ protected:
     // Cinematic combat B: what the blow landing now does to `m`'s body (0 flinch, 1 stagger,
     // 2 knockback, 3 launch; -1 nothing), starting it; and one step of it (moves `pos`).
     int blowTier(const Monster& m, float size, bool blocked) const;
+    // Cinematic combat C (docs/CINEMATIC.md): showpiece moves laid over the weapon's own clips.
+    // A dash-strike closes the gap to a target 3.5-9 m off in a blur, into the first cut; a
+    // leaping slam (the held move, enemies about or the target a few strides off) springs up and
+    // comes down on them as the blow lands: the ground bursts and everyone near is thrown.
+    struct Showpiece {
+        enum Kind : uint8_t { NONE, DASH, LEAP, RISE, SPIN, STORM, SPLIT };
+        Kind kind = NONE;
+        int phase = 0, hops = 0;
+        float t = 0.0f, dur = 0.0f;  // dash: seconds; leap: clip time to its landing
+        Vector3 from{0, 0, 0}, to{0, 0, 0}, dir{0, 0, 1}, target{0, 0, 0};
+        float height = 0.0f, lift = 0.0f;
+        float radius = 3.0f, strength = 1.6f;   // a landing's reach and burst
+        bool held = false;                      // the clip's rate changed (held or slowed): `rate` is its own
+        float rate = 1.0f;
+        float turns = 0.0f, spin = 0.0f, nextTick = 0.0f;
+        std::string clip;
+    };
+    Showpiece show_;
+    float dashCool_ = 0.0f, leapCool_ = 0.0f;
+    void startShowpiece(bool heavy, bool chained, const SkeletalModel* skel);
+    void stepShowpiece(float dt);
+    // The cinematic skills (CinematicSkills.h) on the skill buttons: handleSpell asks for one
+    // (UI thread), the step plays it. A skill's own blows can force a reaction (forceTier_).
+    std::atomic<int> cineRequest_{-1};
+    float cineCool_[Cinematic::COUNT] = {};
+    bool cineBusy_ = false;
+    int forceTier_ = -1;
+    std::vector<const Monster*> visited_;   // Blade Storm: the foes already cut
+    void startCinematic(int id, const SkeletalModel* skel);
+    void beginLeap(const Vector3& to, float openTime, float height, float radius, float strength);
+    void endShow();
+    const char* heldTree() const;   // the weapon in hand's skill tree, or null
+    float blowTime(const SkeletalModel* skel, const std::string& clip) const;
+public:
+    // The skill card (UI thread): the cinematic skill a weapon rank opens, as
+    // "name|onAttack 0/1|built 0/1|known 0/1|what it does", or "" for any other node.
+    std::string cinematicFor(const std::string& node) const {
+        for (const auto& d : Cinematic::kSkills) {
+            const char* n = Character::rankNode(d.tree, d.rank);
+            if (!n || node != n) continue;
+            bool known = player_ && player_->knowsCinematic(d.id);
+            return std::string(d.name) + "|" + (d.onAttack ? "1" : "0") + "|" + (d.built ? "1" : "0") + "|" + (known ? "1" : "0") + "|" + d.text;
+        }
+        return "";
+    }
+protected:
+    bool canShow(Cinematic::Id id) const;
+    std::vector<std::pair<const Monster*, Vector3>> foesNear(const Vector3& at, float r);
     void startReaction(EnemyBrain& b, const Monster& m, const Vector3& pos, int tier);
     void stepReaction(EnemyBrain& b, Vector3& pos, Vector3& knock, float dt, bool dead);
     // What the enemies read off the player this frame (updateEnemies()).

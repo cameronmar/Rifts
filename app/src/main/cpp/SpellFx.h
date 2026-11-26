@@ -52,6 +52,9 @@ public:
     // up along `dir` (world, horizontal; its length is how hard).
     void groundSlam(const Vector3& pos, float strength);
     void skidDust(const Vector3& pos, const Vector3& dir);
+    // Cinematic combat C: one frame of a showpiece's blur at the feet `pos`, moving along `dir`:
+    // streaks of the weapon's colour trailing the body and dust off the ground.
+    void dashTrail(const Vector3& pos, const Vector3& dir, const Vector4& color);
 
     void update(float dt);
     // camRight/camUp: unit vectors spanning the screen plane in world space.

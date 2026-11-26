@@ -621,6 +621,17 @@ void SpellFx::skidDust(const Vector3& pos, const Vector3& dir) {
     c.color0 = earth; c.color1 = withAlpha(earth, 0.5f); add(c);
 }
 
+void SpellFx::dashTrail(const Vector3& pos, const Vector3& dir, const Vector4& color) {
+    for (int i = 0; i < 4; i++) {
+        float h = rnd(0.3f, 1.8f), side = rnd(-0.35f, 0.35f);
+        Particle p; p.pos = {pos.x - dir.z * side, pos.y + h, pos.z + dir.x * side}; p.cell = STREAK;
+        p.vel = {-dir.x * rnd(4.0f, 8.0f), 0.0f, -dir.z * rnd(4.0f, 8.0f)}; p.drag = 6.0f;
+        p.stretch = rnd(0.5f, 1.1f); p.life = rnd(0.14f, 0.24f); p.size0 = rnd(0.03f, 0.07f); p.size1 = 0.005f;
+        p.color0 = {1.0f, 1.0f, 1.0f, 0.9f}; p.color1 = withAlpha(color, 0); add(p);
+    }
+    if (rnd(0, 1) < 0.5f) skidDust(pos, {-dir.x * 1.5f, 0.0f, -dir.z * 1.5f});
+}
+
 void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
     if (!program_ || (particles_.empty() && swipes_.empty())) { swipes_.clear(); return; }
     // Screen-plane normal, for velocity-aligned streaks.

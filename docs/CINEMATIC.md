@@ -29,7 +29,7 @@ These clips are covered: `gs_`, `mt_`, `zw_`, `sp_`, `ss_` and `tb_` (`Simulatio
 ## Next
 
 - **B, enemy reactions:** built 26 Nov 2026 (below).
-- **C, showpiece moves:** dash-strike, leaping slam, spinning cleave and an air combo for each weapon, on held presses and skills. Also bigger trunk twist and lunges in the combos.
+- **C, cinematic skills:** built 26 Nov 2026 for One- and Two-Handed (below): five per weapon tree, opened at level 5 of each rank. Still to come: the ultimates (with D), Ranged and Shield, and a bigger trunk twist and lunges in the combos.
 - **D, skill and ultimate moments:** a short camera cut-in, a screen flash and the weapon glowing.
 
 ## B. Enemy reactions: built (26 Nov 2026)
@@ -59,6 +59,42 @@ holds (weapon, shield, bow, carbine) are tipped and lifted together; shadows fol
 Checked on the phone in Horde mode: staggers from the longsword's finishers and parries, the caestus's cross and
 ground slam knocking orcs back, the Dane Axe's heavy launching them (about 1 s in the air) and the slam. Not yet:
 the skid dust is hard to see in the dark arena; a get-up clip (it springs up by turning about its feet).
+
+## C. Cinematic skills (26 Nov 2026)
+
+Cameron (26 Nov 2026): the cinematic moves map onto the weapon skills. Each weapon tree (One-Handed, Two-Handed,
+Ranged, Shield) opens one cinematic skill per rank, 5 levels into the rank: Recruit 5 opens the first, Fighter 5 the
+second, up to the Grandmaster's ultimate. The first of each tree strikes from the attack button when the moment is
+right; the rest go on the skill buttons (S1-S4, beside the spells) and fire when pressed. Every weapon of a tree does
+the same skill in its own clips (moves without hit markers, like the starter sword's, use their impact moment). The
+table is `CinematicSkills.h`; `Simulation::startShowpiece` (attack button), `startCinematic` and `stepShowpiece` play
+them. A skill needs a weapon of its own tree in hand. The collar blocks magic, not these.
+
+| Tree | Rank | Skill | Button | What it does |
+|---|---|---|---|---|
+| One-Handed | Recruit 5 | Dash-Strike | attack | a first cut with the foe 3.5-9 m off: you blur across the gap (about 22 m/s, streaks and dust) into the cut. 1.5 s |
+| | Fighter 5 | Rising Slash | skill | in to the foe, a cut that throws it up; you spring up after it (1.5 m), keep with it and cut again in the air (a juggle), then drop. 6 s, 20 stamina |
+| | Warrior 5 | Whirlwind | skill | the cut freezes at full stretch while you spin twice; every half turn sweeps everyone within 2.7 m. 9 s, 30 stamina |
+| | Master 5 | Blade Storm | skill | you flash to the nearest foe not yet cut, up to five, cutting each as you arrive. 14 s, 40 stamina |
+| | Grandmaster 5 | (ultimate) | skill | to come, with D's camera cut-in |
+| Two-Handed | Recruit 5 | Leaping Slam | attack (held) | among two or more foes, or one 3-8 m off: you leap (1.2 m and up), land as the blow opens, the ground bursts, everyone within 3 m takes a heavy blow (launched). 4 s |
+| | Fighter 5 | Earthsplitter | skill | the overhead blow splits the ground ahead: a burst every 50 ms, a metre further each, 7 m, launching everyone on the line. 8 s, 25 stamina |
+| | Warrior 5 | Cyclone | skill | the heavy move held at full stretch, three turns, 3.3 m, each sweep a knockback. 10 s, 35 stamina |
+| | Master 5 | Meteor Drop | skill | a leap of 3 m and more onto a foe up to 12 m off, the clip slowed while you soar; a 2.4 burst and a launch within 4.5 m. 16 s, 45 stamina |
+| | Grandmaster 5 | (ultimate) | skill | to come |
+| Ranged, Shield | all | named in the table | | to come (they never unlock until built) |
+
+- **The skill tree.** A weapon rank's card names its cinematic skill and when it opens; once learned, a skill-button
+  skill can be put on S1-S4 from the card's slot buttons (or the inventory's spell bar, where it shows with the spells).
+- **Rules shared with B.** A skill's blows use the reactions: `forceTier_` makes Rising Slash, Earthsplitter and Meteor
+  Drop throw what they hit, and Cyclone knock it back. Big enemies still resist one step.
+- **Test kit:** `--ez cineskills true` raises the One- and Two-Handed ranks 1-4 to level 5 and slots the skills the
+  weapon in hand can use.
+
+Checked on the phone: Earthsplitter, Cyclone and Meteor Drop with the longsword; Rising Slash, Whirlwind and Blade
+Storm with the twin blades and the starter sword; the dash and the slam as before. Not yet: Blade Storm reads weakly
+in a tight crowd (short hops); shields block the Whirlwind's sweeps from the front; the HUD's slot labels refresh
+only when a menu closes.
 
 ## E. The whole body in the cut: built for the greatsword's frozen-stance moves
 

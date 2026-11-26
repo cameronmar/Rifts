@@ -1283,6 +1283,18 @@ Java_com_example_rifts_MainActivity_debugTownSpeed(JNIEnv *env, jobject thiz, jf
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugSpend(JNIEnv *env, jobject thiz) { Renderer::debugSpend(); }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getCinematicFor(JNIEnv *env, jobject thiz, jstring node) {
+    std::string out;
+    const char* n = env->GetStringUTFChars(node, nullptr);
+    if (g_pApp && g_pApp->userData && n) out = reinterpret_cast<Renderer *>(g_pApp->userData)->cinematicFor(n);
+    if (n) env->ReleaseStringUTFChars(node, n);
+    return env->NewStringUTF(out.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_debugCineSkills(JNIEnv *env, jobject thiz) { Renderer::debugCineSkills(); }
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugAwaken(JNIEnv *env, jobject thiz) { Renderer::debugAwaken(); }
 

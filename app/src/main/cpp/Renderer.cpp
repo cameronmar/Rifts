@@ -258,6 +258,14 @@ void Renderer::render() {
     }
     if (player_ && debugGauntletPending_.exchange(false)) startHordeMode();   // endless waves to test on
     if (player_ && debugAwakenPending_.exchange(false)) { player_->awakenElement(Element::FIRE); aout << "DEBUG: fire awakened" << std::endl; }
+    if (player_ && debugCinePending_.exchange(false)) {
+        player_->debugCinematicRanks();
+        // On the skill buttons, the first four the weapon in hand can use.
+        int slot = 0;
+        for (const auto& d : Cinematic::kSkills)
+            if (!d.onAttack && slot < 4 && canShow(d.id)) player_->setSpellSlot(slot++, d.name);
+        aout << "DEBUG: cinematic skills learned, " << slot << " slotted" << std::endl;
+    }
     if (player_ && debugSpendPending_.exchange(false)) {
         const Attribute order[] = {Attribute::ATTACK, Attribute::CONSTITUTION, Attribute::DEXTERITY};
         for (int k = 0; player_->getAttributePoints() > 0 && k < 1000; ++k) player_->investAttributePoint(order[k % 3]);
@@ -428,6 +436,7 @@ void Renderer::render() {
             case FxEvent::ASH: activeDust_.push_back({e.pos, e.dir, 1.4f, true}); break;
             case FxEvent::SLAM: spellFx_.groundSlam(e.pos, e.dt); break;
             case FxEvent::SKID: spellFx_.skidDust(e.pos, e.dir); break;
+            case FxEvent::DASH: spellFx_.dashTrail(e.pos, e.dir, swipeColor()); break;
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
         }

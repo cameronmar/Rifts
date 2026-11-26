@@ -120,6 +120,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("savecheck", false)) SaveSlots.used(this@MainActivity).forEach { slot ->   // --ez savecheck true: read-only load test of each slot
                 SaveSlots.data(this@MainActivity, slot)?.let { debugSaveCheck(slot, it) } }
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
+            if (i.getBooleanExtra("cineskills", false)) debugCineSkills()   // --ez cineskills true: every built cinematic skill learned and slotted
             i.getStringExtra("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }   // --es stick "0,-1": the stick held there ("0,0" lets go)
                 ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
             if (i.hasExtra("camview")) setCameraView(i.getIntExtra("camview", 0))   // --ei camview 1: close third person (0 top-down), not saved
@@ -899,8 +900,9 @@ class MainActivity : GameActivity() {
         for ((i, id) in slotIds.withIndex()) {
             skillCategoriesView.findViewById<Button>(id).setOnClickListener {
                 val node = web.selected ?: return@setOnClickListener
-                if (setSpellSlot(i, node.name)) {
-                    Toast.makeText(this, "${node.name} equipped to slot ${i + 1}", Toast.LENGTH_SHORT).show()
+                val name = cineSlotName ?: node.name   // a weapon rank's cinematic skill, or the spell itself
+                if (setSpellSlot(i, name)) {
+                    Toast.makeText(this, "$name equipped to slot ${i + 1}", Toast.LENGTH_SHORT).show()
                     refreshSkillWeb()
                 }
             }
@@ -942,6 +944,7 @@ class MainActivity : GameActivity() {
 
     private val branchNames = listOf("Offensive", "Defensive", "Passive")
 
+    private var cineSlotName: String? = null   // the shown weapon rank's learned skill-button skill
     private fun showSkillCard(node: SkillWebView.Node?) {
         val card = skillCategoriesView.findViewById<View>(R.id.skill_web_card)
         val hint = skillCategoriesView.findViewById<View>(R.id.text_web_hint)
@@ -964,11 +967,23 @@ class MainActivity : GameActivity() {
         val perks = if (node.tree != "Smithing" && node.tree != "Mining") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
             .filter { it.size >= 5 && it[0] == node.name }
             .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}${if (it[1] == "1") "On reaching" else "Lv ${it[1]}"}  ${it[2]}: ${it[3].removePrefix("Technique. ")}" }
-        card.findViewById<TextView>(R.id.card_perks).apply { text = perks; visibility = if (perks.isEmpty()) View.GONE else View.VISIBLE }
+        // A weapon rank: the cinematic skill its 5th level opens (CinematicSkills.h).
+        val cine = if (node.category == "Weapons") getCinematicFor(node.name).split("|").takeIf { it.size >= 5 } else null
+        cineSlotName = cine?.takeIf { it[1] == "0" && it[3] == "1" }?.get(0)
+        val cineLine = cine?.let {
+            val how = if (it[1] == "1") "strikes from the attack button" else "goes on a skill button"
+            when {
+                it[2] != "1" -> "Cinematic skill at level 5: ${it[0]} (still to come)"
+                it[3] == "1" -> "✓ Cinematic skill: ${it[0]}, $how. ${it[4]}" + (if (cineSlotName != null) "\nPick a slot below to put it on a skill button." else "")
+                else -> "At level 5: ${it[0]}, a cinematic skill that $how. ${it[4]}"
+            }
+        } ?: ""
+        val perkText = listOf(perks, cineLine).filter { it.isNotEmpty() }.joinToString("\n")
+        card.findViewById<TextView>(R.id.card_perks).apply { text = perkText; visibility = if (perkText.isEmpty()) View.GONE else View.VISIBLE }
         card.findViewById<TextView>(R.id.card_sub).text = "$kind · ${node.tierName}  ·  $status$spell"
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
-        card.findViewById<View>(R.id.card_slots).visibility = if (node.isSpell && node.unlocked) View.VISIBLE else View.GONE
+        card.findViewById<View>(R.id.card_slots).visibility = if ((node.isSpell && node.unlocked) || cineSlotName != null) View.VISIBLE else View.GONE
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
         val back = draftCount(node.name)
         card.findViewById<Button>(R.id.card_refund).apply { isEnabled = back > 0; alpha = if (back > 0) 1f else 0.35f }
@@ -2039,6 +2054,8 @@ class MainActivity : GameActivity() {
     private external fun debugCine(on: Boolean)
     private external fun debugRace(race: Int)
     private external fun debugSpend()
+    private external fun debugCineSkills()
+    private external fun getCinematicFor(node: String): String
     private external fun debugGauntlet()
     private external fun debugAwaken()
     private external fun debugTough(on: Boolean)
