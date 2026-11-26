@@ -460,6 +460,14 @@ private:
     // `base`: the enemy's feet; hipH: its hip height (m), the turn's centre while it tumbles.
     void beginReaction(const Reaction& r, const Vector3& base, float yawDeg, float hipH);
     void endReaction() { bodyPreOn_ = false; }
+    // The Act 1 raid's cutscene (STORYBOARD A1.2, StoryData "a1_raid"): the Regal Beasts hidden until each
+    // one's cue, then coming in from beyond the east wall to its place; the grey wolf leaps onto your cage.
+    // Runs on real time: the world holds while the story's lines are read.
+    struct BeastEntry { bool cued = false; float t = 0.0f; bool landed = false; };
+    bool raidStaged_ = false;
+    bool raidSolo_ = false;     // the wolf's shots: the others (behind it, in frame) aren't drawn till the scene ends
+    BeastEntry raidEntry_[4];   // BEAST_WOLF, BEAST_LION, BEAST_ELEPHANT, BEAST_BEAR
+    float cineRealDt_ = 0.0f;
     // An ultimate's cut-in (D): a foe standing between the close camera and the player isn't drawn.
     bool cutInHides(const Vector3& p) const {
         if (cutInShot_ <= 0.2f) return false;

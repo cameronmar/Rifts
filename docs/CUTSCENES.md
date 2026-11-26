@@ -68,11 +68,40 @@ All lines are the storyboard's own; the shots follow its **Camera** notes.
 | P4 end: the pull | **The tear burns shut** → the pull (shake) → your boots → Rewi's shout (shake) → hands on jackets → up at Hermes at the rail → **white** |
 | A1.1 the cage | From black: close at the collar → pulling back off the cage to the grass and the sky |
 
+## The raid (A1.2, 26 Nov 2026)
+
+STORYBOARD A1.2's camera, as seven shots on the raid's opening lines (`StoryData.h`, `a1_raid` offer; the long line
+about the lion, bear and elephant is split into three so each beast gets its own shot):
+
+| Line | Shot | Cue |
+|---|---|---|
+| Night. The steppe has gone quiet. | Over the cage line to the east gap | `raid_hush`: the four beasts aren't here yet |
+| Then something roars, and the palisade explodes inward. | High over the camp, down on the gap | `raid_breach`: a burst of earth and dust at the gap, a roar, a thud, a shake |
+| A lion the size of a cart horse comes through the gap. | Low between the wagons | `beast:lion`: it runs in from 16 m out to its place in the gap and roars |
+| Behind it, a bear tears a wagon off its wheels. | High three-quarter | `beast:bear`: runs in 24 m to your cage, roars |
+| Behind the bear comes an elephant. | Low, from the south | `beast:vell`: walks in 20 m over 5 s |
+| A great grey wolf lands on top of your cage... | Three-quarter, at the roof | `beast:wolf`: leaps up onto your cage's roof and lands (its `land` clip) |
+| Grey Wolf: Earthborn. Can you walk? | Close on its face | |
+
+- **Moving people, first version: the beasts' entrances** (`Renderer::raidEntry_`, `drawRegalPieces`). Each raider
+  beast is hidden from `raid_hush` until its cue, then goes from a point east of its place to the place: a steady
+  pace easing in over the last 15%, turning to its set facing, the run or walk clip; the wolf's is a leap. They run
+  on real time, because the world holds while the story's lines are read. When the scene ends they stand in their
+  places as before.
+- **The `ground` anchor:** world x and z, heights above the ground under each point (the steppe isn't at 0). The
+  raid's shots use it.
+- **A cutscene cheat:** in the wolf's shots the other three aren't drawn (`raidSolo_`); behind the wolf they
+  crowded every angle. They're back the moment the scene ends.
+
+Checked on the phone (screen recordings of the whole scene from `--es skip a1_raid`): each beast enters in its own
+shot and the wolf's face fills the last. Not yet: the breach's dust is hard to see at night; the bear doesn't
+actually tear a wagon off; the camp's people don't react.
+
 ## Next
 
-- The rest of Act 1 (the raid, the den, the Pens).
-- People who move in a shot (walking to marks, set poses). For now everyone stands where the story puts them,
-  and story people within 25 m turn to face you while a cutscene is on.
+- The rest of Act 1 (the den, the Pens).
+- People who move in a shot, beyond the raid's beasts (walking to marks, set poses). Otherwise everyone stands
+  where the story puts them, and story people within 25 m turn to face you while a cutscene is on.
 - A skip button.
 
 ## Framing who speaks (2026-11-25)

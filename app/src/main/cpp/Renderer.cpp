@@ -6202,10 +6202,49 @@ void Renderer::drawRegalPieces(const float* viewProj) {
             std::string name(sp.file + 1);   // "@haska" -> "haska"
             Vector3 at{pc.x, Terrain::height(pc.x, pc.z) - 0.05f + pc.lift, pc.z};
             float yawDeg = pc.yaw * (180.0f / 3.14159265f), h = sp.height * pc.scale;
+            bool raider = pc.shownAfter == "a1_wake";
+            if (raider && raidStaged_) {
+                // The raid's cutscene: hidden till its cue, then in from beyond the east wall to its place.
+                const SkeletalModel* rig = regalRig(name);
+                BeastEntry& e = raidEntry_[pc.piece - Settlement::BEAST_WOLF];
+                if (!e.cued || !rig || (raidSolo_ && pc.piece != Settlement::BEAST_WOLF)) continue;
+                BeastActor& a = beastActors_[p * 1000 + i];
+                float dt = cineRealDt_;
+                e.t += dt;
+                // Where each comes from (east of its place), how long it takes, and whether it runs.
+                static const float kFrom[4][2] = {{5.4f, -2.8f}, {16.0f, 1.0f}, {20.0f, -1.0f}, {24.0f, -0.6f}};
+                static const float kDur[4] = {0.85f, 1.3f, 5.0f, 2.0f};
+                int k = pc.piece - Settlement::BEAST_WOLF;
+                float u = std::min(1.0f, e.t / kDur[k]);
+                Vector3 from = {pc.x + kFrom[k][0], 0.0f, pc.z + kFrom[k][1]};
+                from.y = Terrain::height(from.x, from.z) - 0.05f;
+                // A steady pace, easing into its place over the last 15% (the wolf's leap is even).
+                float ease = u;
+                if (k != 0) { float v = (u - 0.85f) / 0.15f; ease = u < 0.85f ? u / 0.85f * 0.93f : 0.93f + 0.07f * (1.0f - (1.0f - v) * (1.0f - v)); }
+                Vector3 pos = {from.x + (at.x - from.x) * ease, from.y + (at.y - from.y) * ease, from.z + (at.z - from.z) * ease};
+                if (k == 0) pos.y += 2.2f * sinf(u * 3.14159f);   // the wolf's leap, up onto the cage roof
+                float travelYaw = atan2f(at.x - from.x, at.z - from.z) * (180.0f / 3.14159265f);
+                float yaw = u < 0.85f ? travelYaw : travelYaw + remainderf(yawDeg - travelYaw, 360.0f) * ((u - 0.85f) / 0.15f);
+                bool moving = u < 1.0f && k != 0;
+                if (k == 0 && u >= 1.0f && !e.landed) {
+                    e.landed = true;
+                    triggerOneShot(a.anim, rig, "land");
+                    playSfxAt(SFX_THUD, at, 0.7f);
+                    camShake_ = std::max(camShake_, 0.35f);
+                } else if (k != 0 && u >= 1.0f && !e.landed) {
+                    e.landed = true;
+                    triggerOneShot(a.anim, rig, "roar");
+                    playSfxAt(SFX_BEAST, at, 0.9f, 80.0f);
+                }
+                advanceAnimState(a.anim, rig, moving, moving && k != 2, dt);
+                float rs = h / kRegalRigHeight(name);
+                drawSkinned(*rig, a.anim, viewProj, pos, {0, yaw, 0}, {rs, rs, rs}, tint);
+                continue;
+            }
             if (const SkeletalModel* rig = regalRig(name)) {
                 BeastActor& a = beastActors_[p * 1000 + i];
                 // The raid's beasts (shown once you wake in the cage) roar now and then.
-                animateBeast(a, rig, pc.shownAfter == "a1_wake", p * 31 + i, at);
+                animateBeast(a, rig, raider, p * 31 + i, at);
                 float rs = h / kRegalRigHeight(name);
                 drawSkinned(*rig, a.anim, viewProj, at, {0, yawDeg, 0}, {rs, rs, rs}, tint);
             } else if (const Model* m = storyBeast((name + ".glb").c_str())) {
@@ -6721,7 +6760,7 @@ bool Renderer::cineAnchor(const std::string& anchor, Vector3& at, Vector3& right
         right = {-fwd.z, 0.0f, fwd.x};
         return true;
     }
-    if (anchor == "world" || anchor.empty()) { at = {0, 0, 0}; right = {1, 0, 0}; fwd = {0, 0, 1}; return true; }
+    if (anchor == "world" || anchor == "ground" || anchor.empty()) { at = {0, 0, 0}; right = {1, 0, 0}; fwd = {0, 0, 1}; return true; }
     if (anchor == "hub") {
         const auto& w = Terrain::world();
         at = {w.hub.x, groundHeight(w.hub.x, w.hub.z), w.hub.z}; right = {1, 0, 0}; fwd = {0, 0, 1};
@@ -6762,6 +6801,29 @@ void Renderer::cineCue(const std::string& cue, float seconds) {
     else if (cue == "header_stop") headerStopped_ = true;
     else if (cue == "dogs") { dogsCued_ = true; dogTimer_ = 0.0f; }
     else if (cue == "shake") camShake_ = std::max(camShake_, 1.0f);
+    else if (cue == "raid_hush") {
+        // The raid: the beasts aren't here yet.
+        raidStaged_ = true;
+        raidSolo_ = false;
+        for (auto& e : raidEntry_) e = BeastEntry{};
+    } else if (cue == "raid_breach") {
+        raidStaged_ = true;
+        Vector3 gap = {76.5f, groundHeight(76.5f, -10.0f), -10.0f};
+        fx({FxEvent::SLAM, gap, {0, 0, 0}, Element::NONE, 0, false, 2.2f});
+        for (int i = 0; i < 24; ++i) {
+            float a = 6.2832f * i / 24.0f, sp = 2.5f + 2.5f * (float) (i % 5) / 4.0f;
+            fx({FxEvent::DUST, {gap.x + sinf(a) * 0.8f, gap.y + 0.6f, gap.z + cosf(a) * 1.8f}, {sinf(a) * sp - 2.0f, 1.5f + (i % 3), cosf(a) * sp}});
+        }
+        playSfxAt(SFX_BEAST, gap, 1.0f, 90.0f);
+        playSfxAt(SFX_THUD, gap, 1.0f, 90.0f);
+        camShake_ = std::max(camShake_, 1.0f);
+    } else if (cue.rfind("beast:", 0) == 0) {
+        raidStaged_ = true;
+        std::string who = cue.substr(6);
+        int k = who == "wolf" ? 0 : who == "lion" ? 1 : who == "vell" ? 2 : who == "bear" ? 3 : -1;
+        if (k >= 0) { raidEntry_[k] = BeastEntry{}; raidEntry_[k].cued = true; }
+        raidSolo_ = k == 0;
+    }
     aout << "CINE: cue " << cue << std::endl;
 }
 
@@ -6769,6 +6831,8 @@ void Renderer::cineCamera(float realDt, Vector3& camEye) {
     CamShot shot;
     int serial = 0;
     bool on = story_.bound() && story_.cinematic(shot, serial) && !inSubMap_;
+    cineRealDt_ = realDt;
+    if (!on && raidStaged_) { raidStaged_ = raidSolo_ = false; aout << "CINE: the raid's beasts in their places" << std::endl; }
     if (on && serial != cineSerial_) {
         cineSerial_ = serial;
         Vector3 o, r, f;
@@ -6814,11 +6878,15 @@ void Renderer::cineCamera(float realDt, Vector3& camEye) {
         return Vector3{o.x + right.x * x + fwd.x * z, o.y + y, o.z + right.z * x + fwd.z * z};
     };
     Vector3 eye = local(cineShot_.eye0, cineShot_.eye1), at = local(cineShot_.at0, cineShot_.at1);
-    if (cineShot_.anchor == "world") {   // world offsets are positions
+    if (cineShot_.anchor == "world" || cineShot_.anchor == "ground") {   // world offsets are positions
         eye = {cineShot_.eye0[0] + (cineShot_.eye1[0] - cineShot_.eye0[0]) * u, cineShot_.eye0[1] + (cineShot_.eye1[1] - cineShot_.eye0[1]) * u,
                cineShot_.eye0[2] + (cineShot_.eye1[2] - cineShot_.eye0[2]) * u};
         at = {cineShot_.at0[0] + (cineShot_.at1[0] - cineShot_.at0[0]) * u, cineShot_.at0[1] + (cineShot_.at1[1] - cineShot_.at0[1]) * u,
               cineShot_.at0[2] + (cineShot_.at1[2] - cineShot_.at0[2]) * u};
+        if (cineShot_.anchor == "ground") {   // heights above the ground under each point
+            eye.y += groundHeight(eye.x, eye.z);
+            at.y += groundHeight(at.x, at.z);
+        }
     }
     eye.y = std::max(eye.y, groundHeight(eye.x, eye.z) + 0.3f);
     float b = smoothStep(cineBlend_);

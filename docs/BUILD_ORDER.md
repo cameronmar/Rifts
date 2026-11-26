@@ -25,7 +25,7 @@
 | **How it plays and looks** | | |
 | 4 | **Camera rig:** top-down and third person, soft lock-on, off-screen threat markers, attack telegraphs on the ground | Combat feel can't be tuned until the views it's played in exist |
 | 5 | **Combat feel:** hit-stop (40–80 ms), readable wind-ups, enemy roles per race, elite modifiers | Decides more than any other system (DIRECTION.md). Roles: Ironblood plate asks for blunt weapons, shield walls for hooks, archers for gap closers; Bouda drag captives; werewolves go berserk at low health |
-| 6 | **Cutscene timeline player**; first scene: the Act 1 raid | The story's big beats are told in text today. The raid is the scene that sells the game |
+| 6 | **Cutscene timeline player**; first scene: the Act 1 raid | The story's big beats are told in text today. The raid is the scene that sells the game. **Raid done 26 Nov 2026** (CUTSCENES.md, "The raid"): seven shots, the four beasts entering on cues, the wolf's leap onto your cage |
 | 7 | **Regal Beast animations:** Meshy's "Quadruped Dog" rig first, then hand-keyed idle, walk, land, turn and roar in Blender | The beasts are the heart of Act 1 and stand still. The raid cutscene needs them moving. **Done 26 Nov 2026** without Meshy: `tools/races/wolf_rig.py` (the prologue wolves' rigger) rigs all four from their meshes (`rig_regal.sh`); clips idle, walk, run, roar, land, taunt, attack, hit; turning is the walk while the engine turns them. Their choreography (the wolf leaping off the cage roof) belongs to the raid cutscene, step 6 |
 | 8 | **First-person view** on the same rig | Reuses the full body and its animations, so it comes after the rig and combat feel are settled |
 | **Content loop** | | |

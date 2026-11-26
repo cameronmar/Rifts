@@ -474,11 +474,17 @@ public:
             v.push_back(wake);
 
             Quest raid = scene(A, "a1_raid", "The Raid", "a1_wake", { clear("camp_raid", "Survive the raid") });
+            // The cutscene (docs/CUTSCENES.md, "The raid"): each beast is hidden until its cue, then comes
+            // in from beyond the east wall to its place (Renderer::raidEntry_). The "ground" anchor's heights are
+            // above the ground under each point. In the wolf's shots the others aren't drawn (raidSolo_).
             raid.offer = {
-                tell("Night. The steppe has gone quiet. Then something roars, and the palisade at the edge of the camp explodes inward."),
-                tell("A lion the size of a cart horse comes through the gap. Behind it, a bear tears a wagon off its wheels. Behind the bear comes an elephant."),
-                tell("A great grey wolf lands on top of your cage. Its eyes are pale gold, and they're looking at you."),
-                say("Grey Wolf", "Earthborn. Can you walk?"),
+                cam(tell("Night. The steppe has gone quiet."), "ground", {58, 1.8f, -18}, {78, 2.2f, -9}, {58.6f, 1.9f, -18.3f}, {78, 2.4f, -9.5f}, 4.0f, "raid_hush"),
+                cam(tell("Then something roars, and the palisade at the edge of the camp explodes inward."), "ground", {58, 7.0f, -14}, {77, 1.5f, -10}, {59, 7.2f, -14.5f}, {77, 2.0f, -10}, 3.0f, "raid_breach"),
+                cam(tell("A lion the size of a cart horse comes through the gap."), "ground", {62, 1.2f, -6}, {80, 1.8f, -9}, {62.5f, 1.2f, -6.3f}, {76, 1.6f, -9}, 3.0f, "beast:lion"),
+                cam(tell("Behind it, a bear tears a wagon off its wheels."), "ground", {60, 5.0f, -18}, {80, 1.0f, -10}, {60.5f, 5.0f, -17.6f}, {70, 1.0f, -10.4f}, 3.5f, "beast:bear"),
+                cam(tell("Behind the bear comes an elephant."), "ground", {72, 1.0f, -21}, {94, 4.5f, -14}, {72.4f, 1.0f, -21.2f}, {84, 4.0f, -13}, 5.0f, "beast:vell"),
+                cam(tell("A great grey wolf lands on top of your cage. Its eyes are pale gold, and they're looking at you."), "ground", {60.3f, 3.8f, -15.7f}, {67, 5.2f, -13}, {60.6f, 3.8f, -15.5f}, {66.0f, 4.8f, -12.2f}, 3.0f, "beast:wolf"),
+                cam(say("Grey Wolf", "Earthborn. Can you walk?"), "ground", {62.4f, 4.8f, -15.2f}, {65.6f, 5.3f, -12.3f}, {62.6f, 4.8f, -15.0f}, {65.6f, 5.3f, -12.3f}, 4.0f),
                 tell("The wolf is talking. You decide to deal with that later."),
                 say("You", "Yes.") };
             raid.complete = {
