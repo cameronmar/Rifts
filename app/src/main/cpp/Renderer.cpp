@@ -426,6 +426,8 @@ void Renderer::render() {
             case FxEvent::CHAKRAM: spellFx_.chakram(e.pos, e.dir); break;
             case FxEvent::DUST: activeDust_.push_back({e.pos, e.dir, 1.0f}); break;
             case FxEvent::ASH: activeDust_.push_back({e.pos, e.dir, 1.4f, true}); break;
+            case FxEvent::SLAM: spellFx_.groundSlam(e.pos, e.dt); break;
+            case FxEvent::SKID: spellFx_.skidDust(e.pos, e.dir); break;
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
                 activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
         }
@@ -1018,6 +1020,7 @@ void Renderer::render() {
                 float s = (eSkel ? engagedKind().drawScale : 1.0f) * deathShrink * pulse;
                 Vector3 enemyPulseScale = {s, s, s};
                 if (eSkel) {
+                    beginReaction(enemyBrain_.reel, enemyBasePos, enemyYawDeg_, reactHip(currentMonsterRace_, engagedKind()));
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
                                 nullptr, &enemyJointMatrices_);
                     Model held({}, std::vector<Index>{}, nullptr);
@@ -1028,6 +1031,7 @@ void Renderer::render() {
                     if (currentMonster_->shielded()) drawEnemyShield(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
                     if (currentMonster_->getName() == "Skarn Grey-Hide" && story_.hasFlag("skarn_has_carbine"))
                         drawCarbine(*eSkel, enemyJointMatrices_, "CarbineBack", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
+                    endReaction();
                 } else if (const Model* eMesh = currentEnemyModel()) {
                     renderModel(*eMesh, viewProjection, enemyBasePos, {0, 0, 0}, enemyPulseScale, enemyTint);
                 } else {
@@ -1064,6 +1068,7 @@ void Renderer::render() {
                 if (kind.skel) {
                     Vector3 rot = {0, squadMember.yawDeg, 0};
                     Vector3 scale = {kind.drawScale, kind.drawScale, kind.drawScale};
+                    beginReaction(squadMember.brain.reel, squadMember.pos, squadMember.yawDeg, reactHip(squadMember.race, kind));
                     drawSkinned(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot,
                                 scale, squadTint, nullptr, &enemyJointMatrices_, 0u, nullptr, nullptr,
                                 enemyLod(*kind.skel, squadMember.pos));
@@ -1073,6 +1078,7 @@ void Renderer::render() {
                                               viewProjection, squadMember.pos, rot, scale, squadTint);
                     if (squadMember.monster && squadMember.monster->shielded())
                         drawEnemyShield(*kind.skel, squadMember.anim, viewProjection, squadMember.pos, rot, scale, squadTint);
+                    endReaction();
                 } else if (const Model* sMesh = orcModel_.get()) {
                     renderModel(*sMesh, viewProjection, squadMember.pos, {0, 0, 0}, {1.0f, 1.0f, 1.0f}, squadTint);
                 }
@@ -1788,7 +1794,7 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
         }
     }
     float modelMatrix[16], mvp[16], normalMat[9];
-    Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+    placeModel(modelMatrix, pos, rot, scale);
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
     normalMatrixOf(modelMatrix, normalMat);
     gpuSkinner_.setNormalMatrix(normalMat);   // gear and heads drawn next share it
@@ -2489,7 +2495,7 @@ bool Renderer::drawHeld(const SkeletalModel& skel, const std::vector<float>& joi
         for (int r = 0; r < 3; r++) n[c * 4 + r] = s * (m[c * 4 + r] - (c == 3 ? (r == 0 ? o.x : r == 1 ? o.y : o.z) : 0.0f));
     n[3] = n[7] = n[11] = 0.0f; n[15] = 1.0f;
     float place[16], world[16], mvp[16], normalMat[9];
-    Utility::buildModelMatrix(place, pos, rot, scale);
+    placeModel(place, pos, rot, scale);
     Utility::multiplyMatrices(world, place, n);
     Utility::multiplyMatrices(mvp, viewProj, world);
     normalMatrixOf(world, normalMat);
@@ -2505,9 +2511,51 @@ bool Renderer::drawHeld(const SkeletalModel& skel, const std::vector<float>& joi
     return true;
 }
 
+void Renderer::placeModel(float* out, const Vector3& pos, const Vector3& rot, const Vector3& scale) const {
+    Utility::buildModelMatrix(out, pos, rot, scale);
+    if (!bodyPreOn_) return;
+    float m[16];
+    Utility::multiplyMatrices(m, bodyPre_, out);
+    std::copy(m, m + 16, out);
+}
+
+void Renderer::beginReaction(const Reaction& r, const Vector3& base, float yawDeg, float hipH) {
+    bodyPreOn_ = false;
+    if (!r.active() || (fabsf(r.lean) < 0.05f && r.y <= 0.0f)) return;
+    // The axis: tipping its top along the push (UP x push), or, on four legs, rolling it about
+    // its own length onto the side the push is on.
+    Vector3 ax = {r.dz, 0.0f, -r.dx};
+    if (r.roll && r.kind == Reaction::LAUNCH) {
+        float yr = yawDeg * (3.14159265f / 180.0f);
+        float fx = sinf(yr), fz = cosf(yr);
+        float side = -fz * r.dx + fx * r.dz;   // (facing x UP) . push
+        ax = side >= 0.0f ? Vector3{fx, 0.0f, fz} : Vector3{-fx, 0.0f, -fz};
+    }
+    // Where it turns: about the feet on its feet; about the hips in the air; and coming down,
+    // low enough that its back meets the ground as it lands.
+    float lieH = 0.2f * hipH;
+    float ph = hipH * r.air;
+    if (r.down < 0.0f && r.vy < 0.0f) ph = lieH + (ph - lieH) * std::clamp(r.y / (0.6f * hipH), 0.0f, 1.0f);
+    if (r.down >= 0.0f) ph = lieH * r.lie;   // on the ground; getting up, back to the feet
+    float a = r.lean * (3.14159265f / 180.0f), c = cosf(a), sn = sinf(a), k = 1.0f - c;
+    float x = ax.x, y = ax.y, z = ax.z;
+    float R[16] = {c + x * x * k,     y * x * k + z * sn, z * x * k - y * sn, 0,
+                   x * y * k - z * sn, c + y * y * k,     z * y * k + x * sn, 0,
+                   x * z * k + y * sn, y * z * k - x * sn, c + z * z * k,     0,
+                   0, 0, 0, 1};
+    Vector3 piv = {base.x, base.y + ph, base.z};
+    // M = T(piv + lift) * R * T(-piv)
+    float tx = -(R[0] * piv.x + R[4] * piv.y + R[8] * piv.z) + piv.x;
+    float ty = -(R[1] * piv.x + R[5] * piv.y + R[9] * piv.z) + piv.y + r.y;
+    float tz = -(R[2] * piv.x + R[6] * piv.y + R[10] * piv.z) + piv.z;
+    std::copy(R, R + 16, bodyPre_);
+    bodyPre_[12] = tx; bodyPre_[13] = ty; bodyPre_[14] = tz;
+    bodyPreOn_ = true;
+}
+
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
     float modelMatrix[16];
-    Utility::buildModelMatrix(modelMatrix, pos, rot, scale);
+    placeModel(modelMatrix, pos, rot, scale);
 
     float mvp[16];
     Utility::multiplyMatrices(mvp, viewProj, modelMatrix);

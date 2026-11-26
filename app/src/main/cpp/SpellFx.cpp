@@ -580,6 +580,47 @@ void SpellFx::slashCrescent(const Vector3& pos, const Vector3& cutDir, const Vec
     g.color0 = {1.0f, 1.0f, 1.0f, 0.55f}; g.color1 = withAlpha(color, 0); add(g);
 }
 
+void SpellFx::groundSlam(const Vector3& pos, float k) {
+    const Vector4 earth = {0.62f, 0.55f, 0.46f, 1.0f};
+    // The shock: a bright ring running out along the ground, a darker one behind it.
+    Particle g; g.pos = {pos.x, pos.y + 0.05f, pos.z}; g.flat = true; g.cell = RING;
+    g.life = 0.38f; g.size0 = 0.3f * k; g.size1 = 3.2f * k;
+    g.color0 = {1.0f, 0.93f, 0.8f, 0.75f}; g.color1 = {1.0f, 0.85f, 0.6f, 0.0f}; add(g);
+    g.additive = false; g.life = 0.6f; g.size0 = 0.4f * k; g.size1 = 2.4f * k;
+    g.color0 = withAlpha({0.32f, 0.27f, 0.22f, 1}, 0.55f); g.color1 = withAlpha({0.32f, 0.27f, 0.22f, 1}, 0.0f); add(g);
+    // Stones and clods thrown up and out.
+    int n = (int) (16 * k);
+    for (int i = 0; i < n; i++) {
+        float a = rnd(0, 6.2832f), sp = rnd(1.5f, 4.5f) * k;
+        Particle b; b.pos = {pos.x + cosf(a) * 0.3f, pos.y + 0.1f, pos.z + sinf(a) * 0.3f};
+        b.vel = {cosf(a) * sp, rnd(2.0f, 5.5f) * k, sinf(a) * sp}; b.gravity = -14; b.additive = false;
+        b.cell = ROCK; b.rot = rnd(0, 6.28f); b.spin = rnd(-12, 12); b.life = rnd(0.45f, 0.85f);
+        b.size0 = b.size1 = rnd(0.05f, 0.12f) * k; b.color0 = earth; b.color1 = withAlpha(earth, 0.5f); add(b);
+    }
+    // A low wall of dust rolling outward and hanging.
+    for (int i = 0; i < 14; i++) {
+        float a = 6.2832f * i / 14 + rnd(-0.2f, 0.2f), sp = rnd(1.8f, 3.2f) * k;
+        Particle m; m.pos = {pos.x + cosf(a) * 0.4f, pos.y + 0.15f, pos.z + sinf(a) * 0.4f}; m.additive = false;
+        m.vel = {cosf(a) * sp, rnd(0.2f, 0.9f), sinf(a) * sp}; m.drag = 2.6f;
+        m.life = rnd(0.8f, 1.3f); m.size0 = 0.35f * k; m.size1 = 1.1f * k;
+        m.color0 = withAlpha(earth, 0.5f); m.color1 = withAlpha(earth, 0); add(m);
+    }
+}
+
+void SpellFx::skidDust(const Vector3& pos, const Vector3& dir) {
+    const Vector4 earth = {0.6f, 0.54f, 0.45f, 1.0f};
+    for (int i = 0; i < 2; i++) {
+        Particle m; m.pos = {pos.x + rnd(-0.15f, 0.15f), pos.y + 0.08f, pos.z + rnd(-0.15f, 0.15f)}; m.additive = false;
+        m.vel = {dir.x * rnd(0.3f, 0.7f) + rnd(-0.4f, 0.4f), rnd(0.3f, 0.9f), dir.z * rnd(0.3f, 0.7f) + rnd(-0.4f, 0.4f)};
+        m.drag = 2.2f; m.life = rnd(0.5f, 0.8f); m.size0 = 0.18f; m.size1 = 0.6f;
+        m.color0 = withAlpha(earth, 0.45f); m.color1 = withAlpha(earth, 0); add(m);
+    }
+    Particle c; c.pos = {pos.x, pos.y + 0.05f, pos.z}; c.additive = false; c.cell = ROCK;
+    c.vel = {dir.x * 0.8f + rnd(-0.6f, 0.6f), rnd(1.0f, 2.2f), dir.z * 0.8f + rnd(-0.6f, 0.6f)}; c.gravity = -12;
+    c.rot = rnd(0, 6.28f); c.spin = rnd(-10, 10); c.life = rnd(0.35f, 0.55f); c.size0 = c.size1 = rnd(0.03f, 0.06f);
+    c.color0 = earth; c.color1 = withAlpha(earth, 0.5f); add(c);
+}
+
 void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
     if (!program_ || (particles_.empty() && swipes_.empty())) { swipes_.clear(); return; }
     // Screen-plane normal, for velocity-aligned streaks.

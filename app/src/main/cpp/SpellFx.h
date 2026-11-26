@@ -47,6 +47,11 @@ public:
     void slashHit(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy);
     // The anime slash: a bright crescent across the blow and a ring of light (docs/CINEMATIC.md).
     void slashCrescent(const Vector3& pos, const Vector3& cutDir, const Vector4& color, bool heavy);
+    // Cinematic combat B: a body slammed into the ground at `pos` (on it): a shock ring along
+    // the ground, stones and clods flung, a low wall of dust. And a skidding foot's dust kicked
+    // up along `dir` (world, horizontal; its length is how hard).
+    void groundSlam(const Vector3& pos, float strength);
+    void skidDust(const Vector3& pos, const Vector3& dir);
 
     void update(float dt);
     // camRight/camUp: unit vectors spanning the screen plane in world space.

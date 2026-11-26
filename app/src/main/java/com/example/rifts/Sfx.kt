@@ -29,7 +29,8 @@ class Sfx(context: Context) {
         "harvest", "blip", "pickup", "menu_open", "menu_close", "error", "wolf_growl",
         "wolf_howl", "wolf_yelp", "dogs_bark", "kobold", "lizard_hiss", "orc_grunt", "beast_roar", "rift_open",
         "rift_close", "step_stubble", "step_grass", "step_dirt", "step_stone", "step_wood", "step_metal",
-        "crumble")   // DIALOGUE_AND_STANDING: a soulless creature going to ash
+        "crumble",   // DIALOGUE_AND_STANDING: a soulless creature going to ash
+        "body_thud") // cinematic combat B: a launched body slammed into the ground
     private val steps = listOf("stubble", "grass", "dirt", "stone", "wood", "metal")
     private val levels = mapOf("swing" to 0.55f, "swing_heavy" to 0.65f, "dodge" to 0.5f, "tap" to 0.4f, "quench" to 0.8f,
         "swing_light" to 0.5f, "swing_blunt" to 0.6f, "swing_axe" to 0.6f, "impact_blade" to 0.6f, "impact_blunt" to 0.7f,
@@ -37,7 +38,7 @@ class Sfx(context: Context) {
         "step" to 0.32f, "dogs_bark" to 0.5f, "wolf_howl" to 0.7f, "rift_open" to 1f, "rift_close" to 1f)
     private val varied = setOf("swing", "swing_heavy", "hit", "hit_heavy", "enemy_die", "hurt", "block", "parry", "dodge", "anvil", "anvil_dull",
         "swing_light", "swing_blunt", "swing_axe", "impact_blade", "impact_blunt", "impact_axe", "clang", "pick_rock",
-        "wolf_growl", "wolf_yelp", "kobold", "lizard_hiss", "orc_grunt", "step")
+        "wolf_growl", "wolf_yelp", "kobold", "lizard_hiss", "orc_grunt", "step", "body_thud")
 
     // name -> how many takes it has (tools/sfx/battle_sfx.py writes sfx_<name>, _2, _3).
     private val takes = HashMap<String, Int>()

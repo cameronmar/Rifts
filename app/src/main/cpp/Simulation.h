@@ -91,7 +91,8 @@ public:
                SFX_WOLF_HOWL, SFX_WOLF_YELP, SFX_DOGS, SFX_KOBOLD, SFX_LIZARD, SFX_ORC, SFX_BEAST, SFX_RIFT_OPEN,
                SFX_RIFT_CLOSE, SFX_STEP_STUBBLE, SFX_STEP_GRASS, SFX_STEP_DIRT, SFX_STEP_STONE, SFX_STEP_WOOD,
                SFX_STEP_METAL,
-               SFX_CRUMBLE };   // DIALOGUE_AND_STANDING: a soulless creature going to ash
+               SFX_CRUMBLE,     // DIALOGUE_AND_STANDING: a soulless creature going to ash
+               SFX_THUD };      // cinematic combat B: a launched body slammed into the ground
     // Queued as id | gain << 8 | pan << 16 (gain 0..255, pan 0 left .. 255 right).
     void playSfx(int id) { pushSfx(id, 255, 128); }
     // At a place in the world: quieter with distance, panned to its side of the camera.
@@ -227,7 +228,8 @@ public:
 
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
-        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH } kind;
+        enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH,
+                    SLAM, SKID } kind;   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
@@ -422,7 +424,30 @@ protected:
     // notices the player, closes in, swings - damage lands on the swing's
     // impact frame - and recovers.
     enum class EnemyAI { Idle, Notice, Chase, Attack, Recover };
+    // Cinematic combat B (docs/CINEMATIC.md): how an enemy's body takes a blow, laid over its
+    // clips. A flinch tips it a few degrees; a stagger rocks it back and stops its swing; a
+    // knockback drives it back skidding and leaning; a launch throws it up to tumble and slam
+    // down, then it springs back up. Stepped by stepReaction(); the Renderer draws it as a
+    // tilt and lift of the whole body (and whatever it holds).
+    struct Reaction {
+        enum Kind : uint8_t { NONE, FLINCH, STAGGER, KNOCKBACK, LAUNCH };
+        Kind kind = NONE;
+        float t = 0.0f;
+        float dx = 0.0f, dz = 1.0f;  // the push (world, unit)
+        float peak = 0.0f;           // the lean it reaches (degrees)
+        float lean = 0.0f;           // now: degrees, its top tipped along the push
+        float y = 0.0f, vy = 0.0f;   // a launch: height off the ground (m) and rising speed
+        float air = 0.0f;            // 0 on its feet .. 1 tumbling: the tilt turns about the hips, not the feet
+        float lie = 0.0f;            // 0..1 lying on the ground after a launch
+        float down = -1.0f;          // seconds since it slammed down (-1: not yet)
+        float puff = 0.0f;           // seconds to the next dust puff off its skidding feet
+        float cool = 0.0f;           // poise: seconds before a light blow can stagger it again (kept across reactions)
+        bool roll = false;           // four legs: it rolls onto its side instead of its back
+        bool active() const { return kind != NONE; }
+        bool holds() const { return kind >= STAGGER; }   // it can't act until it's over
+    };
     struct EnemyBrain {
+        Reaction reel;               // cinematic combat B: how its body is taking the last blow
         EnemyAI ai = EnemyAI::Idle;
         float timer = 0.0f;
         int attackVariant = 0;
@@ -548,6 +573,11 @@ protected:
         float drawScale = 1.0f; // EnemyKind::drawScale (root motion's model units -> world)
     };
     void updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryOpen);
+    // Cinematic combat B: what the blow landing now does to `m`'s body (0 flinch, 1 stagger,
+    // 2 knockback, 3 launch; -1 nothing), starting it; and one step of it (moves `pos`).
+    int blowTier(const Monster& m, float size, bool blocked) const;
+    void startReaction(EnemyBrain& b, const Monster& m, const Vector3& pos, int tier);
+    void stepReaction(EnemyBrain& b, Vector3& pos, Vector3& knock, float dt, bool dead);
     // What the enemies read off the player this frame (updateEnemies()).
     struct PlayerRead {
         bool windingHeavy = false;   // a heavy blow is coming: the wary step back

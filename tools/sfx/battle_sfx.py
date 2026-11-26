@@ -11,6 +11,8 @@ How they are built:
   saturation so it's felt), the flesh (a grainy mid thump, 200-1500 Hz), and a
   small room so it sits in a place. The weapon's impact plays on top of it:
   a blade's slice and a short ring, a blunt weapon's bone crunch, an axe's chop.
+- A body thud (a launched enemy slammed down): a deep driven thump, a slap,
+  gear rattling and dirt scattering.
 - A parry is two blades meeting: a hard click, then each blade ringing in its
   own bending modes (a free bar: 1, 2.76, 5.40, 8.93, 13.3 x the fundamental),
   every mode a close pair that beats so the ring shimmers, a scrape where the
@@ -201,11 +203,25 @@ def block(r):
     return room(s / (np.max(np.abs(s)) or 1), r, 0.2, 0.16)
 
 
+def thud(r):
+    """A body slammed into the ground (cinematic combat B, a launched enemy landing): a deep
+    driven thump felt more than heard, the body's slap and gear rattling, and dirt scattering."""
+    d = 0.7
+    n = n_of(d)
+    body = drive(drop(n, 120 + 15 * r.random(), 38, 14) * dec(n, 0.001, 0.16), 2.6)
+    slap = M.band(noise(r, n), 250, 1800) * dec(n, 0.0008, 0.03, 1.2)
+    rattle = M.band(noise(r, n) * (r.random(n) > 0.93), 1500, 7000) * dec(n, 0.01, 0.09)
+    grit = M.band(noise(r, n) * (r.random(n) > 0.85), 600, 5000) * dec(n, 0.02, 0.18)
+    s = body * 1.0 + slap * 0.55 + place(np.zeros(n), rattle, 0.015) * 0.35 + place(np.zeros(n), grit, 0.03) * 0.3
+    return room(s / (np.max(np.abs(s)) or 1), r, 0.22, 0.14, 3500)
+
+
 def main():
     takes = [("hit", lambda r: hit(r), 0.95), ("hit_heavy", lambda r: hit(r, True), 0.98),
              ("impact_blade", lambda r: impact(r, "blade"), 0.85), ("impact_blunt", lambda r: impact(r, "blunt"), 0.9),
              ("impact_axe", lambda r: impact(r, "axe"), 0.9),
-             ("parry", parry, 0.95), ("clang", clang, 0.9), ("block", block, 0.85)]
+             ("parry", parry, 0.95), ("clang", clang, 0.9), ("block", block, 0.85),
+             ("body_thud", thud, 0.95)]
     for name, fn, peak in takes:
         for k in range(3):
             r = np.random.default_rng(1000 + 37 * k + sum(map(ord, name)))

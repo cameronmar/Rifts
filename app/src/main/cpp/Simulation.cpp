@@ -616,6 +616,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         brain.ai = EnemyAI::Recover;
         brain.timer = 0.4f;
     }
+    if (brain.reel.holds()) {
+        // Staggered, knocked back or thrown (cinematic combat B): it can't act until it's over.
+        brain.strikeDone = true;
+        brain.ai = EnemyAI::Recover;
+        brain.timer = std::max(brain.timer, 0.3f);
+        brain.vel = {0, 0, 0};
+        return;
+    }
     if (!brain.rolled) rollTemper(e);
     // Berserk (docs/ENEMY_ROLES.md): a werewolf or a Frenzied enemy badly hurt roars once, then
     // comes on faster and never backs off.
@@ -1001,6 +1009,12 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 e.hitFlash = kHitFlashDuration;
                 brain.ai = EnemyAI::Recover;
                 brain.timer = kParryStagger;
+                {
+                    // Its blade knocked back past it: it reels (cinematic combat B), a captain less so.
+                    int tier = e.monster.getMonsterClass() >= MonsterClass::GENERAL ? 0 : 1;
+                    brain.reel.cool = 0.0f;
+                    startReaction(brain, e.monster, e.pos, tier);
+                }
                 activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                 player_->addSkillExperience("Luck", 4.0f);
                 aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
@@ -1186,9 +1200,16 @@ void Simulation::updateEnemies(float deltaTime) {
         engagedRate = e.locoRate;
         enemyPos_.x += enemyKnock_.x * deltaTime;
         enemyPos_.z += enemyKnock_.z * deltaTime;
+    } else if (currentMonster_ && enemyBrain_.reel.active()) {
+        // Falling: a body knocked back or thrown still travels.
+        enemyPos_.x += enemyKnock_.x * deltaTime;
+        enemyPos_.z += enemyKnock_.z * deltaTime;
     }
     float knockDecay = expf(-9.0f * deltaTime);
-    enemyKnock_ = {enemyKnock_.x * knockDecay, 0.0f, enemyKnock_.z * knockDecay};
+    float airDecay = expf(-1.2f * deltaTime);   // thrown: little to slow it till it lands
+    if (currentMonster_) stepReaction(enemyBrain_, enemyPos_, enemyKnock_, deltaTime, isMonsterDying_);
+    float kdE = enemyBrain_.reel.y > 0.0f ? airDecay : knockDecay;
+    enemyKnock_ = {enemyKnock_.x * kdE, 0.0f, enemyKnock_.z * kdE};
     advanceAnimState(enemyAnim_, eSkel, enemyMoving, enemyRunning, deltaTime, engagedRate);
 
     // The music's cue (Music.kt): a fight once an enemy has noticed the player, a
@@ -1215,7 +1236,9 @@ void Simulation::updateEnemies(float deltaTime) {
             m.hitFlash = std::max(0.0f, m.hitFlash - deltaTime);
             m.pos.x += m.knock.x * deltaTime;
             m.pos.z += m.knock.z * deltaTime;
-            m.knock = {m.knock.x * knockDecay, 0.0f, m.knock.z * knockDecay};
+            if (m.monster) stepReaction(m.brain, m.pos, m.knock, deltaTime, m.falling());
+            float kd = m.brain.reel.y > 0.0f ? airDecay : knockDecay;
+            m.knock = {m.knock.x * kd, 0.0f, m.knock.z * kd};
             EnemyKind kind = kindFor(m.race, MonsterClass::FOOT_SOLDIER);
             if (m.falling()) {
                 m.deathTimer -= deltaTime;
@@ -3087,10 +3110,12 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         fx({FxEvent::SLASH_HIT, {pos.x, pos.y + 1.2f, pos.z}, cut, Element::NONE, 0, strikeHeavy_ && guard == 0});
         return true;
     };
-    auto shoveFrom = [&](const Vector3& pos) {
+    auto shoveFrom = [&](const Vector3& pos, int tier) {
         float kx = pos.x - playerPos_.x, kz = pos.z - playerPos_.z;
         float kd = std::max(0.001f, sqrtf(kx * kx + kz * kz));
-        float shove = strikeHeavy_ ? 4.5f : 2.0f;
+        // By the reaction (cinematic combat B): a flinch, a stagger, a knockback's skid, a launch's throw.
+        static const float kShove[4] = {2.0f, 3.5f, 14.0f, 3.8f};
+        float shove = tier >= 0 ? kShove[tier] : 1.0f;
         return Vector3{kx / kd * shove, 0.0f, kz / kd * shove};
     };
     bool gaps = currentMoveset_ == LS_HALF_SET;   // the half-sword finds the gaps in armour
@@ -3106,9 +3131,11 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize(), enemyAnim_,
                                                    enemyYawDeg_, enemyBrain_, currentEnemySkeletal())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
-        enemyKnock_ = shoveFrom(enemyPos_);
+        int tier = blowTier(*currentMonster_, engagedSize(), noFlinch_);
+        enemyKnock_ = shoveFrom(enemyPos_, tier);
         float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
         processHit(blockedShare * plate(currentMonster_.get()) * std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
+        startReaction(enemyBrain_, *currentMonster_, enemyPos_, tier);
         noFlinch_ = false;
         if (blunt && !isMonsterDying_) {
             enemyBrain_.strikeDone = true;
@@ -3120,11 +3147,13 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         if (!m.monster || m.falling()) continue;
         if (!land(m.monster.get(), m.pos, kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.anim, m.yawDeg, m.brain,
                   kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel)) continue;
-        m.knock = shoveFrom(m.pos);
+        int tier = blowTier(*m.monster, kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, noFlinch_);
+        m.knock = shoveFrom(m.pos, tier);
         float saved = strikeDamage_;
         strikeDamage_ *= blockedShare * plate(m.monster.get());
         strikeSquadMember(m);
         strikeDamage_ = saved;
+        if (m.monster) startReaction(m.brain, *m.monster, m.pos, tier);
         noFlinch_ = false;
     }
 }
@@ -3155,6 +3184,143 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
         m.deathTimer = skel->clipDuration("death") - 0.05f;   // off before the clip lets it stand
     }
     grantKillRewards(*m.monster, m.pos, skill, heavy);
+}
+
+// --- Cinematic combat B: enemy reactions (docs/CINEMATIC.md) -------------------------------------
+
+int Simulation::blowTier(const Monster& m, float size, bool blocked) const {
+    if (m.has(AFFIX_UNSTOPPABLE)) return -1;
+    const std::string& clip = playerAnim_.oneShot;
+    int weight = weaponWeight(clip);
+    bool blunt = currentMoveset_ >= MH_MACE_SET && currentMoveset_ <= MH_GREAT_SET;
+    bool finisher = currentMove_ > 0 && currentMove_ < kHeavyMove && currentMove_ == comboLengthOf(currentMoveset_) - 1;
+    bool special = currentMove_ >= kHeavyMove;   // the held move or the extra one: at least a stagger
+    int tier = strikeHeavy_ ? 2 : (finisher || special || blunt || weight == 2) ? 1 : 0;
+    if (strikeHeavy_ && weight == 2) tier = 3;   // a heavy weapon's heavy blow throws it
+    if (blocked) tier = 0;
+    // The big stand their ground: a captain or worse, a troll, a story boss.
+    if (m.getMonsterClass() >= MonsterClass::CAPTAIN || size >= 1.3f || m.healthFloor() > 0.0f) tier -= 1;
+    if (m.getMonsterClass() >= MonsterClass::GENERAL) tier = std::min(tier, 0);
+    return std::max(tier, 0);
+}
+
+void Simulation::startReaction(EnemyBrain& b, const Monster& m, const Vector3& pos, int tier) {
+    Reaction& r = b.reel;
+    if (tier < 0) return;
+    // Poise: after a stagger or worse it takes a moment before a light blow can stagger it again.
+    if (tier == 1 && r.cool > 0.0f) tier = 0;
+    if (tier == 3 && r.cool > 0.0f) tier = 2;   // just back on its feet: driven back, not thrown again
+    // The push: away from the player, bent a little the way the blade travelled.
+    float px = pos.x - playerPos_.x, pz = pos.z - playerPos_.z, pl = sqrtf(px * px + pz * pz);
+    if (pl < 1e-3f) { px = 0.0f; pz = 1.0f; } else { px /= pl; pz /= pl; }
+    float cx = bladeVelocity_.x, cz = bladeVelocity_.z, cl = sqrtf(cx * cx + cz * cz);
+    if (cl > 0.5f) { px += cx / cl * 0.3f; pz += cz / cl * 0.3f; pl = sqrtf(px * px + pz * pz); px /= pl; pz /= pl; }
+    if (r.kind == Reaction::LAUNCH && r.down < 0.0f) {
+        // Struck in the air: it's kept up (a juggle), whatever the blow.
+        r.vy = std::max(r.vy, tier >= 2 ? 5.0f : 3.2f);
+        r.dx = px; r.dz = pz;
+        return;
+    }
+    static const Reaction::Kind kKind[4] = {Reaction::FLINCH, Reaction::STAGGER, Reaction::KNOCKBACK, Reaction::LAUNCH};
+    if (r.active() && kKind[tier] < r.kind && r.holds()) return;   // a lesser blow doesn't cut a bigger reaction short
+    float cool = r.cool;
+    r = Reaction{};
+    r.cool = cool;
+    r.kind = kKind[tier];
+    r.dx = px; r.dz = pz;
+    r.roll = m.getRace() == MonsterRace::WOLF;
+    static const float kPeak[4] = {7.0f, 15.0f, 24.0f, 82.0f};
+    r.peak = kPeak[tier] * (0.85f + 0.3f * aiRand());
+    if (r.kind == Reaction::LAUNCH) r.vy = 5.6f;   // about 0.9 m up, a second in the air
+    static const char* kName[4] = {"flinch", "stagger", "knockback", "launch"};
+    if (tier > 0) aout << "COMBAT: the enemy reels - " << kName[tier] << std::endl;
+}
+
+void Simulation::stepReaction(EnemyBrain& b, Vector3& pos, Vector3& knock, float dt, bool dead) {
+    Reaction& r = b.reel;
+    r.cool = std::max(0.0f, r.cool - dt);
+    if (!r.active()) return;
+    r.t += dt;
+    const float t = r.t;
+    auto finish = [&]() {
+        float cool = r.holds() ? 1.6f : r.cool;
+        r = Reaction{};
+        r.cool = cool;
+    };
+    auto settle = [](float x) { return x * x * (3.0f - 2.0f * x); };
+    float gy = groundHeight(pos.x, pos.z);
+    // Its feet skid: dust kicked up behind them while the shove is still strong.
+    float kv = sqrtf(knock.x * knock.x + knock.z * knock.z);
+    if (r.y <= 0.0f && kv > 2.2f && r.kind >= Reaction::STAGGER) {
+        r.puff -= dt;
+        if (r.puff <= 0.0f) {
+            r.puff = 0.05f;
+            float k = std::min(kv, 6.0f) * 0.3f / kv;
+            fx({FxEvent::SKID, {pos.x, gy, pos.z}, {-knock.x * k, 0.0f, -knock.z * k}});
+        }
+    }
+    switch (r.kind) {
+        case Reaction::FLINCH: {
+            float e = t < 0.06f ? sinf(t / 0.06f * 1.5708f) : expf(-(t - 0.06f) * 8.0f) * cosf((t - 0.06f) * 10.0f);
+            r.lean = r.peak * e;
+            if (t > 0.5f) finish();
+            break;
+        }
+        case Reaction::STAGGER: {
+            // Rocked back hard, held a beat off balance, then it finds its feet with a sway.
+            float e = t < 0.08f ? sinf(t / 0.08f * 1.5708f) : t < 0.32f ? 1.0f - 0.15f * (t - 0.08f) / 0.24f
+                    : 0.85f * expf(-(t - 0.32f) * 5.0f) * cosf((t - 0.32f) * 7.0f);
+            r.lean = r.peak * e;
+            if (t > 1.0f) finish();
+            break;
+        }
+        case Reaction::KNOCKBACK: {
+            // Driven back leaning hard while it skids, then it pulls itself upright.
+            float u = std::min(1.0f, std::max(0.0f, (t - 0.5f) / 0.55f));
+            float e = t < 0.1f ? sinf(t / 0.1f * 1.5708f) : t < 0.5f ? 1.0f - 0.1f * (t - 0.1f) / 0.4f
+                    : 0.9f * (1.0f - settle(u)) - 0.08f * sinf(u * 3.14159f);
+            r.lean = r.peak * e;
+            if (t > 1.15f) finish();
+            break;
+        }
+        case Reaction::LAUNCH: {
+            if (r.down < 0.0f) {
+                // In the air: snappy gravity, with a hang at the top of the arc.
+                float g = fabsf(r.vy) < 2.5f ? -9.0f : -22.0f;
+                r.vy += g * dt;
+                r.y += r.vy * dt;
+                r.air = std::min(1.0f, r.air + dt / 0.12f);
+                r.lean += (r.peak - r.lean) * std::min(1.0f, dt * 6.0f);   // tumbling over
+                if (r.y <= 0.0f && r.vy < 0.0f) {
+                    // The slam.
+                    r.y = 0.0f; r.vy = 0.0f; r.down = 0.0f;
+                    knock = {knock.x * 0.3f, 0.0f, knock.z * 0.3f};
+                    fx({FxEvent::SLAM, {pos.x, gy, pos.z}, {0, 0, 0}, Element::NONE, 0, false, 1.0f});
+                    playSfxAt(SFX_THUD, pos);
+                    float dx = pos.x - playerPos_.x, dz = pos.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+                    if (d < 12.0f) camShake_ = std::max(camShake_, 0.45f * (1.0f - d / 12.0f) + 0.1f);
+                    aout << "COMBAT: slammed into the ground" << std::endl;
+                }
+            } else {
+                r.down += dt;
+                float d = r.down;
+                r.y = d < 0.22f ? 0.14f * sinf(d / 0.22f * 3.14159f) : 0.0f;   // a bounce
+                r.lie = std::min(1.0f, d / 0.1f);
+                if (d > 0.8f) {
+                    // Springs back up.
+                    float u = settle(std::min(1.0f, (d - 0.8f) / 0.45f));
+                    r.lean = r.peak * (1.0f - u);
+                    r.lie = 1.0f - u;
+                    r.air = 1.0f - u;
+                }
+                if (d > 1.3f || (dead && d > 0.35f)) finish();
+            }
+            break;
+        }
+        default: break;
+    }
+    // The fallen: its death clip lays it down, so the tilt goes (the throw and the slam stay).
+    if (dead && r.active()) { r.lean *= expf(-dt * 8.0f); r.peak *= expf(-dt * 8.0f); }
 }
 
 void Simulation::handleSpell(int index) {

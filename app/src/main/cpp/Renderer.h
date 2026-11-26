@@ -450,6 +450,15 @@ private:
     // in the fragment shader); defaults to {1,1,1,1}, a no-op.
     void drawThrownWeapons(const float* viewProj);   // knives, axes and spears in flight
     void renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint = {1.0f, 1.0f, 1.0f, 1.0f});
+    // Cinematic combat B: while an enemy reels (Simulation::Reaction) its body and all it holds are
+    // tipped and lifted together - every model matrix built meanwhile goes through bodyPre_ first.
+    float bodyPre_[16];
+    bool bodyPreOn_ = false;
+    void placeModel(float* out, const Vector3& pos, const Vector3& rot, const Vector3& scale) const;
+    // `base`: the enemy's feet; hipH: its hip height (m), the turn's centre while it tumbles.
+    void beginReaction(const Reaction& r, const Vector3& base, float yawDeg, float hipH);
+    void endReaction() { bodyPreOn_ = false; }
+    float reactHip(MonsterRace race, const EnemyKind& k) const { return race == MonsterRace::WOLF ? 0.45f * k.drawScale : 1.0f * k.size; }
     // A weapon in a figure's hand, drawn from its cached mesh with a transform
     // (buildHeldModel rebuilds and uploads the mesh each frame: fine for one
     // player, too slow for a crowd). False if the rig has no such hand.

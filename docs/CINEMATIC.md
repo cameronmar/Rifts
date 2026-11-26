@@ -28,9 +28,37 @@ These clips are covered: `gs_`, `mt_`, `zw_`, `sp_`, `ss_` and `tb_` (`Simulatio
 
 ## Next
 
-- **B, enemy reactions:** stagger, knockback, launch, slam-down, with effects on the ground.
+- **B, enemy reactions:** built 26 Nov 2026 (below).
 - **C, showpiece moves:** dash-strike, leaping slam, spinning cleave and an air combo for each weapon, on held presses and skills. Also bigger trunk twist and lunges in the combos.
 - **D, skill and ultimate moments:** a short camera cut-in, a screen flash and the weapon glowing.
+
+## B. Enemy reactions: built (26 Nov 2026)
+
+Every blow that lands now moves the enemy's whole body, on top of its "hit" clip (`Simulation::Reaction`,
+`blowTier`, `startReaction`, `stepReaction`; drawn by `Renderer::beginReaction`). The body and everything it
+holds (weapon, shield, bow, carbine) are tipped and lifted together; shadows follow.
+
+| Reaction | When | What it does |
+|---|---|---|
+| Flinch | a light blow | tips 6-8 degrees away from the blow and springs back (0.5 s) |
+| Stagger | a combo's last cut, a held or extra move, any blow from a mace, hammer or heavy weapon, a parry | rocks back about 15 degrees, holds off balance, sways back up (1 s); its swing is cut off and it can't act |
+| Knockback | a blow marked `knockback` from a light or one-handed weapon (sword and shield, longsword, fists, bow) | driven back about 1.5 m, leaning about 24 degrees, dust kicked off its skidding feet (1.15 s) |
+| Launch | a marked blow from a heavy weapon (greatsword, axe, mace and hammer, spear, staff) | thrown about 0.9 m up and 2 m back, tumbling over; it hangs at the top, slams down (shock ring along the ground, stones, a dust wall, the body thud, a small camera shake), bounces, lies a moment and springs back up (about 2.3 s) |
+
+- **Direction.** The push is away from the player, bent 30% the way the blade travelled.
+- **Weight.** A captain or worse, a troll or a story boss is one step harder to move (a launch becomes a knockback, and
+  so on); a general only ever flinches; an Unstoppable enemy doesn't react at all. A blow taken on a shield or guard
+  only flinches.
+- **Poise.** After a stagger or worse, for 1.6 s, a light blow can't stagger it again and a heavy blow can't launch it
+  again (it's knocked back instead), so nothing can be locked down.
+- **Juggle.** A blow on an enemy in the air keeps it up.
+- **Wolves** roll onto their side when launched instead of going over backwards.
+- **Killing blows.** A body knocked back or thrown still flies and slams down; the tilt gives way to its death clip.
+- **Sound.** `sfx_body_thud` (three takes, `battle_sfx.py`): a deep driven thump, a slap, gear rattling, dirt.
+
+Checked on the phone in Horde mode: staggers from the longsword's finishers and parries, the caestus's cross and
+ground slam knocking orcs back, the Dane Axe's heavy launching them (about 1 s in the air) and the slam. Not yet:
+the skid dust is hard to see in the dark arena; a get-up clip (it springs up by turning about its feet).
 
 ## E. The whole body in the cut: built for the greatsword's frozen-stance moves
 
