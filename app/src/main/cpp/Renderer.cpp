@@ -464,8 +464,11 @@ void Renderer::render() {
     updateRenderArea();
 
 
+    if (float fb = smoothStep(fpBlend_); fabsf(fb - fpLens_) > 0.001f) { fpLens_ = fb; shaderNeedsNewProjectionMatrix_ = true; }
     if (shaderNeedsNewProjectionMatrix_) {
-        camera_->setPerspective(45.0f * (3.14159f / 180.0f), float(width_) / height_, 0.5f, 100.0f);
+        // First person: a wider lens, and the near plane in close so the arms and weapon aren't cut away.
+        float fb = std::max(0.0f, fpLens_);
+        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_, 0.5f - 0.44f * fb, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -522,6 +525,7 @@ void Renderer::render() {
             constexpr float kOrbitPerPixel = 0.004f;
             camYawRad_ = remainderf(camYawRad_ - odx * kOrbitPerPixel, 6.2831853f);
             camPitch_ = std::clamp(camPitch_ - ody * kOrbitPerPixel * 0.7f, 0.05f, 0.95f);
+            if (firstPersonPicked()) fpPitch_ = std::clamp(fpPitch_ - ody * kOrbitPerPixel * 0.7f, -0.7f, 1.45f);
             orbitHold_ = 1.5f;   // the lock-on waits before it swings back
         }
         orbitHold_ = std::max(0.0f, orbitHold_ - deltaTime);
@@ -570,6 +574,34 @@ void Renderer::render() {
         Vector3 tgt = {cameraFocus_.x + (at.x - cameraFocus_.x) * b, cameraFocus_.y + (at.y - cameraFocus_.y) * b,
                        cameraFocus_.z + (at.z - cameraFocus_.z) * b};
         camera_->setTarget(tgt);
+    }
+    {
+        // First person (docs/CAMERA.md): the eye in the head looking where the camera faces, the head's
+        // bob and sway in the clips left out (fpHead_ is eased). Big moves step back out to the close view.
+        bool fpWant = firstPersonPicked() && !fpBigMove();
+        fpBlend_ = fpWant ? std::min(1.0f, fpBlend_ + realDt * 3.0f) : std::max(0.0f, fpBlend_ - realDt * 3.0f);
+        if (!firstPersonPicked()) fpBlend_ = 0.0f;
+        if (fpBlend_ > 0.0f) killCam_ = 0.0f;   // no kill close-up from the head
+        if (fpBlend_ > 0.5f && lastStick_ < kStickDeadzone && currentMove_ < 0 && !playerDying_) {
+            // Standing still, the body turns to where you look (so a swing goes where you're facing).
+            float lookYaw = camYawRad_ * (180.0f / 3.14159265f) + 180.0f;
+            float d = remainderf(lookYaw - playerYawDeg_, 360.0f);
+            playerYawDeg_ = remainderf(playerYawDeg_ + d * std::min(1.0f, 6.0f * deltaTime), 360.0f);
+        }
+        if (fpBlend_ > 0.0f && !creatorMode_) {
+            float b = smoothStep(fpBlend_);
+            float cp = cosf(fpPitch_), sp = sinf(fpPitch_);
+            Vector3 look = {-sy * cp, -sp, -cy * cp};
+            // A little ahead of the head joint (the skull's middle), level with the eyes; looking down, further
+            // out over the chest (the neck bends), so the body below comes into view.
+            float ahead = 0.12f + 0.18f * std::max(0.0f, fpPitch_ - 0.5f);
+            Vector3 eye = {playerGroundedPos.x + fpHead_.x - sy * ahead, playerGroundedPos.y + fpHead_.y + 0.06f - 0.06f * std::max(0.0f, fpPitch_ - 0.5f),
+                           playerGroundedPos.z + fpHead_.z - cy * ahead};
+            Vector3 at = {eye.x + look.x * 8.0f, eye.y + look.y * 8.0f, eye.z + look.z * 8.0f};
+            Vector3 tgt = camera_->getTarget();
+            camEye = {camEye.x + (eye.x - camEye.x) * b, camEye.y + (eye.y - camEye.y) * b, camEye.z + (eye.z - camEye.z) * b};
+            camera_->setTarget({tgt.x + (at.x - tgt.x) * b, tgt.y + (at.y - tgt.y) * b, tgt.z + (at.z - tgt.z) * b});
+        }
     }
     if (creatorMode_) {
         // Character creator: a close, level view from the front, the
@@ -632,7 +664,7 @@ void Renderer::render() {
         static float clock = 0.0f;
         clock += wallDt;
         Vector3 tgt = camera_->getTarget();
-        float punch = camPunch_ * camPunch_ * 0.09f;
+        float punch = camPunch_ * camPunch_ * 0.09f * (1.0f - 0.95f * smoothStep(fpBlend_));
         camEye = {camEye.x + (tgt.x - camEye.x) * punch, camEye.y + (tgt.y - camEye.y) * punch, camEye.z + (tgt.z - camEye.z) * punch};
         float a = camShake_ * camShake_ * 0.14f;
         Vector3 jolt = {a * sinf(clock * 71.0f), a * sinf(clock * 59.0f + 1.3f), a * sinf(clock * 83.0f + 2.1f)};
@@ -846,7 +878,9 @@ void Renderer::render() {
             } else {
                 // A head preset replaces the body's own head (hidden by its cover bit).
                 const HeadPreset* head = playerHeadPreset();
-                uint32_t hide = wornGearMask() | (head ? 1u << kHeadCoverBit : 0u);
+                // First person: the camera is in the head, so neither head is drawn.
+                uint32_t hide = wornGearMask() | (head || fpHideHead() ? 1u << kHeadCoverBit : 0u);
+                if (fpHideHead()) head = nullptr;
                 prepareMuscle(*pSkel, look.muscle);   // swells the bones' matrices: the head and gear below reuse them
                 muscleSkel_ = pSkel;
                 drawSkinned(*pSkel, drawAnim, viewProjection, playerRenderPos, playerRot, drawScale, playerTint,
@@ -968,6 +1002,18 @@ void Renderer::render() {
                 std::vector<Vector3> base, tip;
                 for (const auto& sm : *trail) { base.push_back(sm.base); tip.push_back(sm.tip); }
                 spellFx_.swipe(base, tip, swipeColor());
+            }
+            // The head, for first person's eye: eased, so the clips' bob doesn't shake the view.
+            if (playerHeadJoint_ >= 0 && playerHeadJoint_ < (int) skinJoints_.size() && !creatorMode_) {
+                Vector3 raw = skinJoints_[playerHeadJoint_];
+                Vector3 o = pSkel->normOrigin();
+                float s = pSkel->normScale() * bodyScale;
+                float lx = (raw.x - o.x) * s * look.build, ly = (raw.y - o.y) * s * look.height, lz = (raw.z - o.z) * s * look.build;
+                float c = cosf(cloakFrame.yawRad), sn = sinf(cloakFrame.yawRad);
+                Vector3 off = {c * lx + sn * lz, ly, -sn * lx + c * lz};
+                float k = fpHeadSeen_ ? std::min(1.0f, frameDeltaTime_ * 5.0f) : 1.0f;
+                fpHead_ = {fpHead_.x + (off.x - fpHead_.x) * k, fpHead_.y + (off.y - fpHead_.y) * k, fpHead_.z + (off.z - fpHead_.z) * k};
+                fpHeadSeen_ = true;
             }
             // Off-hand position in the world, for spells cast from it.
             if (playerLeftHandJoint_ >= 0 && playerLeftHandJoint_ < (int) skinJoints_.size()) {
@@ -1966,6 +2012,7 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
     }
     for (const auto& g : playerGear_) {
         if (!g.model || wornPiece(g.slot) != &g) continue;
+        if (g.slot == Slot::HEAD && fpHideHead()) continue;   // first person: the eye is inside the helm
         if (g.cloth && g.cloth->ready()) {
             // Posed by the body, then the cloak sim swings it (CPU path).
             g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
@@ -5542,6 +5589,7 @@ void Renderer::createModels() {
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");
+        playerHeadJoint_ = playerSkeletalMale_->jointIndex("Head");
     }
     // Weapons are separate resources now (see buildWeaponModel()), loaded
     // un-normalized because they're authored in the hand joint's space.
@@ -7288,7 +7336,21 @@ void Renderer::handleTap(float x, float y) {
 
 // Close third person when picked, except in band battles (top-down only) and the creator.
 bool Renderer::thirdPerson() const {
-    return cameraView_.load() == 1 && allies_.empty() && !creatorMode_;
+    int v = cameraView_.load();
+    return (v == 1 || v == 2) && allies_.empty() && !creatorMode_;
+}
+
+bool Renderer::firstPersonPicked() const {
+    return cameraView_.load() == 2 && allies_.empty() && !creatorMode_;
+}
+
+bool Renderer::fpBigMove() const {
+    if (show_.kind != Showpiece::NONE || cutInShot_ > 0.0f || cineBusy_) return true;
+    const std::string& c = playerAnim_.oneShot;
+    if (c.empty()) return false;
+    for (const char* k : {"spin", "slam", "whirl", "hip_throw", "bind_throw", "pommel_throw", "clinch", "grapple", "gs_mt_cycle"})
+        if (c.find(k) != std::string::npos) return true;
+    return false;
 }
 
 void Renderer::handleInput() {

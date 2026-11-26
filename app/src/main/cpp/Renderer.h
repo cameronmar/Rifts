@@ -426,6 +426,19 @@ public:
     float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
     bool orbitDragged_ = false;
     bool thirdPerson() const;
+    // First person (docs/CAMERA.md, step 8): the camera in the character's head, the head not drawn.
+    // It rides on the close view: picked, the close view is on too, and first person blends in over it.
+    bool firstPersonPicked() const;
+    // A big move steps first person back out to the close view until it ends: a cinematic skill,
+    // a spin, a slam, a grapple or throw, the montante's loop.
+    bool fpBigMove() const;
+    float fpBlend_ = 0.0f;           // 0 the close view, 1 in the head
+    float fpPitch_ = 0.1f;           // looking down (+) or up (-), radians
+    Vector3 fpHead_{0, 1.6f, 0};     // the head joint from the feet, eased: the clips' bob and sway left out
+    bool fpHeadSeen_ = false;
+    float fpLens_ = -1.0f;           // the blend the projection was last built for
+    int playerHeadJoint_ = -1;
+    bool fpHideHead() const { return fpBlend_ > 0.5f; }
 
 
     std::string monsterDisplayName() const;

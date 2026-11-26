@@ -44,8 +44,18 @@ Today's Settings already has the first pieces: Shadows on or off, Smooth 60 fps 
 
 ## Built (coder note, 20 Nov 2026)
 
-- Top-down and close third person are in; the choice is a Graphics checkbox for now (it becomes a three-way pick when first person lands). Third person is a Settings choice on every phone, not tied to a graphics preset (Cameron, 21 Nov 2026).
+- Top-down and close third person are in. Third person is a Settings choice on every phone, not tied to a graphics preset (Cameron, 21 Nov 2026).
 - Turning the close view: drag on any open part of the screen. Soft lock-on keeps working in it.
+
+## First person built (coder note, 27 Nov 2026)
+
+- Settings > Camera view is a three-way pick: Top-down, Close third person, First person (pref `camview`; the old `cam3p` checkbox carries over). Debug: `am broadcast -a com.example.rifts.DEBUG --ei camview 2` (not saved).
+- First person rides on the close view: picking it turns the close view on too, and first person blends in over it (`Renderer::fpBlend_`, a third of a second). Drags look round; you can look up and almost straight down to your feet.
+- The eye sits just ahead of the head joint. The joint's height and sway are eased (`fpHead_`), so the clips' bob doesn't shake the view. Looking down moves the eye out over the chest, so the body below comes into view.
+- The head, the head preset and a worn helm aren't drawn while the eye is in the head. The lens widens to 57 degrees and the near plane comes in to 6 cm, so the arms and weapon aren't cut away.
+- Standing still, the body turns to where you look, so a swing goes where you face. Moving, it faces where it walks, as in the close view.
+- Big moves step out to the close view and back when they end (`Renderer::fpBigMove`): every cinematic skill and cut-in, and clips with spin, slam, whirl, the grapples and throws (hip, bind, pommel, clinch) and the montante's loop. There's no kill close-up from the head.
+- Not yet: the head still casts no shadow in first person; walking sideways turns the body under the view.
 
 ## Open questions
 

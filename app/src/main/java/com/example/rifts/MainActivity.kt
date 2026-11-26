@@ -1198,12 +1198,12 @@ class MainActivity : GameActivity() {
         val p = settingsPrefs()
         setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
         setQuality(p.getInt("quality", 1))
-        setCameraView(if (p.getBoolean("cam3p", false)) 1 else 0)
+        setCameraView(cameraViewPref(p))
     }
     private fun showSettings() {
         android.app.AlertDialog.Builder(this).setTitle("Settings")
-            .setItems(arrayOf("Graphics", "Graphics quality", "Sound")) { _, which ->
-                when (which) { 0 -> showGraphics(); 1 -> showQuality(); else -> showSound() }
+            .setItems(arrayOf("Graphics", "Graphics quality", "Camera view", "Sound")) { _, which ->
+                when (which) { 0 -> showGraphics(); 1 -> showQuality(); 2 -> showCameraView(); else -> showSound() }
             }
             .setNegativeButton("Back", null)
             .show()
@@ -1246,18 +1246,33 @@ class MainActivity : GameActivity() {
     private fun showGraphics() {
         val p = settingsPrefs()
         val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)",
-            "Lower resolution (a little faster, softer: the world drawn at three quarters)",
-            "Close third-person camera (over the shoulder; drag the open screen to turn it. Band battles stay top-down)")
-        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false), p.getBoolean("cam3p", false))
+            "Lower resolution (a little faster, softer: the world drawn at three quarters)")
+        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
         android.app.AlertDialog.Builder(this)
             .setTitle("Graphics")
             .setMultiChoiceItems(names, on) { _, which, checked -> on[which] = checked }
             .setPositiveButton("Done") { _, _ ->
-                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).putBoolean("cam3p", on[3]).apply()
+                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).apply()
                 applySettings()
             }
             .setNegativeButton("Back", null)
             .setNeutralButton("Quality") { _, _ -> showQuality() }
+            .show()
+    }
+
+    // The camera view (docs/CAMERA.md): 0 top-down, 1 close third person, 2 first person.
+    // Older saves kept only the third-person checkbox ("cam3p").
+    private fun cameraViewPref(p: android.content.SharedPreferences) =
+        p.getInt("camview", if (p.getBoolean("cam3p", false)) 1 else 0)
+    private fun showCameraView() {
+        val p = settingsPrefs()
+        // Drag the open screen to turn the close views; big moves step out of first person to the shoulder.
+        val names = arrayOf("Top-down", "Close third person (drag to turn)", "First person (drag to look)")
+        var pick = cameraViewPref(p)
+        android.app.AlertDialog.Builder(this).setTitle("Camera view")
+            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
+            .setPositiveButton("Done") { _, _ -> p.edit().putInt("camview", pick).apply(); applySettings() }
+            .setNegativeButton("Back", null)
             .show()
     }
 
