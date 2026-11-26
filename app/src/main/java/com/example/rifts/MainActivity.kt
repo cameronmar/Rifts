@@ -337,6 +337,8 @@ class MainActivity : GameActivity() {
         lionMenu = LionMenu(this) { p -> if (currentUIState == UIState.HUD) setWorldPaused(p) }
         root.addView(lionMenu.view)
         root.addView(rewardBanner.view)
+        cutIn = CutIn(this)
+        root.addView(cutIn.view)   // an ultimate's flash and name (CutIn.kt)
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -1938,6 +1940,7 @@ class MainActivity : GameActivity() {
                 })
                 music.want(musicFor())
                 music.tick(0.03f)
+                if (isEngineReady()) takeCineCues()?.forEach { cutIn.cue(it) }
                 mapUpdateHandler.postDelayed(this, 30)
             }
         })
@@ -2056,6 +2059,8 @@ class MainActivity : GameActivity() {
     private external fun debugSpend()
     private external fun debugCineSkills()
     private external fun getCinematicFor(node: String): String
+    private external fun takeCineCues(): Array<String>?
+    private lateinit var cutIn: CutIn
     private external fun debugGauntlet()
     private external fun debugAwaken()
     private external fun debugTough(on: Boolean)

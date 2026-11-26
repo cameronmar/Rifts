@@ -43,7 +43,8 @@ namespace Cinematic {
          "Your blade held out, you spin twice and cut everyone around you on each turn."},
         {BLADE_STORM, "Blade Storm", "One-Handed", 3, false, true, 14.0f, 40.0f,
          "You flash from foe to foe, up to five of them, cutting each as you pass."},
-        {ONE_ULTIMATE, "Swordsman's Ultimate", "One-Handed", 4, false, false, 60.0f, 0.0f, "To come."},
+        {ONE_ULTIMATE, "Severing Moon", "One-Handed", 4, false, true, 45.0f, 50.0f,
+         "Ultimate. The world stills; you flash through every foe within 9 m, up to eight, and back to where you stood - then every cut lands at once and throws them."},
 
         {LEAP_SLAM, "Leaping Slam", "Two-Handed", 0, true, true, 4.0f, 0.0f,
          "Hold attack among foes, or with one a few strides off: you leap and come down on them, and the ground bursts."},
@@ -53,7 +54,8 @@ namespace Cinematic {
          "The great blade at full stretch, you spin three times through everyone around you."},
         {METEOR_DROP, "Meteor Drop", "Two-Handed", 3, false, true, 16.0f, 45.0f,
          "A towering leap onto a foe up to 12 m away; you land like a falling star and everything near is thrown."},
-        {TWO_ULTIMATE, "Berserker's Ultimate", "Two-Handed", 4, false, false, 60.0f, 0.0f, "To come."},
+        {TWO_ULTIMATE, "Worldbreaker", "Two-Handed", 4, false, true, 45.0f, 50.0f,
+         "Ultimate. The world stills; you leap 5 m into the sky and come down on the foe, and the ground breaks in three rings out to 7 m, throwing everything."},
 
         {PIERCING_SHOT, "Piercing Shot", "Ranged", 0, true, false, 2.0f, 0.0f, "To come."},
         {ARROW_RAIN, "Arrow Rain", "Ranged", 1, false, false, 8.0f, 25.0f, "To come."},

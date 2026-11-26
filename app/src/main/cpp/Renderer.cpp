@@ -194,7 +194,8 @@ void Renderer::render() {
     // Cinematic beats (docs/CINEMATIC.md): the world all but stops for a moment
     // when a sword bites, and slows on a kill. The camera's jolt runs in real time.
     const float realDt = deltaTime;
-    if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
+    if (cutIn_ > 0.0f) { cutIn_ -= realDt; deltaTime *= 0.04f; }   // an ultimate's cut-in (D): the world all but held
+    else if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
     else if (slowMo_ > 0.0f) { slowMo_ -= realDt; deltaTime *= 0.3f + 0.7f * (1.0f - std::clamp(slowMo_ / 0.2f, 0.0f, 1.0f)); }   // eases back to speed
     hitStopCooldown_ = std::max(0.0f, hitStopCooldown_ - realDt);
     frameDeltaTime_ = deltaTime;
@@ -602,6 +603,27 @@ void Renderer::render() {
         Vector3 close = {tgt.x + (ox * c - oz * sn) * 0.5f, tgt.y + (camEye.y - tgt.y) * 0.45f + 0.15f, tgt.z + (ox * sn + oz * c) * 0.5f};
         camEye = {camEye.x + (close.x - camEye.x) * s, camEye.y + (close.y - camEye.y) * s, camEye.z + (close.z - camEye.z) * s};
     }
+    if (cutInShot_ > 0.0f && !creatorMode_) {
+        // The cut-in (D): in close on the player, easing in fast and back out as the move breaks;
+        // the weapon burns.
+        cutInShot_ = std::max(0.0f, cutInShot_ - wallDt);
+        float u = 1.25f - cutInShot_, s = std::min({1.0f, u / 0.12f, cutInShot_ / 0.3f});
+        s = s * s * (3.0f - 2.0f * s);
+        float yr = playerYawDeg_ * (3.14159265f / 180.0f);
+        float fx_ = sinf(yr), fz = cosf(yr), rx = -fz, rz = fx_;   // forward, right
+        Vector3 p = playerGroundedPos_;
+        // From the side and a little ahead (the foes in front would block a shot from the front), low,
+        // the player and whoever stands before them both in profile.
+        Vector3 eye = {p.x + rx * 3.1f * cutSide_ + fx_ * 1.0f, p.y + 1.45f, p.z + rz * 3.1f * cutSide_ + fz * 1.0f};
+        Vector3 at = {p.x + fx_ * 0.5f, p.y + 1.15f, p.z + fz * 0.5f};   // a little low, so the head sits high in the frame
+        Vector3 tgt = camera_->getTarget();
+        camEye = {camEye.x + (eye.x - camEye.x) * s, camEye.y + (eye.y - camEye.y) * s, camEye.z + (eye.z - camEye.z) * s};
+        camera_->setTarget({tgt.x + (at.x - tgt.x) * s, tgt.y + (at.y - tgt.y) * s, tgt.z + (at.z - tgt.z) * s});
+        if (bladeValid_ && cutIn_ > 0.0f) {
+            spellFx_.castGlow(Element::LIGHT, 2, bladeNow_.tip, p, wallDt);
+            spellFx_.castGlow(Element::LIGHT, 2, bladeNow_.base, p, wallDt);
+        }
+    }
     if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
         // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
         // punch in toward the player that eases back out.
@@ -1007,7 +1029,7 @@ void Renderer::render() {
             }
         } else {
             // 4. Draw Enemy (Combat Mode)
-            if (currentMonster_) {
+            if (currentMonster_ && !cutInHides(enemyPos_)) {
                 const SkeletalModel* eSkelDraw = currentEnemySkeletal();
                 // Rigged enemies show hits and death with clips; only the
                 // fallback meshes pulse and shrink.
@@ -1068,6 +1090,7 @@ void Renderer::render() {
             // model as currentMonster_ (falling back to the static mesh only
             // if the rig failed to load), race-tinted, flashing when hit.
             for (const auto& squadMember : squadMonsters_) {
+                if (cutInHides(squadMember.pos)) continue;   // in the cut-in's way
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
                 Vector4 squadTint = squadMember.monster ? roleTint(enemyRaceTint(squadMember.race), *squadMember.monster) : enemyRaceTint(squadMember.race);
                 if (squadMember.hitFlash > 0.0f) {

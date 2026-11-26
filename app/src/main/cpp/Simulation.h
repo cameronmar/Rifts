@@ -581,7 +581,7 @@ protected:
     // leaping slam (the held move, enemies about or the target a few strides off) springs up and
     // comes down on them as the blow lands: the ground bursts and everyone near is thrown.
     struct Showpiece {
-        enum Kind : uint8_t { NONE, DASH, LEAP, RISE, SPIN, STORM, SPLIT };
+        enum Kind : uint8_t { NONE, DASH, LEAP, RISE, SPIN, STORM, SPLIT, MOON, RINGS };
         Kind kind = NONE;
         int phase = 0, hops = 0;
         float t = 0.0f, dur = 0.0f;  // dash: seconds; leap: clip time to its landing
@@ -591,6 +591,9 @@ protected:
         bool held = false;                      // the clip's rate changed (held or slowed): `rate` is its own
         float rate = 1.0f;
         float turns = 0.0f, spin = 0.0f, nextTick = 0.0f;
+        int waves = 0;              // a leap that lands in rings (Worldbreaker)
+        float damageMul = 1.0f;     // a skill's blows, against the move's own
+        Vector3 home{0, 0, 0};      // where Severing Moon comes back to
         std::string clip;
     };
     Showpiece show_;
@@ -603,7 +606,16 @@ protected:
     float cineCool_[Cinematic::COUNT] = {};
     bool cineBusy_ = false;
     int forceTier_ = -1;
-    std::vector<const Monster*> visited_;   // Blade Storm: the foes already cut
+    std::vector<const Monster*> visited_;   // Blade Storm: the foes already cut; Severing Moon: its marks
+    // D, the ultimates' cut-in: seconds the world is held while the camera comes in close (Renderer),
+    // and the cues for the HUD's overlay (CutIn.kt): a skill's name (its banner and a flash) or "!" (a flash).
+    float cutIn_ = 0.0f, cutInShot_ = 0.0f;
+    float cutSide_ = 1.0f;   // the cut-in camera's side of the player: +1 right, -1 left (the one with fewer foes)
+    void pickCutSide();
+    std::mutex cineCueMutex_;
+    std::vector<std::string> cineCues_;
+    void cineCue(const std::string& c) { std::lock_guard<std::mutex> l(cineCueMutex_); cineCues_.push_back(c); }
+    bool posOf(const Monster* m, Vector3& at);   // a foe still standing, and where
     void startCinematic(int id, const SkeletalModel* skel);
     void beginLeap(const Vector3& to, float openTime, float height, float radius, float strength);
     void endShow();
@@ -621,6 +633,7 @@ public:
         }
         return "";
     }
+    std::vector<std::string> takeCineCues() { std::lock_guard<std::mutex> l(cineCueMutex_); std::vector<std::string> o; o.swap(cineCues_); return o; }
 protected:
     bool canShow(Cinematic::Id id) const;
     std::vector<std::pair<const Monster*, Vector3>> foesNear(const Vector3& at, float r);

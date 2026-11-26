@@ -3438,6 +3438,7 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
     float reachOf[COUNT] = {};
     reachOf[RISING_SLASH] = 6.0f; reachOf[WHIRLWIND] = 99.0f; reachOf[BLADE_STORM] = 10.0f;
     reachOf[EARTHSPLITTER] = 99.0f; reachOf[CYCLONE] = 99.0f; reachOf[METEOR_DROP] = 12.0f;
+    reachOf[ONE_ULTIMATE] = 9.0f; reachOf[TWO_ULTIMATE] = 99.0f;
     if (d > reachOf[id]) return say("the foe is too far");
     if (def.stamina > 0.0f && !player_->consumeStamina(def.stamina)) return say("out of breath");
     if (show_.kind != Showpiece::NONE) endShow();
@@ -3483,6 +3484,32 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
             show_.dir = {ux, 0.0f, uz};
             forceTier_ = 3;
             break;
+        case ONE_ULTIMATE: {
+            open = play(0);   // the wind-up, held through the cut-in
+            show_.kind = Showpiece::MOON;
+            show_.home = playerPos_;
+            visited_.clear();
+            auto foes = foesNear(playerPos_, 9.0f);
+            std::sort(foes.begin(), foes.end(), [&](const auto& a, const auto& b) {
+                float ax = a.second.x - playerPos_.x, az = a.second.z - playerPos_.z, bx = b.second.x - playerPos_.x, bz = b.second.z - playerPos_.z;
+                return ax * ax + az * az < bx * bx + bz * bz;
+            });
+            for (const auto& f : foes) if (visited_.size() < 8) visited_.push_back(f.first);
+            show_.damageMul = 3.0f;
+            cutIn_ = 0.9f; cutInShot_ = 1.25f;
+            pickCutSide();
+            cineCue(def.name);
+            break;
+        }
+        case TWO_ULTIMATE:
+            open = play(kHeavyMove);
+            show_.kind = Showpiece::RINGS;   // phase 0: the cut-in; then the leap (LEAP, waves 3)
+            show_.to = d < 10.0f ? Vector3{playerPos_.x + ux * std::max(0.0f, d - stop), playerPos_.y, playerPos_.z + uz * std::max(0.0f, d - stop)} : playerPos_;
+            show_.damageMul = 2.5f;
+            cutIn_ = 0.9f; cutInShot_ = 1.25f;
+            pickCutSide();
+            cineCue(def.name);
+            break;
         case METEOR_DROP: {
             open = play(kHeavyMove);
             float go = std::max(0.0f, d - stop);
@@ -3510,7 +3537,8 @@ void Simulation::stepShowpiece(float dt) {
     if (req >= 0) startCinematic(req, currentPlayerSkeletal());
     if (show_.kind == Showpiece::NONE) return;
     // Cut short (a dodge, a hit that staggers, the move changed): it ends where it is.
-    if ((show_.kind != Showpiece::STORM && playerAnim_.oneShot != show_.clip) || playerDying_ || state_ != GameState::COMBAT) {
+    bool ownClips = show_.kind == Showpiece::STORM || show_.kind == Showpiece::MOON || (show_.kind == Showpiece::RINGS && show_.phase == 2);
+    if ((!ownClips && playerAnim_.oneShot != show_.clip) || playerDying_ || state_ != GameState::COMBAT) {
         show_.lift = 0.0f;
         endShow();
         return;
@@ -3567,6 +3595,23 @@ void Simulation::stepShowpiece(float dt) {
                 playSfxAt(SFX_THUD, playerPos_);
                 camShake_ = std::max(camShake_, 0.6f + 0.2f * show_.strength);
                 hitStop_ = std::max(hitStop_, 0.09f);
+                if (show_.waves > 0) {
+                    // Worldbreaker: the ground breaks in rings running outward.
+                    cineCue("!");
+                    float mul = show_.damageMul;
+                    std::string clip = show_.clip;
+                    Vector3 at = playerPos_;
+                    endShow();
+                    show_.kind = Showpiece::RINGS;
+                    show_.phase = 2;
+                    show_.clip = clip;
+                    show_.home = at;
+                    show_.damageMul = mul;
+                    forceTier_ = 3;
+                    show_.t = 0.0f;
+                    show_.hops = 0;
+                    return;
+                }
                 strikeAround(playerPos_, show_.radius, true);
                 aout << "COMBAT: showpiece - the slam lands on " << strikeHits_.size() << std::endl;
                 endShow();
@@ -3708,8 +3753,125 @@ void Simulation::stepShowpiece(float dt) {
             if (show_.hops >= 7) endShow();
             return;
         }
+        case Showpiece::MOON: {
+            if (cutIn_ > 0.0f) return;   // the cut-in: held
+            show_.t += dt;
+            if (show_.phase == 0 || show_.phase == 1) {
+                // From mark to mark in a blur, a cut at each; the blows land later, all at once.
+                if (show_.phase == 0) {
+                    Vector3 at;
+                    while (show_.hops < (int) visited_.size() && !posOf(visited_[show_.hops], at)) ++show_.hops;
+                    if (show_.hops >= (int) visited_.size()) {
+                        show_.phase = 2; show_.from = playerPos_; show_.to = show_.home; show_.t = 0.0f;
+                        return;
+                    }
+                    float ex = at.x - playerPos_.x, ez = at.z - playerPos_.z, el = sqrtf(ex * ex + ez * ez);
+                    show_.from = playerPos_;
+                    // Through it and out the far side.
+                    show_.to = el > 0.01f ? Vector3{at.x + ex / el * 1.2f, playerPos_.y, at.z + ez / el * 1.2f} : at;
+                    if (el > 0.01f) playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ex, ez);
+                    cineBusy_ = true; currentMove_ = -1; startMove(show_.hops % 2, skel); cineBusy_ = false;
+                    show_.clip = playerAnim_.oneShot;
+                    show_.dur = 0.08f;
+                    show_.t = 0.0f;
+                    show_.phase = 1;
+                    playSfx(SFX_SWING_LIGHT);
+                    return;
+                }
+                float u = std::min(1.0f, show_.t / show_.dur);
+                playerPos_.x = show_.from.x + dx * u;
+                playerPos_.z = show_.from.z + dz * u;
+                fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, dir});
+                if (u >= 1.0f) { ++show_.hops; show_.phase = 0; }
+                return;
+            }
+            if (show_.phase == 2) {
+                // Back to where you stood.
+                float u = std::min(1.0f, show_.t / 0.12f);
+                playerPos_.x = show_.from.x + dx * u;
+                playerPos_.z = show_.from.z + dz * u;
+                fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, dir});
+                if (u >= 1.0f) { show_.phase = 3; show_.t = 0.0f; }
+                return;
+            }
+            if (show_.t < 0.35f) return;   // a held breath
+            // Every cut lands at once.
+            float saved = strikeDamage_;
+            strikeDamage_ *= show_.damageMul;
+            forceTier_ = 3;
+            strikeHits_.clear();
+            for (const Monster* m : visited_) {
+                Vector3 at;
+                if (!posOf(m, at)) continue;
+                strikeAround(at, 0.6f, true);
+                fx({FxEvent::DASH, {at.x, groundHeight(at.x, at.z), at.z}, {0, 0, 0}});
+            }
+            strikeDamage_ = saved;
+            cineCue("!");
+            camShake_ = std::max(camShake_, 1.0f);
+            hitStop_ = std::max(hitStop_, 0.12f);
+            playSfx(SFX_HIT_HEAVY);
+            aout << "CINE: Severing Moon lands on " << strikeHits_.size() << std::endl;
+            visited_.clear();
+            endShow();
+            return;
+        }
+        case Showpiece::RINGS: {
+            if (show_.phase == 0) {
+                if (cutIn_ > 0.0f) return;
+                // The leap: high and slow, the clip slowed to match.
+                float o = blowTime(skel, show_.clip);
+                if (o <= 0.0f) { endShow(); return; }
+                float mul = show_.damageMul;
+                Vector3 to = show_.to;
+                beginLeap(to, o, 5.0f, 7.0f, 3.0f);
+                show_.waves = 3;
+                show_.damageMul = mul;
+                show_.held = true;
+                show_.rate = playerAnim_.oneShotRate;
+                playerAnim_.oneShotRate *= 0.45f;
+                forceTier_ = 3;
+                return;
+            }
+            // After the landing: a ring every 0.12 s, 2.5, 4.5 and 6.5 m out.
+            show_.t += dt;
+            int due = std::min(3, (int) (show_.t / 0.12f) + 1);
+            while (show_.hops < due) {
+                float r = 2.5f + 2.0f * show_.hops;
+                ++show_.hops;
+                int n = 6 + 3 * show_.hops;
+                for (int k = 0; k < n; k++) {
+                    float a = 6.2832f * k / n;
+                    Vector3 at = {show_.home.x + sinf(a) * r, show_.home.y, show_.home.z + cosf(a) * r};
+                    groundFx(at, 0.7f);
+                }
+                float saved = strikeDamage_;
+                strikeDamage_ *= show_.damageMul;
+                strikeAround(show_.home, r, true);
+                strikeDamage_ = saved;
+                playSfxAt(SFX_THUD, show_.home);
+                camShake_ = std::max(camShake_, 1.0f);
+            }
+            if (show_.hops >= 3) { aout << "CINE: Worldbreaker breaks the ground under " << strikeHits_.size() << std::endl; endShow(); }
+            return;
+        }
         default: endShow(); return;
     }
+}
+
+void Simulation::pickCutSide() {
+    float yr = playerYawDeg_ * (3.14159265f / 180.0f);
+    float fx = sinf(yr), fz = cosf(yr), rx = -fz, rz = fx;
+    auto crowd = [&](float side) {
+        Vector3 eye = {playerPos_.x + rx * 2.6f * side + fx * 0.9f, playerPos_.y, playerPos_.z + rz * 2.6f * side + fz * 0.9f};
+        return foesNear(eye, 2.0f).size();
+    };
+    cutSide_ = crowd(-1.0f) < crowd(1.0f) ? -1.0f : 1.0f;
+}
+
+bool Simulation::posOf(const Monster* m, Vector3& at) {
+    for (const auto& [f, p] : foesNear(playerPos_, 1e4f)) if (f == m) { at = p; return true; }
+    return false;
 }
 
 void Simulation::handleSpell(int index) {

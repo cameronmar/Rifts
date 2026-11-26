@@ -29,8 +29,8 @@ These clips are covered: `gs_`, `mt_`, `zw_`, `sp_`, `ss_` and `tb_` (`Simulatio
 ## Next
 
 - **B, enemy reactions:** built 26 Nov 2026 (below).
-- **C, cinematic skills:** built 26 Nov 2026 for One- and Two-Handed (below): five per weapon tree, opened at level 5 of each rank. Still to come: the ultimates (with D), Ranged and Shield, and a bigger trunk twist and lunges in the combos.
-- **D, skill and ultimate moments:** a short camera cut-in, a screen flash and the weapon glowing.
+- **C, cinematic skills:** built 26 Nov 2026 for One- and Two-Handed (below): five per weapon tree, opened at level 5 of each rank. Still to come: Ranged and Shield, and a bigger trunk twist and lunges in the combos.
+- **D, skill and ultimate moments:** built 26 Nov 2026 for the ultimates (below).
 
 ## B. Enemy reactions: built (26 Nov 2026)
 
@@ -76,12 +76,12 @@ them. A skill needs a weapon of its own tree in hand. The collar blocks magic, n
 | | Fighter 5 | Rising Slash | skill | in to the foe, a cut that throws it up; you spring up after it (1.5 m), keep with it and cut again in the air (a juggle), then drop. 6 s, 20 stamina |
 | | Warrior 5 | Whirlwind | skill | the cut freezes at full stretch while you spin twice; every half turn sweeps everyone within 2.7 m. 9 s, 30 stamina |
 | | Master 5 | Blade Storm | skill | you flash to the nearest foe not yet cut, up to five, cutting each as you arrive. 14 s, 40 stamina |
-| | Grandmaster 5 | (ultimate) | skill | to come, with D's camera cut-in |
+| | Grandmaster 5 | Severing Moon | skill | ultimate (D): the cut-in, then you flash through every foe within 9 m (up to eight, 0.08 s each) and back to where you stood; a held breath, then every cut lands at once (3x damage, all thrown). 45 s, 50 stamina |
 | Two-Handed | Recruit 5 | Leaping Slam | attack (held) | among two or more foes, or one 3-8 m off: you leap (1.2 m and up), land as the blow opens, the ground bursts, everyone within 3 m takes a heavy blow (launched). 4 s |
 | | Fighter 5 | Earthsplitter | skill | the overhead blow splits the ground ahead: a burst every 50 ms, a metre further each, 7 m, launching everyone on the line. 8 s, 25 stamina |
 | | Warrior 5 | Cyclone | skill | the heavy move held at full stretch, three turns, 3.3 m, each sweep a knockback. 10 s, 35 stamina |
 | | Master 5 | Meteor Drop | skill | a leap of 3 m and more onto a foe up to 12 m off, the clip slowed while you soar; a 2.4 burst and a launch within 4.5 m. 16 s, 45 stamina |
-| | Grandmaster 5 | (ultimate) | skill | to come |
+| | Grandmaster 5 | Worldbreaker | skill | ultimate (D): the cut-in, then a 5 m leap onto the foe (the clip at 45%), and the ground breaks in three rings, 2.5, 4.5 and 6.5 m out, 0.12 s apart (2.5x damage, all thrown). 45 s, 50 stamina |
 | Ranged, Shield | all | named in the table | | to come (they never unlock until built) |
 
 - **The skill tree.** A weapon rank's card names its cinematic skill and when it opens; once learned, a skill-button
@@ -95,6 +95,22 @@ Checked on the phone: Earthsplitter, Cyclone and Meteor Drop with the longsword;
 Storm with the twin blades and the starter sword; the dash and the slam as before. Not yet: Blade Storm reads weakly
 in a tight crowd (short hops); shields block the Whirlwind's sweeps from the front; the HUD's slot labels refresh
 only when a menu closes.
+
+## D. The ultimates' cut-in (26 Nov 2026)
+
+An ultimate (each tree's Grandmaster 5 skill) opens with a cut-in before its move:
+
+- **The world holds** for 0.9 s (4% speed, `cutIn_`), the player caught in the move's wind-up.
+- **The camera comes in close** from the side and a little ahead (`cutInShot_`, 1.25 s with the ease out), on whichever
+  side of the player has fewer foes (`pickCutSide`); a foe standing between the camera and the player isn't drawn
+  meanwhile (`Renderer::cutInHides`). From the front, the foes in front blocked the shot.
+- **The weapon burns**: light gathers at the blade's tip and base.
+- **The screen flashes and the skill's name sweeps across** on the gold plaque, tilted, low on the screen (`CutIn.kt`,
+  queued by `Simulation::cineCue`; a name shows the banner, "!" just a flash). The landing flashes again.
+
+Checked on the phone: Severing Moon with the twin blades (four orcs thrown at once) and Worldbreaker with the
+longsword (three rings, three orcs thrown), and the cut-in's shot. Not yet: cut-ins for the other skills (only the
+ultimates have them), and the ultimates of Ranged and Shield.
 
 ## E. The whole body in the cut: built for the greatsword's frozen-stance moves
 

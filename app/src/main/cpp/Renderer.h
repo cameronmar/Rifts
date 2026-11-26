@@ -460,6 +460,16 @@ private:
     // `base`: the enemy's feet; hipH: its hip height (m), the turn's centre while it tumbles.
     void beginReaction(const Reaction& r, const Vector3& base, float yawDeg, float hipH);
     void endReaction() { bodyPreOn_ = false; }
+    // An ultimate's cut-in (D): a foe standing between the close camera and the player isn't drawn.
+    bool cutInHides(const Vector3& p) const {
+        if (cutInShot_ <= 0.2f) return false;
+        Vector3 a = lastCamEye_, b = playerGroundedPos_;
+        float ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez;
+        if (l2 < 1e-4f) return false;
+        float t = std::clamp(((p.x - a.x) * ex + (p.z - a.z) * ez) / l2, 0.0f, 1.0f);
+        float dx = a.x + ex * t - p.x, dz = a.z + ez * t - p.z;
+        return t < 0.85f && dx * dx + dz * dz < 1.1f * 1.1f;
+    }
     float reactHip(MonsterRace race, const EnemyKind& k) const { return race == MonsterRace::WOLF ? 0.45f * k.drawScale : 1.0f * k.size; }
     // A weapon in a figure's hand, drawn from its cached mesh with a transform
     // (buildHeldModel rebuilds and uploads the mesh each frame: fine for one

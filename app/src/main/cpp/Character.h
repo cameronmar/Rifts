@@ -287,10 +287,10 @@ public:
         if (tree == "Shield") return kShieldTree[rank].name;
         return nullptr;
     }
-    // Test kit (--ez cineskills true): the One- and Two-Handed ranks raised to 5, every built skill open.
+    // Test kit (--ez cineskills true): the One- and Two-Handed ranks (all five) raised to 5, every built skill open.
     void debugCinematicRanks() {
         for (const char* tree : {"One-Handed", "Two-Handed"})
-            for (int r = 0; r < 4; r++) {
+            for (int r = 0; r < 5; r++) {
                 auto it = skills_.find(rankNode(tree, r));
                 if (it != skills_.end() && it->second->getLevel() < Cinematic::kUnlockLevel) it->second->setLevel(Cinematic::kUnlockLevel);
             }

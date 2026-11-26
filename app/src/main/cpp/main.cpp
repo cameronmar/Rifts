@@ -1292,6 +1292,19 @@ Java_com_example_rifts_MainActivity_getCinematicFor(JNIEnv *env, jobject thiz, j
     return env->NewStringUTF(out.c_str());
 }
 
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_takeCineCues(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> cues;
+    if (g_pApp && g_pApp->userData) cues = reinterpret_cast<Renderer *>(g_pApp->userData)->takeCineCues();
+    jobjectArray arr = env->NewObjectArray((jsize) cues.size(), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < cues.size(); i++) {
+        jstring s = env->NewStringUTF(cues[i].c_str());
+        env->SetObjectArrayElement(arr, (jsize) i, s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCineSkills(JNIEnv *env, jobject thiz) { Renderer::debugCineSkills(); }
 
