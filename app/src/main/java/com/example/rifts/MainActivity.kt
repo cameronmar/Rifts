@@ -1941,6 +1941,13 @@ class MainActivity : GameActivity() {
                 music.want(musicFor())
                 music.tick(0.03f)
                 if (isEngineReady()) takeCineCues()?.forEach { cutIn.cue(it) }
+                // The skill buttons follow their slots (a cinematic skill or a spell set from a menu or the engine).
+                if (++slotTick % 15 == 0 && currentUIState == UIState.HUD && isEngineReady()) {
+                    val equipped = getEquippedSpells() ?: emptyArray()
+                    listOf(R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4).forEachIndexed { i, id ->
+                        hudView.findViewById<Button>(id)?.let { showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i) }
+                    }
+                }
                 mapUpdateHandler.postDelayed(this, 30)
             }
         })
@@ -2061,6 +2068,7 @@ class MainActivity : GameActivity() {
     private external fun getCinematicFor(node: String): String
     private external fun takeCineCues(): Array<String>?
     private lateinit var cutIn: CutIn
+    private var slotTick = 0
     private external fun debugGauntlet()
     private external fun debugAwaken()
     private external fun debugTough(on: Boolean)
@@ -2523,7 +2531,7 @@ class MainActivity : GameActivity() {
             val s3 = findViewById<Button>(R.id.btn_spell_3)
             val s4 = findViewById<Button>(R.id.btn_spell_4)
             
-            for ((i, button) in listOf(s1, s2, s3, s4).withIndex()) showSpellInSlot(button, equipped.getOrNull(i), i)
+            for ((i, button) in listOf(s1, s2, s3, s4).withIndex()) showSpellInSlot(button, equipped.getOrNull(i)?.takeIf { it.isNotEmpty() }, i)
 
             val dialogue = findViewById<TextView>(R.id.text_dialogue)
             val prefix = when(questStatus) {

@@ -2655,10 +2655,15 @@ void Renderer::handleNPCTalk(int npcIndex) {
 
 std::vector<std::string> Renderer::getEquippedSpells() {
     if (!player_) return {};
-    // No magic of your own until the collar breaks: the HUD's slots stay
-    // empty (a tap still says why - Simulation::handleSpell).
-    if (storyBoundTo_ && story_.collared()) return {};
-    return player_->getEquippedSpells();
+    // No magic of your own until the collar breaks: the HUD's spell slots stay
+    // empty (a tap still says why - Simulation::handleSpell); a cinematic skill
+    // (swordplay, not magic) keeps its slot. An empty name is an empty slot.
+    auto names = player_->getEquippedSpells();
+    if (storyBoundTo_ && story_.collared()) {
+        for (auto& n : names) if (!Cinematic::byName(n)) n.clear();
+        while (!names.empty() && names.back().empty()) names.pop_back();
+    }
+    return names;
 }
 
 bool Renderer::areSpellSlotsFull() {

@@ -350,7 +350,10 @@ void Simulation::step(float deltaTime) {
             p.pos.z += (dir.z / dist) * p.speed * deltaTime;
             Vector3 heading = {dir.x / dist, dir.y / dist, dir.z / dist};
             if (p.isMagic) fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime});
-            else if (p.thrown) p.spin += deltaTime * (p.thrown == 1 ? 17.0f : p.thrown == 2 ? 13.0f : 0.0f);
+            else if (p.thrown) {
+                p.spin += deltaTime * (p.thrown == 1 ? 17.0f : p.thrown == 2 ? 13.0f : 0.0f);
+                if (p.thrown == 4) fx({FxEvent::ARROW, p.pos, heading});   // a skill's arrow: its streak, so it reads on a phone
+            }
             else fx({FxEvent::ARROW, p.pos, heading});
         }
     }
@@ -2237,7 +2240,7 @@ void Simulation::updateRings(float deltaTime) {
             dir = {dir.x / l, dir.y / l, dir.z / l};
         }
         p.pos = {p.pos.x + dir.x * p.speed * deltaTime, p.pos.y + dir.y * p.speed * deltaTime, p.pos.z + dir.z * p.speed * deltaTime};
-        if (p.shield) { p.spin += deltaTime * 14.0f; fx({FxEvent::DASH, {p.pos.x, p.pos.y - 1.1f, p.pos.z}, dir}); }
+        if (p.shield) p.spin += deltaTime * 14.0f;   // the shield itself is drawn (drawThrownWeapons), spinning
         else fx({FxEvent::CHAKRAM, p.pos, dir});
         if (p.returning && dist > 40.0f) { p.active = false; ringsOut_ = std::max(0, ringsOut_ - 1); }   // lost: it comes home anyway
     }
@@ -3875,7 +3878,7 @@ void Simulation::stepShowpiece(float dt) {
                 cineBusy_ = false;
                 show_.clip = playerAnim_.oneShot;
                 float el = sqrtf(best), ex = at.x - playerPos_.x, ez = at.z - playerPos_.z;
-                float go = std::max(0.0f, el - kStrikeOffset - 0.3f);
+                float go = el + 1.4f;   // through it and out the far side: a flash, not a step
                 show_.from = playerPos_;
                 show_.to = el > 0.01f ? Vector3{playerPos_.x + ex / el * go, playerPos_.y, playerPos_.z + ez / el * go} : playerPos_;
                 show_.target = at;

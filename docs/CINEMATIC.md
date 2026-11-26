@@ -101,9 +101,11 @@ them. A skill needs a weapon of its own tree in hand. The collar blocks magic, n
   weapon in hand can use.
 
 Checked on the phone: Earthsplitter, Cyclone and Meteor Drop with the longsword; Rising Slash, Whirlwind and Blade
-Storm with the twin blades and the starter sword; the dash and the slam as before. Not yet: Blade Storm reads weakly
-in a tight crowd (short hops); shields block the Whirlwind's sweeps from the front; the HUD's slot labels refresh
-only when a menu closes.
+Storm with the twin blades and the starter sword; the dash and the slam as before. Polish the same evening: Blade
+Storm passes through each foe and out the far side (it read as short steps in a crowd); skill arrows leave a streak
+so they read on a phone; the thrown shield shows as itself, not a blur; the HUD's skill buttons follow their slots
+twice a second, and under the story's collar a cinematic skill keeps its slot (the collar blanks only the spells:
+it takes magic, not swordplay). Still: shields block the Whirlwind's sweeps from the front.
 
 ## D. The ultimates' cut-in (26 Nov 2026)
 
