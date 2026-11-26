@@ -208,6 +208,11 @@ public:
         int bounces = 0;
         float curve = 0.0f;
         std::vector<const Monster*> struck;
+        // Cinematic skills (CinematicSkills.h): the reaction its hit forces (-1 none), and whether it
+        // flies on through everyone in its line instead of stopping at its target.
+        int reel = -1;
+        bool pierce = false;
+        bool shield = false;   // a thrown shield (Shield Toss): flies as a chakram, drawn as the shield
     };
 
     void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
@@ -581,7 +586,8 @@ protected:
     // leaping slam (the held move, enemies about or the target a few strides off) springs up and
     // comes down on them as the blow lands: the ground bursts and everyone near is thrown.
     struct Showpiece {
-        enum Kind : uint8_t { NONE, DASH, LEAP, RISE, SPIN, STORM, SPLIT, MOON, RINGS };
+        enum Kind : uint8_t { NONE, DASH, LEAP, RISE, SPIN, STORM, SPLIT, MOON, RINGS,
+                              RAIN, VAULT, HAIL, STARFALL, CHARGE, BULWARK, AEGIS, RAMPART };
         Kind kind = NONE;
         int phase = 0, hops = 0;
         float t = 0.0f, dur = 0.0f;  // dash: seconds; leap: clip time to its landing
@@ -616,6 +622,11 @@ protected:
     std::vector<std::string> cineCues_;
     void cineCue(const std::string& c) { std::lock_guard<std::mutex> l(cineCueMutex_); cineCues_.push_back(c); }
     bool posOf(const Monster* m, Vector3& at);   // a foe still standing, and where
+    // A skill's own blow on one foe: the damage (through its defence) and the reaction it forces.
+    void hitFoe(const Monster* m, float damage, int tier);
+    // A skill's arrow: point first, as a model; piercing flies on through its line.
+    void skillArrow(const Vector3& from, const Vector3& to, float damage, int tier, bool pierce, float speed, float area = 0.0f);
+    float aegis_ = 0.0f;   // seconds the player can't be hurt (Aegis Break, Unbroken Rampart)
     void startCinematic(int id, const SkeletalModel* skel);
     void beginLeap(const Vector3& to, float openTime, float height, float radius, float strength);
     void endShow();

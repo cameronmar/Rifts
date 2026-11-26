@@ -305,6 +305,24 @@ void Simulation::step(float deltaTime) {
         Vector3 dir = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
         float dist = sqrtf(dir.x*dir.x + dir.y*dir.y + dir.z*dir.z);
 
+        if (p.pierce) {
+            // A piercing arrow strikes everyone it passes, once each, and flies on to the end of its line.
+            for (const auto& [m, at] : foesNear(p.pos, 1.0f)) {
+                if (std::find(p.struck.begin(), p.struck.end(), m) != p.struck.end()) continue;
+                p.struck.push_back(m);
+                hitFoe(m, p.damage, p.reel);
+                fx({FxEvent::SLASH_HIT, p.pos, {dir.x / std::max(dist, 0.01f), 0.0f, dir.z / std::max(dist, 0.01f)}, Element::NONE, 0, p.reel >= 2});
+            }
+            fx({FxEvent::DASH, {p.pos.x, p.pos.y - 1.1f, p.pos.z}, {dir.x / std::max(dist, 0.01f), 0.0f, dir.z / std::max(dist, 0.01f)}});
+            if (dist < 0.5f) { p.active = false; continue; }
+        }
+        if (dist < 0.5f && p.reel >= 0 && p.area > 0.0f) {
+            // A skill's arrow coming down: everyone near where it lands, with the reaction it forces.
+            p.active = false;
+            for (const auto& [m, at] : foesNear(p.pos, p.area)) hitFoe(m, p.damage, p.reel);
+            fx({FxEvent::SKID, {p.pos.x, groundHeight(p.pos.x, p.pos.z), p.pos.z}, {0, 0, 0}});
+            continue;
+        }
         if (dist < 0.5f) {
             p.active = false;
             if (p.isMagic) fx({FxEvent::SPELL_IMPACT, p.pos, {0, 0, 0}, p.element, p.tier});
@@ -1079,7 +1097,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         result.damage *= kNotoVulnerable;
                         aout << "COMBAT: caught sheathing" << std::endl;
                     }
-                    if (debugTough_.load()) result.damage = 0;   // (last, so blocks and parries still log)
+                    if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
                         player_->takeDamage(result.damage);
@@ -1290,7 +1308,7 @@ void Simulation::updateEnemyArrows(float deltaTime) {
             aout << "COMBAT: an arrow thuds into the shield" << std::endl;
             continue;
         }
-        float dmg = debugTough_.load() ? 0.0f : a.damage;
+        float dmg = debugTough_.load() || aegis_ > 0.0f ? 0.0f : a.damage;
         aout << "COMBAT: an arrow hits for " << dmg << std::endl;
         if (dmg <= 0.0f) continue;
         player_->takeDamage(dmg);
@@ -2159,6 +2177,7 @@ void Simulation::updateRings(float deltaTime) {
         Vector3 d = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
         float dist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
         if (dist < (p.returning ? 0.7f : 0.5f)) {
+            if (p.returning && p.shield) { p.active = false; aout << "COMBAT: the shield comes back to the arm" << std::endl; continue; }
             if (p.returning) {
                 p.active = false;
                 ringsOut_ = std::max(0, ringsOut_ - 1);
@@ -2169,7 +2188,12 @@ void Simulation::updateRings(float deltaTime) {
             }
             // A strike on whoever is here, then the next nearest it hasn't struck - or home.
             auto near = [&](const Vector3& q, float r) { float dx = q.x - p.pos.x, dz = q.z - p.pos.z; return dx * dx + dz * dz <= r * r; };
-            if (currentMonster_ && !isMonsterDying_ && near(enemyPos_, 1.2f) &&
+            if (p.shield) {
+                // A thrown shield: whoever is here staggers.
+                for (const auto& [m, at] : foesNear(p.pos, 1.3f))
+                    if (std::find(p.struck.begin(), p.struck.end(), m) == p.struck.end()) { p.struck.push_back(m); hitFoe(m, p.damage, p.reel); break; }
+                playSfx(SFX_CLANG);
+            } else if (currentMonster_ && !isMonsterDying_ && near(enemyPos_, 1.2f) &&
                 std::find(p.struck.begin(), p.struck.end(), currentMonster_.get()) == p.struck.end()) {
                 p.struck.push_back(currentMonster_.get());
                 processHit(currentMonster_->afterDefense(p.damage), "", p.skillName, false);
@@ -2213,7 +2237,8 @@ void Simulation::updateRings(float deltaTime) {
             dir = {dir.x / l, dir.y / l, dir.z / l};
         }
         p.pos = {p.pos.x + dir.x * p.speed * deltaTime, p.pos.y + dir.y * p.speed * deltaTime, p.pos.z + dir.z * p.speed * deltaTime};
-        fx({FxEvent::CHAKRAM, p.pos, dir});
+        if (p.shield) { p.spin += deltaTime * 14.0f; fx({FxEvent::DASH, {p.pos.x, p.pos.y - 1.1f, p.pos.z}, dir}); }
+        else fx({FxEvent::CHAKRAM, p.pos, dir});
         if (p.returning && dist > 40.0f) { p.active = false; ringsOut_ = std::max(0, ringsOut_ - 1); }   // lost: it comes home anyway
     }
 }
@@ -2533,7 +2558,52 @@ void Simulation::bowRelease(const std::string& clip) {
         activeProjectiles_.back().speed = 14.0f;
         return;
     }
+    // Piercing Shot (Recruit Marksman 5): a shot at a foe 5 m or more off flies on through its line.
+    if (canShow(Cinematic::PIERCING_SHOT) && cineCool_[Cinematic::PIERCING_SHOT] <= 0.0f && state_ == GameState::COMBAT &&
+        currentMonster_ && !isMonsterDying_) {
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+        if (d >= 5.0f && d <= kBowRange) {
+            float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+            Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.45f, playerPos_.z + cosf(yaw) * 0.6f};
+            Vector3 to = {from.x + dx / d * 16.0f, groundHeight(from.x + dx / d * 16.0f, from.z + dz / d * 16.0f) + 1.2f, from.z + dz / d * 16.0f};
+            skillArrow(from, to, strikeDamage_ * 1.6f, 2, true, 42.0f);
+            cineCool_[Cinematic::PIERCING_SHOT] = Cinematic::kSkills[Cinematic::PIERCING_SHOT].cooldown;
+            camPunch_ = std::max(camPunch_, 0.5f);
+            aout << "COMBAT: showpiece - piercing shot" << std::endl;
+            return;
+        }
+    }
     looseArrow();
+}
+
+void Simulation::skillArrow(const Vector3& from, const Vector3& to, float damage, int tier, bool pierce, float speed, float area) {
+    spawnProjectile(from, to, damage, false, "", Element::NONE, strikeSkill_, tier >= 2);
+    Projectile& p = activeProjectiles_.back();
+    p.speed = speed;
+    p.thrown = 4;   // drawn as an arrow, point first
+    p.reel = tier;
+    p.pierce = pierce;
+    p.area = area;
+}
+
+void Simulation::hitFoe(const Monster* m, float damage, int tier) {
+    if (!m) return;
+    if (currentMonster_ && m == currentMonster_.get()) {
+        if (isMonsterDying_) return;
+        processHit(currentMonster_->afterDefense(damage), "", strikeSkill_, tier >= 2);
+        if (tier >= 0) startReaction(enemyBrain_, *currentMonster_, enemyPos_, tier);
+        return;
+    }
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& s : squadMonsters_) {
+        if (s.monster.get() != m || s.falling()) continue;
+        float saved = strikeDamage_;
+        strikeDamage_ = damage;
+        strikeSquadMember(s);
+        strikeDamage_ = saved;
+        if (s.monster && tier >= 0) startReaction(s.brain, *s.monster, s.pos, tier);
+        return;
+    }
 }
 
 bool Simulation::gsTrailOn() const {
@@ -3364,6 +3434,8 @@ std::vector<std::pair<const Monster*, Vector3>> Simulation::foesNear(const Vecto
 }
 
 bool Simulation::canShow(Cinematic::Id id) const {
+    if (!strcmp(Cinematic::kSkills[id].tree, "Shield"))   // any weapon, so long as a shield is on the arm
+        return gCineOn.load() && player_ && player_->knowsCinematic(id) && shieldStyle() > 0;
     const char* tree = heldTree();
     return gCineOn.load() && player_ && player_->knowsCinematic(id) && tree && !strcmp(tree, Cinematic::kSkills[id].tree);
 }
@@ -3380,7 +3452,9 @@ void Simulation::startShowpiece(bool heavy, bool chained, const SkeletalModel* s
     const std::string& clip = playerAnim_.oneShot;
     if (!skel || state_ != GameState::COMBAT || chained) return;
     bool dash = !heavy && canShow(Cinematic::DASH_STRIKE), leap = heavy && canShow(Cinematic::LEAP_SLAM);
-    if (!dash && !leap) return;   // not learned yet, or the weapon in hand is another tree's
+    // (With a shield, holding attack raises it: the charge is the shield bearer's dash, from a press.)
+    bool charge = !heavy && canShow(Cinematic::SHIELD_CHARGE);
+    if (!dash && !leap && !charge) return;   // not learned yet, or the weapon in hand is another tree's
     float open = blowTime(skel, clip);
     if (open <= 0.05f) return;   // a move with no blow (a guard change) or one that cuts at once
     if (!currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return;
@@ -3389,7 +3463,17 @@ void Simulation::startShowpiece(bool heavy, bool chained, const SkeletalModel* s
     float ux = dx / d, uz = dz / d;
     float stop = kStrikeOffset + 0.45f * engagedSize();   // where the cut reaches it
     int near = (int) foesNear(playerPos_, 3.5f).size();
-    if (leap && leapCool_ <= 0.0f && (near >= 2 || (d > 3.0f && d < 8.0f))) {
+    if (charge && cineCool_[Cinematic::SHIELD_CHARGE] <= 0.0f && d > 3.0f && d < 9.0f) {
+        show_.kind = Showpiece::CHARGE;
+        show_.from = playerPos_;
+        float go = d - stop + 0.6f;   // into it, not up to it
+        show_.to = {playerPos_.x + ux * go, playerPos_.y, playerPos_.z + uz * go};
+        show_.dur = std::clamp(go / 15.0f, 0.15f, 0.55f);
+        cineCool_[Cinematic::SHIELD_CHARGE] = Cinematic::kSkills[Cinematic::SHIELD_CHARGE].cooldown;
+        strikeHits_.clear();
+        playSfx(SFX_DODGE);
+        aout << "COMBAT: showpiece - shield charge (" << go << " m)" << std::endl;
+    } else if (leap && leapCool_ <= 0.0f && (near >= 2 || (d > 3.0f && d < 8.0f))) {
         float go = d > 3.0f ? d - stop : 0.0f;   // to the target, or straight up among them
         beginLeap({playerPos_.x + ux * go, playerPos_.y, playerPos_.z + uz * go}, open, 1.2f + 0.12f * go, 3.0f, 1.6f);
         leapCool_ = Cinematic::kSkills[Cinematic::LEAP_SLAM].cooldown;
@@ -3439,6 +3523,8 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
     reachOf[RISING_SLASH] = 6.0f; reachOf[WHIRLWIND] = 99.0f; reachOf[BLADE_STORM] = 10.0f;
     reachOf[EARTHSPLITTER] = 99.0f; reachOf[CYCLONE] = 99.0f; reachOf[METEOR_DROP] = 12.0f;
     reachOf[ONE_ULTIMATE] = 9.0f; reachOf[TWO_ULTIMATE] = 99.0f;
+    reachOf[ARROW_RAIN] = kBowRange; reachOf[VAULT_SHOT] = kBowRange; reachOf[HAIL_OF_ARROWS] = kBowRange; reachOf[RANGED_ULTIMATE] = kBowRange;
+    reachOf[BULWARK_SLAM] = 99.0f; reachOf[SHIELD_TOSS] = 12.0f; reachOf[AEGIS_BREAK] = 99.0f; reachOf[SHIELD_ULTIMATE] = 99.0f;
     if (d > reachOf[id]) return say("the foe is too far");
     if (def.stamina > 0.0f && !player_->consumeStamina(def.stamina)) return say("out of breath");
     if (show_.kind != Showpiece::NONE) endShow();
@@ -3510,6 +3596,80 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
             pickCutSide();
             cineCue(def.name);
             break;
+        case ARROW_RAIN:
+            play(0);
+            show_.kind = Showpiece::RAIN;
+            show_.target = enemyPos_;
+            show_.hops = 0;
+            show_.t = 0.0f;
+            open = 1.0f;
+            break;
+        case VAULT_SHOT:
+            play(0);
+            show_.kind = Showpiece::VAULT;
+            show_.from = playerPos_;
+            show_.to = {playerPos_.x - ux * 4.0f, playerPos_.y, playerPos_.z - uz * 4.0f};
+            show_.dur = 0.6f;
+            show_.t = 0.0f;
+            open = 1.0f;
+            break;
+        case HAIL_OF_ARROWS:
+            play(0);
+            show_.kind = Showpiece::HAIL;
+            show_.hops = 0;
+            show_.t = 0.1f;
+            open = 1.0f;
+            break;
+        case RANGED_ULTIMATE:
+            play(0);
+            show_.kind = Showpiece::STARFALL;
+            show_.target = enemyPos_;
+            show_.hops = 0;
+            show_.t = 0.0f;
+            cutIn_ = 0.9f; cutInShot_ = 1.25f;
+            pickCutSide();
+            cineCue(def.name);
+            open = 1.0f;
+            break;
+        case BULWARK_SLAM:
+            open = play(0);
+            show_.kind = Showpiece::BULWARK;
+            show_.dir = {ux, 0.0f, uz};
+            forceTier_ = 2;
+            if (open <= 0.0f) open = 0.3f;
+            break;
+        case SHIELD_TOSS: {
+            play(0);
+            float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+            Vector3 from = {playerPos_.x + sinf(yaw) * 0.5f, playerGroundedY_ + 1.3f, playerPos_.z + cosf(yaw) * 0.5f};
+            spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.1f, enemyPos_.z}, strikeDamage_ * 1.3f, false, "", Element::NONE, strikeSkill_, false);
+            Projectile& p = activeProjectiles_.back();
+            p.chakram = true; p.shield = true; p.thrown = 5; p.speed = 16.0f; p.bounces = 3; p.reel = 1;
+            show_ = Showpiece{};   // nothing to step: the shield flies on its own
+            open = 1.0f;
+            break;
+        }
+        case AEGIS_BREAK:
+            show_.kind = Showpiece::AEGIS;
+            show_.t = 0.0f;
+            show_.clip = playerAnim_.oneShot;
+            aegis_ = 0.75f;
+            blocking_ = true;
+            open = 1.0f;
+            break;
+        case SHIELD_ULTIMATE:
+            show_.kind = Showpiece::RAMPART;
+            show_.dir = {ux, 0.0f, uz};
+            show_.hops = 0;
+            show_.phase = 0;
+            show_.t = 0.0f;
+            show_.clip = playerAnim_.oneShot;
+            aegis_ = 3.5f;   // the cut-in and all three drives
+            cutIn_ = 0.9f; cutInShot_ = 1.25f;
+            pickCutSide();
+            cineCue(def.name);
+            open = 1.0f;
+            break;
         case METEOR_DROP: {
             open = play(kHeavyMove);
             float go = std::max(0.0f, d - stop);
@@ -3533,11 +3693,14 @@ void Simulation::stepShowpiece(float dt) {
     dashCool_ = std::max(0.0f, dashCool_ - dt);
     leapCool_ = std::max(0.0f, leapCool_ - dt);
     for (float& c : cineCool_) c = std::max(0.0f, c - dt);
+    aegis_ = std::max(0.0f, aegis_ - dt);
     int req = cineRequest_.exchange(-1);
     if (req >= 0) startCinematic(req, currentPlayerSkeletal());
     if (show_.kind == Showpiece::NONE) return;
     // Cut short (a dodge, a hit that staggers, the move changed): it ends where it is.
-    bool ownClips = show_.kind == Showpiece::STORM || show_.kind == Showpiece::MOON || (show_.kind == Showpiece::RINGS && show_.phase == 2);
+    bool ownClips = show_.kind == Showpiece::STORM || show_.kind == Showpiece::MOON || (show_.kind == Showpiece::RINGS && show_.phase == 2) ||
+                    show_.kind == Showpiece::RAIN || show_.kind == Showpiece::VAULT || show_.kind == Showpiece::HAIL ||
+                    show_.kind == Showpiece::STARFALL || show_.kind == Showpiece::AEGIS || show_.kind == Showpiece::RAMPART;
     if ((!ownClips && playerAnim_.oneShot != show_.clip) || playerDying_ || state_ != GameState::COMBAT) {
         show_.lift = 0.0f;
         endShow();
@@ -3853,6 +4016,166 @@ void Simulation::stepShowpiece(float dt) {
                 camShake_ = std::max(camShake_, 1.0f);
             }
             if (show_.hops >= 3) { aout << "CINE: Worldbreaker breaks the ground under " << strikeHits_.size() << std::endl; endShow(); }
+            return;
+        }
+        case Showpiece::CHARGE: {
+            // Behind the shield at a run: everyone in the way bowled over, once each.
+            show_.t += dt;
+            float u = std::min(1.0f, show_.t / show_.dur);
+            playerPos_.x = show_.from.x + dx * u;
+            playerPos_.z = show_.from.z + dz * u;
+            fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, dir});
+            forceTier_ = 2;
+            strikeAround({playerPos_.x + dir.x * 0.6f, playerPos_.y, playerPos_.z + dir.z * 0.6f}, 0.9f, true);
+            forceTier_ = -1;
+            if (u >= 1.0f) { camShake_ = std::max(camShake_, 0.5f); playSfx(SFX_BLOCK); endShow(); }
+            return;
+        }
+        case Showpiece::BULWARK: {
+            if (open > 0.0f && t < open) return;
+            Vector3 at = {playerPos_.x + show_.dir.x * 1.2f, playerPos_.y, playerPos_.z + show_.dir.z * 1.2f};
+            groundFx(at, 1.3f);
+            playSfxAt(SFX_THUD, at);
+            playSfx(SFX_BLOCK);
+            camShake_ = std::max(camShake_, 0.7f);
+            strikeHits_.clear();
+            strikeAround({playerPos_.x + show_.dir.x * 1.8f, playerPos_.y, playerPos_.z + show_.dir.z * 1.8f}, 2.2f, true);
+            endShow();
+            return;
+        }
+        case Showpiece::AEGIS: {
+            // Braced behind the shield, untouchable; then it breaks outward.
+            show_.t += dt;
+            if (show_.t < 0.7f) { blocking_ = true; return; }
+            blocking_ = false;
+            groundFx(playerPos_, 2.0f);
+            playSfxAt(SFX_THUD, playerPos_);
+            playSfx(SFX_CLANG);
+            camShake_ = std::max(camShake_, 0.9f);
+            hitStop_ = std::max(hitStop_, 0.08f);
+            float saved = strikeDamage_;
+            strikeDamage_ = player_->getStrikePower() * 2.0f;
+            forceTier_ = 3;
+            strikeHits_.clear();
+            strikeAround(playerPos_, 4.0f, true);
+            strikeDamage_ = saved;
+            aout << "CINE: Aegis Break throws " << strikeHits_.size() << std::endl;
+            endShow();
+            return;
+        }
+        case Showpiece::RAMPART: {
+            if (cutIn_ > 0.0f) return;
+            show_.t += dt;
+            Vector3 f = show_.dir;
+            if (show_.phase == 0) {
+                // A drive forward behind the shield.
+                if (show_.t == dt) { show_.from = playerPos_; show_.to = {playerPos_.x + f.x * 2.5f, playerPos_.y, playerPos_.z + f.z * 2.5f}; }
+                float u = std::min(1.0f, show_.t / 0.15f);
+                playerPos_.x = show_.from.x + (show_.to.x - show_.from.x) * u;
+                playerPos_.z = show_.from.z + (show_.to.z - show_.from.z) * u;
+                fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, f});
+                if (u < 1.0f) return;
+                // The wave: bursts running 6 m ahead.
+                float saved = strikeDamage_;
+                strikeDamage_ = player_->getStrikePower() * 1.8f;
+                forceTier_ = show_.hops < 2 ? 2 : 3;
+                strikeHits_.clear();
+                for (int k = 1; k <= 6; k++) {
+                    Vector3 at = {playerPos_.x + f.x * k, playerPos_.y, playerPos_.z + f.z * k};
+                    groundFx(at, 0.6f + 0.15f * show_.hops);
+                    strikeAround(at, 1.4f, true);
+                }
+                strikeDamage_ = saved;
+                forceTier_ = -1;
+                playSfxAt(SFX_THUD, playerPos_);
+                playSfx(SFX_BLOCK);
+                camShake_ = std::max(camShake_, 0.7f + 0.15f * show_.hops);
+                if (++show_.hops >= 3) { cineCue("!"); aout << "CINE: Unbroken Rampart" << std::endl; endShow(); return; }
+                show_.phase = 1;
+                show_.t = 0.0f;
+                return;
+            }
+            if (show_.t >= 0.25f) { show_.phase = 0; show_.t = 0.0f; }
+            return;
+        }
+        case Showpiece::RAIN: case Showpiece::STARFALL: {
+            if (cutIn_ > 0.0f) return;
+            show_.t += dt;
+            bool star = show_.kind == Showpiece::STARFALL;
+            if (star && show_.phase == 0) {
+                // One burning arrow into the sky first.
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                Vector3 from = {playerPos_.x + sinf(yaw) * 0.5f, playerGroundedY_ + 1.6f, playerPos_.z + cosf(yaw) * 0.5f};
+                skillArrow(from, {from.x, from.y + 14.0f, from.z}, 0.0f, -1, false, 30.0f);
+                playSfx(SFX_BOW);
+                show_.phase = 1;
+                show_.t = 0.0f;
+                return;
+            }
+            float wait = star ? 0.6f : 0.25f, every = star ? 0.033f : 0.045f, spread = star ? 6.0f : 2.5f;
+            int count = star ? 30 : 14;
+            if (show_.t < wait) return;
+            int due = std::min(count, (int) ((show_.t - wait) / every) + 1);
+            while (show_.hops < due) {
+                ++show_.hops;
+                float a = aiRand() * 6.2832f, r = spread * sqrtf(aiRand());
+                Vector3 land = {show_.target.x + sinf(a) * r, 0.0f, show_.target.z + cosf(a) * r};
+                land.y = groundHeight(land.x, land.z) + 0.2f;
+                Vector3 from = {land.x - 1.5f, land.y + 10.0f, land.z - 1.0f};
+                skillArrow(from, land, player_->getStrikePower() * (star ? 1.5f : 0.8f), star ? 3 : 1, false, 30.0f, star ? 1.3f : 1.0f);
+            }
+            if (show_.hops >= count) {
+                if (star) { cineCue("!"); camShake_ = std::max(camShake_, 0.8f); }
+                endShow();
+            }
+            return;
+        }
+        case Showpiece::VAULT: {
+            // Back out of reach in a flip, and three piercing arrows in a fan at the top of it.
+            show_.t += dt;
+            float u = std::min(1.0f, show_.t / show_.dur);
+            float e = 1.0f - (1.0f - u) * (1.0f - u);
+            playerPos_.x = show_.from.x + dx * e;
+            playerPos_.z = show_.from.z + dz * e;
+            show_.lift = 1.7f * sinf(u * 3.14159f);
+            fx({FxEvent::DASH, {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z) + show_.lift, playerPos_.z}, dir});
+            if (u >= 0.5f && show_.hops == 0) {
+                show_.hops = 1;
+                float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z, el = sqrtf(ex * ex + ez * ez);
+                if (el > 0.01f) {
+                    playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ex, ez);
+                    Vector3 from = {playerPos_.x + ex / el * 0.5f, playerGroundedY_ + show_.lift + 1.4f, playerPos_.z + ez / el * 0.5f};
+                    for (float deg : {-12.0f, 0.0f, 12.0f}) {
+                        float a = deg * (3.14159265f / 180.0f);
+                        float fx2 = ex / el * cosf(a) + ez / el * sinf(a), fz2 = -ex / el * sinf(a) + ez / el * cosf(a);
+                        Vector3 to = {from.x + fx2 * 16.0f, 0.0f, from.z + fz2 * 16.0f};
+                        to.y = groundHeight(to.x, to.z) + 1.0f;
+                        skillArrow(from, to, player_->getStrikePower() * 1.2f, 2, true, 40.0f);
+                    }
+                    playSfx(SFX_BOW);
+                }
+            }
+            if (u >= 1.0f) { show_.lift = 0.0f; endShow(); }
+            return;
+        }
+        case Showpiece::HAIL: {
+            // Ten piercing shots in a second, turning from foe to foe.
+            show_.t += dt;
+            if (show_.t < 0.11f) return;
+            show_.t = 0.0f;
+            auto foes = foesNear(playerPos_, kBowRange);
+            if (foes.empty() || show_.hops >= 10) { endShow(); return; }
+            const auto& [m, at] = foes[show_.hops % foes.size()];
+            float ex = at.x - playerPos_.x, ez = at.z - playerPos_.z, el = sqrtf(ex * ex + ez * ez);
+            if (el > 0.01f) {
+                playerYawDeg_ = rootMotionYawDeg_ = yawDegFromDirection(ex, ez);
+                Vector3 from = {playerPos_.x + ex / el * 0.6f, playerGroundedY_ + 1.45f, playerPos_.z + ez / el * 0.6f};
+                Vector3 to = {from.x + ex / el * 16.0f, 0.0f, from.z + ez / el * 16.0f};
+                to.y = groundHeight(to.x, to.z) + 1.2f;
+                skillArrow(from, to, player_->getStrikePower() * 0.7f, show_.hops == 9 ? 2 : 0, true, 44.0f);
+                playSfx(SFX_BOW);
+            }
+            ++show_.hops;
             return;
         }
         default: endShow(); return;

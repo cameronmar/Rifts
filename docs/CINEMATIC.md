@@ -29,7 +29,7 @@ These clips are covered: `gs_`, `mt_`, `zw_`, `sp_`, `ss_` and `tb_` (`Simulatio
 ## Next
 
 - **B, enemy reactions:** built 26 Nov 2026 (below).
-- **C, cinematic skills:** built 26 Nov 2026 for One- and Two-Handed (below): five per weapon tree, opened at level 5 of each rank. Still to come: Ranged and Shield, and a bigger trunk twist and lunges in the combos.
+- **C, cinematic skills:** built 26 Nov 2026 for One- and Two-Handed (below): five per weapon tree, opened at level 5 of each rank. Ranged and Shield built the same day. Still to come: a bigger trunk twist and lunges in the combos.
 - **D, skill and ultimate moments:** built 26 Nov 2026 for the ultimates (below).
 
 ## B. Enemy reactions: built (26 Nov 2026)
@@ -82,7 +82,16 @@ them. A skill needs a weapon of its own tree in hand. The collar blocks magic, n
 | | Warrior 5 | Cyclone | skill | the heavy move held at full stretch, three turns, 3.3 m, each sweep a knockback. 10 s, 35 stamina |
 | | Master 5 | Meteor Drop | skill | a leap of 3 m and more onto a foe up to 12 m off, the clip slowed while you soar; a 2.4 burst and a launch within 4.5 m. 16 s, 45 stamina |
 | | Grandmaster 5 | Worldbreaker | skill | ultimate (D): the cut-in, then a 5 m leap onto the foe (the clip at 45%), and the ground breaks in three rings, 2.5, 4.5 and 6.5 m out, 0.12 s apart (2.5x damage, all thrown). 45 s, 50 stamina |
-| Ranged, Shield | all | named in the table | | to come (they never unlock until built) |
+| Ranged | Recruit 5 | Piercing Shot | attack | a bow shot at a foe 5 m or more off flies on 16 m through everyone in its line (1.6x, knocked back), drawn as an arrow. 2.5 s |
+| | Fighter 5 | Arrow Rain | skill | fourteen arrows out of the sky on the foe and everyone within 2.5 m, staggering. 8 s, 25 stamina |
+| | Warrior 5 | Vault Shot | skill | a 4 m flip back out of reach; at its top, three piercing arrows in a fan (knockback). 9 s, 30 stamina |
+| | Master 5 | Hail of Arrows | skill | ten piercing shots in a second, turning from foe to foe; the last knocks back. 14 s, 40 stamina |
+| | Grandmaster 5 | Starfall | skill | ultimate: the cut-in, one arrow into the sky, then thirty come down across 6 m round the foe (1.5x, all thrown). 45 s, 50 stamina |
+| Shield (a shield on the arm, any weapon) | Recruit 5 | Shield Charge | attack | a press with a foe 3-9 m off (a shield bearer's Dash-Strike; holding attack raises the shield): a charge at 15 m/s bowling over everyone in the way (knockback). 3 s |
+| | Fighter 5 | Bulwark Slam | skill | the rim driven into the ground ahead: everyone within about 3 m in front knocked back. 8 s, 25 stamina |
+| | Warrior 5 | Shield Toss | skill | the shield thrown spinning (the chakram's flight, drawn as the shield): up to four foes in turn, each staggered, and back to the arm. 10 s, 30 stamina |
+| | Master 5 | Aegis Break | skill | braced and untouchable for 0.7 s, then a burst: everything within 4 m thrown (2x). 14 s, 40 stamina |
+| | Grandmaster 5 | Unbroken Rampart | skill | ultimate: the cut-in, then untouchable (3.5 s), three drives of 2.5 m behind the shield, each a line of bursts 6 m ahead, the last throwing them. 45 s, 50 stamina |
 
 - **The skill tree.** A weapon rank's card names its cinematic skill and when it opens; once learned, a skill-button
   skill can be put on S1-S4 from the card's slot buttons (or the inventory's spell bar, where it shows with the spells).
@@ -108,9 +117,15 @@ An ultimate (each tree's Grandmaster 5 skill) opens with a cut-in before its mov
 - **The screen flashes and the skill's name sweeps across** on the gold plaque, tilted, low on the screen (`CutIn.kt`,
   queued by `Simulation::cineCue`; a name shows the banner, "!" just a flash). The landing flashes again.
 
+Ranged and Shield (26 Nov 2026, the same day): skill arrows are projectiles drawn as arrows (`skillArrow`), a piercing
+one striking everyone it passes once each; a skill's own blows go through `hitFoe` with the reaction they force.
+`aegis_` keeps the player from being hurt. Checked on the phone with the Hunter's Longbow (all five) and the starter
+sword with the Round Shield (all five); Arrow Rain's falling arrows are thin on the phone screen, and the thrown
+shield shows mostly as its trail.
+
 Checked on the phone: Severing Moon with the twin blades (four orcs thrown at once) and Worldbreaker with the
 longsword (three rings, three orcs thrown), and the cut-in's shot. Not yet: cut-ins for the other skills (only the
-ultimates have them), and the ultimates of Ranged and Shield.
+ultimates have them).
 
 ## E. The whole body in the cut: built for the greatsword's frozen-stance moves
 

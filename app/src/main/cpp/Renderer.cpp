@@ -263,8 +263,10 @@ void Renderer::render() {
         player_->debugCinematicRanks();
         // On the skill buttons, the first four the weapon in hand can use.
         int slot = 0;
-        for (const auto& d : Cinematic::kSkills)
-            if (!d.onAttack && slot < 4 && canShow(d.id)) player_->setSpellSlot(slot++, d.name);
+        for (int pass = 0; pass < 2; pass++)   // a shield's first, when one is on the arm
+            for (const auto& d : Cinematic::kSkills)
+                if (!d.onAttack && slot < 4 && canShow(d.id) && (pass == 0) == !strcmp(d.tree, "Shield"))
+                    player_->setSpellSlot(slot++, d.name);
         aout << "DEBUG: cinematic skills learned, " << slot << " slotted" << std::endl;
     }
     if (player_ && debugSpendPending_.exchange(false)) {
@@ -2410,6 +2412,10 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
     for (const auto& p : activeProjectiles_) if (p.active && p.thrown) flying.push_back(p);
     for (const auto& p : flying) {
         const Model* m = p.thrown == 1 ? daggerModel_.get() : p.thrown == 2 ? beardedAxeModel_.get() : p.thrown == 4 ? arrowModel_.get() : spearModel_.get();
+        if (p.thrown == 5) {   // Shield Toss: the round shield, spinning
+            auto it = shieldModels_.find("round_shield.glb");
+            m = it != shieldModels_.end() ? it->second.get() : nullptr;
+        }
         if (!m || m->vertices().empty()) continue;
         float lo = 1e9f, hi = -1e9f;   // the weapon files are in metres, like the world
         for (const auto& v : m->vertices()) { lo = std::min(lo, v.position.y); hi = std::max(hi, v.position.y); }
@@ -2424,7 +2430,7 @@ void Renderer::drawThrownWeapons(const float* viewProj) {
         s = sl > 1e-5f ? Vector3{s.x / sl, 0.0f, s.z / sl} : Vector3{1, 0, 0};
         Vector3 u = {f.y * s.z - f.z * s.y, f.z * s.x - f.x * s.z, f.x * s.y - f.y * s.x};
         // The blade's axis (+Y in the file): up and over for a tumbler, forward for a spear.
-        float a = p.thrown >= 3 ? 1.5707963f : p.spin;
+        float a = p.thrown == 5 ? p.spin : p.thrown >= 3 ? 1.5707963f : p.spin;
         Vector3 y = {u.x * cosf(a) + f.x * sinf(a), u.y * cosf(a) + f.y * sinf(a), u.z * cosf(a) + f.z * sinf(a)};
         Vector3 z = {s.y * y.z - s.z * y.y, s.z * y.x - s.x * y.z, s.x * y.y - s.y * y.x};   // x cross y
         std::vector<Vertex> verts;
