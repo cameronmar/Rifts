@@ -2,6 +2,7 @@
 // Build and run on the phone with tools/tests/run.sh. Prints PASS/FAIL lines
 // and exits non-zero on any failure.
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include "Authority.h"
@@ -15,6 +16,7 @@
 #include "Alts.h"
 #include "Interact.h"
 #include "Standing.h"
+#include "SlaverCamps.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -563,6 +565,47 @@ int main() {
         CHECK(!L2.deserialize("not a ledger"));
         // Choice ids are stable and distinct.
         CHECK(autoChoiceId("Haska", "a") == autoChoiceId("Haska", "a") && autoChoiceId("Haska", "a") != autoChoiceId("Haska", "b"));
+    }
+
+    // Slaver camps (SlaverCamps.h): held, fought, freed, retaken stronger; the save round trip.
+    {
+        using namespace Slavers;
+        Camps C;
+        long long t0 = 1795000000;
+        CHECK(count() == 4 && C.held(0) && C.held(3) && !C.held(4) && C.tier(0) == 0);
+        CHECK(C.captives(0) >= 3 && C.captives(0) <= 6);
+        CHECK(C.heldNear(sites()[1].x + 5, sites()[1].z, kEnterRadius) == 1 && C.heldNear(0, 0, kEnterRadius) == -1);
+        auto w = C.waves(0);
+        CHECK(w.size() == 2 && w[1][0].foe == Foe::MASTER_WOLF && C.waves(1)[1][0].foe == Foe::MASTER_BOUDA);
+        int caged = C.captives(2);
+        Freed f = C.free(2, t0, true);
+        CHECK(f.captives == caged && f.settlers + f.fighters == caged && f.fighters >= 1 && f.gold > 0 && !C.held(2));
+        CHECK(C.free(2, t0, true).captives == 0);                      // nothing to free twice
+        CHECK(C.heldNear(sites()[2].x, sites()[2].z, kEnterRadius) == -1);
+        CHECK(C.refresh(t0 + kRetakeSeconds - 1).empty() && !C.held(2));
+        auto back = C.refresh(t0 + kRetakeSeconds);
+        CHECK(back.size() == 1 && back[0] == 2 && C.held(2) && C.tier(2) == 1 && C.totalFreed() == caged);
+        for (int k = 0; k < 6; ++k) { C.free(2, t0 + k * 100000, true); C.refresh(t0 + (k + 1) * 100000); }
+        CHECK(C.tier(2) == kMaxTier && C.waves(2)[0].size() == 3);   // a veteran with the guards from tier 3
+        std::string s = C.serialize();
+        CHECK(s.find('|') == std::string::npos);
+        Camps D;
+        CHECK(D.deserialize(s) && D.serialize() == s && D.timesFreed(2) == C.timesFreed(2) && D.totalFreed() == C.totalFreed());
+        CHECK(!D.deserialize("junk") && D.serialize() == s);
+        C.debugSet(1, true, t0);
+        CHECK(!C.held(1) && C.retakeAt(1) == t0 + kRetakeSeconds);
+        // No settlement yet: the settlers wait at the den, counted, and go up to it once it's founded.
+        CHECK(f.waiting == 0 && C.waiting() == 0);
+        Freed g = C.free(0, t0, false);
+        CHECK(g.waiting == g.settlers && g.settlers > 0 && C.waiting() == g.settlers);
+        Camps E;
+        CHECK(E.deserialize(C.serialize()) && E.waiting() == g.settlers && E.totalFreed() == C.totalFreed());
+        CHECK(E.deserialize("0,0,0;0,0,0;0,0,0;0,0,0#5") && E.totalFreed() == 5 && E.waiting() == 0);   // older saves
+        CHECK(C.settleWaiting() == g.settlers && C.waiting() == 0);
+        float gx, gz, gy;
+        guardSpot(0, 0, 5, gx, gz, gy);
+        CHECK(std::fabs(gx - sites()[0].x) < 8.0f && std::fabs(gz - sites()[0].z) < 8.0f);
+        CHECK(std::string(thanks(0, 0)).size() > 10);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

@@ -684,6 +684,21 @@ private:
     // through the same waves as the horde. Quell the Horde and rank trials
     // (hordeMode_) keep the endless waves.
     int storyLevel() const;
+    // Slaver camps (SlaverCamps.h, BUILD_ORDER step 9): open once the Pens are done. Stepping
+    // into a held camp starts its fight; the camp being fought and its next wave; the gates
+    // ("camp:<i>:<k>") that empty its cages.
+    bool campsOpen() const;
+    bool updateCamps();                // in updateStory: true while a camp's fight has the field
+    void spawnCampWave(int i, int wave);
+    void breakOffCamp(const char* why);
+    bool campGate(const std::string& id) const;
+    int campFight_ = -1, campWave_ = 0;
+    float campRefresh_ = 0.0f;
+    // The slavers standing round their fires till you walk in (a fight's later waves wait there too).
+    struct CampGuard { int wave; MonsterRace race; MonsterClass cls; };
+    std::vector<CampGuard> campGuards(int i) const;
+    void drawCampGuards(const float* viewProj);
+    std::map<int, CharacterAnimState> campIdle_;
     std::vector<CampNpcState> storyNpcs_;      // posed per zone
     // Cutscenes: the story line's shot (CamShot) frames the camera; cues fade the screen, open and close
     // the tear over silo seven, shake the view.

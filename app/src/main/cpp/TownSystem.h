@@ -227,6 +227,9 @@ public:
     int housing() const { return kBasePopulation + kPopulationPerHouseLevel * level(BuildingType::HOUSES); }
     int fedByFarms() const { return (int)(foodPerHour() / kFoodPerPersonHour); }
     int populationLimit() const { return std::max(kBasePopulation, std::min(housing(), fedByFarms())); }
+    // Freed captives come to live here (SlaverCamps.h). Over the limit, they move on one at a
+    // time as anyone does, so it pays to have houses and farms ready for them.
+    void welcome(int people) { if (founded_ && people > 0) population_ += people; }
 
     // Labour: who does what. Whoever isn't given a job is idle.
     int labour(int job) const { return job >= 0 && job < JOB_COUNT ? labour_[job] : 0; }

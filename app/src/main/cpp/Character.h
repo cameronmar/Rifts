@@ -30,6 +30,7 @@
 #include "Authority.h"
 #include "Account.h"
 #include "TerritorySystem.h"
+#include "SlaverCamps.h"
 #include "VillainDirector.h"
 #include "FateSystem.h"
 #include "ResearchSystem.h"
@@ -173,6 +174,34 @@ public:
     Dungeons::Progress& dungeonProgress(int d) {
         if ((int) dungeons_.size() < Dungeons::count()) dungeons_.resize(Dungeons::count());
         return dungeons_[std::clamp(d, 0, Dungeons::count() - 1)];
+    }
+    // The slaver camps out on the steppe (SlaverCamps.h, BUILD_ORDER step 9).
+    Slavers::Camps& camps() { return camps_; }
+    const Slavers::Camps& camps() const { return camps_; }
+    // A camp's last slaver down: the cages open. Pays the gold and XP, sends the settlers to the
+    // town (or, with none founded, to wait at the den) and puts the camp's banner up. (Its
+    // fighters join the territory campaign: the Renderer does that, it guards the territory.)
+    // Returns what it gave.
+    Slavers::Freed freeCamp(int i, long long now) {
+        Slavers::Freed f = camps_.free(i, now, town_.founded());
+        if (f.captives <= 0) return f;
+        addGold(f.gold, "camp");
+        if (f.waiting == 0) town_.welcome(f.settlers);
+        float xp = f.xpShare * getXPToNextLevel();
+        std::string pay = "+" + std::to_string(f.gold) + " gold;+" + std::to_string((int) xp) + " XP;" +
+                          std::to_string(f.captives) + " freed";
+        if (f.settlers > 0) pay += ";" + std::to_string(f.settlers) + (f.waiting > 0 ? " wait at the den" : " settlers");
+        pay += ";" + std::to_string(f.fighters) + (f.fighters == 1 ? " fighter" : " fighters");
+        { std::lock_guard<std::mutex> l(Board::celebrationMutex()); board_.celebrations.push_back({4, Slavers::sites()[i].name, pay}); }
+        addOverallExperience(xp, "camp");   // last: a level-up mid-pay mustn't change what was shown
+        return f;
+    }
+    // The settlement's been founded: the freed waiting at the den go up to it. Returns how many.
+    int settleCampWaiting() {
+        if (!town_.founded() || camps_.waiting() <= 0) return 0;
+        int n = camps_.settleWaiting();
+        town_.welcome(n);
+        return n;
     }
     // The territory campaign. The Renderer guards it (UI and render threads).
     Territory::System& territory() { return territory_; }
@@ -1126,6 +1155,7 @@ public:
         if (board_.day >= 0) ss << "|board" << board_.serialize();
         ss << "|dng" << Dungeons::serialize(dungeons_);
         ss << "|terr" << territory_.serialize();   // the territory campaign (TerritorySystem.h)
+        ss << "|slv" << camps_.serialize();        // the slaver camps (SlaverCamps.h)
         ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
         ss << "|fate" << fates_.serialize();       // kill / trial / collar (FateSystem.h)
         ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
@@ -1234,6 +1264,7 @@ public:
         board_ = Board::State();                                  // nor the daily board,
         dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages,
         territory_.reset(authority().nowSeconds(), authority().config());   // nor territories,
+        camps_ = Slavers::Camps();                                          // nor slaver camps,
         villain_.reset(authority().nowSeconds(), authority().config());     // nor the Broker's moves,
         fates_ = Fate::Book();                                              // nor verdicts,
         lab_ = Research::Lab();                                             // nor research
@@ -1311,6 +1342,7 @@ public:
             else if (item.rfind("board", 0) == 0) board_.load(item.substr(5));
             else if (item.rfind("dng", 0) == 0) dungeons_ = Dungeons::deserialize(item.substr(3));
             else if (item.rfind("terr", 0) == 0) territory_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
+            else if (item.rfind("slv", 0) == 0) camps_.deserialize(item.substr(3));
             else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("fate", 0) == 0) fates_.deserialize(item.substr(4));
             else if (item.rfind("lab", 0) == 0) lab_.deserialize(item.substr(3));
@@ -1396,6 +1428,7 @@ private:
     long long boardDayOffset_ = 0;
     std::vector<Dungeons::Progress> dungeons_ = std::vector<Dungeons::Progress>(Dungeons::count());
     Territory::System territory_;
+    Slavers::Camps camps_;
     Villain::Director villain_;
     Fate::Book fates_;
     Research::Lab lab_;

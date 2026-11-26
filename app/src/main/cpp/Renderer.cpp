@@ -1164,6 +1164,8 @@ void Renderer::render() {
                 }
             }
 
+            drawCampGuards(viewProjection);   // the slavers round their fires (SlaverCamps.h)
+
             // Draw Sub-Map Entrance if active
             if (subMapActive_) {
                 renderModel(models_[MODEL_SUBMAP], viewProjection, subMapPos_, {0,0,0}, {2.0f, 0.1f, 2.0f}); // Trapdoor look
@@ -4604,6 +4606,9 @@ void Renderer::refreshNav(float deltaTime) {
             if (t.kind == StoryDirector::Target::NPC && z->npcs[k] == t.npc) { has = true; tx = at.x; tz = at.z; }
         }
         for (const auto& e : story_.entrances()) m.push_back("B|" + f(e.x) + "|" + f(e.z));
+        if (campsOpen())   // the slaver camps still held (SlaverCamps.h)
+            for (int i = 0; i < Slavers::count(); ++i)
+                if (player_->camps().held(i)) m.push_back("B|" + f(Slavers::sites()[i].x) + "|" + f(Slavers::sites()[i].z));
         if (t.kind == StoryDirector::Target::POINT) { has = true; tx = t.x; tz = t.z; }
         if (t.kind == StoryDirector::Target::ENEMY && bestD < 1e8f) { has = true; tx = bestX; tz = bestZ; }
         if (has) m.push_back("Q|" + f(tx) + "|" + f(tz) + "|" + t.label);
@@ -6313,6 +6318,182 @@ const Model* Renderer::storyBeast(const char* file) {
     return it->second.get();
 }
 
+// --- Slaver camps (SlaverCamps.h, docs/SLAVER_CAMPS.md) ---------------------------
+
+bool Renderer::campsOpen() const {
+    return player_ && story_.bound() && story_.zone() == StoryData::kSteppe && story_.questDone("a1_pens");
+}
+
+// "camp:<i>:<k>": the k-th caged person at camp i is gone (the camp is free, or fewer are held this time).
+bool Renderer::campGate(const std::string& id) const {
+    if (!player_) return false;
+    int i = -1, k = 0;
+    const Slavers::Camps& c = player_->camps();
+    if (sscanf(id.c_str(), "camp:den:%d", &k) == 1) return k >= c.waiting();   // waiting at the den
+    if (sscanf(id.c_str(), "camp:%d:%d", &i, &k) < 1) return false;
+    return !c.held(i) || k >= c.captives(i);
+}
+
+std::vector<Renderer::CampGuard> Renderer::campGuards(int i) const {
+    std::vector<CampGuard> out;
+    if (!player_) return out;
+    auto waves = player_->camps().waves(i);
+    for (int w = 0; w < (int) waves.size(); ++w)
+        for (const auto& g : waves[w]) {
+            MonsterRace race = MonsterRace::KOBOLD;
+            MonsterClass cls = MonsterClass::FOOT_SOLDIER;
+            switch (g.foe) {
+                case Slavers::Foe::SLAVER: break;
+                case Slavers::Foe::CATCHER: race = MonsterRace::BOUDA; break;
+                case Slavers::Foe::ELITE_CATCHER: race = MonsterRace::BOUDA; cls = MonsterClass::ELITE; break;
+                case Slavers::Foe::MASTER_WOLF: race = MonsterRace::WEREWOLF; cls = MonsterClass::CAPTAIN; break;
+                case Slavers::Foe::MASTER_BOUDA: race = MonsterRace::BOUDA; cls = MonsterClass::CAPTAIN; break;
+            }
+            if (!hasEnemyRig(race)) race = MonsterRace::ORC;
+            for (int n = 0; n < std::max(1, g.count); ++n) out.push_back({w, race, cls});
+        }
+    return out;
+}
+
+// The slavers round their fires, idle, at the camps still held near you; in a camp's fight,
+// those of the waves still to come.
+void Renderer::drawCampGuards(const float* viewProj) {
+    if (!campsOpen()) return;
+    for (int i = 0; i < Slavers::count(); ++i) {
+        if (!player_->camps().held(i)) continue;
+        const Slavers::Site& s = Slavers::sites()[i];
+        float dx = playerPos_.x - s.x, dz = playerPos_.z - s.z;
+        if (dx * dx + dz * dz > 60.0f * 60.0f) continue;
+        auto guards = campGuards(i);
+        for (int k = 0; k < (int) guards.size(); ++k) {
+            if (campFight_ == i && guards[k].wave < campWave_) continue;   // already in the fight
+            EnemyKind kind = kindFor(guards[k].race, guards[k].cls);
+            if (!kind.skel) continue;
+            float x, z, yaw;
+            Slavers::guardSpot(i, k, (int) guards.size(), x, z, yaw);
+            Vector3 pos = {x, groundHeight(x, z), z};
+            CharacterAnimState& a = campIdle_[i * 32 + k];
+            if (a.time == 0.0f) a.time = 0.37f * (float) k;   // not all in step
+            advanceAnimState(a, kind.skel, false, false, frameDeltaTime_);
+            Vector3 rot = {0, yaw, 0}, scale = {kind.drawScale, kind.drawScale, kind.drawScale};
+            Vector4 tint = enemyRaceTint(guards[k].race);
+            drawSkinned(*kind.skel, a, viewProj, pos, rot, scale, tint, nullptr, &enemyJointMatrices_, 0u, nullptr, nullptr,
+                        enemyLod(*kind.skel, pos));
+            if (kind.weapon) drawHeld(*kind.skel, enemyJointMatrices_, *kind.weapon, &a, "RightHand", viewProj, pos, rot, scale, tint);
+        }
+    }
+}
+
+void Renderer::spawnCampWave(int i, int wave) {
+    auto waves = player_->camps().waves(i);
+    if (wave < 0 || wave >= (int) waves.size()) return;
+    auto guards = campGuards(i);
+    std::vector<EncounterWave> group;
+    int first = -1;
+    for (int k = 0; k < (int) guards.size(); ++k) if (guards[k].wave == wave && first < 0) first = k;
+    // Each guard type as it stood round the fire (campGuards lists them in the same order).
+    int k = first;
+    for (const auto& g : waves[wave]) {
+        group.push_back({guards[k].race, guards[k].cls, g.name, g.count});
+        k += std::max(1, g.count);
+    }
+    spawnGroup(group, false, storyLevel() + player_->camps().tier(i));
+    // They come at you from where they stood.
+    {
+        int n = (int) guards.size();
+        float x, z, yaw;
+        Slavers::guardSpot(i, first, n, x, z, yaw);
+        enemyPos_ = {x, groundHeight(x, z), z};
+        enemyYawDeg_ = atan2f(playerPos_.x - x, playerPos_.z - z) * (180.0f / 3.14159265f);
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (size_t j = 0; j < squadMonsters_.size(); ++j) {
+            Slavers::guardSpot(i, first + 1 + (int) j, n, x, z, yaw);
+            squadMonsters_[j].pos = {x, groundHeight(x, z), z};
+            squadMonsters_[j].yawDeg = atan2f(playerPos_.x - x, playerPos_.z - z) * (180.0f / 3.14159265f);
+        }
+    }
+    aout << "CAMP: " << Slavers::sites()[i].name << " wave " << wave + 1 << " of " << waves.size() << std::endl;
+}
+
+void Renderer::breakOffCamp(const char* why) {
+    if (campFight_ < 0) return;
+    aout << "CAMP: " << why << " at " << Slavers::sites()[campFight_].name << std::endl;
+    campFight_ = -1;
+    campWave_ = 0;
+    currentMonster_.reset();
+    isMonsterDying_ = false;
+    { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+    state_ = GameState::BASE;
+}
+
+bool Renderer::updateCamps() {
+    if (!player_) return false;
+    if (story_.zone() != StoryData::kSteppe) { breakOffCamp("left the steppe"); return false; }
+    long long now = authority().nowSeconds();
+    campRefresh_ -= frameDeltaTime_;
+    if (campRefresh_ <= 0.0f) {
+        campRefresh_ = 5.0f;
+        for (int i : player_->camps().refresh(now)) aout << "CAMP: the slavers are back at " << Slavers::sites()[i].name << std::endl;
+        if (int n = player_->settleCampWaiting(); n > 0) {
+            aout << "CAMP: " << n << " freed go up from the den to the settlement" << std::endl;
+            gateTimer_ = 0.0f;
+        }
+    }
+    if (campFight_ >= 0) {
+        const Slavers::Site& s = Slavers::sites()[campFight_];
+        float dx = playerPos_.x - s.x, dz = playerPos_.z - s.z;
+        if (playerDying_ || dx * dx + dz * dz > Slavers::kLeaveRadius * Slavers::kLeaveRadius) {
+            breakOffCamp("broke off the fight");
+            hudFlash_.store(5);
+            hudFlashTimer_.store(3.0f);
+            return false;
+        }
+        if (currentMonster_ || isMonsterDying_) return true;
+        int waves = (int) player_->camps().waves(campFight_).size();
+        if (campWave_ < waves) { spawnCampWave(campFight_, campWave_++); return true; }
+        // The last of them down: the cages open.
+        int i = campFight_;
+        campFight_ = -1;
+        campWave_ = 0;
+        Slavers::Freed f = player_->freeCamp(i, now);
+        if (f.fighters > 0) { std::lock_guard<std::mutex> l(territoryMutex_); player_->territory().hire(f.fighters, 0); }
+        { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
+        state_ = GameState::BASE;
+        fieldPackTimer_ = 15.0f;
+        gateTimer_ = 0.0f;   // the cages empty now
+        playSfxAt(SFX_THUD, {s.x, groundHeight(s.x, s.z), s.z}, 0.6f);
+        aout << "CAMP: freed " << s.name << ": " << f.captives << " captives (" << f.settlers << " settlers, " << f.waiting
+             << " of them to wait at the den, " << f.fighters << " fighters), " << f.gold << " gold; " << player_->camps().totalFreed()
+             << " freed in all" << std::endl;
+        {
+            using namespace story;
+            // A freed camp's lines (approved by Cameron, 27 Nov 2026).
+            std::vector<StoryBeat> lines = {
+                tell("The cages open. The " + std::to_string(f.captives) + " inside come out slowly, as if the ground might not hold them."),
+                say("A freed captive", Slavers::thanks(i, player_->camps().timesFreed(i)))};
+            if (f.waiting > 0)
+                lines.push_back(tell(std::to_string(f.waiting) + (f.waiting == 1 ? " of them sets" : " of them set") +
+                    " off for the den, to wait there until you have a place for them. " +
+                    (f.fighters == 1 ? "One stays" : std::to_string(f.fighters) + " stay") + " to fight beside the resistance."));
+            else
+                lines.push_back(tell(std::to_string(f.settlers) + (f.settlers == 1 ? " of them takes" : " of them take") +
+                    " the road to your settlement. " + (f.fighters == 1 ? "One stays" : std::to_string(f.fighters) + " stay") +
+                    " to fight beside the resistance."));
+            story_.play(lines);
+        }
+        return false;
+    }
+    if (!campsOpen() || story_.inEncounter() || story_.busy() || currentMonster_ || isMonsterDying_ || dungeon_.inside) return false;
+    int i = player_->camps().heldNear(playerPos_.x, playerPos_.z, Slavers::kEnterRadius);
+    if (i < 0) return false;
+    campFight_ = i;
+    campWave_ = 0;
+    aout << "CAMP: the slavers at " << Slavers::sites()[i].name << " come at you (" << player_->camps().captives(i)
+         << " caged, tier " << player_->camps().tier(i) << ")" << std::endl;
+    spawnCampWave(i, campWave_++);
+    return true;
+}
+
 int Renderer::storyLevel() const {
     const StoryZone* z = story_.zoneData();
     int level = player_ ? player_->getLevel() : 1;
@@ -6414,6 +6595,7 @@ void Renderer::updateStory(float deltaTime) {
             }
         }
     }
+    if (updateCamps()) return;
     fieldPackTimer_ -= deltaTime;
     // A roaming pack can't follow into an exclusion zone (safeZones()): once
     // the player has been inside one for a few seconds it gives up and falls
@@ -6718,6 +6900,7 @@ void Renderer::syncWorld() {
         gateTimer_ = 0.5f;
         // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
         props_.refreshGates([this](const std::string& id) {
+            if (id.rfind("camp:", 0) == 0) return campGate(id);   // a slaver camp's (SlaverCamps.h)
             if (id.rfind("flag:obj:", 0) == 0) {   // a world object's state (Interactables.h)
                 for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1))
                     if (o.id == id.substr(9)) return objectUsed(o);
@@ -6731,7 +6914,8 @@ void Renderer::syncWorld() {
         placeFiguresGone_.clear();
         for (const auto& place : Terrain::world().places)
             for (const auto& f : place.people)
-                placeFiguresGone_.push_back(!f.goneAfter.empty() && story_.questDone(f.goneAfter));
+                placeFiguresGone_.push_back(!f.goneAfter.empty() &&
+                                            (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : story_.questDone(f.goneAfter)));
     }
 }
 
@@ -7672,6 +7856,25 @@ std::string Renderer::debugLive(const std::string& cmd) {
     }
     // Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md): "standing" prints the ledger,
     // "standing Haska=-60" / "standing council=30" / "standing mercy=40" sets a score.
+    if (cmd == "camps" || cmd.rfind("camp ", 0) == 0) {   // the slaver camps (SlaverCamps.h)
+        if (!player_) return "No character";
+        long long now = authority().nowSeconds();
+        int i = -1;
+        char what[16] = {};
+        if (sscanf(cmd.c_str(), "camp %15s %d", what, &i) == 2 && i >= 0 && i < Slavers::count()) {
+            player_->camps().debugSet(i, std::string(what) == "free", now);
+            gateTimer_ = 0.0f;
+        }
+        std::string out = std::string(campsOpen() ? "open" : "closed (Pens not done)") + ", freed " + std::to_string(player_->camps().totalFreed()) +
+                          ", waiting at the den " + std::to_string(player_->camps().waiting());
+        for (int k = 0; k < Slavers::count(); ++k) {
+            const auto& c = player_->camps();
+            out += " | " + std::to_string(k) + " " + Slavers::sites()[k].name + (c.held(k) ? " held " + std::to_string(c.captives(k)) : " free")
+                 + " x" + std::to_string(c.timesFreed(k));
+        }
+        aout << "CAMP: " << out << std::endl;
+        return out;
+    }
     if (cmd.rfind("standing", 0) == 0) {
         if (cmd.size() > 9) story_.debugStanding(cmd.substr(9));
         std::string line = story_.standingDebug();

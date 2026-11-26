@@ -76,13 +76,14 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
         showing = true
         val (kind, what, pays) = item
         android.util.Log.i("AO", "BANNER: show $kind $what")
-        val weekly = kind >= 2
+        val weekly = kind == 2 || kind == 3
         val chest = kind == 1 || kind == 3
         rays.set(kind)
         ribbon.set(when (kind) {
             0 -> "DAILY TASK COMPLETE"
             1 -> "DAILY CHEST OPENED"
             2 -> "WEEKLY TASK COMPLETE"
+            4 -> "CAMP FREED"   // a slaver camp (SlaverCamps.h)
             else -> "WEEKLY CHEST OPENED"
         }, weekly)
         title.text = what
@@ -166,7 +167,7 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
             val dt = ((now - last) / 1e9f).coerceIn(0f, 0.05f)
             last = now
             spin += dt * 14f
-            val weekly = kind >= 2
+            val weekly = kind == 2 || kind == 3
             val chest = kind == 1 || kind == 3
             val cx = width / 2f
             val cy = medallionY()

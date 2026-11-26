@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 #include "TownSystem.h"
+#include "SlaverCamps.h"
 
 namespace Settlement {
 
@@ -391,6 +392,24 @@ namespace detail {
         put(SACKS, 63.5f, -6.4f, 1.3f);
         put(CRATES, 79.0f, -6.6f, 0.2f, 0.8f);
         put(SACKS, 15.5f, -6.0f, 0.9f, 0.8f);
+        // Freed from the slaver camps with no settlement to go to yet (SlaverCamps.h): they wait
+        // here, round two more fires further down, one figure per person up to twelve
+        // ("camp:den:<k>": there while more than k are waiting).
+        {
+            const struct { float s, lat; } waitFires[] = {{68.5f, -5.0f}, {84.0f, -4.0f}};
+            int k = 0;
+            for (const auto& g : waitFires) {
+                Spot f = at(g.s, g.lat);
+                put(FIREPIT, g.s, g.lat, g.s);
+                p.fires.push_back(f);
+                for (int j = 0; j < 6; j++, k++) {
+                    float a = 0.3f + j * 2 * kPi / 6;
+                    Figure w{f.x + 2.0f * sinf(a), f.z + 2.0f * cosf(a), a + kPi, k % 2 == 0, (k + 2) % 4, 0.0f,
+                             "camp:den:" + std::to_string(k)};
+                    p.people.push_back(w);
+                }
+            }
+        }
         // The story's people.
         auto stand = [&](const char* name, Spot q, Spot face) { d.stands.push_back({name, q.x, q.z, face.x, face.z}); };
         Spot maryFire = at(45.0f, -3.0f);
@@ -508,6 +527,47 @@ namespace detail {
         p.fires.push_back({cx - 3.0f, cz - 2.5f});
         p.lanes.push_back({cx - 40.0f, cz + 10.0f});   // the road through it
         p.lanes.push_back({cx + 40.0f, cz - 10.0f});
+        return p;
+    }
+}
+
+namespace detail {
+    // A slaver camp (SlaverCamps.h, BUILD_ORDER step 9): two cage wagons back to back by a fire,
+    // the slavers' tents and their totem, a short stake windbreak on the weather side. The caged
+    // are posed in the wagons, each behind a "camp:<i>:<k>" gate (gone while the camp is free,
+    // or when fewer are held there this time).
+    inline Place slaverCamp(int i) {
+        const Slavers::Site& site = Slavers::sites()[i];
+        const float cx = site.x, cz = site.z, c = cosf(site.yaw), sn = sinf(site.yaw);
+        Place p{site.name, "Camp", cx, cz, 15.0f, 0.5f, {}, {}, {}};
+        auto at = [&](float lx, float lz, float& x, float& z) { x = cx + c * lx + sn * lz; z = cz - sn * lx + c * lz; };
+        auto put = [&](int piece, float lx, float lz, float yaw, float scale = 1.0f) {
+            float x, z; at(lx, lz, x, z);
+            p.pieces.push_back({piece, x, z, yaw + site.yaw, scale, ""});
+        };
+        put(CAGE_WAGON, -1.0f, -2.3f, 0.0f);
+        put(CAGE_WAGON, -1.0f, 2.3f, kPi);
+        put(FIREPIT, 4.5f, 0.0f, 0.0f);
+        { float x, z; at(4.5f, 0.0f, x, z); p.fires.push_back({x, z}); }
+        put(HIDE_TENT, 7.5f, -6.0f, kPi + 0.4f);
+        put(HIDE_TENT, 8.5f, 4.5f, kPi - 0.5f, 0.9f);
+        put(WAR_TOTEM, 1.0f, 7.5f, kPi / 2, 0.7f);
+        put(CRATES, -6.0f, 4.5f, 0.6f);
+        put(SACKS, -5.5f, -5.0f, 1.9f, 0.9f);
+        put(SUPPLY_CART, 9.0f, -1.0f, kPi / 2 + 0.3f);
+        put(HIDE_RACK, 3.0f, -7.0f, 0.2f);
+        for (int k = 0; k < 3; k++) put(PALISADE, -9.5f, -7.5f + k * 7.5f, kPi / 2, 0.8f);   // the windbreak
+        // The caged: three to a wagon, standing on its bed and facing out through the bars.
+        const float floorLift = 0.95f;
+        for (int k = 0; k < 6; k++) {
+            int w = k / 3, j = k % 3;
+            float side = w == 0 ? -1.0f : 1.0f;
+            float lx = -1.0f - 0.8f * side + (j - 1) * 0.8f, lz = side * 2.3f + (j == 1 ? 0.25f : -0.2f) * side;
+            float x, z; at(lx, lz, x, z);
+            float yaw = kPi / 2 + site.yaw + (j - 1) * 0.4f;   // towards the fire
+            Figure f{x, z, yaw, (k % 2) == 1, (k + i) % 4, floorLift, "camp:" + std::to_string(i) + ":" + std::to_string(k)};
+            p.people.push_back(f);
+        }
         return p;
     }
 }
@@ -639,6 +699,7 @@ inline const ZoneWorld& forZone(int zone) {
         w.raid = {cx + 30.0f * sinf(0.72f), cz + 30.0f * cosf(0.72f) - 8.0f};
         w.places.push_back(den.place);
         w.places.push_back(detail::freeGround());
+        for (int i = 0; i < Slavers::count(); ++i) w.places.push_back(detail::slaverCamp(i));
         // Chests out on the steppe (Interactables.h): shut, or open once looted today.
         Place chests{"", "Chests", 0.0f, 0.0f, 0.0f, 0.0f, {}, {}, {}};
         const struct { const char* id; float x, z, yaw; } kChests[] = {

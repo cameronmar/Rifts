@@ -569,6 +569,12 @@ public:
         return e ? e->name : "";
     }
 
+    // Lines from outside the quests (a freed slaver camp's thanks): read like any others.
+    void play(const std::vector<StoryBeat>& beats) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const auto& b : beats) queue_.push_back(b);
+    }
+
     // A fight the story wants now: scripted fights start where the player
     // stands; dungeons and raids when they step onto the entrance.
     bool maybeStartEncounter(float px, float pz) {
