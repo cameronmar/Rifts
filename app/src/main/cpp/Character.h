@@ -31,6 +31,7 @@
 #include "Account.h"
 #include "TerritorySystem.h"
 #include "SlaverCamps.h"
+#include "RiftRuns.h"
 #include "VillainDirector.h"
 #include "FateSystem.h"
 #include "ResearchSystem.h"
@@ -178,6 +179,9 @@ public:
     // The slaver camps out on the steppe (SlaverCamps.h, BUILD_ORDER step 9).
     Slavers::Camps& camps() { return camps_; }
     const Slavers::Camps& camps() const { return camps_; }
+    // Rift runs (RiftRuns.h, BUILD_ORDER step 11): the ladder, the next tear's seed, the salvage.
+    Rifts::Progress& rifts() { return rifts_; }
+    const Rifts::Progress& rifts() const { return rifts_; }
     // A camp's last slaver down: the cages open. Pays the gold and XP, sends the settlers to the
     // town (or, with none founded, to wait at the den) and puts the camp's banner up. (Its
     // fighters join the territory campaign: the Renderer does that, it guards the territory.)
@@ -1161,6 +1165,7 @@ public:
         ss << "|dng" << Dungeons::serialize(dungeons_);
         ss << "|terr" << territory_.serialize();   // the territory campaign (TerritorySystem.h)
         ss << "|slv" << camps_.serialize();        // the slaver camps (SlaverCamps.h)
+        ss << "|rft" << rifts_.serialize();        // rift runs (RiftRuns.h)
         ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
         ss << "|fate" << fates_.serialize();       // kill / trial / collar (FateSystem.h)
         ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
@@ -1348,6 +1353,7 @@ public:
             else if (item.rfind("dng", 0) == 0) dungeons_ = Dungeons::deserialize(item.substr(3));
             else if (item.rfind("terr", 0) == 0) territory_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("slv", 0) == 0) camps_.deserialize(item.substr(3));
+            else if (item.rfind("rft", 0) == 0) rifts_.deserialize(item.substr(3));
             else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("fate", 0) == 0) fates_.deserialize(item.substr(4));
             else if (item.rfind("lab", 0) == 0) lab_.deserialize(item.substr(3));
@@ -1434,6 +1440,7 @@ private:
     std::vector<Dungeons::Progress> dungeons_ = std::vector<Dungeons::Progress>(Dungeons::count());
     Territory::System territory_;
     Slavers::Camps camps_;
+    Rifts::Progress rifts_;
     Villain::Director villain_;
     Fate::Book fates_;
     Research::Lab lab_;

@@ -688,6 +688,12 @@ private:
     // into a held camp starts its fight; the camp being fought and its next wave; the gates
     // ("camp:<i>:<k>") that empty its cages.
     bool campsOpen() const;
+    // Rift runs (RiftRuns.h): open after the Pens or at level 10; salvage fused into mana stones.
+    bool riftsUnlocked() const;
+    bool debugRiftsOpen_ = false;
+public:
+    std::string fuseRiftSalvage(int rank);
+private:
     bool updateCamps();                // in updateStory: true while a camp's fight has the field
     void spawnCampWave(int i, int wave);
     void breakOffCamp(const char* why);

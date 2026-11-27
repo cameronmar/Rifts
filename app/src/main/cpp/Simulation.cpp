@@ -4644,6 +4644,15 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
         auto m = std::make_unique<Monster>(w.race, w.cls, lv);
         m->setName(w.name);
         if (debugTough_.load()) m->debugToughen(8.0f);
+        // A rift's currents (RiftRuns.h) on everything that comes through it: the modifiers on every
+        // enemy, elites rolling their own back (setName cleared them), Thick Hides and Sharp Teeth.
+        if (dungeon_.on && dungeon_.rift > 0) {
+            if (w.cls >= MonsterClass::ELITE)
+                m->rollAffixes(w.cls >= MonsterClass::COMMANDER || (dungeon_.currents & Rifts::ELITE_SURGE) ? 2 : 1);
+            m->setAffixes(m->affixes() | Rifts::affixesFor(dungeon_.currents));
+            m->debugToughen(Rifts::healthMul(dungeon_.currents));
+            m->scaleDamage(Rifts::damageMul(dungeon_.currents));
+        }
         // A title's extra damage in a territory battle (Against All Odds): the same as less health.
         if (dungeon_.on && dungeon_.territory >= 0 && dungeon_.boost > 0.0f) m->debugToughen(1.0f / (1.0f + dungeon_.boost));
         return m;
@@ -4877,6 +4886,16 @@ void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool t
     dungeon_.tier = std::clamp(tier, 0, Dungeons::kTiers - 1);
     dungeon_.band = band;
     dungeon_.plan = Dungeons::stage(d, dungeon_.stage, dungeon_.tier, band, dungeon_.extra);
+    dungeon_.currents = 0;
+    dungeon_.overTime = false;
+    if (dungeon_.rift > 0) {   // a rift run (RiftRuns.h): the tear's own rooms, in the hall its seed picks
+        riftPlan_ = Rifts::plan(dungeon_.rift, player_->rifts().seed);
+        dungeon_.plan = riftPlan_.stage;
+        dungeon_.currents = riftPlan_.currents;
+        dungeon_.dungeon = riftPlan_.hall;
+        dungeon_.tier = 0;
+        dungeon_.band = false;
+    }
     dungeon_.pull = 0;
     dungeon_.time = 0.0f;
     dungeon_.lowest = 1.0f;
@@ -4902,6 +4921,10 @@ void Simulation::beginDungeonStage(int d, int stage, int tier, bool band, bool t
     if (fresh || !trial) player_->restoreAll();
     { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_.clear(); }
     if (inHall_) enterHall();   // the next stage (or a rank trial's) starts back at the door
+    if (dungeon_.rift > 0)
+        aout << "--- RIFT: level " << dungeon_.rift << " (enemies " << dungeon_.plan.level << "), currents " << Rifts::currentNames(dungeon_.currents)
+             << ", " << riftPlan_.lord << " waits, seed " << player_->rifts().seed << " ---" << std::endl;
+    else
     aout << "--- DUNGEON: " << Dungeons::all()[d].name << " stage " << dungeon_.stage << (dungeon_.tier ? " (Hard)" : "")
          << (band ? " band" : " solo") << ", " << dungeon_.plan.pulls.size() << " pulls, level " << dungeon_.plan.level << " ---" << std::endl;
 }
@@ -4917,6 +4940,8 @@ void Simulation::updateDungeon(float deltaTime) {
     if (ask.start) {
         if (!player_ || playerDying_) return;
         if (dungeon_.on) return;   // one stage at a time
+        if (ask.rift > 0 && !player_->rifts().canRun(ask.rift)) { aout << "RIFT: level " << ask.rift << " isn't open" << std::endl; return; }
+        dungeon_.rift = ask.territory < 0 ? std::max(0, ask.rift) : 0;
         beginDungeonStage(ask.dungeon, ask.stage, ask.tier, ask.band, ask.trial);
         dungeon_.territory = ask.territory;
         if (ask.territory < 0) { if (!inHall_) enterHall(); }
@@ -4956,6 +4981,12 @@ void Simulation::updateDungeon(float deltaTime) {
         aout << ss.str() << std::endl;
     }
     dungeon_.time += deltaTime;
+    if (dungeon_.rift > 0 && !dungeon_.overTime && dungeon_.time > Rifts::kTimeLimit) {
+        dungeon_.overTime = true;   // it still closes when the lord falls, but pushes nothing
+        hudFlash_.store(8);
+        hudFlashTimer_.store(3.0f);
+        aout << "RIFT: out of time - closing it now pays half and opens nothing" << std::endl;
+    }
     dungeon_.lowest = std::min(dungeon_.lowest, player_->getHealthPercent() / 100.0f);
     {
         float hp = player_->getHealth();
@@ -4973,7 +5004,7 @@ void Simulation::updateDungeon(float deltaTime) {
         const auto& d = Dungeons::all()[dungeon_.dungeon];
         while (dungeon_.phase < want) {
             dungeon_.phase++;
-            EncounterWave add = d.adds;
+            EncounterWave add = dungeon_.rift > 0 ? riftPlan_.adds : d.adds;
             if (!dungeon_.plan.bossStage) add.count = std::min(add.count, 2);   // a lesser boss calls fewer
             if (dungeon_.band) add.count *= 2;
             spawnGroup({add}, true, dungeon_.plan.level);
@@ -5024,6 +5055,7 @@ void Simulation::finishDungeonStage() {
         return;
     }
     collectHallDrops();   // whatever still lies on the floor
+    if (r.rift > 0) { finishRift(); return; }
     int stars = 1 + (r.lowest >= 0.5f ? 1 : 0) + (r.time <= r.plan.par ? 1 : 0);
     // The score (docs/DUNGEON_HALLS.md): par over your time (at most double), divided by one plus the
     // health you lost as a share of your whole. Fast and unhurt scores high.
@@ -5064,6 +5096,36 @@ void Simulation::finishDungeonStage() {
        << "|" << score << "|" << (int) std::lround(r.damage) << "|" << (int) std::lround(maxHp);
     aout << "--- DUNGEON: score " << score << " (" << (int) r.time << " s, par " << (int) r.plan.par << ", " << (int) r.damage
          << " damage of " << (int) maxHp << ") ---" << std::endl;
+    setStageResult(ss.str());
+}
+
+// A rift closed: its lord is dead (RiftRuns.h, docs/RIFT_RUNS.md). In time it pays in full and
+// opens the next level, or two at half the time; over time it pays half and opens nothing.
+void Simulation::finishRift() {
+    DungeonRun& r = dungeon_;
+    Rifts::Progress& pr = player_->rifts();
+    bool timed = r.time <= Rifts::kTimeLimit;
+    Rifts::Pay p = Rifts::pay(r.rift, r.currents, r.time, timed && r.rift > pr.best);
+    float maxHp = std::max(1.0f, player_->getMaxHealth());
+    float pace = std::clamp(r.plan.par / std::max(1.0f, r.time), 0.25f, 2.0f);
+    int score = (int) std::lround(10000.0f * pace / (1.0f + r.damage / maxHp) * (1.0f + 0.1f * (float) r.rift));
+    float xp = p.xpShare * player_->getXPToNextLevel();
+    player_->addGold(p.gold, "rift run");
+    player_->addOverallExperience(xp, "rift run");
+    pr.salvage += p.salvage;
+    if (p.stones > 0) player_->grantManaStone((ManaStoneRank) p.stoneRank, p.stones);
+    int openBefore = pr.open;
+    pr.closed(r.rift, p.opens);
+    player_->boardEvent(Board::Task::STAGES);
+    player_->boardEvent(Board::Task::BOSSES);
+    playSfx(SFX_QUEST);
+    aout << "--- RIFT: level " << r.rift << " closed in " << (int) r.time << " s" << (timed ? "" : " (over time)") << ", +" << p.gold
+         << " gold, +" << (int) xp << " XP, +" << p.salvage << " salvage, open " << openBefore << " -> " << pr.open
+         << ", score " << score << " ---" << std::endl;
+    std::stringstream ss;
+    ss << "rwon|" << r.rift << "|" << (timed ? 1 : 0) << "|" << (int) r.time << "|" << (int) Rifts::kTimeLimit << "|" << p.gold << "|"
+       << (int) xp << "|" << p.salvage << "|" << p.stoneRank << "|" << p.stones << "|" << pr.open << "|" << score << "|"
+       << (int) std::lround(r.damage) << "|" << (int) std::lround(maxHp) << "|" << Rifts::currentNames(r.currents) << "|" << riftPlan_.lord << "|" << p.opens;
     setStageResult(ss.str());
 }
 
@@ -5140,6 +5202,8 @@ void Simulation::updateAshPiles(float deltaTime) {
 void Simulation::leaveDungeon() {
     if (!dungeon_.inside) return;
     if (rankTrialActive_) endRankTrial(false);
+    if (dungeon_.rift > 0 && dungeon_.on) { player_->rifts().failed(); aout << "RIFT: left mid-run, the tear closes" << std::endl; }
+    dungeon_.rift = 0;
     dungeon_.inside = false;
     dungeon_.on = false;
     inHall_ = false;
@@ -5260,6 +5324,12 @@ void Simulation::handlePlayerDeath() {
         if (dungeon_.territory >= 0) {
             int t = dungeon_.territory; dungeon_.territory = -1;
             setStageResult("terr|0|" + onTerritoryBattle(t, false, dungeon_.defend));
+        } else if (dungeon_.rift > 0) {   // fallen in a rift: the tear closes behind them, a new one opens
+            player_->rifts().failed();
+            setStageResult("rlost|" + std::to_string(dungeon_.rift) + "|" + std::to_string(dungeon_.pull) + "|" +
+                           std::to_string(dungeon_.plan.pulls.size()));
+            aout << "RIFT: fallen on level " << dungeon_.rift << std::endl;
+            dungeon_.rift = 0;
         } else if (!wasTrial) {
             std::stringstream ss;
             ss << "lost|" << dungeon_.dungeon << "|" << dungeon_.stage << "|" << dungeon_.tier << "|" << dungeon_.pull << "|" << dungeon_.plan.pulls.size();

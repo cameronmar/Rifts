@@ -18,6 +18,7 @@
 #include "Standing.h"
 #include "SlaverCamps.h"
 #include "LegendaryItems.h"
+#include "RiftRuns.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -633,6 +634,62 @@ int main() {
         std::vector<std::shared_ptr<Item>> pack2 = {g};
         auto second = Alts::transfer({{{g}, 0}}, pack2, gold1, 1, 1, gc);
         CHECK(!second.error.empty() && pack2.size() == 1);
+    }
+
+    // Rift runs (RiftRuns.h): currents by level, the same seed the same tear, the pay and the ladder.
+    {
+        CHECK(Rifts::currentsAt(1) == 1 && Rifts::currentsAt(5) == 2 && Rifts::currentsAt(13) == 4 && Rifts::currentsAt(60) == 4);
+        CHECK(Rifts::enemyLevel(1) == 3 && Rifts::enemyLevel(99) == Rifts::kMaxLevel + 2);
+        bool distinct = true, same = true, varies = false;
+        for (uint32_t seed = 1; seed < 200; ++seed)
+            for (int lv : {1, 4, 5, 9, 13, 40}) {
+                uint16_t c = Rifts::rollCurrents(lv, seed);
+                if (Rifts::countCurrents(c) != Rifts::currentsAt(lv)) distinct = false;
+                if (c != Rifts::rollCurrents(lv, seed)) same = false;
+                if (c != Rifts::rollCurrents(lv, seed + 1)) varies = true;
+            }
+        CHECK(distinct && same && varies);
+        CHECK(Rifts::affixesFor(Rifts::SWIFT_TIDE | Rifts::UNBENDING | Rifts::THICK_HIDES) == (1 | 16));
+        CHECK(Rifts::healthMul(Rifts::THICK_HIDES) > 1.0f && Rifts::damageMul(0) == 1.0f);
+        // The plan: four rooms then the lord alone; no room over six (kMaxLivePull); a commander from 5.
+        bool shape = true;
+        for (uint32_t seed = 1; seed < 60; ++seed)
+            for (int lv : {1, 3, 5, 12, 30, 60}) {
+                Rifts::Plan pl = Rifts::plan(lv, seed);
+                if (pl.stage.pulls.size() != 5 || pl.stage.pulls.back().size() != 1 || !pl.stage.bossPull) shape = false;
+                for (size_t r = 0; r + 1 < pl.stage.pulls.size(); ++r) if (pl.stage.pulls[r].size() > 6 || pl.stage.pulls[r].empty()) shape = false;
+                if (pl.stage.pulls.back()[0].cls != (lv >= 5 ? MonsterClass::COMMANDER : MonsterClass::CAPTAIN)) shape = false;
+                if (pl.lord.find("Tear-Lord") == std::string::npos || pl.stage.level != lv + 2) shape = false;
+            }
+        CHECK(shape);
+        // Pay: in time opens one, under half opens two, over time half the gold and nothing opened.
+        Rifts::Pay inTime = Rifts::pay(6, Rifts::SWIFT_TIDE, 200.0f, false);
+        Rifts::Pay fast = Rifts::pay(6, Rifts::SWIFT_TIDE, 120.0f, false);
+        Rifts::Pay late = Rifts::pay(6, Rifts::SWIFT_TIDE, 400.0f, false);
+        CHECK(inTime.opens == 1 && fast.opens == 2 && late.opens == 0);
+        CHECK(late.gold * 2 <= inTime.gold + 1 && late.salvage < inTime.salvage);
+        CHECK(Rifts::pay(10, 0, 100.0f, true).stones == 1 && Rifts::pay(10, 0, 100.0f, false).stones == 0 && Rifts::pay(9, 0, 100.0f, true).stones == 0);
+        CHECK(Rifts::pay(10, Rifts::SWIFT_TIDE | Rifts::RED_MOON, 100.0f, false).gold > Rifts::pay(10, Rifts::SWIFT_TIDE, 100.0f, false).gold);
+        // The ladder: a timed close raises it, a fall doesn't; every run reseeds; it saves and loads.
+        Rifts::Progress pr;
+        CHECK(pr.canRun(1) && !pr.canRun(2));
+        uint32_t s0 = pr.seed;
+        pr.closed(1, 2);
+        CHECK(pr.open == 3 && pr.best == 1 && pr.seed != s0 && pr.runs == 1);
+        pr.failed();
+        CHECK(pr.open == 3 && pr.runs == 2);
+        pr.closed(3, 0);
+        CHECK(pr.open == 3 && pr.best == 1);
+        pr.salvage = 17;
+        Rifts::Progress back;
+        back.deserialize(pr.serialize());
+        CHECK(back.open == 3 && back.best == 1 && back.seed == pr.seed && back.salvage == 17 && back.runs == 3);
+        Rifts::Progress junk;
+        junk.deserialize("x:y");
+        CHECK(junk.open == 1 && junk.seed != 0);
+        Rifts::Progress top;
+        top.closed(Rifts::kMaxLevel, 2);
+        CHECK(top.open == Rifts::kMaxLevel);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

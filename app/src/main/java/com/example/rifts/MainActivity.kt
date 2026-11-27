@@ -115,6 +115,7 @@ class MainActivity : GameActivity() {
             if (i.getBooleanExtra("gauntlet", false)) debugGauntlet()
             if (i.getBooleanExtra("boardday", false)) debugBoardNextDay()   // --ez boardday true: the board turns over to the next day
             if (i.hasExtra("dungeon")) startDungeonStage(i.getIntExtra("dungeon", 0), i.getIntExtra("stage", 1), i.getIntExtra("tier", 0), i.getBooleanExtra("band", false))   // --ei dungeon D --ei stage N: straight into a stage   // --ez gauntlet true: horde mode (endless waves)
+            if (i.hasExtra("rift")) startRift(i.getIntExtra("rift", 1))   // --ei rift N: straight into a rift run (open it first: --es live "rift open N")
             if (i.hasExtra("tough")) debugTough(i.getBooleanExtra("tough", false))   // --ez tough true: enemies 8x health, the player unhurt
             if (i.getBooleanExtra("awaken", false)) debugAwaken()   // --ez awaken true: fire magic, its first spell slotted
             if (i.getBooleanExtra("savecheck", false)) SaveSlots.used(this@MainActivity).forEach { slot ->   // --ez savecheck true: read-only load test of each slot
@@ -314,7 +315,9 @@ class MainActivity : GameActivity() {
             leave = { leaveDungeon() },
             inside = { isInDungeon() },
             close = { switchUI(dungeonBack) },
-            sound = { sfx.play(it) })
+            sound = { sfx.play(it) },
+            startRift = { level -> startRift(level); switchUI(UIState.HUD) },
+            fuse = { rank -> fuseRiftSalvage(rank) })
         root.addView(dungeonScreen.view)
         // The daily and weekly board (BoardScreen.kt).
         boardScreen = BoardScreen(this, rows = { getBoardRows() }, close = { switchUI(boardBack) })
@@ -2345,6 +2348,8 @@ class MainActivity : GameActivity() {
     private external fun getRankUpSmith(): String
     private external fun getSmithPerks(): Array<String>?
     private external fun getDungeonRows(): Array<String>?
+    private external fun startRift(level: Int)
+    private external fun fuseRiftSalvage(rank: Int): String
     private external fun debugBandBattle()
     private external fun startDungeonStage(dungeon: Int, stage: Int, tier: Int, band: Boolean)
     private external fun leaveDungeon()

@@ -722,6 +722,18 @@ Java_com_example_rifts_MainActivity_startDungeonStage(JNIEnv *env, jobject thiz,
     if (Renderer* r = counterRenderer()) r->requestDungeonStage(dungeon, stage, tier, band);
 }
 
+// Rift runs (RiftRuns.h, BUILD_ORDER step 11): a run at an open level; salvage fused into a mana stone.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_startRift(JNIEnv *env, jobject thiz, jint level) {
+    if (Renderer* r = counterRenderer()) r->requestRift(level);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_fuseRiftSalvage(JNIEnv *env, jobject thiz, jint rank) {
+    Renderer* r = counterRenderer();
+    return env->NewStringUTF(r ? r->fuseRiftSalvage(rank).c_str() : "");
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_leaveDungeon(JNIEnv *env, jobject thiz) {
     if (Renderer* r = counterRenderer()) r->requestLeaveDungeon();

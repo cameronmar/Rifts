@@ -1909,7 +1909,8 @@ void Renderer::refreshTargetCard(float deltaTime) {
         std::string who = m.getName().empty()
             ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
         // Elite modifiers before the name, and a berserker says so (docs/ENEMY_ROLES.md).
-        if (m.getName().empty() && m.affixes()) who = m.affixTitle() + " " + who;
+        // (Naming a story enemy clears its modifiers, so only a rift's named enemies show both.)
+        if (m.affixes()) who = m.affixTitle() + " " + who;
         if (m.raging()) who += ", berserk";
         snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
@@ -2774,9 +2775,9 @@ std::string Renderer::getShopHeader(int kind) {
 }
 
 std::string Renderer::monsterDisplayName() const {
-    if (currentMonster_ && !currentMonster_->getName().empty()) return currentMonster_->getName();
     // Elite modifiers go before the name: "Swift Ironhide Orc Raider" (docs/ENEMY_ROLES.md).
     std::string title = currentMonster_ ? currentMonster_->affixTitle() : "";
+    if (currentMonster_ && !currentMonster_->getName().empty()) return title.empty() ? currentMonster_->getName() : title + " " + currentMonster_->getName();
     std::string base = monsterBaseName();
     return title.empty() ? base : title + " " + base;
 }
@@ -3428,7 +3429,49 @@ std::vector<std::string> Renderer::getDungeonRows() {
            << "|" << d.lo << "|" << d.hi;
         out.push_back(ss.str());
     }
+    // Rift runs (RiftRuns.h): "R|open?|level open|best|salvage|runs|time limit|why shut",
+    // then "L|level|enemy level|current names|current texts (;)|lord|hall" for every open level.
+    const Rifts::Progress& rp = player_->rifts();
+    bool riftsOpen = riftsUnlocked();
+    {
+        std::stringstream ss;
+        ss << "R|" << (riftsOpen ? 1 : 0) << "|" << rp.open << "|" << rp.best << "|" << rp.salvage << "|" << rp.runs << "|"
+           << (int) Rifts::kTimeLimit << "|" << "Opens after the Pens (Act 1), or at level " << Rifts::kOpenAtLevel
+           << "|" << Rifts::fuseCost(1) << "|" << Rifts::fuseCost(2);
+        out.push_back(ss.str());
+    }
+    for (int lv = 1; riftsOpen && lv <= rp.open; ++lv) {
+        Rifts::Plan pl = Rifts::plan(lv, rp.seed);
+        std::string texts;
+        for (int i = 0; i < Rifts::kCurrentCount; ++i)
+            if (pl.currents & (1u << i)) texts += (texts.empty() ? "" : ";") + std::string(Rifts::current(i).name) + ": " + Rifts::current(i).text;
+        std::stringstream ss;
+        ss << "L|" << lv << "|" << pl.stage.level << "|" << Rifts::currentNames(pl.currents) << "|" << texts << "|" << pl.lord << "|"
+           << (pl.hall == 0 ? "Silo Seven's concrete" : "the wagon vault's stone");
+        out.push_back(ss.str());
+    }
     return out;
+}
+
+// Rift runs open once Act 1's Pens are done (the resistance's work beyond the camp), or at level 10
+// for a character outside the story (test modes).
+bool Renderer::riftsUnlocked() const {
+    if (!player_) return false;
+    return story_.questDone("a1_pens") || player_->getLevel() >= Rifts::kOpenAtLevel || debugRiftsOpen_;
+}
+
+// Salvage fused into a mana stone (RiftRuns.h fuseCost): 1 Uncommon, 2 Rare.
+std::string Renderer::fuseRiftSalvage(int rank) {
+    if (!player_) return "";
+    rank = std::clamp(rank, 1, 2);
+    int cost = Rifts::fuseCost(rank);
+    Rifts::Progress& rp = player_->rifts();
+    if (rp.salvage < cost) return "Not enough salvage (" + std::to_string(rp.salvage) + " of " + std::to_string(cost) + ")";
+    rp.salvage -= cost;
+    player_->grantManaStone((ManaStoneRank) rank, 1);
+    requestAutosave();
+    aout << "RIFT: fused " << cost << " salvage into a " << (rank == 2 ? "Rare" : "Uncommon") << " mana stone" << std::endl;
+    return std::string("Fused into a ") + (rank == 2 ? "Rare" : "Uncommon") + " mana stone";
 }
 
 std::vector<std::string> Renderer::getBoardRows() {
@@ -3463,12 +3506,21 @@ std::string Renderer::objectiveText() const {
     if (rankTrialActive_)
         return "RANK TRIAL - stage " + std::to_string(dungeon_.stage + dungeon_.extra) + " - score " + std::to_string(trialScore_) + " / " + std::to_string(trialTarget_);
     if (trialResultTimer_ > 0.0f) return trialResult_;
-    if (hudFlashTimer_.load() > 0.0f && hudFlash_.load() == 7) return "The boss calls for help!";
+    if (hudFlashTimer_.load() > 0.0f && hudFlash_.load() == 7) return dungeon_.rift > 0 ? "The Tear-Lord calls through the rift!" : "The boss calls for help!";
+    if (hudFlashTimer_.load() > 0.0f && hudFlash_.load() == 8) return "Out of time. The rift won't push - close it anyway";
     if (dungeon_.on) {
         const auto& d = Dungeons::all()[dungeon_.dungeon];
         int t = (int) dungeon_.time;
         char buf[160];
-        if (dungeon_.territory >= 0 && dungeon_.territory < Territory::count())   // a territory battle
+        if (dungeon_.rift > 0) {   // a rift run: the clock counts down, then the lord
+            int left = (int) Rifts::kTimeLimit - t;
+            if (left >= 0)
+                snprintf(buf, sizeof(buf), "Rift %d - room %d/%d - %d:%02d left", dungeon_.rift, std::max(1, dungeon_.pull),
+                         (int) dungeon_.plan.pulls.size(), left / 60, left % 60);
+            else
+                snprintf(buf, sizeof(buf), "Rift %d - out of time: close it anyway - room %d/%d", dungeon_.rift, std::max(1, dungeon_.pull),
+                         (int) dungeon_.plan.pulls.size());
+        } else if (dungeon_.territory >= 0 && dungeon_.territory < Territory::count())   // a territory battle
             snprintf(buf, sizeof(buf), "%s %s - wave %d/%d - %d:%02d", dungeon_.defend ? "Hold" : "Take",
                      Territory::all()[dungeon_.territory].name.c_str(), std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
         else
@@ -3476,7 +3528,7 @@ std::string Renderer::objectiveText() const {
                      std::max(1, dungeon_.pull), (int) dungeon_.plan.pulls.size(), t / 60, t % 60);
         return buf;
     }
-    if (dungeon_.inside) return "Stage over. Leave, or go on";
+    if (dungeon_.inside) return dungeon_.rift > 0 ? "The rift is closed. Leave, or open another" : "Stage over. Leave, or go on";
     if (hudFlashTimer_.load() > 0.0f) {
         switch (hudFlash_.load()) {
             case 1: return "No magic in you. Not yet";
@@ -7299,6 +7351,9 @@ void Renderer::gatherLights(float clock) {
         for (int t = 0; t < 10; t++) {
             if (!within(0.0f, kTorchZ[t], 30.0f)) continue;
             float i = 1.6f * flick((float) t * 3.1f);
+            if (dungeon_.rift > 0)   // a rift's hall: the tear's violet light in the torches
+                Lighting::offer(0.0f, 2.6f, kTorchZ[t], 11.0f, 0.62f * i, 0.30f * i, 1.0f * i);
+            else
             Lighting::offer(0.0f, 2.6f, kTorchZ[t] + (kTorchZ[t] > 0 ? 0.0f : 0.0f), 11.0f, 1.0f * i, 0.58f * i, 0.24f * i);
         }
     }
@@ -7887,6 +7942,20 @@ std::string Renderer::debugLive(const std::string& cmd) {
         player_->equipItem(item);
         aout << "LEGEND: debug equipped " << item->getName() << std::endl;
         return "Equipped " + item->getName();
+    }
+    if (cmd.rfind("rift", 0) == 0) {   // rift runs (RiftRuns.h): "rift", "rift open N", "rift salvage N", "rift seed N"
+        if (!player_) return "No character";
+        Rifts::Progress& rp = player_->rifts();
+        int n = 0;
+        if (sscanf(cmd.c_str(), "rift open %d", &n) == 1) { rp.open = std::clamp(n, 1, Rifts::kMaxLevel); debugRiftsOpen_ = true; }
+        else if (sscanf(cmd.c_str(), "rift salvage %d", &n) == 1) rp.salvage += std::max(0, n);
+        else if (sscanf(cmd.c_str(), "rift seed %d", &n) == 1) rp.seed = (uint32_t) std::max(1, n);
+        Rifts::Plan pl = Rifts::plan(rp.open, rp.seed);
+        std::string out = std::string(riftsUnlocked() ? "open" : "shut") + ", level " + std::to_string(rp.open) + " open, best " +
+                          std::to_string(rp.best) + ", salvage " + std::to_string(rp.salvage) + ", seed " + std::to_string(rp.seed) +
+                          " | level " + std::to_string(rp.open) + ": " + Rifts::currentNames(pl.currents) + ", " + pl.lord;
+        aout << "RIFT: " << out << std::endl;
+        return out;
     }
     if (cmd == "camps" || cmd.rfind("camp ", 0) == 0) {   // the slaver camps (SlaverCamps.h)
         if (!player_) return "No character";

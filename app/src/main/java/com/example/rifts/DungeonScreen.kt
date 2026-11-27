@@ -36,7 +36,9 @@ class DungeonScreen(
     private val leave: () -> Unit,
     private val inside: () -> Boolean,
     private val close: () -> Unit,
-    private val sound: (String) -> Unit
+    private val sound: (String) -> Unit,
+    private val startRift: (Int) -> Unit = {},
+    private val fuse: (Int) -> String = { "" }
 ) {
     private val ctx = context
     private val dp = context.resources.displayMetrics.density
@@ -44,6 +46,15 @@ class DungeonScreen(
     private var stage = 1
     private var tier = 0
     private var band = false
+    // Rift runs (RiftRuns.h, docs/RIFT_RUNS.md): their own card at the top of the list.
+    private var riftMode = false
+    private var riftLevel = 1
+    private var riftNote = ""
+    private class Rift(val open: Boolean, val level: Int, val best: Int, val salvage: Int, val runs: Int, val limit: Int, val why: String,
+                       val fuseU: Int, val fuseR: Int)
+    private class RiftLevel(val level: Int, val enemy: Int, val names: String, val texts: List<String>, val lord: String, val hall: String)
+    private var rift: Rift? = null
+    private var riftLevels = listOf<RiftLevel>()
 
     private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val about = text("", 12f, R.color.rifts_text)
@@ -110,10 +121,20 @@ class DungeonScreen(
             Dungeon(f[1].toInt(), f[2], f[3], f[4], f[5].toInt(), f[6] == "1", intArrayOf(f[7].toInt(), f[8].toInt()),
                 arrayOf(f[9], f[10]), f[11].toInt(), f[12].toInt())
         }
+        rift = all.firstOrNull { it.startsWith("R|") }?.split("|")?.let { f ->
+            Rift(f[1] == "1", f[2].toInt(), f[3].toInt(), f[4].toInt(), f[5].toInt(), f[6].toInt(), f.getOrNull(7) ?: "",
+                f.getOrNull(8)?.toIntOrNull() ?: 10, f.getOrNull(9)?.toIntOrNull() ?: 25)
+        }
+        riftLevels = all.filter { it.startsWith("L|") }.map { r ->
+            val f = r.split("|")
+            RiftLevel(f[1].toInt(), f[2].toInt(), f[3], f[4].split(";").filter { it.isNotEmpty() }, f[5], f[6])
+        }
         if (dungeons.isEmpty()) return
         picked = picked.coerceIn(0, dungeons.size - 1)
         list.removeAllViews()
+        rift?.let { list.addView(riftCard(it), LinearLayout.LayoutParams(-1, px(84)).apply { bottomMargin = px(8) }) }
         for (d in dungeons) list.addView(dungeonCard(d), LinearLayout.LayoutParams(-1, px(84)).apply { bottomMargin = px(8) })
+        if (riftMode && rift != null) { refreshRift(rift!!); return }
         val d = dungeons[picked]
         if (tier == 1 && d.best[0] < 10) tier = 0
         stage = stage.coerceIn(1, minOf(10, d.best[tier] + 1))
@@ -153,7 +174,67 @@ class DungeonScreen(
         startBtn.alpha = if (d.open) 1f else 0.5f
     }
 
+    // The rift panel: pick a level up to the highest open, see its currents and its lord, fuse salvage.
+    private fun refreshRift(r: Rift) {
+        riftLevel = riftLevel.coerceIn(1, maxOf(1, r.level))
+        val lv = riftLevels.firstOrNull { it.level == riftLevel }
+        name.text = "Rift Runs"
+        about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time). " +
+            "A new tear, with new currents, after every run."
+        tabs.removeAllViews()
+        tabs.addView(tab("  −  ", false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(tab("LEVEL $riftLevel", true, r.open) {})
+        tabs.addView(tab("  +  ", false, r.open && riftLevel < r.level) { if (riftLevel < r.level) { riftLevel++; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(tab("HIGHEST ${r.level}", false, r.open && riftLevel < r.level) { riftLevel = r.level; riftNote = ""; sound("coin"); refresh() })
+        ladder.removeAllViews()
+        if (!r.open) ladder.addView(text(r.why, 13f, R.color.rifts_gold_light))
+        else if (lv != null) {
+            ladder.addView(text("CURRENTS", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
+            for (t in lv.texts) ladder.addView(text("•  $t", 12f, R.color.rifts_text), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(1) })
+            ladder.addView(text("At the end: the ${lv.lord}, in ${lv.hall}.", 12f, R.color.rifts_gold_light),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
+        }
+        if (r.open) {   // salvage, and fusing it into mana stones
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(text("Salvage ${r.salvage}  ·  best ${if (r.best > 0) "${r.best}" else "none"}",
+                12f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(tab("FUSE ${r.fuseU}: UNCOMMON", false, r.salvage >= r.fuseU) { if (r.salvage >= r.fuseU) { sound("coin"); riftNote = fuse(1); refresh() } })
+            row.addView(tab("FUSE ${r.fuseR}: RARE", false, r.salvage >= r.fuseR) { if (r.salvage >= r.fuseR) { sound("coin"); riftNote = fuse(2); refresh() } })
+            ladder.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
+            ladder.addView(row, LinearLayout.LayoutParams(-1, px(32)))
+        }
+        val top = Scores.top(ctx, 99, 0, riftLevel)
+        board.text = if (top.isEmpty()) "Best on this level: none yet."
+            else "Best on this level:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
+        info.text = when {
+            riftNote.isNotEmpty() -> riftNote
+            !r.open || lv == null -> ""
+            else -> "Rift $riftLevel · enemies level ${lv.enemy} · ${r.limit / 60}:${"%02d".format(r.limit % 60)} to push"
+        }
+        startBtn.isEnabled = r.open
+        startBtn.alpha = if (r.open) 1f else 0.5f
+    }
+
+    private fun riftCard(r: Rift): View = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(px(12), px(8), px(10), px(8))
+        isClickable = true
+        setOnClickListener { riftMode = true; riftLevel = Int.MAX_VALUE; riftNote = ""; sound("coin"); refresh() }   // the highest open (refresh clamps)
+        background = UiKit.box(context, if (riftMode) UiKit.Box.LIT else UiKit.Box.PLAIN)
+        alpha = if (r.open) 1f else 0.55f
+        addView(text("Rift Runs", 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
+        addView(text("Endless · tears under the ground", 10f, R.color.rifts_text))
+        addView(text(if (r.open) "Level ${r.level} open   ·   salvage ${r.salvage}" else "Shut for now", 11f, R.color.rifts_gold_light))
+    }
+
     private fun go() {
+        if (riftMode) {
+            val r = rift ?: return
+            if (!r.open) return
+            sound("coin")
+            startRift(riftLevel)
+            return
+        }
         val d = dungeons.getOrNull(picked) ?: return
         if (!d.open) return
         sound("coin")
@@ -164,8 +245,8 @@ class DungeonScreen(
         orientation = LinearLayout.VERTICAL
         setPadding(px(12), px(8), px(10), px(8))
         isClickable = true
-        setOnClickListener { picked = dungeons.indexOf(d); stage = minOf(10, d.best[0] + 1); tier = 0; sound("coin"); refresh() }
-        background = UiKit.box(context, if (d.index == dungeons.getOrNull(picked)?.index) UiKit.Box.LIT else UiKit.Box.PLAIN)
+        setOnClickListener { riftMode = false; picked = dungeons.indexOf(d); stage = minOf(10, d.best[0] + 1); tier = 0; sound("coin"); refresh() }
+        background = UiKit.box(context, if (!riftMode && d.index == dungeons.getOrNull(picked)?.index) UiKit.Box.LIT else UiKit.Box.PLAIN)
         alpha = if (d.open) 1f else 0.55f
         addView(text(d.name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         addView(text(d.where, 10f, R.color.rifts_text))
@@ -328,6 +409,43 @@ class DungeonScreen(
                 resultButtons.addView(button("AGAIN") { hideResult(); start(d, n, t, bandRun) }, LinearLayout.LayoutParams(px(100), px(42)).apply { rightMargin = px(10) })
                 resultButtons.addView(button("LEAVE") { hideResult(); leave() }, LinearLayout.LayoutParams(px(100), px(42)))
                 result.post { resultBurst.burst(result.width / 2f, result.height / 2f - px(60), 0.8f + 0.4f * stars) }
+            }
+            "rwon" -> {   // a rift closed (Simulation::finishRift has the format)
+                val lv = f[1].toInt(); val timed = f[2] == "1"; val secs = f[3].toInt(); val limit = f[4].toInt()
+                val gold = f[5]; val xp = f[6]; val salvage = f[7].toInt(); val stoneRank = f[8].toInt(); val stones = f[9].toInt()
+                val open = f[10].toInt(); val score = f[11].toInt(); val dmg = f[12].toInt(); val maxHp = maxOf(1, f[13].toInt())
+                val currents = f.getOrNull(14) ?: ""; val lord = f.getOrNull(15) ?: "Tear-Lord"; val opens = f.getOrNull(16)?.toIntOrNull() ?: 0
+                val rank = Scores.record(ctx, 99, 0, lv, Scores.Entry(score, secs, dmg, maxHp, System.currentTimeMillis()))
+                val stars = if (!timed) 1 else if (secs * 2 <= limit) 3 else 2
+                riftLevel = open
+                resultTitle.text = if (timed) "RIFT $lv CLOSED" else "RIFT $lv CLOSED, TOO LATE"
+                resultLine.text = "The $lord is dead  ·  ${secs / 60}:${"%02d".format(secs % 60)} of ${limit / 60}:${"%02d".format(limit % 60)}" +
+                    (if (currents.isNotEmpty()) "\n$currents" else "") +
+                    "\n" + (if (!timed) "Out of time: half pay, nothing opened" else if (opens >= 2) "Under half the time: two levels on (level $open open)" else "In time: level $open open")
+                val stoneName = listOf("Common", "Uncommon", "Rare", "Legendary").getOrNull(stoneRank)
+                resultPay.text = "+$gold gold   +$xp XP   +$salvage salvage" + (if (stones > 0 && stoneName != null) "   +$stones $stoneName mana stone" else "") +
+                    "\nSCORE ${"%,d".format(score)}" + (if (rank == 1) "  ·  NEW BEST" else if (rank > 0) "  ·  #$rank on this phone" else "") +
+                    "\nDamage taken $dmg (${dmg * 100 / maxHp}% of your health)"
+                for (i in 0..2) {
+                    val s = BigStar(ctx, i < stars)
+                    s.scaleX = 0f; s.scaleY = 0f
+                    resultStars.addView(s, LinearLayout.LayoutParams(px(58), px(58)).apply { if (i > 0) leftMargin = px(10) })
+                    s.animate().scaleX(1f).scaleY(1f).setStartDelay(250L + 260L * i).setDuration(320).setInterpolator(OvershootInterpolator(3f))
+                        .withEndAction { if (i < stars) sound("coin") }.start()
+                }
+                if (timed && open > lv) resultButtons.addView(button("RIFT $open") { hideResult(); startRift(open) },
+                    LinearLayout.LayoutParams(px(110), px(42)).apply { rightMargin = px(10) })
+                resultButtons.addView(button("NEW TEAR") { hideResult(); startRift(lv) }, LinearLayout.LayoutParams(px(110), px(42)).apply { rightMargin = px(10) })
+                resultButtons.addView(button("LEAVE") { hideResult(); leave() }, LinearLayout.LayoutParams(px(100), px(42)))
+                result.post { resultBurst.burst(result.width / 2f, result.height / 2f - px(60), 0.8f + 0.4f * stars) }
+            }
+            "rlost" -> {
+                val lv = f[1].toInt()
+                resultTitle.text = "FALLEN IN RIFT $lv"
+                resultLine.text = "Room ${f[2]} of ${f[3]}\nYou came round outside. The tear closed behind you; a new one waits."
+                resultPay.text = ""
+                resultButtons.addView(button("NEW TEAR") { hideResult(); startRift(lv) }, LinearLayout.LayoutParams(px(120), px(42)).apply { rightMargin = px(10) })
+                resultButtons.addView(button("BACK") { hideResult() }, LinearLayout.LayoutParams(px(100), px(42)))
             }
             "lost" -> {
                 val d = f[1].toInt(); val n = f[2].toInt(); val t = f[3].toInt()

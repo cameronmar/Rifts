@@ -31,6 +31,7 @@
 #include "StoryDirector.h"
 #include "WorldSystem.h"
 #include "DungeonStages.h"
+#include "RiftRuns.h"
 #include "LootSystem.h"
 #include "Legendary.h"
 #include "LegendaryItems.h"
@@ -144,6 +145,12 @@ public:
     void requestDungeonStage(int dungeon, int stage, int tier, bool band) {
         std::lock_guard<std::mutex> l(dungeonMutex_);
         dungeonAsk_ = {true, dungeon, stage, tier, band, false, false};
+    }
+    // A rift run (RiftRuns.h, BUILD_ORDER step 11) at a level the character has open.
+    void requestRift(int level) {
+        std::lock_guard<std::mutex> l(dungeonMutex_);
+        dungeonAsk_ = {true, 0, 1, 0, false, false, false};
+        dungeonAsk_.rift = level;
     }
     void requestLeaveDungeon() { std::lock_guard<std::mutex> l(dungeonMutex_); dungeonAsk_ = {}; dungeonAsk_.leave = true; }
     // A territory's takeover (defend false) or defence battle, fought in the
@@ -781,9 +788,12 @@ protected:
         bool defend = false;
         float boost = 0.0f;       // a title's extra damage in it
         int roster = 1;           // fighters: the player and the allies
+        int rift = 0;             // a rift run's level (0: a dungeon stage)
+        uint16_t currents = 0;    // its currents (Rifts::Current)
+        bool overTime = false;    // the clock ran out: it closes, but pushes nothing
     };
     struct DungeonAsk { bool start = false; int dungeon = 0, stage = 1, tier = 0; bool band = false, trial = false, leave = false;
-                        int territory = -1; bool defend = false; float boost = 0.0f; int soldiers = 0, mages = 0; };
+                        int territory = -1; bool defend = false; float boost = 0.0f; int soldiers = 0, mages = 0; int rift = 0; };
     DungeonRun dungeon_;
     DungeonAsk dungeonAsk_;
     std::mutex dungeonMutex_;
@@ -791,6 +801,8 @@ protected:
     void beginDungeonStage(int dungeon, int stage, int tier, bool band, bool trial);
     void updateDungeon(float deltaTime);
     void finishDungeonStage();
+    Rifts::Plan riftPlan_;    // the rift run on now
+    void finishRift();
     void leaveDungeon();
     void setStageResult(const std::string& r) { std::lock_guard<std::mutex> l(dungeonMutex_); stageResult_ = r; }
 
