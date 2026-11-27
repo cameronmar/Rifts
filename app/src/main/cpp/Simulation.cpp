@@ -148,6 +148,7 @@ void Simulation::step(float deltaTime) {
 
     updatePlayerMovement(deltaTime);
     stepShowpiece(deltaTime);
+    stepLegends(deltaTime);
     afterPlayerMoved(deltaTime);   // (the camp and the story, drawing-side for now)
 
     playerGroundedPos_ = playerPos_;
@@ -1075,6 +1076,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             brain.ai = EnemyAI::Recover;
                             brain.timer = std::max(brain.timer, 0.8f);
                             aout << "COMBAT: parried" << std::endl;
+                            legendParry();
                         }
                     }
                     bool shieldBlock = shieldUser() && blockActive();
@@ -1547,6 +1549,8 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
     }
     else player_->addLoot(drops);
     player_->incrementKills();
+    legendKill(monster, pos);
+    dropLegendary(monster);
     story_.onKill((int) monster.getRace(), monster.getName());
     // The Horde's kinds count as Beast Men too ("Ambush the tribute guards").
     MonsterRace r = monster.getRace();
@@ -1715,6 +1719,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                     rollTimer_ = kRollDuration;
                 }
                 aout << "INPUT: Executing Roll!" << std::endl;
+                legendDodge();
                 playSfx(SFX_DODGE);
             } else {
                 // The dodge clip is an in-place evasive lean, so the player
@@ -1731,6 +1736,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 }
                 player_->addSkillExperience("Luck", 1.0f);
                 aout << "INPUT: Executing Dodge!" << std::endl;
+                legendDodge();
                 playSfx(SFX_DODGE);
             }
         } else {
@@ -2165,7 +2171,7 @@ void Simulation::throwRing(float curve) {
     spawnProjectile(from, to, strikeDamage_ * castCharge_, false, "", Element::NONE, strikeSkill_, false);
     Projectile& r = activeProjectiles_.back();
     r.chakram = true;
-    r.bounces = kRingBounces;
+    r.bounces = heldLegend() == Legend::ENDLESS_RING ? 2 * kRingBounces + 1 : kRingBounces;   // twice as many foes
     r.curve = curve;
     r.speed = 13.0f;
     castCharge_ = 1.0f;
@@ -2587,6 +2593,278 @@ void Simulation::skillArrow(const Vector3& from, const Vector3& to, float damage
     p.reel = tier;
     p.pierce = pierce;
     p.area = area;
+}
+
+// --- Legendaries that change moves (Legendary.h, docs/LEGENDARIES.md) ----------------------
+
+int Simulation::heldLegend() const {
+    if (!player_) return Legend::NONE;
+    auto w = player_->getEquippedItem(Slot::HAND_R);
+    if (!w || !w->getLegend()) return Legend::NONE;
+    // Only while it's the weapon in use: its kind's effect, whatever the style.
+    return Legend::def(w->getLegend()).kind == w->getWeaponKind() ? w->getLegend() : Legend::NONE;
+}
+
+float Simulation::legendBase() const {
+    float lv = player_ ? (float) player_->getLevel() : 1.0f;
+    return std::max(strikeDamage_, 8.0f + 3.0f * lv);
+}
+
+void Simulation::legendBlow(const Monster* who, const Vector3& pos) {
+    int lg = heldLegend();
+    if (lg == Legend::NONE || !who) return;
+    bool first = strikeHits_.size() == 1;   // the swing's first foe: once a swing
+    // A big blow: a heavy cut, the held or extra move, or a combo's finishing cut (as blowTier has it).
+    bool big = strikeHeavy_ || currentMove_ >= kHeavyMove ||
+               (currentMove_ > 0 && currentMove_ == comboLengthOf(currentMoveset_) - 1);
+    float base = legendBase();
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 fwd = {sinf(yaw), 0.0f, cosf(yaw)};
+    LegendEvent e{};
+    switch (lg) {
+        case Legend::ECHOING_EDGE:
+            if (!first || ++legendSwings_ % 3) return;
+            e.kind = LegendEvent::WAVE; e.t = 0.05f; e.damage = 0.8f * base; e.dir = fwd; e.element = Element::LIGHT;
+            break;
+        case Legend::FAULTLINE:
+            if (!first || !big) return;
+            e.kind = LegendEvent::LINE; e.t = 0.1f; e.damage = 0.7f * base; e.dir = fwd; e.tier = 2; e.element = Element::EARTH;
+            e.pos = playerPos_;
+            {   // along the cut: towards the one it struck
+                float dx = pos.x - playerPos_.x, dz = pos.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+                if (d > 0.3f) e.dir = {dx / d, 0.0f, dz / d};
+            }
+            break;
+        case Legend::EMBER_RIPOSTE:
+            if (!first || emberCharges_ <= 0) return;
+            emberCharges_--;
+            for (int k = 1; k <= 3; ++k) {
+                LegendEvent b{};
+                b.kind = LegendEvent::HIT; b.t = 0.8f * (float) k; b.who = who; b.damage = 0.15f * base; b.element = Element::FIRE;
+                legendQueue_.push_back(b);
+            }
+            aout << "LEGEND: Ember Riposte - burning (" << emberCharges_ << " left)" << std::endl;
+            return;
+        case Legend::STORMREACH:
+            if (!first) return;
+            e.kind = LegendEvent::CHAIN; e.t = 0.12f; e.who = who; e.pos = pos; e.radius = 5.0f; e.damage = 0.5f * base;
+            e.tier = 0; e.element = Element::LIGHTNING;
+            break;
+        case Legend::SECOND_MOON:
+            e.kind = LegendEvent::HIT; e.t = 0.35f; e.who = who; e.damage = 0.5f * strikeDamage_; e.tier = 0; e.element = Element::LIGHT;
+            break;
+        case Legend::QUAKEFIST:
+            if (!first || ++legendSwings_ % 4) return;
+            e.kind = LegendEvent::AREA; e.t = 0.08f; e.pos = playerPos_; e.radius = 3.0f; e.damage = 0.4f * base; e.tier = 3;
+            e.element = Element::EARTH;
+            break;
+        case Legend::REAVERS_CLEAVE:
+            if (!first) return;
+            e.kind = LegendEvent::AREA; e.t = 0.06f; e.who = who; e.pos = pos; e.radius = 2.5f; e.damage = 0.5f * strikeDamage_; e.tier = 1;
+            e.element = Element::METAL;
+            break;
+        case Legend::BELLBREAKER:
+            if (!first || !big) return;
+            e.kind = LegendEvent::AREA; e.t = 0.05f; e.pos = pos; e.radius = 3.0f; e.damage = 0.3f * base; e.tier = 2;
+            e.guardBreak = true; e.element = Element::METAL;
+            break;
+        default: return;
+    }
+    legendQueue_.push_back(e);
+}
+
+void Simulation::legendParry() {
+    if (heldLegend() != Legend::EMBER_RIPOSTE) return;
+    emberCharges_ = 3;
+    if (bladeValid_) fx({FxEvent::SPELL_IMPACT, bladeNow_.tip, {0, 0, 0}, Element::FIRE, 1});
+    aout << "LEGEND: Ember Riposte - the blade takes fire" << std::endl;
+}
+
+void Simulation::legendDodge() {
+    int lg = heldLegend();
+    if (lg == Legend::GALE_STEP) {
+        LegendEvent e{};
+        e.kind = LegendEvent::AREA; e.t = 0.15f; e.pos = playerPos_; e.radius = 2.8f; e.damage = 0.6f * legendBase(); e.tier = 1;
+        e.element = Element::WIND;
+        legendQueue_.push_back(e);
+        aout << "LEGEND: Gale Step" << std::endl;
+    } else if (lg == Legend::EMBERSTEP) {
+        emberTrail_ = 0.9f;
+        emberDrop_ = 0.0f;
+        aout << "LEGEND: Emberstep" << std::endl;
+    }
+}
+
+void Simulation::legendKill(const Monster& monster, const Vector3& pos) {
+    if (heldLegend() != Legend::HUNGRY_KNIVES) return;
+    LegendEvent e{};
+    e.kind = LegendEvent::KNIFE; e.t = 0.15f; e.who = &monster; e.pos = pos; e.damage = legendBase();
+    legendQueue_.push_back(e);
+}
+
+void Simulation::legendArrow(const Vector3& from, const Vector3& to) {
+    if (heldLegend() != Legend::SPLITWIND || ++legendArrows_ % 3) return;
+    for (float deg : {-12.0f, 12.0f}) {
+        float a = deg * (3.14159265f / 180.0f), dx = to.x - from.x, dz = to.z - from.z;
+        Vector3 t = {from.x + dx * cosf(a) + dz * sinf(a), to.y, from.z - dx * sinf(a) + dz * cosf(a)};
+        spawnProjectile(from, t, strikeDamage_, false, "", Element::NONE, strikeSkill_, false);
+        activeProjectiles_.back().pierce = true;
+    }
+    aout << "LEGEND: Splitwind - the arrow splits" << std::endl;
+}
+
+void Simulation::stepLegends(float dt) {
+    // Emberstep: the trail of burning ground, a patch every fifth of a second while the dodge lasts.
+    if (emberTrail_ > 0.0f) {
+        emberTrail_ -= dt;
+        emberDrop_ -= dt;
+        if (emberDrop_ <= 0.0f) {
+            emberDrop_ = 0.2f;
+            firePatches_.push_back({{playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, 4.0f, 0.0f});
+        }
+    }
+    for (auto& f : firePatches_) {
+        f.life -= dt;
+        f.tick -= dt;
+        if (f.tick > 0.0f) continue;
+        f.tick = 0.5f;
+        for (const auto& [m, at] : foesNear(f.pos, 1.3f)) hitFoe(m, 0.12f * legendBase(), -1);
+    }
+    firePatches_.erase(std::remove_if(firePatches_.begin(), firePatches_.end(), [](const FirePatch& f) { return f.life <= 0.0f; }),
+                       firePatches_.end());
+    if (legendQueue_.empty()) return;
+    std::vector<LegendEvent> due;
+    for (auto& e : legendQueue_) e.t -= dt;
+    for (auto it = legendQueue_.begin(); it != legendQueue_.end();)
+        if (it->t <= 0.0f) { due.push_back(*it); it = legendQueue_.erase(it); } else ++it;
+    for (const auto& e : due) {
+        switch (e.kind) {
+            case LegendEvent::HIT: {
+                Vector3 at;
+                if (!posOf(e.who, at)) break;
+                hitFoe(e.who, e.damage, e.tier);
+                fx({FxEvent::SPELL_IMPACT, {at.x, at.y + 1.2f, at.z}, {0, 0, 0}, e.element, 0});
+                aout << "LEGEND: a delayed blow (" << (int) e.damage << ")" << std::endl;
+                break;
+            }
+            case LegendEvent::AREA: {
+                int areaHits = 0;
+                fx({FxEvent::SLAM, e.pos, {0, 0, 0}, Element::NONE, 0, false, e.tier >= 2 ? 1.6f : 1.0f});
+                for (int k = 0; k < 14; ++k) {
+                    float a = 6.2831853f * k / 14.0f;
+                    fx({FxEvent::DUST, {e.pos.x + sinf(a) * e.radius * 0.6f, e.pos.y + 0.4f, e.pos.z + cosf(a) * e.radius * 0.6f},
+                        {sinf(a) * 3.0f, 1.2f, cosf(a) * 3.0f}});
+                }
+                for (const auto& [m, at] : foesNear(e.pos, e.radius)) {
+                    if (m == e.who) continue;
+                    hitFoe(m, e.damage, e.tier);
+                    fx({FxEvent::SPELL_IMPACT, {at.x, at.y + 1.1f, at.z}, {0, 0, 0}, e.element, 0});
+                    areaHits++;
+                }
+                aout << "LEGEND: a burst of " << e.radius << " m strikes " << areaHits << std::endl;
+                if (e.guardBreak) {
+                    auto crack = [&](EnemyBrain& b, const Vector3& p) {
+                        float dx = p.x - e.pos.x, dz = p.z - e.pos.z;
+                        if (dx * dx + dz * dz <= e.radius * e.radius) b.guardDown = 3.0f;
+                    };
+                    if (currentMonster_ && !isMonsterDying_) crack(enemyBrain_, enemyPos_);
+                    std::lock_guard<std::mutex> lock(squadMutex_);
+                    for (auto& s : squadMonsters_) if (s.monster && !s.falling()) crack(s.brain, s.pos);
+                }
+                playSfxAt(SFX_THUD, e.pos, 0.6f);
+                break;
+            }
+            case LegendEvent::WAVE: {
+                Vector3 from = {playerPos_.x + e.dir.x * 0.8f, playerGroundedY_ + 1.2f, playerPos_.z + e.dir.z * 0.8f};
+                Vector3 to = {from.x + e.dir.x * 9.0f, from.y, from.z + e.dir.z * 9.0f};
+                spawnProjectile(from, to, e.damage, true, "", e.element, strikeSkill_, false);
+                activeProjectiles_.back().speed = 20.0f;
+                activeProjectiles_.back().pierce = true;
+                aout << "LEGEND: Echoing Edge - the crescent" << std::endl;
+                break;
+            }
+            case LegendEvent::LINE: {
+                // The crack runs from your feet, a metre at a time, throwing back whoever stands on it.
+                std::vector<const Monster*> struck;
+                for (int k = 1; k <= 6; ++k) {
+                    Vector3 p = {e.pos.x + e.dir.x * (float) k, 0.0f, e.pos.z + e.dir.z * (float) k};
+                    p.y = groundHeight(p.x, p.z);
+                    for (int d = 0; d < 4; ++d)
+                        fx({FxEvent::DUST, {p.x, p.y + 0.2f, p.z}, {(d - 1.5f) * 0.8f, 2.5f + d * 0.4f, (d % 2 ? 0.6f : -0.6f)}});
+                    for (const auto& [m, at] : foesNear(p, 1.4f)) {
+                        if (std::find(struck.begin(), struck.end(), m) != struck.end()) continue;
+                        struck.push_back(m);
+                        hitFoe(m, e.damage, e.tier);
+                    }
+                }
+                Vector3 end = {e.pos.x + e.dir.x * 6.0f, 0.0f, e.pos.z + e.dir.z * 6.0f};
+                end.y = groundHeight(end.x, end.z);
+                fx({FxEvent::SLAM, end, {0, 0, 0}, Element::NONE, 0, false, 1.4f});
+                playSfxAt(SFX_THUD, end, 0.8f);
+                camShake_ = std::max(camShake_, 0.5f);
+                aout << "LEGEND: Faultline - the crack strikes " << struck.size() << std::endl;
+                break;
+            }
+            case LegendEvent::CHAIN: {
+                const Monster* best = nullptr;
+                Vector3 bestAt{};
+                float bd = e.radius * e.radius;
+                for (const auto& [m, at] : foesNear(e.pos, e.radius)) {
+                    if (m == e.who) continue;
+                    float dx = at.x - e.pos.x, dz = at.z - e.pos.z, d = dx * dx + dz * dz;
+                    if (d < bd) { bd = d; best = m; bestAt = at; }
+                }
+                if (!best) { aout << "LEGEND: Stormreach - no one near to leap to" << std::endl; break; }
+                hitFoe(best, e.damage, e.tier);
+                aout << "LEGEND: Stormreach - the lightning leaps" << std::endl;
+                for (int k = 0; k <= 4; ++k) {   // the bolt between them
+                    float u = k / 4.0f;
+                    fx({FxEvent::CAST_GLOW, {e.pos.x + (bestAt.x - e.pos.x) * u, e.pos.y + 1.3f + 0.2f * sinf(u * 9.0f),
+                                             e.pos.z + (bestAt.z - e.pos.z) * u}, {0, 0, 0}, Element::LIGHTNING, 1});
+                }
+                fx({FxEvent::SPELL_IMPACT, {bestAt.x, bestAt.y + 1.2f, bestAt.z}, {0, 0, 0}, Element::LIGHTNING, 1});
+                break;
+            }
+            case LegendEvent::KNIFE: {
+                const Monster* best = nullptr;
+                Vector3 bestAt{};
+                float bd = 12.0f * 12.0f;
+                for (const auto& [m, at] : foesNear(playerPos_, 12.0f)) {
+                    if (m == e.who) continue;
+                    float dx = at.x - playerPos_.x, dz = at.z - playerPos_.z, d = dx * dx + dz * dz;
+                    if (d < bd) { bd = d; best = m; bestAt = at; }
+                }
+                if (!best) break;
+                Vector3 from = {playerPos_.x, playerGroundedY_ + 1.5f, playerPos_.z};
+                spawnProjectile(from, {bestAt.x, bestAt.y + 1.1f, bestAt.z}, e.damage, false, "", Element::NONE, strikeSkill_, false);
+                activeProjectiles_.back().speed = 18.0f;
+                activeProjectiles_.back().thrown = 1;
+                aout << "LEGEND: Hungry Knives - a knife at the next" << std::endl;
+                break;
+            }
+        }
+    }
+}
+
+// Named legendaries (LegendaryItems::named): a captain or greater can drop one, a slaver camp's
+// master more often; most are for the weapon in your hand. Given once, then bound.
+void Simulation::dropLegendary(const Monster& monster) {
+    if (!player_ || monster.getMonsterClass() < MonsterClass::CAPTAIN) return;
+    const std::string& n = monster.getName();
+    bool master = n == "Slave-Master" || n == "Slave-Driver";
+    float chance = monster.getMonsterClass() >= MonsterClass::COMMANDER ? 0.25f : master ? 0.15f : 0.08f;
+    if (forceLegendDrop_) { chance = 1.0f; forceLegendDrop_ = false; }
+    if (aiRand() >= chance) return;
+    auto held = player_->getEquippedItem(Slot::HAND_R);
+    WeaponKind kind = held ? held->getWeaponKind() : WeaponKind::NONE;
+    if (Legend::forKind(kind) == Legend::NONE || aiRand() < 0.4f) kind = Legend::def(1 + (int) (aiRand() * (Legend::COUNT - 1)) % (Legend::COUNT - 1)).kind;
+    bool raidBoss = monster.getMonsterClass() >= MonsterClass::GENERAL;
+    auto item = LegendaryItems::named(kind, player_->getLevel(), held ? held->getStats().rawDamage : 0.0f,
+                                      raidBoss ? EquipmentRank::LEGENDARY_2 : EquipmentRank::LEGENDARY_1);
+    if (!item) return;
+    player_->addItemToInventory(item, "legendary");
+    player_->celebrate(5, item->getName(), std::string(Legend::def(item->getLegend()).text) + ";Given once, then bound");
+    aout << "LEGEND: " << monster.getName() << " dropped " << item->getName() << " (" << Legend::kindNoun(kind) << ")" << std::endl;
 }
 
 void Simulation::hitFoe(const Monster* m, float damage, int tier) {
@@ -3095,6 +3373,7 @@ void Simulation::looseArrow() {
     Vector3 from = {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.45f, playerPos_.z + cosf(yaw) * 0.6f};
     spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, strikeDamage_, false, "", Element::NONE,
                     strikeSkill_, strikeHeavy_);
+    legendArrow(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z});
 }
 
 void Simulation::performMeleeStrike() {
@@ -3210,6 +3489,7 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         enemyKnock_ = shoveFrom(enemyPos_, tier);
         float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
         processHit(blockedShare * plate(currentMonster_.get()) * std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
+        if (currentMonster_) legendBlow(currentMonster_.get(), enemyPos_);
         startReaction(enemyBrain_, *currentMonster_, enemyPos_, tier);
         noFlinch_ = false;
         if (blunt && !isMonsterDying_) {
@@ -3228,6 +3508,7 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         strikeDamage_ *= blockedShare * plate(m.monster.get());
         strikeSquadMember(m);
         strikeDamage_ = saved;
+        if (m.monster) legendBlow(m.monster.get(), m.pos);
         if (m.monster) startReaction(m.brain, *m.monster, m.pos, tier);
         noFlinch_ = false;
     }

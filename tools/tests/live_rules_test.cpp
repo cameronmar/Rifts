@@ -17,6 +17,7 @@
 #include "Interact.h"
 #include "Standing.h"
 #include "SlaverCamps.h"
+#include "LegendaryItems.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -606,6 +607,32 @@ int main() {
         guardSpot(0, 0, 5, gx, gz, gy);
         CHECK(std::fabs(gx - sites()[0].x) < 8.0f && std::fabs(gz - sites()[0].z) < 8.0f);
         CHECK(std::string(thanks(0, 0)).size() > 10);
+    }
+
+    // Legendaries (Legendary.h): one per weapon kind; a named drop saves its effect and is given once.
+    {
+        bool everyKind = true;
+        for (int i = 1; i < Legend::COUNT; ++i) everyKind = everyKind && Legend::forKind(Legend::def(i).kind) == i && Legend::def(i).text[0];
+        CHECK(Legend::COUNT - 1 == 13 && everyKind && Legend::forKind(WeaponKind::SHIELD) == Legend::NONE);
+        auto g = LegendaryItems::named(WeaponKind::GREATSWORD, 10, 40.0f);
+        CHECK(g && g->getLegend() == Legend::FAULTLINE && g->giftsLeft() == 1 && g->getWeaponKind() == WeaponKind::GREATSWORD &&
+              g->getStats().rawDamage >= 48.0f && g->getRank() == EquipmentRank::LEGENDARY_1);
+        auto back = Item::deserialize(g->serialize());
+        CHECK(back && back->getLegend() == Legend::FAULTLINE && back->giftsLeft() == 1 && back->getName() == "Faultline");
+        Item plain("Iron Sword", Slot::HAND_R);
+        std::string old = plain.serialize();
+        old = old.substr(0, old.rfind('#'));   // a save from before legendaries
+        auto oldBack = Item::deserialize(old);
+        CHECK(oldBack && oldBack->getLegend() == 0 && oldBack->giftsLeft() == -1);
+        // Given once to another character, then bound.
+        GameConfig gc;
+        std::vector<std::shared_ptr<Item>> pack1 = {g};
+        int gold1 = 0;
+        auto first = Alts::transfer({{{g}, 0}}, pack1, gold1, 10, 1, gc);
+        CHECK(first.error.empty() && g->giftsLeft() == 0);
+        std::vector<std::shared_ptr<Item>> pack2 = {g};
+        auto second = Alts::transfer({{{g}, 0}}, pack2, gold1, 1, 1, gc);
+        CHECK(!second.error.empty() && pack2.size() == 1);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

@@ -81,6 +81,12 @@ public:
     int getTemperRank() const { return temperRank_; }
     int getTemperFails() const { return temperFails_; }
     void setTemper(int tier, int rank, int fails) { temperTier_ = tier; temperRank_ = rank; temperFails_ = fails; }
+    // A legendary's move-changing effect (Legendary.h; 0 none), and how many more times it can be
+    // given to another character (-1 any number; a dropped legendary is given once, then bound).
+    int getLegend() const { return legend_; }
+    void setLegend(int id) { legend_ = id; }
+    int giftsLeft() const { return gifts_; }
+    void setGiftsLeft(int n) { gifts_ = n; }
 
     // Carried to an alt (Alts.h; docs/TERRITORY_BRIEF.md section 9): the
     // item keeps its full stats aside and shows them scaled to the wearer's
@@ -141,6 +147,7 @@ public:
         ss << "#" << temperTier_ << "," << temperRank_ << "," << temperFails_;
         ss << "#" << scaledToLevel_;
         if (scaledToLevel_ > 0) ss << "," << statsText(full_);
+        ss << "#" << legend_ << "," << gifts_;
         return ss.str();
     }
 
@@ -190,6 +197,12 @@ public:
             if (item->scaledToLevel_ > 0 && comma != std::string::npos) readStats(fields[10].substr(comma + 1), item->full_);
             else item->scaledToLevel_ = 0;
         }
+        // Older saves have no legendary effect and no gift limit.
+        if (fields.size() > 11 && !fields[11].empty()) {
+            size_t comma = fields[11].find(',');
+            item->legend_ = std::stoi(fields[11].substr(0, comma));
+            if (comma != std::string::npos) item->gifts_ = std::stoi(fields[11].substr(comma + 1));
+        }
 
         return item;
     }
@@ -228,6 +241,8 @@ private:
     ArmorClass armorClass_ = ArmorClass::NONE;
     ItemStats stats_;
     int scaledToLevel_ = 0;
+    int legend_ = 0;
+    int gifts_ = -1;
     ItemStats full_;   // the stats at full strength while scaled
     int maxSockets_;
     std::vector<std::string> sockets_;

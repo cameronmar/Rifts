@@ -77,8 +77,10 @@ namespace Alts {
         int gold = 0;
         for (const auto& p : picks) {
             gold += p.gold;
-            for (const auto& it : p.items)
+            for (const auto& it : p.items) {
                 if (std::find(giverPack.begin(), giverPack.end(), it) == giverPack.end()) { out.error = "Only items in the pack can be given."; return out; }
+                if (it->giftsLeft() == 0) { out.error = it->getName() + " has been given once already: it's bound."; return out; }
+            }
         }
         if (gold > giverGold) { out.error = "Not that much gold."; return out; }
         giverGold -= gold;
@@ -86,6 +88,7 @@ namespace Alts {
         for (const auto& p : picks)
             for (const auto& it : p.items) {
                 giverPack.erase(std::find(giverPack.begin(), giverPack.end(), it));
+                if (it->giftsLeft() > 0) it->setGiftsLeft(it->giftsLeft() - 1);   // a dropped legendary: bound from now on
                 it->carryTo(fromLevel, level);
                 out.items.push_back(it);
             }

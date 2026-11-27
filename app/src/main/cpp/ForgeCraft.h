@@ -27,6 +27,7 @@
 #include "Materials.h"
 #include "GameEnums.h"
 #include "WeaponTempering.h"
+#include "Legendary.h"
 
 namespace ForgeCraft {
 
@@ -307,6 +308,12 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     std::string stoneName = p.stone == (int) ManaStoneRank::LEGENDARY ? "Legendary Stone" : "Common Stone";
     for (int i = 0; i < p.stones && i < (int) item->getSockets().size(); i++) item->getSockets()[i] = stoneName;
     for (int prop : p.properties) item->addMagicAttribute(std::string("Forged ") + propertyName(prop));
+    // Legendary I (docs/LEGENDARIES.md): the weapon carries its kind's move-changing effect, and its name.
+    if (rank >= (int) EquipmentRank::LEGENDARY_1 && !b.armour())
+        if (Legend::Id lg = Legend::forKind(b.kind); lg != Legend::NONE) {
+            item->setLegend(lg);
+            item->setName(std::string(Legend::def(lg).name) + " (" + m.name + " " + b.name + ")");
+        }
 
     r.item = item;
     // Mastering Smithing takes 57,000 XP (99 levels: 500 each to level 20 of a

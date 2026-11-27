@@ -196,6 +196,11 @@ public:
         addOverallExperience(xp, "camp");   // last: a level-up mid-pay mustn't change what was shown
         return f;
     }
+    // A banner (QuestRewards.kt): kind 4 a freed camp, 5 a legendary found; `pay` its chips, ';'-separated.
+    void celebrate(int kind, const std::string& title, const std::string& pay) {
+        std::lock_guard<std::mutex> l(Board::celebrationMutex());
+        board_.celebrations.push_back({kind, title, pay});
+    }
     // The settlement's been founded: the freed waiting at the den go up to it. Returns how many.
     int settleCampWaiting() {
         if (!town_.founded() || camps_.waiting() <= 0) return 0;

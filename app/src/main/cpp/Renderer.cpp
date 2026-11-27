@@ -1165,6 +1165,11 @@ void Renderer::render() {
             }
 
             drawCampGuards(viewProjection);   // the slavers round their fires (SlaverCamps.h)
+            // Legendaries (Legendary.h): the held blade's glow, and Emberstep's burning ground.
+            if (int lg = heldLegend(); lg && bladeValid_ && !creatorMode_)
+                spellFx_.castGlow(Legend::def(lg).glow, 0, bladeNow_.tip, playerGroundedPos_, frameDeltaTime_);
+            for (const auto& f : firePatches())
+                spellFx_.castGlow(Element::FIRE, f.life > 1.0f ? 1 : 0, {f.pos.x, f.pos.y + 0.25f, f.pos.z}, f.pos, frameDeltaTime_);
 
             // Draw Sub-Map Entrance if active
             if (subMapActive_) {
@@ -3888,6 +3893,12 @@ std::vector<std::string> Renderer::gearRows() {
         for (const auto& so : it->getSockets()) if (so != "Empty") used++;
         std::string traits;
         for (const auto& a : it->getMagicAttributes()) traits += (traits.empty() ? "" : ";") + a;
+        if (int lg = it->getLegend()) {   // Legendary.h
+            std::string line = std::string("Legendary: ") + Legend::def(lg).text;
+            if (it->giftsLeft() == 1) line += " (can be given to another character once)";
+            else if (it->giftsLeft() == 0) line += " (bound)";
+            traits = line + (traits.empty() ? "" : ";") + traits;
+        }
         return it->getName() + "|" + std::to_string((int) it->getRank()) + "|" + std::to_string((int) it->getArmorClass()) + "|" +
                std::to_string((int) it->getWeaponType()) + "|" + f(s.rawDamage) + "|" + f(s.defense) + "|" + f(s.attack) + "|" +
                f(s.intelligence) + "|" + f(s.constitution) + "|" + f(s.blockChanceBonus) + "|" + f(s.durability) + "|" +
@@ -7856,6 +7867,27 @@ std::string Renderer::debugLive(const std::string& cmd) {
     }
     // Dialogue standing (docs/story/DIALOGUE_AND_STANDING.md): "standing" prints the ledger,
     // "standing Haska=-60" / "standing council=30" / "standing mercy=40" sets a score.
+    if (cmd.rfind("legend", 0) == 0) {   // legendaries (Legendary.h, docs/LEGENDARIES.md)
+        if (!player_) return "No character";
+        if (cmd == "legend drop") { forceLegendDrop_.store(true); return "The next captain or greater drops a legendary"; }
+        auto held = player_->getEquippedItem(Slot::HAND_R);
+        float dmg = held ? held->getStats().rawDamage : 0.0f;
+        if (cmd == "legend all") {
+            for (int i = 1; i < Legend::COUNT; ++i)
+                player_->addItemToInventory(LegendaryItems::named(Legend::def(i).kind, player_->getLevel(), dmg), "debug");
+            return "All " + std::to_string(Legend::COUNT - 1) + " legendaries in the pack";
+        }
+        WeaponKind kind = held ? held->getWeaponKind() : WeaponKind::SWORD;
+        if (cmd.size() > 7) {   // "legend 2": by id
+            int id = atoi(cmd.c_str() + 7);
+            if (id > 0 && id < Legend::COUNT) kind = Legend::def(id).kind;
+        }
+        auto item = LegendaryItems::named(kind, player_->getLevel(), dmg);
+        if (!item) return "No legendary for that weapon";
+        player_->equipItem(item);
+        aout << "LEGEND: debug equipped " << item->getName() << std::endl;
+        return "Equipped " + item->getName();
+    }
     if (cmd == "camps" || cmd.rfind("camp ", 0) == 0) {   // the slaver camps (SlaverCamps.h)
         if (!player_) return "No character";
         long long now = authority().nowSeconds();

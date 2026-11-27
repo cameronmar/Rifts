@@ -1,11 +1,33 @@
 #ifndef RIFTS_LEGENDARYITEMS_H
 #define RIFTS_LEGENDARYITEMS_H
 
+#include <algorithm>
 #include <memory>
 #include "Item.h"
+#include "Legendary.h"
 
 class LegendaryItems {
 public:
+    // A named legendary dropped by a boss or a slaver camp's master (docs/LEGENDARIES.md): the
+    // weapon kind's effect, a little more than `heldDamage` (the weapon in hand), given once.
+    static std::shared_ptr<Item> named(WeaponKind kind, int level, float heldDamage, EquipmentRank rank = EquipmentRank::LEGENDARY_1) {
+        Legend::Id lg = Legend::forKind(kind);
+        if (lg == Legend::NONE) return nullptr;
+        auto item = std::make_shared<Item>(Legend::def(lg).name, Slot::HAND_R, rank);
+        item->setWeaponType(categoryOf(kind));
+        item->setWeaponKind(kind);
+        item->setLegend(lg);
+        item->setGiftsLeft(1);
+        auto& s = item->getStats();
+        s.rawDamage = std::max(heldDamage * 1.2f, 20.0f + 5.0f * (float) level) * (rank == EquipmentRank::LEGENDARY_2 ? 1.15f : 1.0f);
+        s.attack = 2.0f + 0.5f * (float) level;
+        s.uniqueness = 1.0f;
+        s.lookScore = 1.0f;
+        s.maxDurability = s.durability = 220.0f;
+        item->addMagicAttribute(std::string("A named ") + Legend::kindNoun(kind));
+        return item;
+    }
+
     static std::shared_ptr<Item> createHeavenBastion() {
         auto item = std::make_shared<Item>("Heaven Bastion", Slot::HAND_L, EquipmentRank::LEGENDARY_2);
         auto& s = item->getStats();

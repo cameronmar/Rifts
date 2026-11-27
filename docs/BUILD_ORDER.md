@@ -30,7 +30,7 @@
 | 8 | **First-person view** on the same rig | Reuses the full body and its animations, so it comes after the rig and combat feel are settled. **Done 27 Nov 2026** (CAMERA.md, "First person built"): a three-way Camera view setting, the eye in the head with the bob eased out, big moves stepping out to the shoulder view |
 | **Content loop** | | |
 | 9 | **Slave-camp liberation** as a repeatable open-world activity | The first thing to do again after the Pens; it's the resistance's work, so it's on-story. **Done 27 Nov 2026** ([SLAVER_CAMPS.md](SLAVER_CAMPS.md)): four camps on the steppe, two waves each, the freed going to your town and the territory fighters, retaken stronger after 6 hours |
-| 10 | **Legendaries that change moves**, tied to fighting styles | Loot that changes behaviour is what players remember (DIRECTION.md section 2) |
+| 10 | **Legendaries that change moves**, tied to fighting styles | Loot that changes behaviour is what players remember (DIRECTION.md section 2). **Done 27 Nov 2026** ([LEGENDARIES.md](LEGENDARIES.md)): one per weapon kind (Cameron: by weapon kind rather than style), forged at Legendary I or dropped by bosses and camp masters (give once) |
 | 11 | **Rift runs:** repeatable rifts with random modifiers, as the endgame | A reason to keep pushing that doesn't need new handmade content each week |
 | 12 | **Act 2**, plus a simple in-engine placement editor (Dear ImGui) | Zones placed by hand-typed coordinates don't scale past Act 1 |
 | 13 | **Balance:** test boosts off, time-to-kill targets from DIRECTION.md, a cheap early respec | Numbers are placeholders; with a loop to play, they can be tuned against real sessions |

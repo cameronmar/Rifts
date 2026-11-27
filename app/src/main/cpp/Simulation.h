@@ -32,6 +32,8 @@
 #include "WorldSystem.h"
 #include "DungeonStages.h"
 #include "LootSystem.h"
+#include "Legendary.h"
+#include "LegendaryItems.h"
 
 enum class GameState { BASE, COMBAT };
 
@@ -604,6 +606,39 @@ protected:
     };
     Showpiece show_;
     float dashCool_ = 0.0f, leapCool_ = 0.0f;
+    // Legendaries that change moves (Legendary.h, docs/LEGENDARIES.md). The hooks queue what the
+    // held weapon's effect does (strikeCaught holds the squad's lock, so nothing lands from inside
+    // it); stepLegends plays the queue, and the burning ground Emberstep leaves.
+public:
+    int heldLegend() const;
+    struct FirePatch { Vector3 pos; float life = 4.0f, tick = 0.0f; };
+    const std::vector<FirePatch>& firePatches() const { return firePatches_; }
+protected:
+    void legendBlow(const Monster* who, const Vector3& pos);   // a blow landed on `who`
+    void legendParry();
+    void legendDodge();
+    void legendKill(const Monster& monster, const Vector3& pos);
+    void legendArrow(const Vector3& from, const Vector3& to);  // an arrow was loosed
+    void stepLegends(float dt);
+    void dropLegendary(const Monster& monster);
+    struct LegendEvent {
+        enum Kind { HIT, AREA, WAVE, LINE, CHAIN, KNIFE } kind;
+        float t = 0.0f;
+        const Monster* who = nullptr;   // HIT: the foe; AREA, CHAIN: the one spared
+        Vector3 pos{0, 0, 0}, dir{0, 0, 1};
+        float damage = 0.0f, radius = 0.0f;
+        int tier = -1;                  // the reaction it forces (-1 none)
+        Element element = Element::NONE;
+        bool guardBreak = false;        // Bellbreaker: shields knocked aside
+    };
+    std::vector<LegendEvent> legendQueue_;
+public:
+    std::atomic<bool> forceLegendDrop_{false};   // debug: the next captain or greater drops one
+protected:
+    std::vector<FirePatch> firePatches_;
+    int legendSwings_ = 0, legendArrows_ = 0, emberCharges_ = 0;
+    float emberTrail_ = 0.0f, emberDrop_ = 0.0f;
+    float legendBase() const;   // what an effect's blows are measured from
     void startShowpiece(bool heavy, bool chained, const SkeletalModel* skel);
     void stepShowpiece(float dt);
     // The cinematic skills (CinematicSkills.h) on the skill buttons: handleSpell asks for one
