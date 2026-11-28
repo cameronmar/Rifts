@@ -577,6 +577,8 @@ void Renderer::render() {
             props_.collide(q, 0.25f, p.y);
             if (indoors()) siloCollide(q, 0.3f);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
+            // The ground itself: a ravine wall or a hillside between the shoulder and the eye (the den).
+            if (!indoors() && p.y < groundHeight(p.x, p.z) + 0.35f) { reach = std::max(0.5f, d - 0.3f); break; }
         }
         // In fast (never through a wall), back out slowly (no pumping as things pass).
         camReach_ = reach < camReach_ ? reach : std::min(reach, camReach_ + deltaTime * 2.0f);
