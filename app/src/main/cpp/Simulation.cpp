@@ -2122,7 +2122,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
 }
 
 void Simulation::handleAttack(bool isHeavy, long long durationMs) {
-    if (state_ != GameState::COMBAT || !currentMonster_ || playerDying_) return;
+    // The button swings any time, fight or no fight (Cameron, 29 Nov: "even not in combat the fight
+    // button doesn't work"): out of a fight the blow just cuts the air (every strike and throw checks
+    // for a fight itself).
+    if (!player_ || playerDying_) return;
+    const bool fighting = state_ == GameState::COMBAT && currentMonster_;
 
     // Parry: a press in the last moments of the engaged enemy's wind-up
     // (the window the render thread keeps open, lock-on ring flashing)
@@ -2135,7 +2139,7 @@ void Simulation::handleAttack(bool isHeavy, long long durationMs) {
             std::chrono::steady_clock::now().time_since_epoch()).count();
     bool deliberate = now - lastAttackPressMs_ > kParryMashMs;
     lastAttackPressMs_ = now;
-    if (deliberate && currentMove_ < 0 && parryWindowOpen_.load()) {
+    if (fighting && deliberate && currentMove_ < 0 && parryWindowOpen_.load()) {
         if (!parryPending_.exchange(true)) parryAnimRequested_.store(true);
         return;
     }
