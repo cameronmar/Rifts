@@ -222,7 +222,13 @@ public:
         int reel = -1;
         bool pierce = false;
         bool shield = false;   // a thrown shield (Shield Toss): flies as a chakram, drawn as the shield
+        // A spell thrown with no target: flies straight on to `target`, hits only what it touches
+        // (its damage worked out against that foe), and bursts on the ground, a wall or its range's end.
+        bool free = false;
+        Spell spell{};
+        float scale = 1.0f;
     };
+    void flyFree(Projectile& p, float deltaTime);
 
     void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
 
@@ -1020,13 +1026,21 @@ protected:
     // queues it here; the render thread plays the off-hand cast and fires
     // the projectile at the release moment. Projectiles used to be pushed
     // straight from the UI thread while render() iterated them.
+    // Its damage is worked out when the spell leaves the hand, against whoever is the target then.
     struct PendingCast {
-        float damage = 0.0f;
-        std::string effect;
+        Spell spell{};
         Element element = Element::NONE;
         std::string skill;
         int tier = 0;
+        float scale = 1.0f;   // the cast combo's share
     };
+    // Pays for an attack spell and queues its cast; false if it can't go (one already waits, no mana,
+    // or an ultimate with nobody to aim at).
+    bool queueCast(const Spell& spell);
+    // Someone to aim a spell at: the engaged enemy, alive and within lock-on range.
+    bool spellTarget() const;
+    // A tap of the attack button as the quick attack's spell; false: the weapon swings instead.
+    bool quickCast();
     std::mutex castMutex_;
     std::vector<PendingCast> castQueue_;   // at most one waiting
     PendingCast activeCast_;
@@ -1127,7 +1141,7 @@ protected:
     virtual float heldBladeLength() const = 0;
     virtual float leftBladeLength() const { return 0.0f; }   // a blade in the left hand too (twin blades)
     // Solid scenery (tree trunks, boulders) pushes bodies out.
-    virtual void solidsCollide(Vector3& pos, float radius) const = 0;
+    virtual void solidsCollide(Vector3& pos, float radius, float below = -1e9f) const = 0;   // (solids whose tops are under `below` don't count)
     // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
     virtual bool autoTrackTarget(float& x, float& z) { return false; }
     // A territory battle ended: the owner updates the campaign and returns

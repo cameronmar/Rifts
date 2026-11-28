@@ -220,3 +220,27 @@ styles can give way where they aren't cinematic enough. Built in `Simulation` (`
 
 Phone check: Weapons and styles test mode, the montante's combo with the stick held: the legs run under the cuts
 and the player crosses the field mid-combo.
+
+## H. Magic, step 1: casting basics and the quick attack (29 Nov 2026)
+
+The plan: 1 casting basics (this), 2 a casting style per element (fire first), 3 magic showpieces (fire's ultimate
+first), 4 the least cinematic weapon styles (the sword first).
+
+- **Cast on the move.** With the stick held as a cast starts, or pushed during it, the chest and arms cast over
+  running legs (`layered`). Before, the player stopped, then slid along in the whole-body pose. Until the spell
+  leaves the hand the body faces its target; backing away, the legs run backwards.
+- **No target.** With no living enemy within lock-on range (18 m) as it leaves the hand, the spell flies straight
+  ahead for 18 m (`Projectile::free`, `flyFree`). It hits only what it touches, and stops at scenery or the ground.
+  An ultimate doesn't fire without a target.
+- **Damage** is worked out when the spell is released (or when a free one hits), against the enemy it's aimed at,
+  not when the button is pressed. A cast knocked out of the hand is lost.
+- **Quick attack.** A first-level attack spell (`SpellTier::BULLET`) can take the attack button's tap
+  (`Character::setQuickSpell`): QUICK ATTACK on its skill card, and again to go back to the weapon. A hold is still
+  the weapon's heavy, and parries come first. With no mana or with the collar on, the weapon swings.
+- **Saved.** The four slots, by place (`|spells`), and the quick attack (`|quick`). Neither was saved before, so each
+  load put the four starting spells back. Older saves still start with those four.
+- Test mode: Battle > Magic: quick attack. Debug: live `quick <spell>|none`, `spellsave`.
+
+Open: the once-a-battle limit on ultimates is never reset (nothing calls `Character::resetBattle`), so an ultimate
+fires once per launch; aimed spells always hit their target; the quick spells' damage against their 0.1 mana.
+Not tested: running out of mana, the collar, a cast being interrupted, a free spell hitting an enemy.

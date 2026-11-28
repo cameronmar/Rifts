@@ -2787,6 +2787,11 @@ std::vector<std::string> Renderer::getEquippedSpells() {
     return names;
 }
 
+std::string Renderer::getQuickSpell() const {
+    if (!player_ || (storyBoundTo_ && story_.collared())) return "";   // the collar holds it: the weapon swings
+    return player_->getQuickSpell();
+}
+
 bool Renderer::areSpellSlotsFull() {
     if (!player_) return false;
     return player_->areSpellSlotsFull();
@@ -7885,7 +7890,7 @@ void Renderer::updateSoundWorld(float deltaTime) {
     loopLevels_ = L;
 }
 
-void Renderer::solidsCollide(Vector3& pos, float radius) const { props_.collide(pos, radius); }
+void Renderer::solidsCollide(Vector3& pos, float radius, float below) const { props_.collide(pos, radius, below); }
 
 bool Renderer::hasEnemyRig(MonsterRace race) const {
     switch (race) {
@@ -8058,6 +8063,26 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
     if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
+    if (cmd.rfind("quick ", 0) == 0 && player_) {   // "quick <spell>", "quick none"
+        std::string n = cmd.substr(6);
+        bool ok = player_->setQuickSpell(n == "none" ? "" : n);
+        aout << "QUICK: " << n << (ok ? " set" : " REFUSED") << ", now [" << player_->getQuickSpell() << "]" << std::endl;
+        return ok ? "Quick attack: " + n : "Can't go on the quick attack: " + n;
+    }
+    if (cmd == "spellsave" && player_) {   // the slots and the quick spell through a save and a load
+        auto show = [](const Character& c) { std::string o; for (const auto& n : c.getEquippedSpells()) o += "[" + n + "]"; return o + " quick [" + c.getQuickSpell() + "]"; };
+        std::string data = player_->saveData();
+        Character copy(Order::WARDEN, Gender::MALE);
+        copy.loadData(data);
+        std::string old = data;   // a save from before these fields
+        for (const char* key : {"|spells", "|quick"})
+            if (size_t at = old.find(key); at != std::string::npos) old.erase(at, old.find('|', at + 1) - at);
+        Character before(Order::WARDEN, Gender::MALE);
+        before.loadData(old);
+        std::string out = "live " + show(*player_) + " | loaded " + show(copy) + (show(copy) == show(*player_) ? " SAME" : " DIFFERENT") + " | old save " + show(before);
+        aout << "SPELLSAVE: " << out << std::endl;
+        return out;
+    }
     if (cmd == "spelltest" && player_) {
         // The HUD slots by position: unequip the 2nd, slot a spell into the 4th, equip one into the gap.
         auto show = [&] { std::string o; for (const auto& n : player_->getEquippedSpells()) o += "[" + n + "]"; return o; };

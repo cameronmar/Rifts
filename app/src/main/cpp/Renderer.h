@@ -446,6 +446,9 @@ public:
     bool equipInventoryItem(int index);
 
     std::vector<std::string> getEquippedSpells();
+    std::string getQuickSpell() const;   // what the attack button's tap casts now ("": the weapon)
+    std::string getQuickChoice() const { return player_ ? player_->getQuickSpell() : ""; }   // as picked, collar or not
+    bool setQuickSpell(const std::string& name) { return player_ && player_->setQuickSpell(name); }
     bool areSpellSlotsFull();
 
 
@@ -959,7 +962,7 @@ private:
     int alliesNear(const Vector3& pos, float r) const override;
     std::map<std::string, std::shared_ptr<Model>> shieldModels_;
     const Model* shieldModel() const;
-    void solidsCollide(Vector3& pos, float radius) const override;
+    void solidsCollide(Vector3& pos, float radius, float below = -1e9f) const override;
     bool autoTrackTarget(float& x, float& z) override {
         std::lock_guard<std::mutex> l(navMutex_);
         if (!navHasTarget_) return false;

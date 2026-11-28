@@ -157,28 +157,6 @@
                 android:layout_marginTop="5dp"
                 android:max="100"
                 android:progressDrawable="@drawable/hud_bar_mana" />
-
-            <LinearLayout
-                android:id="@+id/card_slots"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginRight="6dp"
-                    android:text="EQUIP TO"
-                    android:textColor="@color/rifts_text_dim"
-                    android:textSize="10sp" />
-
-                <Button android:id="@+id/card_slot_1" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="1" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
-                <Button android:id="@+id/card_slot_2" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="2" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
-                <Button android:id="@+id/card_slot_3" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="3" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
-                <Button android:id="@+id/card_slot_4" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="4" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
-            </LinearLayout>
         </LinearLayout>
 
         <Button
@@ -217,6 +195,32 @@
       </LinearLayout>
 
         <!-- What the skill gives and the level each thing comes at (the Blacksmith nodes' techniques and perks). -->
+      <!-- Its own row: beside FREE XP and INVEST there was no room for slot 4. -->
+        <LinearLayout
+            android:id="@+id/card_slots"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginRight="6dp"
+                android:text="EQUIP TO"
+                android:textColor="@color/rifts_text_dim"
+                android:textSize="10sp" />
+
+            <Button android:id="@+id/card_slot_1" android:layout_width="38dp" android:layout_height="38dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="1" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+            <Button android:id="@+id/card_slot_2" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="2" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+            <Button android:id="@+id/card_slot_3" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="3" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+            <Button android:id="@+id/card_slot_4" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="6dp" android:background="@drawable/circle_button_spell" android:padding="0dp" android:text="4" android:textColor="@color/rifts_gold_light" android:textSize="11sp" />
+            <!-- A first-level spell on the attack button's tap (shown for those only). -->
+            <Button android:id="@+id/card_slot_quick" android:layout_width="38dp" android:layout_height="38dp" android:layout_marginLeft="14dp" android:contentDescription="Quick attack" android:padding="0dp" android:visibility="gone" />
+            <TextView android:id="@+id/card_quick_label" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="5dp" android:maxLines="2" android:text="QUICK ATTACK" android:textColor="@color/rifts_text_dim" android:textSize="10sp" android:visibility="gone" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/card_perks"
             android:layout_width="match_parent"

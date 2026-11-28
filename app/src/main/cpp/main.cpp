@@ -380,6 +380,27 @@ Java_com_example_rifts_MainActivity_setSpellSlot(JNIEnv *env, jobject thiz, jint
     return ok;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_setQuickSpell(JNIEnv *env, jobject thiz, jstring spell_name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(spell_name, 0);
+    bool ok = reinterpret_cast<Renderer *>(g_pApp->userData)->setQuickSpell(n);
+    env->ReleaseStringUTFChars(spell_name, n);
+    return ok;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getQuickChoice(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->getQuickChoice() : "";
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getQuickSpell(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->getQuickSpell() : "";
+    return env->NewStringUTF(s.c_str());
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_toggleSpellEquip(JNIEnv *env, jobject thiz, jstring skill_name) {
     if (g_pApp && g_pApp->userData) {

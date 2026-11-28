@@ -295,6 +295,10 @@ public:
         int n = 0; for (const auto& s : equippedSpellNames_) n += !s.empty();
         return n >= 4;
     }
+    // The quick attack (a tap of the attack button): "" is the weapon, else a first-level attack
+    // spell (SpellTier::BULLET) the player put there. False if the spell can't go on it.
+    bool setQuickSpell(const std::string& name);
+    const std::string& getQuickSpell() const { return quickSpell_; }
     // The first slotted spell (a casting weapon's), "" if none.
     std::string firstSpell() const {
         for (const auto& s : equippedSpellNames_) if (!s.empty()) return s;
@@ -1175,6 +1179,11 @@ public:
                 if (fightingStyle_[k]) ws += (ws.empty() ? "" : ",") + std::to_string(k) + ":" + std::to_string(fightingStyle_[k]);
             if (!ws.empty()) ss << "|wstyle" << ws;
         }
+        // The skill buttons by place (an empty name is an empty slot) and the quick attack's spell.
+        // (Not saved before 29 Nov: every load put the four starting spells back.)
+        ss << "|spells";
+        for (size_t i = 0; i < equippedSpellNames_.size(); ++i) ss << (i ? "," : "") << equippedSpellNames_[i];
+        if (!quickSpell_.empty()) ss << "|quick" << quickSpell_;
         // The settlement, then what the character holds in materials: bars
         // and coal, ore, mana stones, components and miners. (Materials
         // weren't saved before the settlement: a reload lost them.)
@@ -1289,6 +1298,7 @@ public:
         // Order/rank/contracts follow (saves from before them start as a
         // Warden at the bottom rank).
         bool sawOrder = false;
+        quickSpell_.clear();
         town_ = Town();   // saves from before the settlement have none
         board_ = Board::State();                                  // nor the daily board,
         dungeons_.assign(Dungeons::count(), Dungeons::Progress());  // nor dungeon stages,
@@ -1339,6 +1349,14 @@ public:
                     if (c != std::string::npos) setFightingStyle((WeaponKind) std::atoi(pair.c_str()), std::atoi(pair.c_str() + c + 1));
                 }
             }
+            else if (item.rfind("spells", 0) == 0) {
+                // Older saves have no field and keep the starting four.
+                equippedSpellNames_.clear();
+                std::stringstream sp(item.substr(6));
+                std::string n;
+                for (int slot = 0; slot < 4 && std::getline(sp, n, ','); ++slot) if (!n.empty()) setSpellSlot(slot, n);
+            }
+            else if (item.rfind("quick", 0) == 0) setQuickSpell(item.substr(5));
             else if (item.rfind("sxp", 0) == 0) {
                 std::stringstream xs(item.substr(3));
                 std::string pair;
@@ -1487,6 +1505,7 @@ private:
 
     MapSystem map_;
     std::vector<std::string> equippedSpellNames_;
+    std::string quickSpell_;
 
     std::shared_ptr<Guild> guild_;
     GuildTitle guildTitle_;

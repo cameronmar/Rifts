@@ -383,6 +383,7 @@ void Character::awakenElement(Element e) {
     syncTreeSpells();
     // Your element wakes alone: the starting slots' other elements go.
     equippedSpellNames_.clear();
+    quickSpell_.clear();
     setSpellSlot(0, n.name);
 }
 
@@ -1010,6 +1011,15 @@ void Character::syncTreeSpells() {
             spells_[tree.element].push_back(s);
         }
     }
+}
+
+bool Character::setQuickSpell(const std::string& name) {
+    if (!name.empty()) {
+        const Spell* s = findSpellByName(name);
+        if (!s || s->isWard || s->tier != SpellTier::BULLET) return false;
+    }
+    quickSpell_ = name;
+    return true;
 }
 
 bool Character::setSpellSlot(int slot, const std::string& spellName) {

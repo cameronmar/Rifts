@@ -903,6 +903,19 @@ class MainActivity : GameActivity() {
             investSkillPoint(node.name)
             refreshSkillWeb()
         }
+        // A first-level spell on the attack button's tap; tapped again, the weapon is back.
+        skillCategoriesView.findViewById<Button>(R.id.card_slot_quick).setOnClickListener {
+            val node = web.selected ?: return@setOnClickListener
+            val off = getQuickChoice() == node.name
+            if (setQuickSpell(if (off) "" else node.name)) {
+                Toast.makeText(this, when {
+                    off -> "Quick attack: your weapon"
+                    getQuickSpell() != node.name -> "${node.name} set as your quick attack - your collar holds your magic until it breaks"
+                    else -> "Tap: ${node.name}. Hold: your weapon"
+                }, Toast.LENGTH_SHORT).show()
+                showSkillCard(node)
+            } else Toast.makeText(this, if (draftCount(node.name) > 0) "Commit your points first" else "${node.name} isn't learned yet", Toast.LENGTH_SHORT).show()
+        }
         val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4)
         for ((i, id) in slotIds.withIndex()) {
             skillCategoriesView.findViewById<Button>(id).setOnClickListener {
@@ -998,6 +1011,20 @@ class MainActivity : GameActivity() {
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
         card.findViewById<View>(R.id.card_slots).visibility = if ((node.isSpell && node.unlocked) || cineSlotName != null) View.VISIBLE else View.GONE
+        // First-level attack spells only (Character::setQuickSpell): branch 0, tier 0 of an element's tree.
+        val canQuick = node.isSpell && node.unlocked && node.branch == 0 && node.tier == 0
+        val onQuick = canQuick && getQuickChoice() == node.name
+        card.findViewById<Button>(R.id.card_slot_quick).apply {
+            visibility = if (canQuick) View.VISIBLE else View.GONE
+            val inset = (7 * resources.displayMetrics.density).toInt()
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                resources.getDrawable(if (onQuick) R.drawable.circle_button else R.drawable.circle_button_spell, theme),
+                resources.getDrawable(R.drawable.act_attack, theme))).apply { setLayerInset(1, inset, inset, inset, inset) }
+        }
+        card.findViewById<TextView>(R.id.card_quick_label).apply {
+            visibility = if (canQuick) View.VISIBLE else View.GONE
+            text = if (onQuick) "ON QUICK ATTACK\n(tap to remove)" else "QUICK ATTACK"
+        }
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
         val back = draftCount(node.name)
         card.findViewById<Button>(R.id.card_refund).apply { isEnabled = back > 0; alpha = if (back > 0) 1f else 0.35f }
@@ -1572,6 +1599,8 @@ class MainActivity : GameActivity() {
                 hint = "The horde: waves keep coming.", then = { debugGauntlet() }),
             TestMode("Cinematic skills", "Every built cinematic skill learned, four slotted, then waves.",
                 hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
+            TestMode("Magic: quick attack", "A fire spell on the attack button's tap (hold for the sword), then waves. Cast on the move.",
+                hint = "Tap ATK to cast, hold it for the sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
             TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
                 hint = "Swap weapons in the pack; styles in the pause menu.", then = { debugEquip("Steel Greatsword"); debugGauntlet() }),
         )),
@@ -1760,7 +1789,9 @@ class MainActivity : GameActivity() {
             attackDown = { onAttackHold(true) },   // the montante's figure-eight runs while it's held
             attackUp = { ms -> onAttackHold(false); onAttack(ms > 500, ms) },
             attackCancel = { onAttackHold(false) },
-            interact = { kind, source, id -> runInteract(kind, source, id) })
+            interact = { kind, source, id -> runInteract(kind, source, id) },
+            quickSpell = { if (isEngineReady()) getQuickSpell() else "" },
+            spellIcon = { skillIcon(it) })
         
         hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellSlotClicked(0) }
         hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellSlotClicked(1) }
@@ -2224,6 +2255,9 @@ class MainActivity : GameActivity() {
     private external fun onSwitchTargetClicked()
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
+    private external fun setQuickSpell(name: String): Boolean
+    private external fun getQuickSpell(): String    // what a tap casts now ("" the weapon, or the collar holds it)
+    private external fun getQuickChoice(): String   // as picked
     private external fun setSpellSlot(slot: Int, spellName: String): Boolean
     private external fun setWorldPaused(paused: Boolean)
     private external fun getDamagePopups(): FloatArray?

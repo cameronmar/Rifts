@@ -302,6 +302,7 @@ void Simulation::step(float deltaTime) {
     updateRings(deltaTime);
     for (auto& p : activeProjectiles_) {
         if (!p.active || p.chakram) continue;
+        if (p.free) { flyFree(p, deltaTime); continue; }
 
         Vector3 dir = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
         float dist = sqrtf(dir.x*dir.x + dir.y*dir.y + dir.z*dir.z);
@@ -1475,6 +1476,52 @@ void Simulation::spawnProjectile(Vector3 start, Vector3 target, float damage, bo
     activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy, tier});
 }
 
+void Simulation::flyFree(Projectile& p, float deltaTime) {
+    Vector3 d = {p.target.x - p.pos.x, p.target.y - p.pos.y, p.target.z - p.pos.z};
+    float dist = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    auto burst = [&] {
+        p.active = false;
+        fx({FxEvent::SPELL_IMPACT, p.pos, {0, 0, 0}, p.element, p.tier});
+    };
+    if (dist < 0.1f) { burst(); return; }
+    Vector3 heading = {d.x / dist, d.y / dist, d.z / dist};
+    // In short steps, so a long frame can't carry it through anyone or a thin wall.
+    for (float left = std::min(dist, p.speed * deltaTime); left > 0.0f;) {
+        float go = std::min(left, 0.4f);
+        left -= go;
+        p.pos = {p.pos.x + heading.x * go, p.pos.y + heading.y * go, p.pos.z + heading.z * go};
+        auto foes = foesNear(p.pos, 0.9f);
+        if (!foes.empty()) {
+            const Monster* m = foes.front().first;
+            burst();
+            player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
+            if (currentMonster_ && m == currentMonster_.get()) {
+                auto r = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, p.spell);
+                processHit(r.damage * p.scale, r.specialEffect, p.skillName, false);
+            } else {
+                std::lock_guard<std::mutex> lock(squadMutex_);
+                for (auto& s : squadMonsters_)
+                    if (s.monster.get() == m && !s.falling()) {
+                        auto r = CombatSystem::calculateDamageToMonster(*player_, *s.monster, p.spell);
+                        hurtSquadMember(s, r.damage * p.scale, p.skillName, false);
+                        break;
+                    }
+            }
+            aout << "COMBAT: a free spell hit someone" << std::endl;
+            return;
+        }
+        Vector3 q = p.pos;
+        solidsCollide(q, 0.1f, p.pos.y);
+        siloCollide(q, 0.1f);
+        if (fabsf(q.x - p.pos.x) + fabsf(q.z - p.pos.z) > 0.01f || p.pos.y < groundHeight(p.pos.x, p.pos.z)) {
+            aout << "COMBAT: a free spell hit the scenery" << std::endl;
+            burst();
+            return;
+        }
+    }
+    fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime});
+}
+
 void Simulation::processHit(float damage, const std::string& specialEffect, const std::string& skillName, bool isHeavy) {
     // isMonsterDying_ guard: without it, landing another hit during the
     // ~1s death animation re-enters the isDead() branch below on an
@@ -1721,6 +1768,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         playerVelocity_ = {0, 0, 0};
     };
 
+    // The quick attack set to a spell: a tap casts it (a hold is still the weapon's heavy, and the
+    // release that ends a held cycle isn't a tap). Out of mana or collared, the weapon swings.
+    if (wantAttack && canMove && !attackHeavyRequested_.load() && !(styled() && gsPressCycled_) && quickCast()) wantAttack = false;
+
     // A swing whose blow has landed gives way to a dodge or roll (free movement).
     bool cancelSwing = freeMove_ && attacking && currentMove_ >= 0 && strikeDone_ && !gsCycling_;
     if (canMove && (!busy || cancelSwing) && (wantRoll || wantDodge)) {
@@ -1834,13 +1885,25 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             triggerOneShot(playerAnim_, skel, kCastCombo[step].clip);
             playSfx(SFX_SPELL);
             playerAnim_.oneShotRate = kCastCombo[step].rate;
-            activeCast_.damage *= kCastCombo[step].damageScale;
+            activeCast_.scale = kCastCombo[step].damageScale;
             aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << kCastCombo[step].clip << ")" << std::endl;
             castReleased_ = false;
-            playerVelocity_ = {0, 0, 0};
+            // On the move the chest and arms cast over running legs, as the combo cuts do. (It used to
+            // stop the player, then let the stick slide them along in the whole-body pose.)
+            playerAnim_.layered = freeMove_ && lastStick_ > 0.25f;
+            if (!playerAnim_.layered) playerVelocity_ = {0, 0, 0};
         }
     }
+    // Knocked out of a cast before the spell left the hand: it's lost (the hand's glow used to stay lit).
+    if (!castReleased_ && !isCastClip(playerAnim_.oneShot)) {
+        castReleased_ = true;
+        aout << "COMBAT: cast interrupted" << std::endl;
+    }
     if (isCastClip(playerAnim_.oneShot)) {
+        if (freeMove_ && !playerAnim_.layered && stick > 0.3f) {   // the stick pushed mid-cast
+            beginCrossfade(playerAnim_);
+            playerAnim_.layered = true;
+        }
         const CastStep& cast = kCastCombo[castStep_];
         if (!castReleased_ && offhandValid_.load())
             fx({FxEvent::CAST_GLOW, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerPos_, activeCast_.element, activeCast_.tier, false, deltaTime});
@@ -1848,7 +1911,21 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             castReleased_ = true;
             Vector3 castFrom = offhandValid_.load()
                     ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
-            spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, activeCast_.damage, true, activeCast_.effect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
+            if (spellTarget()) {
+                auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, activeCast_.spell);
+                spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, result.damage * activeCast_.scale, true, result.specialEffect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
+                aout << "COMBAT: spell released at the target" << std::endl;
+            } else {
+                // Nobody to aim at: straight ahead, level with the hand.
+                float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+                spawnProjectile(castFrom, {castFrom.x + sinf(yaw) * kLockOnRange, castFrom.y, castFrom.z + cosf(yaw) * kLockOnRange},
+                                0.0f, true, "", activeCast_.element, activeCast_.skill, false, activeCast_.tier);
+                Projectile& p = activeProjectiles_.back();
+                p.free = true;
+                p.spell = activeCast_.spell;
+                p.scale = activeCast_.scale;
+                aout << "COMBAT: spell released straight ahead" << std::endl;
+            }
         }
         if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= cast.cancelAt) {
             beginCrossfade(playerAnim_);
@@ -2094,8 +2171,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
 
         // Turn toward the stick (not the velocity) so facing responds as
         // soon as the thumb moves, at a capped rate so it reads as a turn.
-        if (stick > 0.0f && !holdStill) {
-            float targetYaw = yawDegFromDirection(stickDir.x, stickDir.z);
+        // Until the spell leaves the hand a cast faces its target, whichever way the legs go.
+        bool aiming = isCastClip(current) && !castReleased_ && spellTarget();
+        if ((stick > 0.0f || aiming) && !holdStill) {
+            float targetYaw = aiming ? yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z)
+                                     : yawDegFromDirection(stickDir.x, stickDir.z);
             float delta = std::fmod(targetYaw - playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
             float maxTurn = kTurnRateDegPerSec * deltaTime;
             playerYawDeg_ += std::max(-maxTurn, std::min(delta, maxTurn));
@@ -2120,6 +2200,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool running = speed > gaitSwitchSpeed;
     float playbackRate = running ? speed / runSpeed : speed / walkSpeed;
     playbackRate = std::max(0.5f, std::min(playbackRate, 1.6f));
+    // Backing away from what it's casting at: the legs run backwards.
+    if (playerAnim_.layered && isCastClip(playerAnim_.oneShot) && moving) {
+        float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+        if ((playerVelocity_.x * sinf(yaw) + playerVelocity_.z * cosf(yaw)) < -0.3f * speed) playbackRate = -playbackRate;
+    }
     updateGreatsword(skel, deltaTime, stick, stickDir, canMove);
     bool gsOut = styled() && !gsSheathed_;
     playerAnim_.idleClip = gsOut ? gsClip("idle") : "idle";
@@ -4586,12 +4671,7 @@ void Simulation::handleSpell(int index) {
             return;
         }
 
-        {
-            // One cast may wait while another plays - more taps than that
-            // are ignored rather than spending mana on casts that never fire.
-            std::lock_guard<std::mutex> lock(castMutex_);
-            if (!castQueue_.empty()) return;
-        }
+        if (!spell->isWard) { queueCast(*spell); return; }
         if (!player_->canCastSpell(*spell)) {
             aout << "COMBAT: Not enough mana to cast " << spell->name << "!" << std::endl;
             return;
@@ -4599,7 +4679,7 @@ void Simulation::handleSpell(int index) {
 
         player_->castSpell(*spell);
 
-        if (spell->isWard) {
+        {
             // Defensive Magic's XP comes from setWard() itself (+1 out of
             // combat / +8 in combat, on the activation edge) rather than the
             // generic elemental cast-XP below, and a ward has no
@@ -4608,33 +4688,59 @@ void Simulation::handleSpell(int index) {
             aout << "COMBAT: Ward raised!" << std::endl;
             if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
             wardFxElement_.store((int) spell->element);
-            return;
-        }
-
-        // "Using the skill on its own" - awarded on every successful cast,
-        // independent of whether it goes on to hit/kill anything below.
-        // Fire/Water/Wind/Earth route straight into that element's
-        // Offensive branch tree now (see Character::routeMigratedSkillExperience()).
-        std::string elementSkill = MagicSystem::getElementName(spell->element);
-        player_->addSkillExperience(elementSkill, 1.0f);
-
-        if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
-            auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell);
-            // Cast from the off (left) hand: the render thread plays the
-            // cast and fires this at the release moment (see the cast block
-            // in updatePlayerMovement()).
-            {
-                std::lock_guard<std::mutex> lock(castMutex_);
-                castQueue_.push_back({result.damage, result.specialEffect, spell->element, elementSkill, (int) spell->tier});
-            }
-            aout << "COMBAT: Casting " << spell->name << "! (" << result.damage << " incoming damage)" << std::endl;
-        } else {
-            aout << "COMBAT: Casting " << spell->name << " (no target)" << std::endl;
         }
     } else {
         aout << "INPUT: Empty spell slot " << index << ". Opening skill tree." << std::endl;
         // In a real app, we'd trigger a UI change here via JNI or return a flag
     }
+}
+
+bool Simulation::spellTarget() const {
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return false;
+    float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+    return inSubMap_ || dx * dx + dz * dz <= kLockOnRange * kLockOnRange;
+}
+
+bool Simulation::queueCast(const Spell& spell) {
+    std::lock_guard<std::mutex> lock(castMutex_);
+    // One cast may wait while another plays - more taps than that
+    // are ignored rather than spending mana on casts that never fire.
+    if (!castQueue_.empty()) return false;
+    // An ultimate is once a battle: never thrown at nobody.
+    if (spell.tier == SpellTier::ULTIMATE && !spellTarget()) {
+        aout << "COMBAT: no one to aim " << spell.name << " at" << std::endl;
+        return false;
+    }
+    if (!player_->canCastSpell(spell)) {
+        aout << "COMBAT: Not enough mana to cast " << spell.name << "!" << std::endl;
+        return false;
+    }
+    player_->castSpell(spell);
+    // "Using the skill on its own" - awarded on every successful cast,
+    // independent of whether it goes on to hit/kill anything.
+    // Fire/Water/Wind/Earth route straight into that element's
+    // Offensive branch tree (see Character::routeMigratedSkillExperience()).
+    std::string elementSkill = MagicSystem::getElementName(spell.element);
+    player_->addSkillExperience(elementSkill, 1.0f);
+    // Cast from the off (left) hand: the render thread plays the cast and fires
+    // this at the release moment (see the cast block in updatePlayerMovement()).
+    castQueue_.push_back({spell, spell.element, elementSkill, (int) spell.tier, 1.0f});
+    return true;
+}
+
+bool Simulation::quickCast() {
+    if (!player_ || player_->getQuickSpell().empty() || creatorMode_) return false;
+    if (storyBoundTo_ && story_.collared()) return false;
+    const Spell* spell = player_->findSpellByName(player_->getQuickSpell());
+    const SkeletalModel* skel = currentPlayerSkeletal();
+    if (!spell || !skel || !skel->hasClip("cast")) return false;
+    {   // one already waiting: the tap is spent on it, not on a stray swing
+        std::lock_guard<std::mutex> lock(castMutex_);
+        if (!castQueue_.empty()) return true;
+    }
+    if (!queueCast(*spell)) return false;
+    aout << "COMBAT: quick attack casts " << spell->name << std::endl;
+    return true;
 }
 
 // UI-thread button handlers - just queue the request; the burst itself
@@ -5515,6 +5621,7 @@ void Simulation::advanceAnimState(CharacterAnimState& st, const SkeletalModel* s
             if (!skel->hasClip(legs)) legs = moving ? "walk" : "idle";
             if (legs != st.clip && skel->hasClip(legs)) { st.clip = legs; st.time = 0.0f; }
             st.time += deltaTime * playbackRate;
+            if (st.time < 0.0f) st.time += std::max(0.01f, skel->clipDuration(st.clip));   // (run backwards)
         }
         return; // let attack/hit-react play to completion before resuming locomotion
     }
@@ -5549,6 +5656,7 @@ void Simulation::triggerOneShot(CharacterAnimState& st, const SkeletalModel* ske
         st.oneShot = clipName;
         st.oneShotTime = 0.0f;
         st.oneShotRate = 1.0f;
+        st.layered = false;   // whole-body unless the caller says otherwise (a flinch or roll kept a swing's running legs)
     }
 }
 

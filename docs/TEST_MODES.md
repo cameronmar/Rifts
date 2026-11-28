@@ -45,7 +45,7 @@ The menu stays up while the test sets itself up, so the camp is never seen. Log 
 - **Town:** Settlement: new, Settlement: built up, Headquarters, Territory, Research.
 - **Crafting:** Forge, Forge: master smith (every Smithing node capped, Strength and Dexterity +60, a level 5
   forge), Legendaries, Legendary drop, Mining.
-- **Battle:** Dungeons, Rift runs, The Pens raid, The camp raid, Slaver camps, Band battle, Horde, Cinematic
+- **Battle:** Dungeons, Rift runs, The Pens raid, The camp raid, Slaver camps, Band battle, Horde, Magic: quick attack, Cinematic
   skills, Weapons and styles.
 - **Story:** the prologue's very start, then a start at each chapter (Six Rounds, Silo Seven, The Collar, The
   Deliberation, The Arms Tribute, The Collar-Smith, Break Your Collar, The Pens), and Act 1 done.
