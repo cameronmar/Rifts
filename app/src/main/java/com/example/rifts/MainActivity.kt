@@ -2503,9 +2503,10 @@ class MainActivity : GameActivity() {
             } else {
                 val can = temperEquippedWeapon(selectedStoneIndex, -2f)
                 if (!can.startsWith("1")) Toast.makeText(this, can.substringAfter("|"), Toast.LENGTH_SHORT).show()
-                else temperAnvil.start("Rank up", 3, 1f, 1.7f) { blows ->
-                    temperAnvil.visibility = View.GONE
-                    attempt(if (blows.isEmpty()) 0f else blows.average().toFloat())
+                else {
+                    val done = { blows: FloatArray -> temperAnvil.visibility = View.GONE; attempt(if (blows.isEmpty()) 0f else blows.average().toFloat()) }
+                    val spec = ForgeAnvilView.Spec.parse(temperEquippedWeapon(selectedStoneIndex, -3f))
+                    if (spec != null) temperAnvil.start("Rank up", spec, done) else temperAnvil.start("Rank up", 3, 1f, 1.7f, done)
                 }
             }
         }

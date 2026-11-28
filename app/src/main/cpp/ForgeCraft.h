@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -144,6 +145,10 @@ struct Smith {
     float luckBonus = 0.0f;           // Lucky Hammer: on Luck's chance by hand
     float durabilityMult = 1.0f;      // Deep Quench
     float goldMult = 1.0f;            // Thrift
+    // The smith's body and forge, at the anvil by hand (anvil() below):
+    int strength = 0;                 // Attribute::ATTACK (shown as Strength)
+    int dexterity = 0;
+    int forgeLevel = 0;               // the settlement's forge (BLACKSMITH level; 0 none built)
 };
 
 inline bool unlocked(const Technique& t, const Smith& s) {
@@ -219,6 +224,79 @@ inline float flawChance(const Smith& s, float accuracy, int metal) {
     float c = accuracy < 0.0f ? Tempering::critBase(gap)
             : accuracy < poor ? 0.8f * (poor - accuracy) / poor : 0.0f;
     return c * s.critMult * std::max(0.2f, 1.0f - 4.0f * s.forgeBonus);   // the best forge: flawed pieces 4 in 10 rarer
+}
+
+// --- The anvil by hand ------------------------------------------------------
+// What ForgeAnvilView plays by. The piece needs an amount of WORK: the
+// technique's blows, more for harder metal (iron 1x .. mithril 2x). Each blow
+// does work by Strength and by how good it was, so strong arms finish in
+// fewer blows: never fewer than the technique's less two (and never under 2),
+// never more than twice its blows and two. Smithing widens the hot spot (up
+// to +35% at 100, on top of the Blacksmith perks); Dexterity forgives a blow
+// off the heart: the score falls away more gently past the GREAT zone (its
+// edge up to 60% further out) and a tapped miss still counts for something
+// (up to 20%; letting the spot go cold is still nothing). The bar's HEAT carries from
+// blow to blow: out of the fire at a yellow-orange, a little cooler with every
+// blow; under the working band a blow is weaker (and risks a crack, through
+// the flaw rule). Hold the bar in the fire to bring it back; left at white
+// too long it burns, and the burn costs the whole piece. The settlement's
+// forge level heats it faster and gives longer at white before the burn.
+struct Anvil {
+    int strikes = 3;          // the technique's blows (what an average smith takes on iron)
+    float work = 2.4f;        // the work the piece needs
+    float perBlow = 1.0f;     // Strength: the work of a perfect blow
+    int minBlows = 2, maxBlows = 8;
+    float spot = 1.0f;        // the hot spot's size (perks and Smithing in it)
+    float soften = 1.0f;      // Dexterity: how much further out a blow still scores (past the GREAT zone)
+    float floor = 0.0f;       // Dexterity: the least a tapped blow scores
+    float cool = 1.7f;        // seconds the hot spot stays hot
+    float heatRate = 0.30f;   // heat per second in the fire (heat 0 black .. 1 white)
+    float burnGrace = 0.35f;  // seconds at white before it burns
+    float coolPerBlow = 0.11f;
+};
+constexpr float kWorkPerStrike = 0.8f;       // work a technique's blow stands for
+constexpr float kHeatOut = 0.85f;            // the bar's heat out of the fire
+constexpr float kHeatLow = 0.55f;            // the working band: from here...
+constexpr float kHeatHigh = 0.92f;           // ...to here; above, white (burning in the fire)
+constexpr float kBurnCost = 0.88f;           // each burn: every blow's worth times this
+inline float strengthWork(int str) { float s = (float) std::max(0, str); return 1.0f + 1.2f * s / (s + 60.0f); }   // 1 .. 2.2
+inline float smithingReach(int level) { return 1.0f + 0.35f * std::clamp(level, 0, 100) / 100.0f; }                  // 1 .. 1.35
+inline float dexteritySoften(int dex) { float d = (float) std::max(0, dex); return 1.0f + 0.6f * d / (d + 50.0f); }  // 1 .. 1.6
+inline float dexterityFloor(int dex) { float d = (float) std::max(0, dex); return 0.2f * d / (d + 50.0f); }          // 0 .. 0.2
+inline float metalWork(int metal) { return 1.0f + 0.2f * std::max(0, metal); }
+// The work one blow does (accuracy 0..1; a miss does none).
+inline float blowWork(float perBlow, float accuracy) { return accuracy > 0.0f ? perBlow * (0.35f + 0.65f * std::min(1.0f, accuracy)) : 0.0f; }
+// How much a blow counts for at the bar's heat: full in the band, down to 45% at a dull red.
+inline float heatWorth(float heat) { return heat >= kHeatLow ? 1.0f : 0.45f + 0.55f * std::clamp((heat - 0.3f) / (kHeatLow - 0.3f), 0.0f, 1.0f); }
+inline int forgeHeatLevel(const Smith& s) { return std::clamp(s.forgeLevel, 1, 5); }   // no forge built: a level 1 hearth
+
+inline Anvil anvil(const Smith& s, const Technique& t, int metal) {
+    Anvil a;
+    a.strikes = t.strikes;
+    a.work = t.strikes * metalWork(metal) * kWorkPerStrike;
+    a.perBlow = strengthWork(s.strength);
+    a.minBlows = std::max(2, t.strikes - 2);
+    a.maxBlows = t.strikes * 2 + 2;
+    a.spot = t.spot * s.spot * smithingReach(s.level);
+    a.soften = dexteritySoften(s.dexterity);
+    a.floor = dexterityFloor(s.dexterity);
+    a.cool = t.cool * s.cool;
+    int f = forgeHeatLevel(s);
+    a.heatRate = 0.30f + 0.10f * (f - 1);    // a cooled bar back to working heat in ~1.5 s at 1, ~0.6 s at 5
+    a.burnGrace = 0.35f + 0.15f * (f - 1);   // 0.35 s at white at 1 .. 0.95 s at 5
+    return a;
+}
+// About how many blows the piece takes, at 75% blows in the working heat.
+inline int typicalBlows(const Anvil& a) {
+    return std::clamp((int) std::ceil(a.work / blowWork(a.perBlow, 0.75f) - 0.001f), a.minBlows, a.maxBlows);
+}
+// The anvil's settings as a row for Kotlin (ForgeAnvilView.Spec.parse).
+inline std::string anvilRow(const Anvil& a, const Smith& s) {
+    char b[256];
+    snprintf(b, sizeof b, "A|%d|%.3f|%.3f|%d|%d|%.3f|%.3f|%.3f|%.3f|%.3f|%d|%d|%d|%d|%.3f|%.3f|%.3f", a.strikes, a.work, a.perBlow, a.minBlows,
+             a.maxBlows, a.spot, a.cool, a.heatRate, a.burnGrace, a.coolPerBlow, s.strength, s.dexterity, forgeHeatLevel(s),
+             typicalBlows(a), smithingReach(s.level), a.soften, a.floor);
+    return b;
 }
 
 inline int goldCost(const Plan& p) { return 40 * (p.metal + 1) * (1 + p.technique); }

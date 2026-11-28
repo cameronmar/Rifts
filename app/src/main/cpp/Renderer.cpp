@@ -3896,6 +3896,9 @@ namespace {
         s.rangeMult = perks.rangeMult(); s.luckBonus = perks.luckBonus();
         s.durabilityMult = perks.durabilityMult(); s.goldMult = perks.goldMult();
         s.forgeBonus = c.getTown().forgeChanceBonus();
+        s.strength = c.getAttributeValue(Attribute::ATTACK);
+        s.dexterity = c.getAttributeValue(Attribute::DEXTERITY);
+        s.forgeLevel = c.getTown().founded() ? c.getTown().level(BuildingType::BLACKSMITH) : 0;
         return s;
     }
     // What the settlement's forge adds at its level, for the forge's screens ("" when nothing).
@@ -4122,6 +4125,7 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
                   "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f, p.metal) * 100.0f)));
+    out.push_back(ForgeCraft::anvilRow(ForgeCraft::anvil(s, t, p.metal), s));   // the anvil by hand, for this piece
     return out;
 }
 
@@ -4131,7 +4135,9 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     if (!player_) return {"E|No smith"};
     auto check = forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
     std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why|flaw %
-    { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
+    std::string cRow;   // the C row (not the last: the anvil's A row follows it)
+    for (const auto& r : check) if (r.rfind("C|", 0) == 0) cRow = r;
+    { std::stringstream ss(cRow); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
     // craft.dailyCap pieces a real day, crafted or forged (Authority.h).
     if (!authority().requestCraft(1)) return {"E|The forge is cold until tomorrow"};
@@ -4479,6 +4485,8 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
 
     std::vector<std::string> names;
     ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    // -3: only the anvil's settings for striking it (plain forging's blows, in the rank's metal).
+    if (accuracy < -2.5f) return ForgeCraft::anvilRow(ForgeCraft::anvil(forgeSmith, ForgeCraft::techniques()[0], (int) Tempering::tierMetal(tier)), forgeSmith);
     int smith = Tempering::smithTen(forgeSmith.level);
     SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
     if (!Tempering::smithCanWork(tier, forgeSmith.rank)) return "0|" + smithNeeds(Tempering::tierMetal(tier));
