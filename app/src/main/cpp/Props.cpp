@@ -44,13 +44,14 @@ out vec4 outColor;
 #ifdef RISE
 in highp float vWorldY;
 uniform highp float uClipY;   // nothing above this yet
+uniform float uEdge;          // how strongly the cut shows as raw timber (0: the camera's cutaway)
 #endif
 void main() {
     vec3 c = texture(uTex, vUV, uMipBias).rgb;
 #ifdef RISE
     if (vWorldY > uClipY) discard;
     // Fresh timber along the line being built.
-    c = mix(c, vec3(0.62, 0.47, 0.30), (1.0 - smoothstep(0.0, 0.35, uClipY - vWorldY)) * 0.75);
+    c = mix(c, vec3(0.62, 0.47, 0.30), (1.0 - smoothstep(0.0, 0.35, uClipY - vWorldY)) * uEdge);
 #endif
     vec3 n = normalize(vNormal);
     // Soft light (Lighting.h).
@@ -121,6 +122,7 @@ bool Props::init(AAssetManager* assets) {
             rTex_ = glGetUniformLocation(riseProgram_, "uTex");
             rMipBias_ = glGetUniformLocation(riseProgram_, "uMipBias");
             rClipY_ = glGetUniformLocation(riseProgram_, "uClipY");
+            rEdge_ = glGetUniformLocation(riseProgram_, "uEdge");
         }
         if (rv) glDeleteShader(rv);
         if (rf) glDeleteShader(rf);
@@ -206,6 +208,7 @@ void Props::setWorld(int zone) {
     instances_.clear();
     gates_.clear();
     rising_.clear();
+    cuts_.clear();
     if (kinds_.empty()) return;   // laid out once the models are in
     // The settlements, as placed.
     for (const auto& place : Terrain::world().places) {
@@ -385,6 +388,8 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         range *= rangeScale;
         for (const auto& in : instances_) {
             if (in.kind != k || in.hidden || in.riseGate >= 0) continue;
+            if (!cuts_.empty() && std::any_of(cuts_.begin(), cuts_.end(), [&](const Cut& c) { return &instances_[c.index] == &in; }))
+                continue;   // drawn below, cut down
             float dx = in.x - focus.x, dz = in.z - focus.z;
             if (dx * dx + dz * dz > range * range) continue;
             // Cutaway: tall props near the ground line from the focus back
@@ -408,7 +413,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     }
     glDisableVertexAttribArray(aPos_); glDisableVertexAttribArray(aUV_); glDisableVertexAttribArray(aNormal_);
     // Buildings going up: cut off at the height the build has reached.
-    bool any = false;
+    bool any = !cuts_.empty();
     for (size_t i : rising_) any |= !instances_[i].hidden;
     if (any && riseProgram_) {
         glUseProgram(riseProgram_);
@@ -417,13 +422,13 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         glUniform1i(rTex_, 0);
         glUniform1f(rMipBias_, mipBias);
         glEnableVertexAttribArray(rPos_); glEnableVertexAttribArray(rUV_); glEnableVertexAttribArray(rNormal_);
-        for (size_t i : rising_) {
+        auto drawClipped = [&](size_t i, float clipY, float edge) {
             const Instance& in = instances_[i];
-            if (in.hidden) continue;
+            if (in.hidden) return;
             const Kind& kind = kinds_[in.kind];
-            if (!kind.model || !kind.vbo) continue;
+            if (!kind.model || !kind.vbo) return;
             float dx = in.x - focus.x, dz = in.z - focus.z;
-            if (dx * dx + dz * dz > kBuildingRange * kBuildingRange) continue;
+            if (dx * dx + dz * dz > kBuildingRange * kBuildingRange) return;
             glBindTexture(GL_TEXTURE_2D, kind.model->getTexture().getTextureID());
             glBindBuffer(GL_ARRAY_BUFFER, kind.vbo);
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, kind.ibo);
@@ -431,18 +436,59 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
             glVertexAttribPointer(rPos_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) 0);
             glVertexAttribPointer(rUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) sizeof(Vector3));
             glVertexAttribPointer(rNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (sizeof(Vector3) + sizeof(Vector2)));
-            // A footing shows from the start; the rest follows the build.
-            glUniform1f(rClipY_, in.y + kind.height * in.scale * (0.04f + 0.96f * in.rise));
+            glUniform1f(rClipY_, clipY);
+            glUniform1f(rEdge_, edge);
             float s = kind.height / 2.0f * in.scale, c = cosf(in.yaw) * s, n = sinf(in.yaw) * s;
             const float m[16] = {c, 0, -n, 0,  0, s, 0, 0,  n, 0, c, 0,  in.x, in.y, in.z, 1};
             glUniformMatrix4fv(rModel_, 1, GL_FALSE, m);
             glDrawElements(GL_TRIANGLES, kind.indexCount, GL_UNSIGNED_SHORT, (const void*) 0);
+        };
+        // A footing shows from the start; the rest follows the build.
+        for (size_t i : rising_) {
+            const Instance& in = instances_[i];
+            drawClipped(i, in.y + kinds_[in.kind].height * in.scale * (0.04f + 0.96f * in.rise), 0.75f);
+        }
+        for (const Cut& cut : cuts_) {
+            const Instance& in = instances_[cut.index];
+            float top = kinds_[in.kind].height * in.scale, low = std::min(top, 0.5f);
+            drawClipped(cut.index, in.y + top + (low - top) * cut.k, 0.0f);
         }
         glDisableVertexAttribArray(rPos_); glDisableVertexAttribArray(rUV_); glDisableVertexAttribArray(rNormal_);
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Props::cutAway(bool on, Vector3 from, Vector3 eye, float dt) {
+    if (!on && cuts_.empty()) return;
+    constexpr float kMargin = 0.4f;
+    auto between = [&](const Instance& in) {
+        if (in.kind >= (int) kinds_.size() || in.hidden || in.riseGate >= 0) return false;
+        const Kind& kind = kinds_[in.kind];
+        if (kind.animated || kind.walkOn) return false;
+        float s = kind.height / 2.0f * in.scale, c = cosf(in.yaw), n = sinf(in.yaw);
+        for (int i = 0; i <= 16; i++) {
+            float t = i / 16.0f;
+            float x = from.x + (eye.x - from.x) * t, y = from.y + (eye.y - from.y) * t, z = from.z + (eye.z - from.z) * t;
+            if (in.y + kind.height * in.scale < y) continue;
+            float dx = x - in.x, dz = z - in.z;
+            if (kind.building) {
+                if (fabsf(dx * c - dz * n) < kind.halfX * s + kMargin && fabsf(dx * n + dz * c) < kind.halfZ * s + kMargin) return true;
+            } else {
+                float r = kind.solidRadius * in.scale;
+                if (r > 0.0f && dx * dx + dz * dz < (r + kMargin) * (r + kMargin)) return true;
+            }
+        }
+        return false;
+    };
+    std::vector<size_t> want;
+    if (on) for (size_t i = 0; i < instances_.size(); i++) if (between(instances_[i])) want.push_back(i);
+    auto wanted = [&](size_t i) { return std::find(want.begin(), want.end(), i) != want.end(); };
+    for (size_t i : want)
+        if (std::none_of(cuts_.begin(), cuts_.end(), [&](const Cut& c) { return c.index == i; })) cuts_.push_back({i, 0.0f});
+    for (Cut& c : cuts_) c.k = std::clamp(c.k + (wanted(c.index) ? 5.0f : -3.0f) * dt, 0.0f, 1.0f);
+    cuts_.erase(std::remove_if(cuts_.begin(), cuts_.end(), [&](const Cut& c) { return c.k <= 0.0f && !wanted(c.index); }), cuts_.end());
 }
 
 void Props::collide(Vector3& pos, float radius, float below) const {

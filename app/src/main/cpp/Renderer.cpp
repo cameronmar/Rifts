@@ -543,6 +543,10 @@ void Renderer::render() {
         float diff = remainderf(want - camYawRad_, 6.2831853f);
         camYawRad_ = remainderf(camYawRad_ + diff * std::min(1.0f, kCameraTurnRate * deltaTime), 6.2831853f);
     }
+    if (float yaw = debugCamYaw_.exchange(-1000.0f); yaw > -999.0f) {
+        camYawRad_ = remainderf(yaw * 3.14159265f / 180.0f, 6.2831853f);
+        orbitHold_ = 30.0f;   // the lock-on leaves it be while it's looked at
+    }
     float cy = cosf(camYawRad_), sy = sinf(camYawRad_);
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
                        cameraFocus_.y + kCameraFollowOffset.y,
@@ -558,6 +562,7 @@ void Renderer::render() {
     // Close third person (docs/CAMERA.md): over the right shoulder, a few metres
     // back, orbiting with the player's drags; eased in and out of the top-down view.
     viewBlend_ = third ? std::min(1.0f, viewBlend_ + deltaTime * 2.5f) : std::max(0.0f, viewBlend_ - deltaTime * 2.5f);
+    if (viewBlend_ <= 0.0f || creatorMode_) { camThrough_ = false; props_.cutAway(false, {}, {}, wallDt); }
     if (viewBlend_ > 0.0f && !creatorMode_) {
         constexpr float kShoulderDistance = 4.2f, kShoulderHeight = 1.55f, kShoulderSide = 0.85f;
         float b = smoothStep(viewBlend_);
@@ -575,20 +580,39 @@ void Renderer::render() {
         float cp = cosf(camPitch_), sp = sinf(camPitch_);
         Vector3 back = {sy * cp, sp, cy * cp};
         // Pulled in front of walls and trunks between the shoulder and the eye.
-        float reach = kShoulderDistance;
+        float reach = kShoulderDistance;   // to the first thing in the way
+        float hard = kShoulderDistance;    // ...to the first that can't be cut away (the ground, the silo)
         for (float d = 0.25f; d <= kShoulderDistance; d += 0.25f) {
             Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
-            props_.collide(q, 0.25f, p.y);
+            float stop = std::max(0.5f, d - 0.3f);
             if (indoors()) siloCollide(q, 0.3f);
-            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
-            // The ground itself: a ravine wall or a hillside between the shoulder and the eye (the den).
-            if (!indoors() && p.y < groundHeight(p.x, p.z) + 0.35f) { reach = std::max(0.5f, d - 0.3f); break; }
+            // (the ground itself: a ravine wall or a hillside between the shoulder and the eye - the den)
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f || (!indoors() && p.y < groundHeight(p.x, p.z) + 0.35f)) {
+                hard = stop; reach = std::min(reach, stop); break;
+            }
+            q = p;
+            props_.collide(q, 0.25f, p.y);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) reach = std::min(reach, stop);
         }
+        // Backed against a building there is no room behind the player, and pulling in put the camera in
+        // their back (29 Nov). Under 1.8 m it stays back instead and what's in the way is cut down to a
+        // low wall, until there's 2.6 m again (the gap stops it flickering at the edge).
+        if (indoors() || !third || !debugCamCut_.load()) camThrough_ = false;
+        else if (reach < 1.8f && hard > reach + 0.5f) camThrough_ = true;
+        else if (reach > 2.6f || hard <= reach) camThrough_ = false;
+        const float room = reach;
+        if (camThrough_) reach = std::min(hard, 3.4f);
         // In fast (never through a wall), back out slowly (no pumping as things pass).
         camReach_ = reach < camReach_ ? reach : std::min(reach, camReach_ + deltaTime * 2.0f);
         reach = camReach_;
         Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
         eye3.y = std::max(eye3.y, groundHeight(eye3.x, eye3.z) + 0.5f);
+        props_.cutAway(camThrough_, at, eye3, wallDt);
+        if (debugCamLog_.load() && (camLogTimer_ -= wallDt) <= 0.0f) {
+            camLogTimer_ = 0.5f;
+            aout << "CAM: room " << room << " hard " << hard << " reach " << camReach_ << " through " << camThrough_
+                 << " cut " << props_.cutCount() << " yaw " << camYawRad_ * 57.29578f << " at " << playerPos_.x << "," << playerPos_.z << std::endl;
+        }
         camEye = {camEye.x + (eye3.x - camEye.x) * b, camEye.y + (eye3.y - camEye.y) * b, camEye.z + (eye3.z - camEye.z) * b};
         Vector3 tgt = {cameraFocus_.x + (at.x - cameraFocus_.x) * b, cameraFocus_.y + (at.y - cameraFocus_.y) * b,
                        cameraFocus_.z + (at.z - cameraFocus_.z) * b};
@@ -8047,6 +8071,9 @@ std::string Renderer::debugLive(const std::string& cmd) {
         aout << "SPELLTEST: " << out << std::endl;
         return out;
     }
+    if (cmd == "camcut on" || cmd == "camcut off") { debugCamCut_.store(cmd == "camcut on"); return cmd; }
+    if (cmd == "camlog on" || cmd == "camlog off") { debugCamLog_.store(cmd == "camlog on"); return cmd; }
+    if (cmd.rfind("camyaw ", 0) == 0) { debugCamYaw_.store(std::stof(cmd.substr(7))); return cmd; }
     if (cmd.rfind("softring ", 0) == 0) { debugSoftRing_.store(std::stof(cmd.substr(9))); return "Soft shadow ring " + cmd.substr(9) + " m (0 = by crowd)"; }
     if (cmd.rfind("crowd ", 0) == 0) { debugCrowd_.store(std::stof(cmd.substr(6))); return "Crowd level " + cmd.substr(6) + " (-1 = counted)"; }
     if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }

@@ -42,6 +42,10 @@ public:
     // Pushes a ground position out of any solid prop it overlaps.
     // below: only things whose top is above this height (the close camera passes over low stakes and walls).
     void collide(Vector3& pos, float radius, float below = -1e9f) const;
+    // The close camera backed into props: while `on`, whatever solid stands between `from` (the
+    // shoulder) and `eye` is cut down to a low wall (eased in and out) so the camera can stay back.
+    void cutAway(bool on, Vector3 from, Vector3 eye, float dt);
+    int cutCount() const { return (int) cuts_.size(); }
     size_t instanceCount() const { return instances_.size(); }
 
 private:
@@ -76,6 +80,9 @@ private:
     GLuint riseProgram_ = 0;
     GLint rPos_ = -1, rUV_ = -1, rNormal_ = -1, rViewProj_ = -1, rModel_ = -1, rTex_ = -1, rClipY_ = -1;
     std::vector<size_t> rising_;   // indices of the rising instances
+    struct Cut { size_t index; float k; };   // k: 0 whole .. 1 cut down
+    std::vector<Cut> cuts_;
+    GLint rEdge_ = -1;
 };
 
 #endif //RIFTS_PROPS_H
