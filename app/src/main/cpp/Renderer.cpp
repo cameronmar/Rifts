@@ -829,6 +829,7 @@ void Renderer::render() {
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
             { static const float kFarmRange[4] = {32.0f, 42.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
             Terrain::fineDetail = quality() >= 1 ? 1.0f : 0.0f;   // the ground's fine grain up close (not on Low)
+            { static const float kBias[4] = {0.0f, -0.35f, -0.6f, -0.6f}; props_.mipBias = kBias[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};

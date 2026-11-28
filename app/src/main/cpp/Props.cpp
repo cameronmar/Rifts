@@ -38,6 +38,7 @@ precision mediump float;
 in vec2 vUV;
 in vec3 vNormal;
 uniform sampler2D uTex;
+uniform float uMipBias;   // the quality preset's sharpening (Props::mipBias)
 uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
 #ifdef RISE
@@ -45,7 +46,7 @@ in highp float vWorldY;
 uniform highp float uClipY;   // nothing above this yet
 #endif
 void main() {
-    vec3 c = texture(uTex, vUV).rgb;
+    vec3 c = texture(uTex, vUV, uMipBias).rgb;
 #ifdef RISE
     if (vWorldY > uClipY) discard;
     // Fresh timber along the line being built.
@@ -118,6 +119,7 @@ bool Props::init(AAssetManager* assets) {
             rViewProj_ = glGetUniformLocation(riseProgram_, "uViewProj");
             rModel_ = glGetUniformLocation(riseProgram_, "uModel");
             rTex_ = glGetUniformLocation(riseProgram_, "uTex");
+            rMipBias_ = glGetUniformLocation(riseProgram_, "uMipBias");
             rClipY_ = glGetUniformLocation(riseProgram_, "uClipY");
         }
         if (rv) glDeleteShader(rv);
@@ -137,6 +139,7 @@ bool Props::init(AAssetManager* assets) {
     uViewProj_ = glGetUniformLocation(program_, "uViewProj");
     uModel_ = glGetUniformLocation(program_, "uModel");
     uTex_ = glGetUniformLocation(program_, "uTex");
+    uMipBias_ = glGetUniformLocation(program_, "uMipBias");
 
     // Each kind: normalised to 2 m tall, base at y=0 (GLBLoader), into GPU buffers.
     kinds_.assign(kKindCount, Kind{});
@@ -359,6 +362,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     glUniformMatrix4fv(uViewProj_, 1, GL_FALSE, viewProj);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(uTex_, 0);
+    glUniform1f(uMipBias_, mipBias);
     glEnableVertexAttribArray(aPos_); glEnableVertexAttribArray(aUV_); glEnableVertexAttribArray(aNormal_);
     constexpr float kDrawRange = 42.0f;       // further than the camera shows
     constexpr float kBuildingRange = 75.0f;   // buildings stand out on the skyline
@@ -410,6 +414,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         Lighting::apply(riseProgram_);
         glUniformMatrix4fv(rViewProj_, 1, GL_FALSE, viewProj);
         glUniform1i(rTex_, 0);
+        glUniform1f(rMipBias_, mipBias);
         glEnableVertexAttribArray(rPos_); glEnableVertexAttribArray(rUV_); glEnableVertexAttribArray(rNormal_);
         for (size_t i : rising_) {
             const Instance& in = instances_[i];
