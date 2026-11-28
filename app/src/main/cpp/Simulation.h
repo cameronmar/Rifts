@@ -330,7 +330,20 @@ protected:
     static bool cineClip(const std::string& clip);
     static int weaponWeight(const std::string& clip);
     float lastStick_ = 0.0f;   // the stick's throw this frame (for startMove's layering choice)
-    static constexpr float kLayeredSpeed = 0.55f;   // of walking speed, swinging on the move
+    static constexpr float kLayeredSpeed = 0.55f;   // (old rule) of walking speed, swinging on the move
+    // Free movement in a fight (docs/CINEMATIC.md, F): every combo cut can swing on the
+    // move over running legs, at a share of running speed by the weapon's weight; a
+    // whole-body swing can be steered before its blow and drifts with the stick; a
+    // cut whose target is just out of reach steps in to it; a dodge or roll cancels a
+    // swing once its blow has landed.
+    static float layeredRunShare(int weight) { return weight <= 1 ? 0.72f : weight == 2 ? 0.58f : 0.45f; }
+    static constexpr float kSwingDrift = 0.28f;        // of running speed, steering a whole-body swing
+    static constexpr float kSwingSteerDegPerSec = 420.0f;
+    static constexpr float kStepInReach = 3.6f;        // a cut steps in to a target this close (out of reach)
+    static constexpr float kStepInSpeed = 11.0f;       // metres a second
+    Vector3 stepDir_{0, 0, 0};
+    float stepLeft_ = 0.0f;                            // metres of step-in left
+    bool freeMove_ = true;                             // debug: --es live "freemove off" compares the old locked swings
     static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
     static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot

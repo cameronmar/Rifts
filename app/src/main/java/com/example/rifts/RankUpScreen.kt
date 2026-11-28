@@ -268,10 +268,10 @@ class RankUpScreen(
 
     // --- An attempt --------------------------------------------------------------
     private fun startStrike() {
-        anvil.start("Rank up", 3, spot, 1.7f * cool) { blows ->
-            anvil.visibility = View.GONE
-            attempt(if (blows.isEmpty()) 0f else blows.average().toFloat())
-        }
+        val done = { blows: FloatArray -> anvil.visibility = View.GONE; attempt(if (blows.isEmpty()) 0f else blows.average().toFloat()) }
+        // The smith's Strength, Dexterity and forge, in the rank's metal (temper -3: ForgeCraft::anvilRow).
+        val spec = weapon?.let { ForgeAnvilView.Spec.parse(temper(it, stone, -3f)) }
+        if (spec != null) anvil.start("Rank up", spec, done) else anvil.start("Rank up", 3, spot, 1.7f * cool, done)
     }
 
     private fun attempt(accuracy: Float) {

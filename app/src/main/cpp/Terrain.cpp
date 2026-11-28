@@ -216,10 +216,14 @@ uniform mat4 uViewProj;
 out vec2 vUV;
 out vec2 vWorld;
 out vec3 vNormal;
+out float vNear;
+uniform float uFine;
 void main() {
     vUV = inUV;
     vWorld = inPosition.xz;
     vNormal = inNormal;
+    // The fine grain fades in over the last 18 m to the eye (none further: it would shimmer).
+    vNear = uFine * clamp(1.0 - distance(inPosition, uEye) / 18.0, 0.0, 1.0);
     gl_Position = uViewProj * vec4(inPosition, 1.0);
     passWorld(vNormal);
 }
@@ -231,6 +235,7 @@ precision mediump float;
 in vec2 vUV;
 in highp vec2 vWorld;
 in vec3 vNormal;
+in float vNear;
 uniform sampler2D uColor;
 uniform sampler2D uDetail;
 uniform vec3 uLight;   // Lighting.h
@@ -245,8 +250,15 @@ void main() {
     vec4 d1 = texture(uDetail, vWorld * 0.11 + vec2(0.37, 0.71));
     vec4 d2 = texture(uDetail, vWorld * 0.31);
     float d = d1.b * 0.4 + d2.b * 0.6;
-    c *= 0.66 + 0.68 * d;
     vec2 rel = (d1.rg - 0.5) * 0.9 + (d2.rg - 0.5) * 1.6;
+    // Higher definition up close (graphics pass, 28 Nov): a third, ~1 m tile of the same
+    // detail, turned, near the eye only (the close camera looks right down at it).
+    if (vNear > 0.01) {
+        vec4 d3 = texture(uDetail, mat2(0.8, -0.6, 0.6, 0.8) * vWorld * 0.97 + vec2(0.53, 0.19));
+        d += (d3.b - 0.5) * 0.5 * vNear;   // added on top (an average would flatten the grain)
+        rel += (d3.rg - 0.5) * 1.3 * vNear;
+    }
+    c *= 0.66 + 0.68 * d;
     vec3 n = normalize(normalize(vNormal) + vec3(rel.x, 0.0, rel.y));
     // Soft light (Lighting.h); the grain's dark hollows sit a little out of the sun.
     float wrap = sunWrap(n, 0.4) * (0.9 + 0.2 * d);
@@ -435,6 +447,7 @@ namespace Terrain {
         uViewProj_ = glGetUniformLocation(program_, "uViewProj");
         uColor_ = glGetUniformLocation(program_, "uColor");
         uDetail_ = glGetUniformLocation(program_, "uDetail");
+        uFine_ = glGetUniformLocation(program_, "uFine");
 
         // The mesh: heights on a grid, normals from neighbours.
         const int G = meshCells(), N = G + 1;
@@ -716,6 +729,7 @@ namespace Terrain {
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, detailOverride_ ? detailOverride_ : detailTex_);
         glUniform1i(uDetail_, 1);
+        glUniform1f(uFine_, fineDetail);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
         const GLsizei stride = 8 * sizeof(float);

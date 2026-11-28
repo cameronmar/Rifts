@@ -207,6 +207,7 @@ public:
     // always sharp). Settings' "Lower resolution" draws at 0.75: in the den it
     // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
     inline static std::atomic<float> settingRenderScale_{1.0f};
+    inline static std::atomic<float> debugSuperScale_{0.0f};   // debug: the scene's supersampling (0 = by quality)
     inline static std::atomic<float> creatorScale_{1.5f};   // the creator's supersampling (updateRenderArea): 2400x1080 on a 1600x720 screen
     int nativeW_ = 0, nativeH_ = 0;   // the window's own size
     float appliedScale_ = 1.0f;
@@ -434,6 +435,7 @@ public:
     // Close third person: pitch above the horizon, the eased switch between views,
     // and a pause on the lock-on's swing after the player turns the camera by hand.
     float camPitch_ = 0.32f, viewBlend_ = 0.0f, orbitHold_ = 0.0f;
+    float camReach_ = 4.2f;   // the close view's eased pull-in in front of walls
     int orbitPointer_ = -1;
     float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
     bool orbitDragged_ = false;

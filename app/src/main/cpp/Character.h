@@ -919,6 +919,16 @@ public:
     float getXPToNextLevel() const { return getXPRequiredForLevel(level_); }
     int getSkillPoints() const { return skillPoints_; }
     void grantSkillPoints(int n) { skillPoints_ += n; }   // debug test kit
+    // Test runs ("Forge: master smith"): every Smithing node at its cap, Strength and
+    // Dexterity up by `body`, and the town's forge at its top level.
+    void debugMasterSmith(int body) {
+        for (const auto& node : SkillTreeData::kSmithingTree)
+            if (skills_.count(node.name)) skills_[node.name]->setLevel(SkillTreeData::capOf(node));
+        attributes_[Attribute::ATTACK] += body;
+        attributes_[Attribute::DEXTERITY] += body;
+        if (town_.founded()) town_.debugSetLevel(BuildingType::BLACKSMITH, 99);
+        recalculateStats();
+    }
     // Taking back one point (the Renderer's draft decides which ones may be).
     bool refundAttributePoint(Attribute a) {
         if (getAttributeValue(a) <= 0) return false;

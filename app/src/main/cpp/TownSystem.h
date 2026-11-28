@@ -205,6 +205,7 @@ public:
     // --- State ---
     bool founded() const { return founded_; }
     int level(BuildingType t) const { return levels_[(int)t]; }   // for houses and farms: how many stand
+    void debugSetLevel(BuildingType t, int lv) { levels_[(int) t] = std::clamp(lv, 0, maxLevelOf(t)); }   // test runs only
     // How high (or how many) the Hall lets `t` go right now.
     int allowed(BuildingType t) const {
         int hall = level(BuildingType::HALL);

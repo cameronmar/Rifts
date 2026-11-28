@@ -143,6 +143,9 @@ class SmithPanel(context: Context, firstIcon: String = "smithing", secondIcon: S
     private class Block(val title: TextView, val about: TextView)
     private val skill = Block(label(11f, R.color.rifts_gold_light, true), label(9f, R.color.rifts_text, false))
     private val luck = Block(label(11f, R.color.rifts_gold_light, true), label(9f, R.color.rifts_text, false))
+    // The body at the anvil (the forge only): Strength and Dexterity, hidden until body() is called.
+    private val physique = Block(label(10f, R.color.rifts_gold_light, true), label(9f, R.color.rifts_text, false))
+    private lateinit var physiqueView: View
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -150,6 +153,18 @@ class SmithPanel(context: Context, firstIcon: String = "smithing", secondIcon: S
         setPadding(px(8), px(6), px(8), px(6))
         addView(block(firstIcon, skill), LinearLayout.LayoutParams(-1, -2))
         addView(block(secondIcon, luck), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(6) })
+        physiqueView = block("great_hammer", physique, 22).also { it.visibility = View.GONE }
+        addView(physiqueView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
+    }
+
+    // Shown once called (and the first two get smaller icons, to make room).
+    fun body(title: String, about: String) {
+        physique.title.text = title; physique.about.text = about
+        if (physiqueView.visibility != View.VISIBLE) {
+            physiqueView.visibility = View.VISIBLE
+            for (i in 0 until 2) ((view.getChildAt(i) as LinearLayout).getChildAt(0) as LinearLayout).getChildAt(0).layoutParams =
+                LinearLayout.LayoutParams(px(22), px(22))
+        }
     }
 
     fun set(skillTitle: String, skillAbout: String, luckTitle: String, luckAbout: String) {
@@ -157,10 +172,10 @@ class SmithPanel(context: Context, firstIcon: String = "smithing", secondIcon: S
         luck.title.text = luckTitle; luck.about.text = luckAbout
     }
 
-    private fun block(icon: String, b: Block) = LinearLayout(ctx).apply {
+    private fun block(icon: String, b: Block, size: Int = 28) = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(ImageView(ctx).apply { ItemIcons.get(ctx, icon)?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(28), px(28)))
+        head.addView(ImageView(ctx).apply { ItemIcons.get(ctx, icon)?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(size), px(size)))
         head.addView(b.title, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(6) })
         addView(head)
         addView(b.about, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(1) })

@@ -558,17 +558,31 @@ void Renderer::render() {
         constexpr float kShoulderDistance = 4.2f, kShoulderHeight = 1.55f, kShoulderSide = 0.85f;
         float b = smoothStep(viewBlend_);
         Vector3 right = {cy, 0.0f, -sy};
-        Vector3 at = {cameraFocus_.x + right.x * kShoulderSide, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * kShoulderSide};
+        // Over the right shoulder - unless that shoulder is against a wall (the pivot inside a
+        // yurt or a house): then the side offset shrinks until the pivot is in the open.
+        float side = kShoulderSide;
+        for (; side > 0.0f; side -= 0.2125f) {
+            Vector3 p = {cameraFocus_.x + right.x * side, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * side}, q = p;
+            props_.collide(q, 0.2f, p.y);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) <= 0.01f) break;
+        }
+        side = std::max(0.0f, side);
+        Vector3 at = {cameraFocus_.x + right.x * side, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * side};
         float cp = cosf(camPitch_), sp = sinf(camPitch_);
         Vector3 back = {sy * cp, sp, cy * cp};
         // Pulled in front of walls and trunks between the shoulder and the eye.
         float reach = kShoulderDistance;
-        for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
+        for (float d = 0.25f; d <= kShoulderDistance; d += 0.25f) {
             Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
             props_.collide(q, 0.25f, p.y);
             if (indoors()) siloCollide(q, 0.3f);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
+            // The ground itself: a ravine wall or a hillside between the shoulder and the eye (the den).
+            if (!indoors() && p.y < groundHeight(p.x, p.z) + 0.35f) { reach = std::max(0.5f, d - 0.3f); break; }
         }
+        // In fast (never through a wall), back out slowly (no pumping as things pass).
+        camReach_ = reach < camReach_ ? reach : std::min(reach, camReach_ + deltaTime * 2.0f);
+        reach = camReach_;
         Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
         eye3.y = std::max(eye3.y, groundHeight(eye3.x, eye3.z) + 0.5f);
         camEye = {camEye.x + (eye3.x - camEye.x) * b, camEye.y + (eye3.y - camEye.y) * b, camEye.z + (eye3.z - camEye.z) * b};
@@ -814,6 +828,8 @@ void Renderer::render() {
             drawTelegraphs(viewProjection);
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
             { static const float kFarmRange[4] = {32.0f, 42.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
+            Terrain::fineDetail = quality() >= 1 ? 1.0f : 0.0f;   // the ground's fine grain up close (not on Low)
+            { static const float kBias[4] = {0.0f, -0.35f, -0.6f, -0.6f}; props_.mipBias = kBias[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
@@ -3896,6 +3912,9 @@ namespace {
         s.rangeMult = perks.rangeMult(); s.luckBonus = perks.luckBonus();
         s.durabilityMult = perks.durabilityMult(); s.goldMult = perks.goldMult();
         s.forgeBonus = c.getTown().forgeChanceBonus();
+        s.strength = c.getAttributeValue(Attribute::ATTACK);
+        s.dexterity = c.getAttributeValue(Attribute::DEXTERITY);
+        s.forgeLevel = c.getTown().founded() ? c.getTown().level(BuildingType::BLACKSMITH) : 0;
         return s;
     }
     // What the settlement's forge adds at its level, for the forge's screens ("" when nothing).
@@ -4122,6 +4141,7 @@ std::vector<std::string> Renderer::forgePreview(int technique, int blueprint, in
     out.push_back("C|" + std::to_string(gold) + "|" + std::to_string(bars) + "|" + std::to_string(maxProps) + "|" +
                   std::to_string(ForgeCraft::maxStones(s)) + "|" + std::to_string((int) roundf(ForgeCraft::overChance(s, 1.0f) * 100.0f)) +
                   "|" + (why.empty() ? "1" : "0") + "|" + why + "|" + std::to_string((int) roundf(ForgeCraft::flawChance(s, -1.0f, p.metal) * 100.0f)));
+    out.push_back(ForgeCraft::anvilRow(ForgeCraft::anvil(s, t, p.metal), s));   // the anvil by hand, for this piece
     return out;
 }
 
@@ -4131,7 +4151,9 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     if (!player_) return {"E|No smith"};
     auto check = forgePreview(technique, blueprint, metal, stone, stones, mask, weight);
     std::vector<std::string> c;   // the C row: gold|bars|props|stones|luck|ok|why|flaw %
-    { std::stringstream ss(check.empty() ? "" : check.back()); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
+    std::string cRow;   // the C row (not the last: the anvil's A row follows it)
+    for (const auto& r : check) if (r.rfind("C|", 0) == 0) cRow = r;
+    { std::stringstream ss(cRow); std::string f; while (std::getline(ss, f, '|')) c.push_back(f); }
     if (c.size() < 7 || c[6] != "1") return {"E|" + (c.size() > 7 ? c[7] : std::string("Can't forge that"))};
     // craft.dailyCap pieces a real day, crafted or forged (Authority.h).
     if (!authority().requestCraft(1)) return {"E|The forge is cold until tomorrow"};
@@ -4479,6 +4501,8 @@ std::string Renderer::temperWeapon(int weaponIndex, int stoneRankIndex, float ac
 
     std::vector<std::string> names;
     ForgeCraft::Smith forgeSmith = smithOf(*player_, names);
+    // -3: only the anvil's settings for striking it (plain forging's blows, in the rank's metal).
+    if (accuracy < -2.5f) return ForgeCraft::anvilRow(ForgeCraft::anvil(forgeSmith, ForgeCraft::techniques()[0], (int) Tempering::tierMetal(tier)), forgeSmith);
     int smith = Tempering::smithTen(forgeSmith.level);
     SmithPerks::Set perks = SmithPerks::of(forgeSmith.nodeLevels);
     if (!Tempering::smithCanWork(tier, forgeSmith.rank)) return "0|" + smithNeeds(Tempering::tierMetal(tier));
@@ -5243,6 +5267,14 @@ void Renderer::updateRenderArea() {
     // The render scale: the window's buffers shrink and the compositor
     // stretches them back (the EGL surface follows after the next swap).
     float want = std::clamp(settingRenderScale_.load(), 0.5f, 1.0f);
+    // Higher definition (graphics pass, 28 Nov): High and Ultra draw the scene above the screen's
+    // resolution and the compositor scales it down (supersampling, as the creator does), on top
+    // of 4x MSAA. "Lower resolution" still wins. `--ef superscale` tries others.
+    if (want >= 0.99f) {
+        static const float kSuper[4] = {1.0f, 1.0f, 1.2f, 1.5f};   // 28 Nov horde: 24 fps at 1x, 19 at 1.25x, 17 at 1.5x
+        float forced = debugSuperScale_.load();
+        want = forced > 0.0f ? std::clamp(forced, 1.0f, 2.0f) : kSuper[std::clamp(quality(), 0, 3)];
+    }
     // The character creator draws at 1.5x the screen's resolution and the compositor scales it down
     // (supersampling, 1.5x: 2x fell to 24 fps in the face close-up): its edges and skin come out finer
     // (Cameron, 22 Nov: "jagged edges, blurry skin"). `--ef creatorscale` tries others.
@@ -7960,6 +7992,15 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }
+    if (cmd == "freemove off" || cmd == "freemove on") { freeMove_ = cmd == "freemove on"; return std::string("Free movement in fights ") + (freeMove_ ? "on" : "off"); }
+    if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
+        player_->debugMasterSmith(60);
+        std::vector<std::string> names;
+        auto s = smithOf(*player_, names);
+        return "Master smith: Smithing " + std::to_string(s.level) + ", Str " + std::to_string(s.strength) + ", Dex " +
+               std::to_string(s.dexterity) + ", forge " + std::to_string(s.forgeLevel);
+    }
     if (cmd == "dump") {
         Account acc;
         { std::lock_guard<std::mutex> g(accountMutex()); acc = account(); }

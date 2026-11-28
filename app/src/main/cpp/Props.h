@@ -34,6 +34,7 @@ public:
     void draw(const float* viewProj, Vector3 cameraFocus, Vector3 cameraEye) const;
     bool hideFarm = false;   // debug timing (--ei gfx 64): the farm pieces off
     float farmRange = 75.0f; // the farm's pieces drawn out to here (the quality preset)
+    float mipBias = 0.0f;    // < 0 samples sharper mip levels (the quality preset: higher definition)
     // Depth only into the shadow map (Shadows.h): every prop within `range`
     // of centre, with the generic depth program (position attribute, uMVP).
     void drawShadows(const float* lightVP, Vector3 centre, float range, GLuint program, GLint uMVP, GLint aPos) const;
@@ -68,7 +69,7 @@ private:
     std::vector<std::string> gates_;
     int zone_ = -1;
     GLuint program_ = 0;
-    GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uModel_ = -1, uTex_ = -1;
+    GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uModel_ = -1, uTex_ = -1, uMipBias_ = -1, rMipBias_ = -1;
     // Rising pieces: the same shader cut off above a height (its own program, so
     // the discard doesn't cost every other prop the GPU's early depth test).
     GLuint riseProgram_ = 0;

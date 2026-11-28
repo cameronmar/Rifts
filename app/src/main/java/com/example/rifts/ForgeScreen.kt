@@ -205,10 +205,16 @@ class ForgeScreen(
         while (Integer.bitCount(mask) > maxProps) mask = mask and (Integer.highestOneBit(mask)).inv()
         if (s != null && s.size >= 6) smith.set(
             "SMITHING ${s[1]}",
-            "Sets how high each stat can go and the techniques you know. Now: $maxProps propert${if (maxProps == 1) "y" else "ies"}, $maxStones stone${if (maxStones == 1) "" else "s"}. " +
-                "On auto, ${pv.firstOrNull { it[0] == "C" }?.getOrNull(8) ?: "0"}% of pieces come out flawed.",
+            "Stat ceilings, techniques; hot spot +${((ForgeAnvilView.Spec.parse(pv.firstOrNull { it[0] == "A" }?.joinToString("|"))?.smithReach ?: 1f) * 100 - 100).roundToInt()}%. " +
+                "Auto: ${pv.firstOrNull { it[0] == "C" }?.getOrNull(8) ?: "0"}% flawed.",
             "LUCK ${s[3]}",
-            "By hand: up to ${pv.firstOrNull { it[0] == "C" }?.getOrNull(5) ?: "0"}% a stat to beat its range. On auto: none. Blows under 35% risk a flawed piece.")
+            "By hand: ${pv.firstOrNull { it[0] == "C" }?.getOrNull(5) ?: "0"}% a stat beats its range. Auto: none.")
+        // The body and the forge at the anvil by hand (ForgeCraft::anvil, for the piece on it).
+        val a = ForgeAnvilView.Spec.parse(pv.firstOrNull { it[0] == "A" }?.joinToString("|"))
+        if (a != null) smith.body(
+            "STR ${a.strength}  ·  DEX ${a.dexterity}",
+            (if (blueprint >= 0 && metal >= 0) "~${a.typicalBlows} blow${if (a.typicalBlows == 1) "" else "s"}. " else "Fewer blows. ") +
+                "Misses +${((a.soften - 1f) * 100).roundToInt()}% edge, ${(a.floor * 100).roundToInt()}% floor. Forge Lv ${a.forgeLevel}: reheat ${"%.1f".format(0.3f / a.heatRate)} s.")
         fillBoxes()
         if (!showingResult) buildStage()
     }
@@ -279,10 +285,10 @@ class ForgeScreen(
     // --- The forging -------------------------------------------------------------------
     private fun startStrike() {
         val t = row("T", technique)
-        anvil.start(t?.get(2) ?: "", t?.getOrNull(6)?.toIntOrNull() ?: 3, t?.getOrNull(7)?.toFloatOrNull() ?: 1f, t?.getOrNull(8)?.toFloatOrNull() ?: 1.7f) { blows ->
-            anvil.visibility = View.GONE
-            finish(blows)
-        }
+        val spec = ForgeAnvilView.Spec.parse(previewRows().firstOrNull { it[0] == "A" }?.joinToString("|"))
+        val done = { blows: FloatArray -> anvil.visibility = View.GONE; finish(blows) }
+        if (spec != null) anvil.start(t?.get(2) ?: "", spec, done)
+        else anvil.start(t?.get(2) ?: "", t?.getOrNull(6)?.toIntOrNull() ?: 3, t?.getOrNull(7)?.toFloatOrNull() ?: 1f, t?.getOrNull(8)?.toFloatOrNull() ?: 1.7f, done)
     }
 
     private fun finish(blows: FloatArray) {

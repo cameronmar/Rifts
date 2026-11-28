@@ -15,6 +15,7 @@
 // height() is the single source of truth - the mesh is built from it and
 // Renderer::groundHeight() samples it, so feet land exactly on the ground.
 namespace Terrain {
+    inline float fineDetail = 1.0f;   // the ground's fine grain up close, 0..1 (Renderer sets it by quality)
     // The mesh runs past the play area (ZoneWorld::playHalfExtent) so the
     // world's edge is seen rising beyond it.
     // Cells per side: about 2 m each (playHalfExtent 100 -> 128). Bigger zones get
@@ -83,7 +84,7 @@ namespace Terrain {
         void buildWater();
         GLuint program_ = 0, vbo_ = 0, ibo_ = 0, colorTex_ = 0, detailTex_ = 0, detailOverride_ = 0;
         GLsizei indexCount_ = 0;
-        GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1;
+        GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1, uFine_ = -1;
         GLuint waterProgram_ = 0, waterVbo_ = 0, waterIbo_ = 0;
         GLsizei waterCount_ = 0;
         GLint wPos_ = -1, wUV_ = -1, wViewProj_ = -1, wTime_ = -1;

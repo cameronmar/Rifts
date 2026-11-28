@@ -1536,6 +1536,8 @@ class MainActivity : GameActivity() {
         TestGroup("Crafting", "Every bar, coal, ore, mana stone grade, 20000 gold, and the Smithing tree's points.", listOf(
             TestMode("Forge", "Straight into the smithy: smelt, trade at the counter, forge by hand or auto, rank a weapon up.",
                 place = 1, x = -116f, z = -16f, town = 2, hint = "Tap the smelter, the counter or the forge.", then = { openSmithy() }),
+            TestMode("Forge: master smith", "The smithy as a Legendary smith: every Smithing node at its cap, Strength and Dexterity +60, a level 5 forge. For the anvil's big numbers: few blows, a wide hot spot, forgiving misses, fast reheats.",
+                place = 1, x = -116f, z = -16f, town = 2, hint = "A master's hands. Tap the forge.", then = { android.util.Log.i("RIFTS", "TEST: " + debugLive("mastersmith")); openSmithy() }),
             TestMode("Legendaries", "Every legendary (one per weapon kind) in your pack, the sword's in hand, then waves to try them on.",
                 hint = "Open the pack to swap legendaries. Waves keep coming.",
                 then = { debugLive("legend all"); debugLive("legend"); debugGauntlet() }),
@@ -2503,9 +2505,10 @@ class MainActivity : GameActivity() {
             } else {
                 val can = temperEquippedWeapon(selectedStoneIndex, -2f)
                 if (!can.startsWith("1")) Toast.makeText(this, can.substringAfter("|"), Toast.LENGTH_SHORT).show()
-                else temperAnvil.start("Rank up", 3, 1f, 1.7f) { blows ->
-                    temperAnvil.visibility = View.GONE
-                    attempt(if (blows.isEmpty()) 0f else blows.average().toFloat())
+                else {
+                    val done = { blows: FloatArray -> temperAnvil.visibility = View.GONE; attempt(if (blows.isEmpty()) 0f else blows.average().toFloat()) }
+                    val spec = ForgeAnvilView.Spec.parse(temperEquippedWeapon(selectedStoneIndex, -3f))
+                    if (spec != null) temperAnvil.start("Rank up", spec, done) else temperAnvil.start("Rank up", 3, 1f, 1.7f, done)
                 }
             }
         }
