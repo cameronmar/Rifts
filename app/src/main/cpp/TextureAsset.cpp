@@ -115,7 +115,7 @@ void TextureAsset::applyAnisotropy() {
         maxAniso = 0.0f;
         if (ext && strstr(ext, "GL_EXT_texture_filter_anisotropic")) glGetFloatv(0x84FF, &maxAniso);
     }
-    if (maxAniso >= 2.0f) glTexParameterf(GL_TEXTURE_2D, 0x84FE, std::min(maxAniso, 4.0f));   // MAX_ANISOTROPY_EXT
+    if (maxAniso >= 2.0f) glTexParameterf(GL_TEXTURE_2D, 0x84FE, std::min(maxAniso, 8.0f));   // MAX_ANISOTROPY_EXT (8: the ground stays sharp further off)
 }
 
 std::shared_ptr<TextureAsset>

@@ -826,6 +826,7 @@ void Renderer::render() {
             drawTelegraphs(viewProjection);
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
             { static const float kFarmRange[4] = {32.0f, 42.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
+            Terrain::fineDetail = quality() >= 1 ? 1.0f : 0.0f;   // the ground's fine grain up close (not on Low)
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
@@ -5263,6 +5264,14 @@ void Renderer::updateRenderArea() {
     // The render scale: the window's buffers shrink and the compositor
     // stretches them back (the EGL surface follows after the next swap).
     float want = std::clamp(settingRenderScale_.load(), 0.5f, 1.0f);
+    // Higher definition (graphics pass, 28 Nov): High and Ultra draw the scene above the screen's
+    // resolution and the compositor scales it down (supersampling, as the creator does), on top
+    // of 4x MSAA. "Lower resolution" still wins. `--ef superscale` tries others.
+    if (want >= 0.99f) {
+        static const float kSuper[4] = {1.0f, 1.0f, 1.2f, 1.5f};   // 28 Nov horde: 24 fps at 1x, 19 at 1.25x, 17 at 1.5x
+        float forced = debugSuperScale_.load();
+        want = forced > 0.0f ? std::clamp(forced, 1.0f, 2.0f) : kSuper[std::clamp(quality(), 0, 3)];
+    }
     // The character creator draws at 1.5x the screen's resolution and the compositor scales it down
     // (supersampling, 1.5x: 2x fell to 24 fps in the face close-up): its edges and skin come out finer
     // (Cameron, 22 Nov: "jagged edges, blurry skin"). `--ef creatorscale` tries others.
@@ -7980,6 +7989,7 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }
     if (cmd == "freemove off" || cmd == "freemove on") { freeMove_ = cmd == "freemove on"; return std::string("Free movement in fights ") + (freeMove_ ? "on" : "off"); }
     if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
         player_->debugMasterSmith(60);
