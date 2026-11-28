@@ -7968,6 +7968,7 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd == "freemove off" || cmd == "freemove on") { freeMove_ = cmd == "freemove on"; return std::string("Free movement in fights ") + (freeMove_ ? "on" : "off"); }
     if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
         player_->debugMasterSmith(60);
         std::vector<std::string> names;

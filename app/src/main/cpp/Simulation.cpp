@@ -1702,7 +1702,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         playerVelocity_ = {0, 0, 0};
     };
 
-    if (canMove && !busy && (wantRoll || wantDodge)) {
+    // A swing whose blow has landed gives way to a dodge or roll (free movement).
+    bool cancelSwing = freeMove_ && attacking && currentMove_ >= 0 && strikeDone_ && !gsCycling_;
+    if (canMove && (!busy || cancelSwing) && (wantRoll || wantDodge)) {
+        if (cancelSwing) { stepLeft_ = 0.0f; playerAnim_.layered = false; }
         // consumeStamina() is what makes stamina an actual dodge/roll gate
         // (and feeds Athleticism's stamina-depletion XP).
         if (player_->consumeStamina(wantRoll ? kRollStaminaCost : kDodgeStaminaCost)) {
@@ -1968,7 +1971,43 @@ void Simulation::updatePlayerMovement(float deltaTime) {
 
     const std::string& current = playerAnim_.oneShot;
     dashing = dodgeTimer_ > 0.0f || rollTimer_ > 0.0f;
-    if (skel && !current.empty() && skel->hasRootMotion(current)) {
+    // Free movement: before its blow lands, a swing can be steered toward the stick (or a
+    // target ahead), and the blow follows the new facing; a cut short of its target steps in.
+    if (freeMove_ && currentMove_ >= 0 && !current.empty() && isAttackClip(current) && !strikeDone_ && show_.kind == Showpiece::NONE) {
+        float want = playerYawDeg_;
+        bool turn = false;
+        if (currentMonster_ && !isMonsterDying_) {
+            float tx = enemyPos_.x - playerPos_.x, tz = enemyPos_.z - playerPos_.z;
+            float td = sqrtf(tx * tx + tz * tz);
+            float fy = playerYawDeg_ * 0.0174533f;
+            float ahead = td > 0.01f ? (stick > 0.0f ? (stickDir.x * tx + stickDir.z * tz) / td
+                                                     : (sinf(fy) * tx + cosf(fy) * tz) / td) : 0.0f;
+            if (td < kStepInReach + 1.0f && ahead > 0.5f) { want = yawDegFromDirection(tx, tz); turn = true; }   // aim at the foe ahead
+        }
+        if (!turn && stick > 0.0f) { want = yawDegFromDirection(stickDir.x, stickDir.z); turn = true; }
+        if (turn) {
+            float delta = std::fmod(want - playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
+            float maxTurn = kSwingSteerDegPerSec * deltaTime;
+            playerYawDeg_ = std::fmod(playerYawDeg_ + std::clamp(delta, -maxTurn, maxTurn) + 540.0f, 360.0f) - 180.0f;
+            rootMotionYawDeg_ = playerYawDeg_;   // the blow lands along the new facing
+        }
+    }
+    if (stepLeft_ > 0.0f) {
+        float go = std::min(stepLeft_, kStepInSpeed * deltaTime);
+        playerPos_.x += stepDir_.x * go;
+        playerPos_.z += stepDir_.z * go;
+        stepLeft_ -= go;
+        if (strikeDone_ || current.empty()) stepLeft_ = 0.0f;
+    }
+    // Pushing the stick mid-swing takes a combo cut onto the move (the legs run under it).
+    if (freeMove_ && currentMove_ >= 0 && currentMove_ < kHeavyMove && !playerAnim_.layered && stick > 0.3f &&
+        !current.empty() && isAttackClip(current) && show_.kind == Showpiece::NONE && !gsCycling_ &&
+        movesOf(currentMoveset_)[currentMove_].damageMul > 0.0f && skel &&
+        playerAnim_.oneShotTime < 0.8f * skel->clipDuration(current)) {
+        beginCrossfade(playerAnim_);
+        playerAnim_.layered = true;
+    }
+    if (skel && !current.empty() && skel->hasRootMotion(current) && !playerAnim_.layered) {
         // Root-motion action: move by exactly the clip's own travel this
         // frame, turned to the facing the action started with - the feet
         // and the body's path stay in sync by construction.
@@ -1984,7 +2023,9 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // Same yaw rotation Utility::buildModelMatrix() applies to the mesh.
         playerPos_.x += (c * dx + s * dz) * worldPerModelUnit;
         playerPos_.z += (-s * dx + c * dz) * worldPerModelUnit;
-        playerVelocity_ = {0, 0, 0};
+        // A whole-body swing drifts a little with the stick (free movement).
+        float drift = freeMove_ && currentMove_ >= 0 && isAttackClip(current) && show_.kind == Showpiece::NONE ? kSwingDrift * runSpeed * stick : 0.0f;
+        playerVelocity_ = {stickDir.x * drift, 0, stickDir.z * drift};
     } else if (dashing) {
         // Fixed-speed burst (only for rigs without a roll/dodge clip).
         playerVelocity_ = {dashDir_.x * dashSpeed_, 0, dashDir_.z * dashSpeed_};
@@ -2015,7 +2056,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 targetSpeed = runSpeed * (0.8f + (1.0f - 0.8f) * t);
             }
         }
-        if (playerAnim_.layered && !current.empty()) targetSpeed = std::min(targetSpeed, walkSpeed * kLayeredSpeed);
+        if (playerAnim_.layered && !current.empty())
+            targetSpeed = std::min(targetSpeed, freeMove_ ? runSpeed * layeredRunShare(weaponWeight(current)) : walkSpeed * kLayeredSpeed);
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
@@ -3278,9 +3320,14 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     rootMotionYawDeg_ = playerYawDeg_;   // strikes land along this facing
     // On the move, a light weapon's first two combo cuts swing over walking legs;
     // heavies, finishers and the heavy weapons take the whole body.
-    playerAnim_.layered = swing && (move == 0 || move == 1) && lastStick_ > 0.25f && weaponWeight(clipName) <= 1 &&
-                          cineClip(clipName) && !skel->hasRootMotion(clipName);
+    // Free movement: every combo cut of every weapon does, root motion or not (the legs run
+    // under it instead); the held moves and the showpieces stay whole-body.
+    playerAnim_.layered = freeMove_
+        ? swing && move < kHeavyMove && !clipOverride && lastStick_ > 0.25f
+        : swing && (move == 0 || move == 1) && lastStick_ > 0.25f && weaponWeight(clipName) <= 1 &&
+          cineClip(clipName) && !skel->hasRootMotion(clipName);
     if (!playerAnim_.layered) playerVelocity_ = {0, 0, 0};
+    stepLeft_ = 0.0f;
     currentMove_ = move;
     strikeDone_ = false;
     if (skel->clipEvent(clipName, "hit_open") < 0.0f && skel->clipEvent(clipName, "release") < 0.0f &&
@@ -3294,6 +3341,19 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     if (currentMoveset_ == SS_WALL_SET && alliesNear(playerPos_, 3.0f) > 0) strikeDamage_ *= 1.15f;
     if (!swing) { aout << "COMBAT: " << clipName << std::endl; return; }
     if (!clipOverride) startShowpiece(move == kHeavyMove, move > 0 && move < kHeavyMove, skel);   // cinematic combat C
+    if (show_.kind != Showpiece::NONE) playerAnim_.layered = false;   // a showpiece takes the whole body
+    // A cut whose target is just out of reach (and ahead) steps in to it.
+    else if (freeMove_ && currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead() && currentMoveset_ != BOW_SET) {
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+        float stop = kStrikeOffset + 0.45f * engagedSize();
+        float yaw = playerYawDeg_ * 0.0174533f;
+        if (d > stop + 0.25f && d < kStepInReach && (sinf(yaw) * dx + cosf(yaw) * dz) / d > 0.3f) {
+            stepDir_ = {dx / d, 0, dz / d};
+            stepLeft_ = d - stop;
+            playerYawDeg_ = yawDegFromDirection(dx, dz);
+            rootMotionYawDeg_ = playerYawDeg_;
+        }
+    }
     // Which skill the swing feeds comes from the equipped weapon's type
     // (see Item::getWeaponType); unarmed/untyped falls back to Athleticism.
     strikeSkill_ = "Athleticism";

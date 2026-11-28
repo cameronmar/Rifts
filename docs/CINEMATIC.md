@@ -199,3 +199,24 @@ dodge, the block and the hits. To add the drive to a move, give it `body=dict(..
 
 Not yet: foot IK on slopes and stairs (the feet are planted by the clips' own leg IK on flat ground only), the
 carbine (no firing moveset exists), enemy-side directional flinches.
+
+## G. Free movement in a fight (28 Nov 2026)
+
+Cameron: every part of a fight, the quick strikes included, should have some free movement, and the historical
+styles can give way where they aren't cinematic enough. Built in `Simulation` (`freeMove_`, on by default):
+
+- **Swing on the move.** Every combo cut of every weapon (not just the light weapons' first two) plays its upper
+  body over running legs when the stick is held as it starts, or pushed during it (up to 80% through the clip). A
+  clip's root motion is dropped while it is layered: the legs carry the body. Speed while swinging is a share of
+  running speed by weapon weight: 72% light, 58% medium, 45% heavy (`layeredRunShare`).
+- **Steer before the blow.** Until a swing's blow lands it turns toward the stick (or a foe ahead, within 4.6 m) at
+  420°/s, and the blow lands along the new facing.
+- **Drift.** A whole-body swing (heavies, finishers without the stick) still follows its clip's root motion, plus
+  28% of running speed along the stick.
+- **Step in.** A cut whose target is just out of reach (up to 3.6 m, ahead) steps in to it at 11 m/s before the
+  blow. Showpieces (dash, leap, charge) keep their own moves.
+- **Cancel into evasion.** Once a swing's blow has landed, DOD and ROL cancel it.
+- Debug: `--es live "freemove off"` restores the old locked swings for comparison.
+
+Phone check: Weapons and styles test mode, the montante's combo with the stick held: the legs run under the cuts
+and the player crosses the field mid-combo.
