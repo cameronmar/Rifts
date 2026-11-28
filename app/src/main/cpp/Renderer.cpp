@@ -7968,6 +7968,13 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
+        player_->debugMasterSmith(60);
+        std::vector<std::string> names;
+        auto s = smithOf(*player_, names);
+        return "Master smith: Smithing " + std::to_string(s.level) + ", Str " + std::to_string(s.strength) + ", Dex " +
+               std::to_string(s.dexterity) + ", forge " + std::to_string(s.forgeLevel);
+    }
     if (cmd == "dump") {
         Account acc;
         { std::lock_guard<std::mutex> g(accountMutex()); acc = account(); }

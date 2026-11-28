@@ -19,6 +19,7 @@
 #include "SlaverCamps.h"
 #include "LegendaryItems.h"
 #include "RiftRuns.h"
+#include "ForgeCraft.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
@@ -690,6 +691,42 @@ int main() {
         Rifts::Progress top;
         top.closed(Rifts::kMaxLevel, 2);
         CHECK(top.open == Rifts::kMaxLevel);
+    }
+
+    // The anvil by hand (ForgeCraft::anvil): work, Strength, Smithing, Dexterity, the forge.
+    {
+        using namespace ForgeCraft;
+        const auto& plain = techniques()[0];
+        const auto& heart = techniques()[5];
+        Smith novice;   // Smithing 1, no Strength, no Dexterity, no forge
+        Anvil a0 = anvil(novice, plain, (int) MetalType::IRON);
+        // A plain iron piece takes the technique's 3 blows at 75% (as the fixed count did).
+        CHECK(a0.minBlows == 2 && a0.maxBlows == 8 && typicalBlows(a0) == 3);
+        CHECK(a0.soften == 1.0f && a0.floor == 0.0f && std::fabs(a0.spot / plain.spot - smithingReach(1)) < 0.01f);
+        // Harder metal takes more work; Strength takes fewer blows, never under the floor.
+        Anvil hard = anvil(novice, heart, (int) MetalType::MITHRIL);
+        CHECK(hard.work > a0.work * 3.0f && typicalBlows(hard) > typicalBlows(a0));
+        Smith strong = novice; strong.strength = 300;
+        Anvil hardStrong = anvil(strong, heart, (int) MetalType::MITHRIL);
+        CHECK(typicalBlows(hardStrong) < typicalBlows(hard) && typicalBlows(hardStrong) >= hardStrong.minBlows);
+        CHECK(typicalBlows(anvil(strong, plain, (int) MetalType::IRON)) == 2);   // the floor: never one blow
+        CHECK(strengthWork(0) == 1.0f && strengthWork(100000) <= 2.2f);
+        // Smithing widens the hot spot (not Dexterity); Dexterity softens misses (not the spot).
+        Smith master = novice; master.level = 100;
+        CHECK(std::fabs(anvil(master, plain, 0).spot / plain.spot - 1.35f) < 0.01f);
+        Smith deft = novice; deft.dexterity = 100000;
+        Anvil ad = anvil(deft, plain, 0);
+        CHECK(std::fabs(ad.spot - a0.spot) < 0.001f && ad.soften > 1.59f && ad.soften <= 1.6f && ad.floor > 0.19f && ad.floor <= 0.2f);
+        // A better forge heats faster and burns later; no forge is a level 1 hearth.
+        Smith forge5 = novice; forge5.forgeLevel = 5;
+        CHECK(anvil(forge5, plain, 0).heatRate > a0.heatRate * 2.0f && anvil(forge5, plain, 0).burnGrace > a0.burnGrace * 2.0f);
+        CHECK(forgeHeatLevel(novice) == 1);
+        // Blows: a miss does no work; cold steel counts for less; the row has 18 fields.
+        CHECK(blowWork(1.0f, 0.0f) == 0.0f && std::fabs(blowWork(1.0f, 1.0f) - 1.0f) < 0.001f);
+        CHECK(heatWorth(kHeatOut) == 1.0f && heatWorth(0.3f) < 0.5f);
+        std::string row = anvilRow(a0, novice);
+        int bars = 0; for (char ch : row) bars += ch == '|';
+        CHECK(row.rfind("A|", 0) == 0 && bars == 17);
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);
