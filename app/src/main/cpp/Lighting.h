@@ -75,6 +75,9 @@ namespace Lighting {
         // the zone's grade, a gentle contrast curve; and the soft four-tap shadow edge (High).
         float gradeShadow[3] = {1, 1, 1}, gradeHigh[3] = {1, 1, 1};
         float gradeAmount = 0.0f, contrast = 0.0f, softShadow = 0.0f;
+        // ...the soft edge only in a ring round the player (shadow-map u, v, radius): beyond it one
+        // tap (Cameron, 29 Nov: the detail where the fight is; the ring shrinks in a crowd).
+        float softRing[3] = {0.5f, 0.5f, 2.0f};
     };
     // Each zone's grade: {shadow tint, highlight tint, contrast}.
     struct Grade { float shadow[3], high[3], contrast; };
@@ -194,6 +197,7 @@ uniform float uShadowOn;
 uniform highp sampler2DShadow uShadowMap;
 uniform highp float uShadowOffset;   // (also the vertex stage's; highp there by default, so highp here too)
 uniform float uSoftShadow;    // the four-tap edge (the creator, and High quality)
+uniform highp vec3 uSoftRing; // ...within this ring of the player (shadow-map xy, radius)
 
 vec3 ambientOf(vec3 n) { return mix(uGroundAmb, uSkyAmb, n.y * 0.5 + 0.5); }
 float sunShadow(vec3 n) {
@@ -206,9 +210,10 @@ float sunShadow(vec3 n) {
     float z = q.z - 0.0006;
     // (the creator only - uShadowOffset under 0.5 - so the game's frame doesn't pay for three more taps)
     float sh = texture(uShadowMap, vec3(q.xy, z));
-    if (uShadowOffset < 0.5 || uSoftShadow > 0.5)
-        sh = 0.25 * (texture(uShadowMap, vec3(q.xy + vec2(-t, -t * 0.5), z)) + texture(uShadowMap, vec3(q.xy + vec2(t, t * 0.5), z))
-                   + texture(uShadowMap, vec3(q.xy + vec2(-t * 0.5, t), z)) + texture(uShadowMap, vec3(q.xy + vec2(t * 0.5, -t), z)));
+    float soft = uShadowOffset < 0.5 ? 1.0 : uSoftShadow * clamp((uSoftRing.z - distance(q.xy, uSoftRing.xy)) * 4.0 / uSoftRing.z, 0.0, 1.0);
+    if (soft > 0.0)
+        sh = mix(sh, 0.25 * (texture(uShadowMap, vec3(q.xy + vec2(-t, -t * 0.5), z)) + texture(uShadowMap, vec3(q.xy + vec2(t, t * 0.5), z))
+                   + texture(uShadowMap, vec3(q.xy + vec2(-t * 0.5, t), z)) + texture(uShadowMap, vec3(q.xy + vec2(t * 0.5, -t), z))), soft);
     vec2 e = min(q.xy, 1.0 - q.xy);
     return mix(1.0, sh, clamp(min(e.x, e.y) * 12.0, 0.0, 1.0));
 }
@@ -241,7 +246,7 @@ vec3 finish(vec3 c, float fogAmount) {
 
     // Uploads the frame's lighting to program (once a frame per program;
     // GL keeps a program's uniforms). Call after glUseProgram.
-    struct Locs { int serial = -1; GLint inv, sunDir, sunCol, sky, ground, fogCol, fogK, eye, pPos, pCol, pCount, sMat, sOn, sTexel, sMap, light, sOff, oPoint, oOn, gS, gH, gA, soft; };
+    struct Locs { int serial = -1; GLint inv, sunDir, sunCol, sky, ground, fogCol, fogK, eye, pPos, pCol, pCount, sMat, sOn, sTexel, sMap, light, sOff, oPoint, oOn, gS, gH, gA, soft, ring; };
     inline std::unordered_map<GLuint, Locs> gLocs;
     inline void contextLost() { gLocs.clear(); }
     // The fires' light on a figure standing at (x, y, z) - lit from all round
@@ -288,6 +293,7 @@ vec3 finish(vec3 c, float fogAmount) {
             l.gH = glGetUniformLocation(program, "uGradeHigh");
             l.gA = glGetUniformLocation(program, "uGrade");
             l.soft = glGetUniformLocation(program, "uSoftShadow");
+            l.ring = glGetUniformLocation(program, "uSoftRing");
             it = gLocs.emplace(program, l).first;
         }
         Locs& l = it->second;
@@ -322,6 +328,7 @@ vec3 finish(vec3 c, float fogAmount) {
         if (l.light >= 0) glUniform3fv(l.light, 1, k.light);
         if (l.sOff >= 0) glUniform1f(l.sOff, gFrame.shadowOffset);
         if (l.soft >= 0) glUniform1f(l.soft, gFrame.softShadow);
+        if (l.ring >= 0) glUniform3fv(l.ring, 1, gFrame.softRing);
     }
 }
 

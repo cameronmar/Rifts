@@ -382,6 +382,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
         float range = kind.building && kind.height > 2.5f ? kBuildingRange : kDrawRange;
         if (k >= BIOME_KINDS + Settlement::FARM_FLOODLIGHT)   // the farm's detail follows the quality preset
             range = std::min(range, kind.height > 2.5f ? farmRange : farmRange * 0.6f);
+        range *= rangeScale;
         for (const auto& in : instances_) {
             if (in.kind != k || in.hidden || in.riseGate >= 0) continue;
             float dx = in.x - focus.x, dz = in.z - focus.z;

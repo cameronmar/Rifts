@@ -790,6 +790,20 @@ void Renderer::render() {
         // has its own), the camera, fog into the sky colour, the fires and
         // spells near the player.
         Lighting::gLook = indoors() ? Lighting::kSiloInside : Lighting::gWorldLook;
+        {   // Crowd detail (Cameron, 29 Nov: "as the enemies flood in ... the player will be focused on
+            // the first 2-3 metres around him"). Up to 3 figures near the player (them, a foe, a friend)
+            // the scenery is drawn in full; by 8 its ranges are pulled in and the frame goes to the
+            // fighters (29 Nov Horde, High: 54 -> 46 ms a frame at full crowd). Eased (in over ~1 s, back out over ~3 s) so nothing flickers as foes fall.
+            crowdLast_ = crowdCount_;
+            crowdCount_ = 0;
+            float target = creatorMode_ || indoors() ? 0.0f : std::clamp((crowdLast_ - 3) / 5.0f, 0.0f, 1.0f);
+            if (float forced = debugCrowd_.load(); forced >= 0.0f) target = std::min(forced, 1.0f);
+            crowd_ += std::clamp(target - crowd_, -wallDt * 0.35f, wallDt * 1.0f);
+            frameStats_.crowd += crowd_;
+            // The fog comes in with it, so the scenery's nearer edge fades rather than ends.
+            Lighting::gLook.fog[0] *= 1.0f - 0.35f * crowd_;
+            Lighting::gLook.fog[1] *= 1.0f - 0.30f * crowd_;
+        }
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
         }
@@ -827,13 +841,16 @@ void Renderer::render() {
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
+            terrain_.noCull = debugTerrainAll_.load();
             { static const float kFarmRange[4] = {32.0f, 42.0f, 75.0f, 90.0f}; props_.farmRange = kFarmRange[std::clamp(quality(), 0, 3)]; }
             Terrain::fineDetail = quality() >= 1 ? 1.0f : 0.0f;   // the ground's fine grain up close (not on Low)
+            Terrain::fineRange = 18.0f - 11.0f * crowd_;               // 18 m; ~7 m (the fight's ring) in a crowd
+            props_.rangeScale = 1.0f - 0.38f * crowd_;               // small props 42 -> 26 m, buildings 75 -> 46 m
             { static const float kBias[4] = {0.0f, -0.35f, -0.6f, -0.6f}; props_.mipBias = kBias[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
-                float wr = kWheatRange[std::clamp(quality(), 0, 3)];
+                float wr = kWheatRange[std::clamp(quality(), 0, 3)] * (1.0f - 0.55f * crowd_);   // (a crowd: less far)
                 if (!indoors() && wheatReady_ && wr > 0.0f && !(debugGfxOff_.load() & 128))
                     wheat_.draw(viewProjection, cameraFocus_.x, cameraFocus_.z, animClock(frameStart), wr);
             }
@@ -1331,7 +1348,7 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << std::endl;
         frameStats_ = FrameStats{};
     }
@@ -1883,6 +1900,10 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
                            std::vector<Vector3>* jointOrigins, std::vector<float>* jointMatrices,
                            uint32_t hideMask, const GpuSkinner::Recolor* recolor, const PoseOverlay* pose, const SkeletalModel* drawAs) {
     auto start = std::chrono::steady_clock::now();
+    {   // the crowd round the player (crowd detail)
+        float cx = pos.x - playerPos_.x, cz = pos.z - playerPos_.z;
+        if (cx * cx + cz * cz < 25.0f * 25.0f) crowdCount_++;
+    }
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = poseTimeOf(&skel, st);
     float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
@@ -7317,6 +7338,21 @@ void Renderer::shadowPass(Vector3 camEye) {
     glBindTexture(GL_TEXTURE_2D, shadow_.texture());
     glActiveTexture(GL_TEXTURE0);
     std::copy(shadow_.textureMatrix(), shadow_.textureMatrix() + 16, Lighting::gFrame.shadowMat);
+    {   // The soft edge's ring: round the player, 12 m, pulled in to 5 m by a crowd.
+        const float* m = Lighting::gFrame.shadowMat;
+        auto uv = [&](float x, float y, float z, float* o) {
+            o[0] = m[0] * x + m[4] * y + m[8] * z + m[12];
+            o[1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        };
+        float c[2], a[2], b[2], y = playerPos_.y + 0.5f;
+        uv(playerPos_.x, y, playerPos_.z, c);
+        uv(playerPos_.x + 1.0f, y, playerPos_.z, a);
+        uv(playerPos_.x, y, playerPos_.z + 1.0f, b);
+        float perMetre = std::max(hypotf(a[0] - c[0], a[1] - c[1]), hypotf(b[0] - c[0], b[1] - c[1]));
+        Lighting::gFrame.softRing[0] = c[0];
+        Lighting::gFrame.softRing[1] = c[1];
+        Lighting::gFrame.softRing[2] = creatorMode_ ? 2.0f : std::max(1e-4f, perMetre * (debugSoftRing_.load() > 0.0f ? debugSoftRing_.load() : 12.0f - 7.0f * crowd_));
+    }
     Lighting::gFrame.shadowTexel = shadow_.texel();
     Lighting::gFrame.shadowOn = indoors() ? 0.0f : 1.0f;
     frameStats_.shadowMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -7992,6 +8028,9 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
+    if (cmd.rfind("softring ", 0) == 0) { debugSoftRing_.store(std::stof(cmd.substr(9))); return "Soft shadow ring " + cmd.substr(9) + " m (0 = by crowd)"; }
+    if (cmd.rfind("crowd ", 0) == 0) { debugCrowd_.store(std::stof(cmd.substr(6))); return "Crowd level " + cmd.substr(6) + " (-1 = counted)"; }
     if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }
     if (cmd == "freemove off" || cmd == "freemove on") { freeMove_ = cmd == "freemove on"; return std::string("Free movement in fights ") + (freeMove_ ? "on" : "off"); }
     if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)

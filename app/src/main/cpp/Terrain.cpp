@@ -218,12 +218,13 @@ out vec2 vWorld;
 out vec3 vNormal;
 out float vNear;
 uniform float uFine;
+uniform float uFineRange;
 void main() {
     vUV = inUV;
     vWorld = inPosition.xz;
     vNormal = inNormal;
-    // The fine grain fades in over the last 18 m to the eye (none further: it would shimmer).
-    vNear = uFine * clamp(1.0 - distance(inPosition, uEye) / 18.0, 0.0, 1.0);
+    // The fine grain fades in over the last uFineRange (18 m; ~7 m in a crowded fight) to the eye.
+    vNear = uFine * clamp(1.0 - distance(inPosition, uEye) / uFineRange, 0.0, 1.0);
     gl_Position = uViewProj * vec4(inPosition, 1.0);
     passWorld(vNormal);
 }
@@ -448,6 +449,7 @@ namespace Terrain {
         uColor_ = glGetUniformLocation(program_, "uColor");
         uDetail_ = glGetUniformLocation(program_, "uDetail");
         uFine_ = glGetUniformLocation(program_, "uFine");
+        uFineRange_ = glGetUniformLocation(program_, "uFineRange");
 
         // The mesh: heights on a grid, normals from neighbours.
         const int G = meshCells(), N = G + 1;
@@ -470,12 +472,24 @@ namespace Terrain {
         }
         std::vector<GLushort> idx;
         idx.reserve(G * G * 6);
-        for (int j = 0; j < G; j++) {
-            for (int i = 0; i < G; i++) {
-                GLushort a = j * N + i, b = a + 1, c = a + N, d = c + 1;
-                idx.insert(idx.end(), {a, c, b, b, c, d});
+        tiles_.clear();
+        constexpr int kTile = 16;   // cells per tile side (~32 m)
+        for (int tj = 0; tj < G; tj += kTile)
+            for (int ti = 0; ti < G; ti += kTile) {
+                Tile t{(GLsizei) idx.size(), 0, {1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+                for (int j = tj; j < std::min(G, tj + kTile); j++)
+                    for (int i = ti; i < std::min(G, ti + kTile); i++) {
+                        GLushort a = j * N + i, b = a + 1, c = a + N, d = c + 1;
+                        idx.insert(idx.end(), {a, c, b, b, c, d});
+                    }
+                for (int j = tj; j <= std::min(G, tj + kTile); j++)
+                    for (int i = ti; i <= std::min(G, ti + kTile); i++) {
+                        float p[3] = {X0 + i * step, at(i, j), -H + j * step};
+                        for (int k = 0; k < 3; k++) { t.lo[k] = std::min(t.lo[k], p[k]); t.hi[k] = std::max(t.hi[k], p[k]); }
+                    }
+                t.count = (GLsizei) idx.size() - t.first;
+                tiles_.push_back(t);
             }
-        }
         indexCount_ = (GLsizei) idx.size();
         glGenBuffers(1, &vbo_);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -730,6 +744,7 @@ namespace Terrain {
         glBindTexture(GL_TEXTURE_2D, detailOverride_ ? detailOverride_ : detailTex_);
         glUniform1i(uDetail_, 1);
         glUniform1f(uFine_, fineDetail);
+        glUniform1f(uFineRange_, std::max(1.0f, fineRange));
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
         const GLsizei stride = 8 * sizeof(float);
@@ -737,7 +752,34 @@ namespace Terrain {
         glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) (3 * sizeof(float)));
         glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (5 * sizeof(float)));
         glEnableVertexAttribArray(aPos_); glEnableVertexAttribArray(aUV_); glEnableVertexAttribArray(aNormal_);
-        glDrawElements(GL_TRIANGLES, indexCount_, GL_UNSIGNED_SHORT, (const void*) 0);
+        // Only the tiles in the view: a tile is skipped when all 8 corners of its box are off
+        // the same side of the frustum (behind the camera, off to a side, past the far plane).
+        // Neighbouring drawn tiles are merged into one call.
+        auto visible = [&](const Tile& t) {
+            if (noCull) return true;
+            int out[6] = {0, 0, 0, 0, 0, 0};
+            for (int c = 0; c < 8; c++) {
+                float x = c & 1 ? t.hi[0] : t.lo[0], y = c & 2 ? t.hi[1] : t.lo[1], z = c & 4 ? t.hi[2] : t.lo[2];
+                float cx = viewProj[0] * x + viewProj[4] * y + viewProj[8] * z + viewProj[12];
+                float cy = viewProj[1] * x + viewProj[5] * y + viewProj[9] * z + viewProj[13];
+                float cz = viewProj[2] * x + viewProj[6] * y + viewProj[10] * z + viewProj[14];
+                float cw = viewProj[3] * x + viewProj[7] * y + viewProj[11] * z + viewProj[15];
+                out[0] += cx < -cw; out[1] += cx > cw; out[2] += cy < -cw; out[3] += cy > cw; out[4] += cz < -cw; out[5] += cz > cw;
+            }
+            for (int k = 0; k < 6; k++) if (out[k] == 8) return false;
+            return true;
+        };
+        tilesTotal = (int) tiles_.size();
+        tilesDrawn = 0;
+        GLsizei runFirst = 0, runCount = 0;
+        for (const Tile& t : tiles_) {
+            if (!visible(t)) continue;
+            tilesDrawn++;
+            if (runCount > 0 && runFirst + runCount == t.first) { runCount += t.count; continue; }
+            if (runCount > 0) glDrawElements(GL_TRIANGLES, runCount, GL_UNSIGNED_SHORT, (const void*) (runFirst * sizeof(GLushort)));
+            runFirst = t.first; runCount = t.count;
+        }
+        if (runCount > 0) glDrawElements(GL_TRIANGLES, runCount, GL_UNSIGNED_SHORT, (const void*) (runFirst * sizeof(GLushort)));
         glDisableVertexAttribArray(aPos_); glDisableVertexAttribArray(aUV_); glDisableVertexAttribArray(aNormal_);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);

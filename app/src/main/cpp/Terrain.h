@@ -16,6 +16,7 @@
 // Renderer::groundHeight() samples it, so feet land exactly on the ground.
 namespace Terrain {
     inline float fineDetail = 1.0f;   // the ground's fine grain up close, 0..1 (Renderer sets it by quality)
+    inline float fineRange = 18.0f;   // ...out to this far from the eye (it pulls in when a crowd fights: Renderer::crowd_)
     // The mesh runs past the play area (ZoneWorld::playHalfExtent) so the
     // world's edge is seen rising beyond it.
     // Cells per side: about 2 m each (playHalfExtent 100 -> 128). Bigger zones get
@@ -84,7 +85,15 @@ namespace Terrain {
         void buildWater();
         GLuint program_ = 0, vbo_ = 0, ibo_ = 0, colorTex_ = 0, detailTex_ = 0, detailOverride_ = 0;
         GLsizei indexCount_ = 0;
-        GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1, uFine_ = -1;
+        // The grid in square tiles, each a run of the index buffer with its bounds: only the
+        // tiles in view are drawn (the GPU is vertex-bound; half the ground is behind the camera).
+        struct Tile { GLsizei first, count; float lo[3], hi[3]; };
+        std::vector<Tile> tiles_;
+    public:
+        mutable int tilesDrawn = 0, tilesTotal = 0;   // last draw (the PERF line)
+        bool noCull = false;                  // debug: draw every tile
+    private:
+        GLint aPos_ = -1, aUV_ = -1, aNormal_ = -1, uViewProj_ = -1, uColor_ = -1, uDetail_ = -1, uFine_ = -1, uFineRange_ = -1;
         GLuint waterProgram_ = 0, waterVbo_ = 0, waterIbo_ = 0;
         GLsizei waterCount_ = 0;
         GLint wPos_ = -1, wUV_ = -1, wViewProj_ = -1, wTime_ = -1;

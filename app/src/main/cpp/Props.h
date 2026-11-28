@@ -35,6 +35,7 @@ public:
     bool hideFarm = false;   // debug timing (--ei gfx 64): the farm pieces off
     float farmRange = 75.0f; // the farm's pieces drawn out to here (the quality preset)
     float mipBias = 0.0f;    // < 0 samples sharper mip levels (the quality preset: higher definition)
+    float rangeScale = 1.0f; // < 1 draws props less far (a crowded fight: Renderer::crowd_)
     // Depth only into the shadow map (Shadows.h): every prop within `range`
     // of centre, with the generic depth program (position attribute, uMVP).
     void drawShadows(const float* lightVP, Vector3 centre, float range, GLuint program, GLint uMVP, GLint aPos) const;
