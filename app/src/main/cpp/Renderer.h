@@ -434,6 +434,7 @@ public:
     // Close third person: pitch above the horizon, the eased switch between views,
     // and a pause on the lock-on's swing after the player turns the camera by hand.
     float camPitch_ = 0.32f, viewBlend_ = 0.0f, orbitHold_ = 0.0f;
+    float camReach_ = 4.2f;   // the close view's eased pull-in in front of walls
     int orbitPointer_ = -1;
     float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
     bool orbitDragged_ = false;

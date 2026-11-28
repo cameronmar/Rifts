@@ -558,17 +558,29 @@ void Renderer::render() {
         constexpr float kShoulderDistance = 4.2f, kShoulderHeight = 1.55f, kShoulderSide = 0.85f;
         float b = smoothStep(viewBlend_);
         Vector3 right = {cy, 0.0f, -sy};
-        Vector3 at = {cameraFocus_.x + right.x * kShoulderSide, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * kShoulderSide};
+        // Over the right shoulder - unless that shoulder is against a wall (the pivot inside a
+        // yurt or a house): then the side offset shrinks until the pivot is in the open.
+        float side = kShoulderSide;
+        for (; side > 0.0f; side -= 0.2125f) {
+            Vector3 p = {cameraFocus_.x + right.x * side, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * side}, q = p;
+            props_.collide(q, 0.2f, p.y);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) <= 0.01f) break;
+        }
+        side = std::max(0.0f, side);
+        Vector3 at = {cameraFocus_.x + right.x * side, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * side};
         float cp = cosf(camPitch_), sp = sinf(camPitch_);
         Vector3 back = {sy * cp, sp, cy * cp};
         // Pulled in front of walls and trunks between the shoulder and the eye.
         float reach = kShoulderDistance;
-        for (float d = 0.5f; d <= kShoulderDistance; d += 0.25f) {
+        for (float d = 0.25f; d <= kShoulderDistance; d += 0.25f) {
             Vector3 p = {at.x + back.x * d, at.y + back.y * d, at.z + back.z * d}, q = p;
             props_.collide(q, 0.25f, p.y);
             if (indoors()) siloCollide(q, 0.3f);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) { reach = std::max(0.5f, d - 0.3f); break; }
         }
+        // In fast (never through a wall), back out slowly (no pumping as things pass).
+        camReach_ = reach < camReach_ ? reach : std::min(reach, camReach_ + deltaTime * 2.0f);
+        reach = camReach_;
         Vector3 eye3 = {at.x + back.x * reach, at.y + back.y * reach, at.z + back.z * reach};
         eye3.y = std::max(eye3.y, groundHeight(eye3.x, eye3.z) + 0.5f);
         camEye = {camEye.x + (eye3.x - camEye.x) * b, camEye.y + (eye3.y - camEye.y) * b, camEye.z + (eye3.z - camEye.z) * b};
