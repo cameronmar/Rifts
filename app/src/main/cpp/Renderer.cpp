@@ -7673,7 +7673,43 @@ bool Renderer::fpBigMove() const {
     return false;
 }
 
+// The close view's look drag: the first finger down on the open screen turns the camera
+// (each later one is ignored until it lifts); one that never moves is a tap.
+void Renderer::lookDown(int id, float x, float y) {
+    if (!thirdPerson()) { handleTap(x, y); return; }
+    if (orbitPointer_ >= 0) return;
+    orbitPointer_ = id;
+    orbitLastX_ = orbitDownX_ = x; orbitLastY_ = orbitDownY_ = y;
+    orbitDragged_ = false;
+}
+
+void Renderer::lookMove(int id, float x, float y) {
+    if (id != orbitPointer_) return;
+    if (fabsf(x - orbitDownX_) + fabsf(y - orbitDownY_) > 14.0f) orbitDragged_ = true;
+    if (orbitDragged_) {
+        orbitDX_.store(orbitDX_.load() + (x - orbitLastX_));
+        orbitDY_.store(orbitDY_.load() + (y - orbitLastY_));
+    }
+    orbitLastX_ = x; orbitLastY_ = y;
+}
+
+void Renderer::lookUp(int id, bool cancel) {
+    if (orbitPointer_ < 0 || (id != orbitPointer_ && id >= 0)) return;
+    if (!orbitDragged_ && !cancel) handleTap(orbitDownX_, orbitDownY_);
+    orbitPointer_ = -1;
+}
+
 void Renderer::handleInput() {
+    // Fingers the HUD passed on (a drag beside the held stick): same as the surface's own.
+    {
+        std::vector<LookEvent> looks;
+        { std::lock_guard<std::mutex> lock(lookMutex_); looks.swap(lookQueue_); }
+        for (const auto& e : looks) {
+            if (e.action == 0) lookDown(e.id, e.x, e.y);
+            else if (e.action == 1) lookMove(e.id, e.x, e.y);
+            else lookUp(e.id, e.action == 3);
+        }
+    }
     // handle all queued inputs
     auto *inputBuffer = android_app_swap_input_buffers(app_);
     if (!inputBuffer) {
@@ -7687,46 +7723,24 @@ void Renderer::handleInput() {
         auto pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK)
                 >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
 
-        const bool third = thirdPerson();
         switch (action & AMOTION_EVENT_ACTION_MASK) {
             case AMOTION_EVENT_ACTION_DOWN:
             case AMOTION_EVENT_ACTION_POINTER_DOWN:
-            {
-                float x = GameActivityPointerAxes_getX(&motionEvent.pointers[pointerIndex]);
-                float y = GameActivityPointerAxes_getY(&motionEvent.pointers[pointerIndex]);
-                if (!third) { handleTap(x, y); break; }
-                // Close view: a touch on the open screen may be a drag that
-                // turns the camera; it counts as a tap only if it doesn't move.
-                if (orbitPointer_ < 0) {
-                    orbitPointer_ = motionEvent.pointers[pointerIndex].id;
-                    orbitLastX_ = orbitDownX_ = x; orbitLastY_ = orbitDownY_ = y;
-                    orbitDragged_ = false;
-                }
+                lookDown(motionEvent.pointers[pointerIndex].id,
+                         GameActivityPointerAxes_getX(&motionEvent.pointers[pointerIndex]),
+                         GameActivityPointerAxes_getY(&motionEvent.pointers[pointerIndex]));
                 break;
-            }
             case AMOTION_EVENT_ACTION_MOVE:
-                for (uint32_t p = 0; p < motionEvent.pointerCount; p++) {
-                    if (motionEvent.pointers[p].id != orbitPointer_) continue;
-                    float x = GameActivityPointerAxes_getX(&motionEvent.pointers[p]);
-                    float y = GameActivityPointerAxes_getY(&motionEvent.pointers[p]);
-                    if (fabsf(x - orbitDownX_) + fabsf(y - orbitDownY_) > 14.0f) orbitDragged_ = true;
-                    if (orbitDragged_) {
-                        orbitDX_.store(orbitDX_.load() + (x - orbitLastX_));
-                        orbitDY_.store(orbitDY_.load() + (y - orbitLastY_));
-                    }
-                    orbitLastX_ = x; orbitLastY_ = y;
-                }
+                for (uint32_t p = 0; p < motionEvent.pointerCount; p++)
+                    lookMove(motionEvent.pointers[p].id, GameActivityPointerAxes_getX(&motionEvent.pointers[p]),
+                             GameActivityPointerAxes_getY(&motionEvent.pointers[p]));
                 break;
             case AMOTION_EVENT_ACTION_UP:
             case AMOTION_EVENT_ACTION_POINTER_UP:
+                lookUp(motionEvent.pointers[pointerIndex].id, false);
+                break;
             case AMOTION_EVENT_ACTION_CANCEL:
-                if (orbitPointer_ >= 0 && ((action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_CANCEL ||
-                                           (action & AMOTION_EVENT_ACTION_MASK) == AMOTION_EVENT_ACTION_UP ||
-                                           motionEvent.pointers[pointerIndex].id == orbitPointer_)) {
-                    if (!orbitDragged_ && (action & AMOTION_EVENT_ACTION_MASK) != AMOTION_EVENT_ACTION_CANCEL)
-                        handleTap(orbitDownX_, orbitDownY_);
-                    orbitPointer_ = -1;
-                }
+                lookUp(-1, true);
                 break;
             default: break;
         }

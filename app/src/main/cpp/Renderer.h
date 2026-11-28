@@ -231,6 +231,20 @@ public:
         debugSkipTo_ = quest;
     }
     inline static std::mutex debugSkipMutex_;
+public:
+    // A finger the HUD passes on (MainActivity's HudRoot): a touch on the open screen while another
+    // finger holds the stick or a button never reaches the surface. action: 0 down, 1 move, 2 up, 3 cancel.
+    // Called on the UI thread; handleInput() plays them on the game thread.
+    void queueLook(int action, int id, float x, float y) {
+        std::lock_guard<std::mutex> lock(lookMutex_);
+        lookQueue_.push_back({action, id, x, y});
+    }
+    struct LookEvent { int action, id; float x, y; };
+    std::mutex lookMutex_;
+    std::vector<LookEvent> lookQueue_;
+    void lookDown(int id, float x, float y);
+    void lookMove(int id, float x, float y);
+    void lookUp(int id, bool cancel);
     // Device tests: equip the first pack item with this name (applied next frame).
     static void debugEquip(const std::string& name) { std::lock_guard<std::mutex> lock(debugSkipMutex_); debugEquip_ = name; }
     inline static std::string debugEquip_;

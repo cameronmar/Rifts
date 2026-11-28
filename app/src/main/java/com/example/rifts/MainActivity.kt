@@ -128,6 +128,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
             if (i.hasExtra("creatorscale")) debugCreatorScale(i.getFloatExtra("creatorscale", 2f))   // --ef creatorscale 1.5: the creator's supersampling
             if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
+            if (i.hasExtra("twotouch")) debugTwoTouch(i.getStringExtra("twotouch") ?: "both")   // --es twotouch both|stick|drag: a two-finger stick + look drag
             if (i.hasExtra("quality")) setQuality(i.getIntExtra("quality", 1))   // --ei quality N: 0 Low .. 3 Ultra (not saved)
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
@@ -148,7 +149,8 @@ class MainActivity : GameActivity() {
             else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(debugReceiver, filter)
         }
         
-        val root = FrameLayout(this)
+        // (HudRoot: a finger dragging the open screen beside a held stick still turns the camera)
+        val root = HudRoot(this, { currentUIState == UIState.HUD }) { a, id, x, y -> onLookTouch(a, id, x, y) }
         addContentView(
             root,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -1853,6 +1855,7 @@ class MainActivity : GameActivity() {
     // per frame from the latest value, so it only needs to hear about
     // changes) and slides the knob under the thumb so it reads as a stick.
     private fun setupJoystick(zone: View, knob: View) {
+        zone.isClickable = true   // a control (HudRoot doesn't pass a finger on it to the camera)
         zone.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
@@ -2166,6 +2169,41 @@ class MainActivity : GameActivity() {
     private external fun storyDemoEnded(): Boolean
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
+    private external fun onLookTouch(action: Int, id: Int, x: Float, y: Float)
+
+    // Debug: a two-finger gesture through the window's views, as real fingers come in (adb's
+    // input can't hold two). Finger 0 pushes the stick right, finger 1 drags the open screen.
+    private fun debugTwoTouch(mode: String) {
+        val stick = hudView?.findViewById<View>(R.id.joystick_zone) ?: return
+        val loc = IntArray(2); stick.getLocationInWindow(loc)
+        val sx = loc[0] + stick.width / 2f; val sy = loc[1] + stick.height / 2f
+        val decor = window.decorView
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val h = android.os.Handler(mainLooper)
+        val useStick = mode != "drag"; val useDrag = mode != "stick"
+        fun send(at: Long, action: Int, pts: List<Triple<Int, Float, Float>>) = h.postAtTime({
+            val props = pts.map { MotionEvent.PointerProperties().apply { id = it.first; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
+            val coords = pts.map { MotionEvent.PointerCoords().apply { x = it.second; y = it.third; pressure = 1f; size = 0.05f } }.toTypedArray()
+            val ev = MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), action, pts.size, props, coords, 0, 0, 1f, 1f, 0, 0,
+                android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+            decor.dispatchTouchEvent(ev); ev.recycle()
+        }, t0 + at)
+        val a = Triple(0, sx + stick.width * 0.35f, sy)
+        var t = 0L
+        if (useStick) { send(t, MotionEvent.ACTION_DOWN, listOf(Triple(0, sx, sy))); t += 50; send(t, MotionEvent.ACTION_MOVE, listOf(a)); t += 600 }
+        val bx0 = 1000f; val by = 330f
+        if (useDrag) {
+            val first = if (useStick) listOf(a) else emptyList()
+            val idx = first.size
+            send(t, if (useStick) MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else MotionEvent.ACTION_DOWN,
+                first + Triple(1, bx0, by)); t += 30
+            var x = bx0
+            while (x <= 1450f) { send(t, MotionEvent.ACTION_MOVE, first + Triple(1, x, by)); x += 15f; t += 30 }
+            send(t, if (useStick) MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else MotionEvent.ACTION_UP,
+                first + Triple(1, x, by)); t += 30
+        }
+        if (useStick) { t += 800; send(t, MotionEvent.ACTION_UP, listOf(a)) }
+    }
     private external fun setCameraView(view: Int)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onAttackHold(down: Boolean)

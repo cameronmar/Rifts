@@ -277,6 +277,12 @@ Java_com_example_rifts_MainActivity_onMove(JNIEnv *env, jobject thiz, jfloat dx,
     }
 }
 
+// A finger on the open screen the HUD passed on (HudRoot): the close view's look drag.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onLookTouch(JNIEnv *env, jobject thiz, jint action, jint id, jfloat x, jfloat y) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->queueLook(action, id, x, y);
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onAttack(JNIEnv *env, jobject thiz, jboolean is_heavy, jlong duration_ms) {
     if (g_pApp && g_pApp->userData) {
