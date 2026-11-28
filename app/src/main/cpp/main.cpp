@@ -1409,6 +1409,23 @@ Java_com_example_rifts_MainActivity_debugSkip(JNIEnv *env, jobject thiz, jstring
     if (s) env->ReleaseStringUTFChars(quest, s);
 }
 
+// TEST MODES (Renderer::TestStart): called before the test character is made.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_testStart(JNIEnv *env, jobject thiz, jstring skip, jstring quest, jint place, jfloat x, jfloat z) {
+    Renderer::TestStart t{};
+    const char* s = env->GetStringUTFChars(skip, nullptr);
+    t.skip = s ? s : "";
+    if (s) env->ReleaseStringUTFChars(skip, s);
+    const char* q = env->GetStringUTFChars(quest, nullptr);
+    t.quest = q ? q : "";
+    if (q) env->ReleaseStringUTFChars(quest, q);
+    t.place = place; t.x = x; t.z = z;
+    Renderer::testStart(t);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_testReady(JNIEnv *env, jobject thiz) { return Renderer::testReady(); }
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_nearbyVein(JNIEnv *env, jobject thiz) {
     if (!g_pApp || !g_pApp->userData) return -1;

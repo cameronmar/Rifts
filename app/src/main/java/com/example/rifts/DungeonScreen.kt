@@ -109,6 +109,7 @@ class DungeonScreen(
     private var trialOpen = false
 
     fun show() { refresh(); view.visibility = View.VISIBLE }
+    fun showRift() { riftMode = true; riftLevel = Int.MAX_VALUE; riftNote = ""; show() }   // TEST MODES: straight to the rifts
 
     private fun refresh() {
         val all = rows() ?: return
@@ -519,6 +520,7 @@ class DungeonScreen(
 // The dungeons' leaderboard (docs/DUNGEON_HALLS.md): the ten best scores of each stage, on this phone, kept
 // apart from the save. An online board waits for the server (BUILD_ORDER step 16).
 object Scores {
+    var off = false   // test runs (TEST MODES): nothing recorded
     class Entry(val score: Int, val secs: Int, val damage: Int, val maxHp: Int, val at: Long)
     private fun key(d: Int, tier: Int, stage: Int) = "d${d}_t${tier}_s$stage"
     fun top(ctx: Context, d: Int, tier: Int, stage: Int): List<Entry> {
@@ -532,6 +534,7 @@ object Scores {
     // Adds a run; returns its place (1 = the best), or 0 if it didn't make the ten.
     fun record(ctx: Context, d: Int, tier: Int, stage: Int, e: Entry): Int {
         val all = (top(ctx, d, tier, stage) + e).sortedByDescending { it.score }.take(10)
+        if (off) return all.indexOf(e) + 1
         ctx.getSharedPreferences("rifts_scores", Context.MODE_PRIVATE).edit()
             .putString(key(d, tier, stage), all.joinToString(";") { "${it.score},${it.secs},${it.damage},${it.maxHp},${it.at}" }).apply()
         return all.indexOf(e) + 1

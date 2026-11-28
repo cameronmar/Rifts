@@ -242,6 +242,7 @@ void Renderer::render() {
     if (storyBoundTo_) {
         int dz = debugZonePending_.exchange(-1);
         if (dz >= 0) story_.debugEnter(dz);
+        applyTestStart();
     }
     {
         std::string skip;
@@ -4936,6 +4937,7 @@ void Renderer::applyCreatorRequests() {
         useHeroModels(false);
         aout << "CREATOR: " << player_->getName() << ", " << player_->getOrderName() << ", "
              << Character::getOriginName(player_->getOrigin()) << std::endl;
+        if (testStage_.load() == 1) testFor_ = player_.get();   // a test run's character: set up as its story binds
         enterStage(1);
     }
 }
@@ -7903,6 +7905,55 @@ void Renderer::drawBowString(const SkeletalModel& skel, const float* viewProj, V
 // The debug panel (docs/TERRITORY_BRIEF.md section 11): fast-forward the
 // authority's clock, grant gold or shards through it, and dump the live
 // systems to logcat. Each later step adds its own commands here.
+// Test runs (Renderer.h, TestStart): called each frame once the story is bound. The bind and the skip
+// fall in the same frame, so the prologue's world is never built and its opening never plays; the
+// player is placed a frame later, after the skip's arrival has moved them (Simulation::step's TRAVEL).
+void Renderer::applyTestStart() {
+    int stage = testStage_.load();
+    if (stage != 1 && stage != 2) return;
+    if (!player_ || creatorMode_ || storyBoundTo_ != player_.get() || testFor_ != player_.get()) return;
+    TestStart t{};
+    { std::lock_guard<std::mutex> lock(debugSkipMutex_); t = testStart_; }
+    if (stage == 1) {
+        if (!t.skip.empty()) story_.debugSkipTo(t.skip);
+        if (!t.quest.empty() && !story_.startQuest(t.quest)) aout << "TEST: couldn't start " << t.quest << std::endl;
+        testStage_.store(2);
+        return;
+    }
+    float x = playerPos_.x, z = playerPos_.z;
+    float lookX = 0.0f, lookZ = 0.0f;   // something to face (the camp, the vein), or none
+    bool look = false;
+    switch (t.place) {
+        case 1: x = t.x; z = t.z; break;
+        case 2: x = story_.world().raid.x; z = story_.world().raid.z; break;
+        case 3: x = Camp::x(); z = Camp::z() - 4.0f; break;
+        case 4: {   // 20 m short of the first camp, on the hub's side: its slavers in sight, not yet roused
+            const auto& s = Slavers::sites()[0];
+            float dx = Camp::x() - s.x, dz = Camp::z() - s.z, d = std::max(1.0f, std::sqrt(dx * dx + dz * dz));
+            x = s.x + dx / d * 20.0f; z = s.z + dz / d * 20.0f;
+            lookX = s.x; lookZ = s.z; look = true;
+            break;
+        }
+        case 5: {
+            const auto& vs = StoryData::veins(story_.zone());
+            if (!vs.empty()) { x = vs[0].x + 2.5f; z = vs[0].z; lookX = vs[0].x; lookZ = vs[0].z; look = true; }
+            break;
+        }
+        default: break;
+    }
+    playerPos_.x = x; playerPos_.z = z;
+    if (look && (lookX != x || lookZ != z)) {   // facing it, the camera behind
+        playerYawDeg_ = yawDegFromDirection(lookX - x, lookZ - z);
+        camYawRad_ = remainderf(playerYawDeg_ * (3.14159265f / 180.0f) + 3.14159265f, 6.2831853f);
+    }
+    playerVelocity_ = {0, 0, 0};
+    playerGroundedYInitialized_ = false;
+    player_->restoreAll();
+    aout << "TEST: ready - skip " << (t.skip.empty() ? "-" : t.skip) << ", quest " << (t.quest.empty() ? "-" : t.quest)
+         << ", place " << t.place << " at " << x << "," << z << ", zone " << story_.zone() << std::endl;
+    testStage_.store(3);
+}
+
 std::string Renderer::debugLive(const std::string& cmd) {
     LocalAuthority& a = localAuthority();
     if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }

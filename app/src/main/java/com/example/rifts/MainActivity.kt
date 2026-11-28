@@ -1510,87 +1510,135 @@ class MainActivity : GameActivity() {
         )
     }
 
-    // --- TEST MODES (debug builds): mode select -------------------------------
-    // The title screen's TEST MODES button opens a mode select. Picking a mode
-    // makes a throwaway character (Act 1 done, the forge kit, 20000 gold) and
-    // puts them where that mode is played, set up to test it at once: the
-    // settlement with free building and a fast clock, the smithy, the HQ's war
-    // map, the Research Hall, a dungeon, a band battle or the horde. Nothing a
-    // test run does is ever saved. A new mode is one more entry in testModes.
+    // --- TEST MODES (debug builds, TestModesScreen.kt, docs/TEST_MODES.md) ---------
+    // The title screen's TEST MODES button opens a menu of features in groups. START on one makes a
+    // throwaway character (the forge kit, the town kit, 20000 gold, shards) with the story already where
+    // that feature is played: the engine skips the story the moment the character's story binds, before
+    // a frame of the prologue plays (Renderer::TestStart), then places them. The menu stays up while it
+    // sets up, so the camp is never seen. Nothing a test run does is saved. A new test is one more
+    // TestMode in testGroups.
     // Town (Town::plot): the Hall at -140,-10 on a 24 m grid; the smithy one step east.
-    private enum class TestTown { NONE, FOUNDED, STANDING }
-    private class TestMode(val name: String, val about: String, val x: Float, val z: Float, val town: TestTown,
-                           val hint: String, val then: (MainActivity.() -> Unit)? = null)
-    private val testModes = listOf(
-        TestMode("Settlement", "Your town just founded, on the Hall square. Building is free and a build's hour takes six seconds: " +
-            "walk to a plot and build.", -140f, -17f, TestTown.FOUNDED,
-            "Your settlement. Walk to a plot marker and tap BUILD. Building is free; set builders at the Hall."),
-        TestMode("Settlement, built up", "A working town (Hall 2, houses, farms, mine, smithy, trader, Research Hall, 12 people). " +
-            "Building is free and fast. Level things up, set labour, smelt.", -140f, -17f, TestTown.STANDING,
-            "Your town. Walk up to a building and tap the button named for it. Building is free."),
-        TestMode("Forge", "Straight into the smithy with every bar, coal, ore, mana stones and gold. " +
-            "Smelt, trade at the counter, forge by hand or auto, rank a weapon up.", -116f, -16f, TestTown.STANDING,
-            "The smithy. Tap the smelter, the counter or the forge.", { openSmithy() }),
-        TestMode("Territory", "The HQ's war map: scout, pledge, hire troops, take ground from the Broker and hold it. " +
-            "20000 gold and 50 Creation Shards.", -140f, -17f, TestTown.STANDING,
-            "The territory map.", { modeBack = UIState.FORTRESS_HQ; territoryScreen.show(); switchUI(UIState.TERRITORY) }),
-        TestMode("Research", "The Research Hall's studies (Forge, Casting, the network), with gold for wages.", -140f, -17f, TestTown.STANDING,
-            "The Research Hall.", { modeBack = UIState.FORTRESS_HQ; researchScreen.show(); switchUI(UIState.RESEARCH) }),
-        TestMode("Dungeons and the daily board", "Act 1 done: both dungeons open. Fight stages, earn stars, open Hard; " +
-            "the daily and weekly board counts as you go.", -25f, 10f, TestTown.NONE,
-            "Pick a dungeon and a stage. The pause menu has DUNGEONS and DAILY & WEEKLY.", { openDungeons(UIState.HUD) }),
-        TestMode("Band battle", "A territory battle with a full band of hired fighters beside you (5 soldiers, 2 mages; top-down).", -25f, 10f, TestTown.NONE,
-            "A band battle.", { debugBandBattle() }),
-        TestMode("Horde", "Endless waves on the steppe, to test fights and frame rate.", -25f, 10f, TestTown.NONE,
-            "The horde: waves keep coming.", { debugGauntlet() }),
-    )
+    private val testGroups: List<TestGroup> by lazy { listOf(
+        TestGroup("Town", "Your settlement on the Horizon Steppe. Building is free and a build's hour takes six seconds.", listOf(
+            TestMode("Settlement: new", "Your town just founded, on the Hall square. Walk to a plot and build.",
+                place = 1, x = -140f, z = -17f, town = 1, hint = "Walk to a plot marker and tap BUILD. Set builders at the Hall."),
+            TestMode("Settlement: built up", "A working town: Hall 2, houses, farms, mine, smithy, trader, Research Hall, 12 people.",
+                place = 1, x = -140f, z = -17f, town = 2, hint = "Walk up to a building and tap the button named for it."),
+            TestMode("Headquarters", "The holo table: war table, research, the board.",
+                place = 1, x = -140f, z = -17f, town = 2, hint = "The HQ holo table.", then = { switchUI(UIState.FORTRESS_HQ) }),
+            TestMode("Territory", "The war map: scout, pledge, hire troops, take ground from the Broker and hold it.",
+                place = 1, x = -140f, z = -17f, town = 2, hint = "The territory map.",
+                then = { modeBack = UIState.FORTRESS_HQ; territoryScreen.show(); switchUI(UIState.TERRITORY) }),
+            TestMode("Research", "The Research Hall's studies (Forge, Casting, the network), with gold for wages.",
+                place = 1, x = -140f, z = -17f, town = 2, hint = "The Research Hall.",
+                then = { modeBack = UIState.FORTRESS_HQ; researchScreen.show(); switchUI(UIState.RESEARCH) }),
+        )),
+        TestGroup("Crafting", "Every bar, coal, ore, mana stone grade, 20000 gold, and the Smithing tree's points.", listOf(
+            TestMode("Forge", "Straight into the smithy: smelt, trade at the counter, forge by hand or auto, rank a weapon up.",
+                place = 1, x = -116f, z = -16f, town = 2, hint = "Tap the smelter, the counter or the forge.", then = { openSmithy() }),
+            TestMode("Legendaries", "Every legendary (one per weapon kind) in your pack, the sword's in hand, then waves to try them on.",
+                hint = "Open the pack to swap legendaries. Waves keep coming.",
+                then = { debugLive("legend all"); debugLive("legend"); debugGauntlet() }),
+            TestMode("Legendary drop", "The next captain or greater drops a legendary: the first slaver camp is ahead.",
+                place = 4, hint = "The slaver camp is ahead. Its leader drops a legendary.", then = { debugLive("legend drop") }),
+            TestMode("Mining", "Beside an ore vein, with the pick.", place = 5, hint = "Tap MINE at the vein."),
+        )),
+        TestGroup("Battle", "Fights, from waves on the steppe to the endgame.", listOf(
+            TestMode("Dungeons", "Both dungeons open: fight stages, earn stars, open Hard. The board counts as you go.",
+                hint = "Pick a dungeon and a stage.", then = { openDungeons(UIState.HUD) }),
+            TestMode("Rift runs", "Rift levels 1-10 open and 40 salvage: currents, the 5-minute clock, the Tear-Lord.",
+                hint = "Pick a rift level and START.",
+                then = { debugLive("rift open 10"); debugLive("rift salvage 40"); openDungeons(UIState.HUD, rift = true) }),
+            TestMode("The Pens raid", "The Act 1 raid, started, with you at the Pens' gate.",
+                skip = "a1_pens", quest = "a1_pens", place = 2, hint = "The raid on the Pens."),
+            TestMode("The camp raid", "The night the beasts break the camp: the cutscene, then the fight.",
+                skip = "a1_raid", place = 0, hint = "The raid on the Horizon Camp."),
+            TestMode("Slaver camps", "The four camps on the steppe are held. The first is just ahead.",
+                place = 4, hint = "The slaver camp is ahead. Free the captives."),
+            TestMode("Band battle", "A territory battle with a full band of hired fighters (5 soldiers, 2 mages).",
+                hint = "A band battle.", then = { debugBandBattle() }),
+            TestMode("Horde", "Endless waves on the steppe, to test fights and frame rate.",
+                hint = "The horde: waves keep coming.", then = { debugGauntlet() }),
+            TestMode("Cinematic skills", "Every built cinematic skill learned, four slotted, then waves.",
+                hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
+            TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
+                hint = "Swap weapons in the pack; styles in the pause menu.", then = { debugEquip("Steel Greatsword"); debugGauntlet() }),
+        )),
+        TestGroup("Story", "Start the story at any chapter, everything before it done.", listOf(
+            TestMode("Prologue: the very start", "Earth, the boundary fence, with no creator.", skip = "", place = 0),
+            TestMode("Six Rounds", "The silo gantry fight.", skip = "p_six_rounds", place = 0),
+            TestMode("Silo Seven", "The prologue's dungeon.", skip = "p_silo_seven", place = 0),
+            TestMode("Act 1: The Collar", "Waking in the cage on the steppe.", skip = "a1_wake", place = 0),
+            TestMode("The Deliberation", "The beasts' council after the raid.", skip = "a1_deliberation", place = 0),
+            TestMode("The Arms Tribute", "Haska's tribute at the arms wagons.", skip = "a1_tribute", place = 0),
+            TestMode("The Collar-Smith", "The Act 1 dungeon.", skip = "a1_smith", place = 0),
+            TestMode("Break Your Collar", "Ennis and the collar.", skip = "a1_break", place = 0),
+            TestMode("The Pens (offered)", "Mother Vell's raid, before you take it.", skip = "a1_pens", place = 0),
+            TestMode("Act 1 done", "Free roam at the den with Act 1 finished, and a gift kit for the camp's people.",
+                hint = "Act 1 done. Talk to anyone.", then = { debugLive("giftkit") }),
+        )),
+        TestGroup("World", "Getting around, and how it looks.", listOf(
+            TestMode("Free roam", "The steppe with Act 1 done, at the den.", hint = "Free roam."),
+            TestMode("First person", "The camera in your eyes (Camera view, not saved).",
+                hint = "First person. The pause menu's settings switch it back.", then = { setCameraView(2) }),
+            TestMode("Close third person", "The over-the-shoulder camera (not saved).",
+                hint = "Close third person.", then = { setCameraView(1) }),
+        )),
+    ) }
     private var testRun = false
+    private var testScreen: TestModesScreen? = null
 
     private fun showTestModes() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Mode select (test runs: nothing is saved)")
-            .setItems(testModes.map { it.name.uppercase() + ":  " + it.about }.toTypedArray()) { _, which -> startTestMode(testModes[which]) }
-            .setNegativeButton("Back", null)
-            .show()
+        val s = testScreen ?: TestModesScreen(this, testGroups,
+            start = { startTestMode(it) },
+            close = { testScreen?.hide() },
+            sound = { sfx.play(it) }).also {
+                testScreen = it
+                (startScreenView.parent as android.view.ViewGroup).addView(it.view)   // last in: over the title screen
+            }
+        s.show()
     }
 
     private fun startTestMode(mode: TestMode) {
-        if (!isEngineReady()) {
-            Toast.makeText(this, "Still loading. Try again in a moment.", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val screen = testScreen ?: return
+        if (!isEngineReady()) { screen.idle("Still loading. Try again in a moment."); return }
         testRun = true   // saveGame writes nothing from here on, until the app is restarted
-        // A character made the way the creator makes one, with its defaults.
+        Scores.off = true   // nor the leaderboards
+        screen.setBusy("Setting up ${mode.name}...")
+        // The engine waits for this character and sets its story up as it binds.
+        testStart(mode.skip, mode.quest, mode.place, mode.x, mode.z)
+        // A character made the way the creator makes one, with its defaults, all in one frame.
         creatorBegin()
+        creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
+        creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
         val h = mapUpdateHandler
-        h.postDelayed({ creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true) }, 300)
-        h.postDelayed({
-            creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
-            switchUI(UIState.HUD)
-            debugZone(1)   // Eden: the Horizon Steppe
-        }, 800)
-        Toast.makeText(this, "Setting up the test...", Toast.LENGTH_LONG).show()
-        // Eden has to be in before the story is skipped (a skip during the
-        // change of zone only half takes). Then every quest up to the Pens
-        // done (the collar broken, magic awake), then the kits, then the place.
-        h.postDelayed({ debugSkip("a1_pens") }, 7000)
-        h.postDelayed({
-            campDialogue.closeStaleScene()
-            debugForgeKit()
-            debugTownKit()
-            repeat(5) { debugLive("shards") }
-            if (mode.town != TestTown.NONE) {
-                debugTownFree(true)
-                TestBuild.free = true
-                debugTownSpeed(600f)   // an hour's build in six seconds
-                if (mode.town == TestTown.STANDING) debugTownStart() else debugTownFound()
+        val began = android.os.SystemClock.uptimeMillis()
+        h.post(object : Runnable {
+            override fun run() {
+                if (!testReady()) {
+                    if (android.os.SystemClock.uptimeMillis() - began > 15000) { screen.idle("The test didn't start (see logcat TEST:)."); return }
+                    h.postDelayed(this, 100); return
+                }
+                campDialogue.closeStaleScene()
+                debugForgeKit()
+                debugTownKit()
+                repeat(5) { debugLive("shards") }
+                if (mode.town != 0) {
+                    debugTownFree(true)
+                    TestBuild.free = true
+                    debugTownSpeed(600f)   // an hour's build in six seconds
+                    if (mode.town == 2) debugTownStart() else debugTownFound()
+                }
+                // A few frames for the kits and the town to land, then in.
+                h.postDelayed({
+                    campDialogue.closeStaleScene()
+                    switchUI(UIState.HUD)
+                    mode.then?.invoke()
+                    screen.hide()
+                    Toast.makeText(this@MainActivity, (if (mode.hint.isEmpty()) mode.name + "." else mode.hint) + " Nothing is saved.", Toast.LENGTH_LONG).show()
+                }, 400)
             }
-        }, 8200)
-        h.postDelayed({
-            debugTeleport(mode.x, mode.z)
-            Toast.makeText(this, mode.hint + " Nothing is saved.", Toast.LENGTH_LONG).show()
-        }, 9200)
-        mode.then?.let { run -> h.postDelayed({ run() }, 10200) }
+        })
     }
 
     // The slot this character saves to (SaveSlots: 1 is the old single save).
@@ -1991,9 +2039,9 @@ class MainActivity : GameActivity() {
         hudView.findViewById<Button>(R.id.btn_auto_track)?.let { PendingGlow.set(it, on) }
     }
 
-    private fun openDungeons(back: UIState) {
+    private fun openDungeons(back: UIState, rift: Boolean = false) {
         dungeonBack = back
-        dungeonScreen.show()
+        if (rift) dungeonScreen.showRift() else dungeonScreen.show()
         switchUI(UIState.DUNGEONS)
     }
 
@@ -2099,6 +2147,8 @@ class MainActivity : GameActivity() {
     private external fun setGraphics(shadows: Boolean, fps60: Boolean, lowRes: Boolean)
     private external fun setQuality(q: Int)
     private external fun debugSkip(quest: String)
+    private external fun testStart(skip: String, quest: String, place: Int, x: Float, z: Float)
+    private external fun testReady(): Boolean
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String
     private external fun lootAshPile(serial: Int)
@@ -2293,7 +2343,7 @@ class MainActivity : GameActivity() {
                     bar.progress = f[2].toIntOrNull() ?: 0
                     line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
                 }
-                if (currentUIState == UIState.HUD && storyDemoEnded()) showDemoEnd()
+                if (currentUIState == UIState.HUD && storyDemoEnded() && !testRun) showDemoEnd()   // (test runs start past it: taken, not shown)
                 if ((currentUIState == UIState.HUD || currentUIState == UIState.FORGE_CRAFT) && pollAutosave()) saveGame(quiet = true)
                 mapUpdateHandler.postDelayed(this, 200)
             }
@@ -2570,6 +2620,7 @@ class MainActivity : GameActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
             if (::lionMenu.isInitialized && lionMenu.showing()) { lionMenu.hide(); return true }
+            testScreen?.takeIf { it.view.visibility == View.VISIBLE }?.let { it.back(); return true }
             when (currentUIState) {
                 UIState.INVENTORY, UIState.CHARACTER, UIState.FORTRESS_HQ, UIState.SETTLEMENT, UIState.SKILLS, UIState.DIALOGUE -> {
                     switchUI(UIState.HUD); return true

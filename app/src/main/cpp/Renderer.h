@@ -228,6 +228,18 @@ public:
     inline static std::string debugEquip_;
     inline static std::string debugSkipTo_;
     inline static std::atomic<bool> debugDumpPending_{false};
+    // Test runs (the title screen's TEST MODES, docs/TEST_MODES.md): the story set and the player placed
+    // the moment the test character's story binds, before a frame of the prologue plays. `skip`: every
+    // quest before it done (empty: the very start). `quest`: then started (the Pens raid). `place`:
+    // 0 where the story puts you, 1 at x,z, 2 the raid gate, 3 the hub, 4 beside the first slaver camp,
+    // 5 beside the first ore vein. testStage_: 1 waiting for the bind, 2 placing, 3 ready (Kotlin polls).
+    struct TestStart { std::string skip, quest; int place; float x, z; };   // (no member defaults: a nested type of the class; make with {})
+    static void testStart(const TestStart& t) { std::lock_guard<std::mutex> lock(debugSkipMutex_); testStart_ = t; testStage_.store(1); }
+    static bool testReady() { return testStage_.load() == 3; }
+    inline static TestStart testStart_{};
+    inline static std::atomic<int> testStage_{0};
+    void applyTestStart();
+    const Character* testFor_ = nullptr;   // the character the test start waits for (made after testStart)
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
