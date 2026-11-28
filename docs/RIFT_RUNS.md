@@ -84,8 +84,8 @@ The first five put the step-5 elite modifiers (docs/ENEMY_ROLES.md) on every ene
 - **Rift-only enemies.** Rift runs use the dungeon rosters for now. Races from later acts, with their own rifts,
   would add variety.
 - **Band rifts.** Rift runs are solo. With companions or online play (steps 16-17), a band of four could run them.
-- **Test modes.** "Dungeons and the daily board" says Act 1 is done but doesn't mark the Pens, and its character is
-  level 7, so rifts show as shut there. Use `rift open N`, or decide whether that mode should open them.
+- **Test modes.** Settled 28 Nov: TEST MODES → Battle → Rift runs opens levels 1-10 with 40 salvage
+  (docs/TEST_MODES.md).
 
 ## Phone test, 28 Nov
 
