@@ -172,7 +172,7 @@ public:
     bool inDungeon() const { return dungeon_.inside; }
     // Auto-track (the HUD's AUTO): run to the tracked quest's waypoint. The
     // stick cancels it; arriving stops it (autoArrived_, once, for a notice).
-    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; }
+    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; autoStuckTimer_ = 0.0f; autoHold_ = 0.0f; autoSteer_ = 0.0f; }
     bool autoTracking() const { return autoTrack_.load(); }
     bool takeAutoArrived() { return autoArrived_.exchange(false); }
     bool hasAutoTarget() { float x, z; return autoTrackTarget(x, z); }
@@ -1138,6 +1138,10 @@ protected:
     std::atomic<bool> autoTrack_{false}, autoArrived_{false};
     float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
     int autoSide_ = 1;
+    // AUTO's detour is held until the straight way is clear for a while (it used to snap straight
+    // back every 0.25 s and zig-zag along walls), and being stuck in place flips it round.
+    float autoHold_ = 0.0f, autoStuckTimer_ = 0.0f;
+    Vector3 autoStuckFrom_{0, 0, 0};
     // Whether a race's own rig is loaded (spawning falls back to orcs).
     virtual bool hasEnemyRig(MonsterRace race) const = 0;
     // Points spent on the character sheet but not yet committed (no autosave then).

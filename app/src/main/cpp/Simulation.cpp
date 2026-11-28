@@ -1643,22 +1643,41 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             if (d < 2.5f) { autoTrack_.store(false); autoArrived_.store(true); }
             else {
                 float ux = dx / d, uz = dz / d;
+                // Stuck (barely moved in a second while running): go round the other way.
+                autoStuckTimer_ += deltaTime;
+                if (autoStuckTimer_ >= 1.0f) {
+                    float mx = playerPos_.x - autoStuckFrom_.x, mz = playerPos_.z - autoStuckFrom_.z;
+                    if (mx * mx + mz * mz < 0.5f * 0.5f) { autoSide_ = -autoSide_; autoSteer_ = 0.0f; autoHold_ = 0.0f; autoSteerTimer_ = 0.0f; }
+                    autoStuckTimer_ = 0.0f;
+                    autoStuckFrom_ = playerPos_;
+                }
+                autoHold_ -= deltaTime;
                 if ((autoSteerTimer_ -= deltaTime) <= 0.0f) {
-                    autoSteerTimer_ = 0.25f;
-                    auto blocked = [&](float ax, float az) {
-                        Vector3 p{playerPos_.x + ax * 1.4f, 0.0f, playerPos_.z + az * 1.4f}, q = p;
+                    autoSteerTimer_ = 0.2f;
+                    // A way is blocked if something stands in it within 3 m (two probes: a wall
+                    // was only seen 1.4 m off, too late to turn smoothly).
+                    auto blockedAt = [&](float ax, float az, float r) {
+                        Vector3 p{playerPos_.x + ax * r, 0.0f, playerPos_.z + az * r}, q = p;
                         solidsCollide(q, 0.5f);
                         siloCollide(q, 0.5f);
                         float mx = q.x - p.x, mz = q.z - p.z;
                         return mx * mx + mz * mz > 0.02f;
                     };
-                    autoSteer_ = 0.0f;
-                    if (blocked(ux, uz))
-                        for (int k = 1; k <= 5 && autoSteer_ == 0.0f; ++k)
+                    auto blocked = [&](float ax, float az) {
+                        return blockedAt(ax, az, 1.4f) || (d > 3.0f && blockedAt(ax, az, 2.8f));
+                    };
+                    if (!blocked(ux, uz)) {
+                        if (autoHold_ <= 0.0f) autoSteer_ = 0.0f;   // straight on, once the detour has had its time
+                    } else {
+                        // Keep the side already chosen while it's open (no flip-flopping at a wall).
+                        float found = 0.0f;
+                        for (int k = 1; k <= 6 && found == 0.0f; ++k)
                             for (int side : {autoSide_, -autoSide_}) {
                                 float a = 0.5236f * (float) k * (float) side;
-                                if (!blocked(ux * cosf(a) - uz * sinf(a), ux * sinf(a) + uz * cosf(a))) { autoSteer_ = a; autoSide_ = side; break; }
+                                if (!blocked(ux * cosf(a) - uz * sinf(a), ux * sinf(a) + uz * cosf(a))) { found = a; autoSide_ = side; break; }
                             }
+                        if (found != 0.0f) { autoSteer_ = found; autoHold_ = 0.6f; }
+                    }
                 }
                 if (autoSteer_ != 0.0f) {
                     float c = cosf(autoSteer_), s = sinf(autoSteer_);
@@ -2350,8 +2369,8 @@ void Simulation::weaponCast(const std::string& clip) {
     std::string skill = strikeSkill_;
     int tier = 0;
     float damage = player_->getStrikePower() * 0.9f;
-    auto names = player_->getEquippedSpells();
-    const Spell* spell = names.empty() ? nullptr : player_->findSpellByName(names[0]);
+    std::string first = player_->firstSpell();
+    const Spell* spell = first.empty() ? nullptr : player_->findSpellByName(first);
     if (!spell) aout << "COMBAT: no spell slotted - raw force" << std::endl;
     else if (!player_->canCastSpell(*spell)) aout << "COMBAT: not enough mana for " << spell->name << " - raw force" << std::endl;
     if (spell && !spell->isWard && player_->canCastSpell(*spell) && fighting) {
@@ -4560,7 +4579,7 @@ void Simulation::handleSpell(int index) {
         return;
     }
     auto equippedNames = player_->getEquippedSpells();
-    if (index >= 0 && index < (int) equippedNames.size()) {
+    if (index >= 0 && index < (int) equippedNames.size() && !equippedNames[index].empty()) {
         const Spell* spell = player_->findSpellByName(equippedNames[index]);
         if (!spell) {
             aout << "COMBAT: Equipped spell '" << equippedNames[index] << "' not found." << std::endl;

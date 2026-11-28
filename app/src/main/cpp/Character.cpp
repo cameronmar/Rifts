@@ -387,21 +387,22 @@ void Character::awakenElement(Element e) {
 }
 
 bool Character::equipSpell(const std::string& skillName) {
-    if (areSpellSlotsFull()) return false;
-    if (isSpellEquipped(skillName)) return false;
+    if (skillName.empty() || areSpellSlotsFull() || isSpellEquipped(skillName)) return false;
+    // Slots keep their places: the first empty one takes it.
+    for (auto& s : equippedSpellNames_) if (s.empty()) { s = skillName; return true; }
     equippedSpellNames_.push_back(skillName);
     return true;
 }
 
 void Character::unequipSpell(const std::string& skillName) {
-    auto it = std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName);
-    if (it != equippedSpellNames_.end()) {
-        equippedSpellNames_.erase(it);
-    }
+    // The slot empties; the others stay where they are (they used to shuffle down a place).
+    if (skillName.empty()) return;
+    for (auto& s : equippedSpellNames_) if (s == skillName) s.clear();
+    while (!equippedSpellNames_.empty() && equippedSpellNames_.back().empty()) equippedSpellNames_.pop_back();
 }
 
 bool Character::isSpellEquipped(const std::string& skillName) const {
-    return std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName) != equippedSpellNames_.end();
+    return !skillName.empty() && std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName) != equippedSpellNames_.end();
 }
 
 void Character::recalculateStats() {
@@ -1016,8 +1017,9 @@ bool Character::setSpellSlot(int slot, const std::string& spellName) {
     bool skill = cine && !cine->onAttack && knowsCinematic(cine->id);
     if (slot < 0 || slot >= 4 || (!findSpellByName(spellName) && !skill)) return false;
     unequipSpell(spellName);
-    if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
-    else equippedSpellNames_.push_back(spellName);
+    // Into exactly that slot ("slot 4" with one spell slotted went in slot 2 before).
+    if ((int) equippedSpellNames_.size() <= slot) equippedSpellNames_.resize(slot + 1);
+    equippedSpellNames_[slot] = spellName;
     return true;
 }
 

@@ -289,8 +289,17 @@ public:
     void awakenElement(Element e);
     void unequipSpell(const std::string& skillName);
     bool isSpellEquipped(const std::string& skillName) const;
+    // The four HUD slots by position: an empty name is an empty slot (trailing empties trimmed).
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
-    bool areSpellSlotsFull() const { return equippedSpellNames_.size() >= 4; }
+    bool areSpellSlotsFull() const {
+        int n = 0; for (const auto& s : equippedSpellNames_) n += !s.empty();
+        return n >= 4;
+    }
+    // The first slotted spell (a casting weapon's), "" if none.
+    std::string firstSpell() const {
+        for (const auto& s : equippedSpellNames_) if (!s.empty()) return s;
+        return "";
+    }
     // Puts a known spell into HUD slot 0-3 (replacing what was there, moving
     // it out of any other slot first). False if the spell isn't known.
     bool setSpellSlot(int slot, const std::string& spellName);

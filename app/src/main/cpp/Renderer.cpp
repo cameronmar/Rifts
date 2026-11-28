@@ -466,10 +466,14 @@ void Renderer::render() {
 
 
     if (float fb = smoothStep(fpBlend_); fabsf(fb - fpLens_) > 0.001f) { fpLens_ = fb; shaderNeedsNewProjectionMatrix_ = true; }
+    if (bool close = thirdPerson(); close != lensClose_) { lensClose_ = close; shaderNeedsNewProjectionMatrix_ = true; }
     if (shaderNeedsNewProjectionMatrix_) {
         // First person: a wider lens, and the near plane in close so the arms and weapon aren't cut away.
+        // The close third-person view: 0.2 m (0.5 sliced open anyone the camera came near - pulled in
+        // against a wall, or a foe stepping up to it - and the cut showed as a hole in the model).
         float fb = std::max(0.0f, fpLens_);
-        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_, 0.5f - 0.44f * fb, 100.0f);
+        float nearPlane = lensClose_ ? 0.2f - 0.14f * fb : 0.5f - 0.44f * fb;
+        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_, nearPlane, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -1066,8 +1070,8 @@ void Renderer::render() {
                     int pct = player_->getManaPercent();
                     int tier = pct > 80 ? 2 : pct > 40 ? 1 : 0;
                     Element el = Element::NONE;
-                    auto names = player_->getEquippedSpells();
-                    if (const Spell* sp = names.empty() ? nullptr : player_->findSpellByName(names[0])) el = sp->element;
+                    std::string first = player_->firstSpell();
+                    if (const Spell* sp = first.empty() ? nullptr : player_->findSpellByName(first)) el = sp->element;
                     if (pct > 5 && focus) {
                         spellFx_.castGlow(el, tier, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerRenderPos, frameDeltaTime_);
                         if (playerRightHandJoint_ >= 0 && playerRightHandJoint_ < (int) skinJoints_.size()) {
@@ -7626,24 +7630,11 @@ void Renderer::handleTap(float x, float y) {
 
     aout << "INPUT: Tap at " << nx << ", " << ny << std::endl;
 
-    if (state_ == GameState::BASE) {
-        // Check intersection with settlement NPCs (at z = -2)
-        // This is a rough approximation for the demo
-        float xOffset = -4.0f;
-        for (int i = 0; i < currentZone_.settlementNPCs.size(); ++i) {
-            // If tap is roughly in the NPC's screen area
-            // (Assuming fixed camera makes nx map to world x roughly)
-            float npcScreenX = (xOffset / 10.0f); // Very rough projection
-            if (fabs(nx - npcScreenX) < 0.15f) {
-                handleNPCTalk(i);
-                return;
-            }
-            xOffset += 2.0f;
-        }
-    } else {
-        // Combat: Tap anywhere to attack
-        handleAttack(false, 0);
-
+    // A tap on the open screen never moves the character or swings (Cameron, 29 Nov: movement from
+    // the stick only). It used to attack in a fight (a short camera drag counted as a tap and the
+    // swing stepped the player) and guess at NPCs from a fixed camera out of one; TALK and the
+    // action button do those now.
+    if (state_ != GameState::BASE) {
         // Check for Sub-Map Entrance tap
         if (subMapActive_ && !inSubMap_) {
              float portalScreenX = (subMapPos_.x / 10.0f);
@@ -8043,6 +8034,19 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
     if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
+    if (cmd == "spelltest" && player_) {
+        // The HUD slots by position: unequip the 2nd, slot a spell into the 4th, equip one into the gap.
+        auto show = [&] { std::string o; for (const auto& n : player_->getEquippedSpells()) o += "[" + n + "]"; return o; };
+        std::string out = "start " + show();
+        auto names = player_->getEquippedSpells();
+        if (names.size() > 1) { std::string second = names[1]; player_->unequipSpell(second);
+            out += " | unequip 2nd " + show();
+            player_->setSpellSlot(3, second); out += " | " + second + " -> slot 4 " + show(); }
+        auto known = player_->getKnownSpellNames();
+        for (const auto& k : known) if (!player_->isSpellEquipped(k)) { player_->equipSpell(k); out += " | equip " + k + " " + show(); break; }
+        aout << "SPELLTEST: " << out << std::endl;
+        return out;
+    }
     if (cmd.rfind("softring ", 0) == 0) { debugSoftRing_.store(std::stof(cmd.substr(9))); return "Soft shadow ring " + cmd.substr(9) + " m (0 = by crowd)"; }
     if (cmd.rfind("crowd ", 0) == 0) { debugCrowd_.store(std::stof(cmd.substr(6))); return "Crowd level " + cmd.substr(6) + " (-1 = counted)"; }
     if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }

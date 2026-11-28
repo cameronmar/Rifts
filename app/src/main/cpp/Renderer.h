@@ -472,6 +472,7 @@ public:
     Vector3 fpHead_{0, 1.6f, 0};     // the head joint from the feet, eased: the clips' bob and sway left out
     bool fpHeadSeen_ = false;
     float fpLens_ = -1.0f;           // the blend the projection was last built for
+    bool lensClose_ = false;   // the close view's near plane (0.2 m) is in the projection
     int playerHeadJoint_ = -1;
     bool fpHideHead() const { return fpBlend_ > 0.5f; }
 
@@ -632,7 +633,8 @@ private:
     struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed, posedFull; };
     // Within this of the camera's eye, people are drawn with the full pieces (beyond it the
     // low-detail ones); the full pose is let go past kFigureFullDrop.
-    static constexpr float kFigureFullNear = 5.0f, kFigureFullDrop = 12.0f;
+    // (5 m until 29 Nov: the close camera puts people 5-9 m off big on screen, and the LODs' pinholes showed.)
+    static constexpr float kFigureFullNear = 9.0f, kFigureFullDrop = 13.0f;
     bool figureNear(Vector3 p) const {
         float dx = p.x - lastCamEye_.x, dy = p.y + 1.2f - lastCamEye_.y, dz = p.z - lastCamEye_.z;
         return dx * dx + dy * dy + dz * dz < kFigureFullNear * kFigureFullNear;

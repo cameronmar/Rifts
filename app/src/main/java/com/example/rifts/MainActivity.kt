@@ -909,8 +909,15 @@ class MainActivity : GameActivity() {
                 val node = web.selected ?: return@setOnClickListener
                 val name = cineSlotName ?: node.name   // a weapon rank's cinematic skill, or the spell itself
                 if (setSpellSlot(i, name)) {
-                    Toast.makeText(this, "$name equipped to slot ${i + 1}", Toast.LENGTH_SHORT).show()
+                    // Equipped - but before the collar breaks the bar shows no magic (Renderer::getEquippedSpells).
+                    val shows = (getEquippedSpells() ?: emptyArray()).getOrNull(i) == name
+                    Toast.makeText(this, if (shows) "$name equipped to slot ${i + 1}"
+                        else "$name set in slot ${i + 1} - your collar holds your magic until it breaks", Toast.LENGTH_SHORT).show()
                     refreshSkillWeb()
+                } else {
+                    // It used to fail without a word.
+                    Toast.makeText(this, if (draftCount(node.name) > 0) "Commit your points first, then slot $name"
+                        else "$name isn't learned yet - put a point in it (and what comes before it)", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1934,7 +1941,7 @@ class MainActivity : GameActivity() {
     private fun onSpellSlotClicked(index: Int) {
         val equipped = getEquippedSpells() ?: emptyArray()
         // No slots at all: the collar (the engine says "not yet" / "the collar drinks it").
-        if (index < equipped.size || equipped.isEmpty()) {
+        if (equipped.getOrNull(index)?.isNotEmpty() == true || equipped.none { it.isNotEmpty() }) {
             onSpellClicked(index)
         } else {
             // An empty slot means there's nothing new to equip until a skill
