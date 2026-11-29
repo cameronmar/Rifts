@@ -249,7 +249,8 @@ public:
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
         enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH,
-                    SLAM, SKID, DASH } kind;   // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
+                    SLAM, SKID, DASH, CAST_BURST, CAST_CIRCLE } kind;   // CAST_CIRCLE: the circle a spell comes out of, facing dir (dt: the wind-up, 0..1); CAST_BURST: the spell leaving it
+                          // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
@@ -411,6 +412,13 @@ protected:
     // Where the off (left) hand is in the world, for spells to leave from.
     // Written on the render thread, read by handleSpell() on the UI thread.
     std::atomic<float> offhandX_{0.0f}, offhandY_{1.0f}, offhandZ_{0.0f};
+    Vector3 rightHandAt_{0, 1, 0};   // the right hand in the world, for spells thrown with it (render thread)
+    // Where the cast in progress leaves from (its step's hand, both hands' middle, or the staff's head).
+    Vector3 castPoint(int hand) const;
+    // The middle of the magic circle in front of the caster that spells come out of: past the fist's
+    // reach (or the staff's), higher for a bigger circle, drawn back from whatever it would stand in,
+    // so nothing can be cast through a wall.
+    Vector3 castCircleAt(int hand, int tier) const;
     std::atomic<bool> offhandValid_{false};
 
     struct SwipeSample { Vector3 base, tip; float age; };
@@ -1033,6 +1041,8 @@ protected:
         std::string skill;
         int tier = 0;
         float scale = 1.0f;   // the cast combo's share
+        bool plain = false;   // thrown with the shared casts (this rig lacks the element's own)
+        int hands = 0;        // CastHands (SimShared.h) as the cast began
     };
     // Pays for an attack spell and queues its cast; false if it can't go (one already waits, no mana,
     // or an ultimate with nobody to aim at).

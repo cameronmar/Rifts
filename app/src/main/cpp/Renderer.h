@@ -447,6 +447,11 @@ public:
 
     std::vector<std::string> getEquippedSpells();
     std::string getQuickSpell() const;   // what the attack button's tap casts now ("": the weapon)
+    bool quickSpellBars(int index) const {   // the pack item can't be worn while a spell's on the quick attack
+        if (!player_ || index < 0 || index >= (int) player_->getInventory().size()) return false;
+        auto it = player_->getInventory()[index];
+        return it && player_->quickSpellBars(*it);
+    }
     std::string getQuickChoice() const { return player_ ? player_->getQuickSpell() : ""; }   // as picked, collar or not
     bool setQuickSpell(const std::string& name) { return player_ && player_->setQuickSpell(name); }
     bool areSpellSlotsFull();

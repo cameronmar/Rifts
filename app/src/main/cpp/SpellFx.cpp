@@ -457,12 +457,109 @@ void SpellFx::castGlow(Element element, int tier, const Vector3& handPos, const 
         up.vel = {0, rnd(1.5f, 3.0f), 0}; up.cell = STREAK; up.stretch = 0.35f; up.life = rnd(0.5f, 0.8f);
         up.size0 = 0.07f; up.size1 = 0.02f; up.color0 = withAlpha(pal.core, 0.9f); up.color1 = withAlpha(glow, 0); add(up);
     }
+    if (element == Element::FIRE) {
+        // The fist alight: flames licking up off it, taller the bigger the spell...
+        int n = (rnd(0, 1) < 55 * dt ? 1 : 0) + (rnd(0, 1) < 70 * aura * dt ? 1 : 0);
+        for (int i = 0; i < n; i++) {
+            Particle f; f.pos = {handPos.x + rnd(-0.06f, 0.06f), handPos.y + rnd(-0.05f, 0.05f), handPos.z + rnd(-0.06f, 0.06f)};
+            f.vel = {rnd(-0.3f, 0.3f), rnd(0.9f, 1.5f) * grow, rnd(-0.3f, 0.3f)}; f.drag = 1.2f;
+            f.life = rnd(0.2f, 0.4f); f.size0 = 0.17f * grow; f.size1 = 0.03f; f.additive = false;
+            f.color0 = {1.0f, 0.55f, 0.12f, 0.9f}; f.color1 = {0.6f, 0.08f, 0.02f, 0.0f}; add(f);
+        }
+        // ...and from spikes up, embers drawn off the ground to it.
+        if (tier >= SPIKES && rnd(0, 1) < (30 + 60 * aura) * dt) {
+            float a = rnd(0, 6.2832f), r = rnd(0.7f, 1.4f), life = rnd(0.4f, 0.6f);
+            Particle e; e.pos = {feet.x + cosf(a) * r, feet.y + 0.1f, feet.z + sinf(a) * r};
+            e.vel = {(handPos.x - e.pos.x) / life, (handPos.y - e.pos.y) / life, (handPos.z - e.pos.z) / life};
+            e.life = life; e.size0 = 0.05f; e.size1 = 0.11f; e.color0 = withAlpha(pal.mid, 0.4f); e.color1 = pal.core; add(e);
+        }
+    }
     // Motes drawn in toward the hand.
     if (rnd(0, 1) < 30 * grow * dt) {
         Vector3 d = rndDir();
         Particle m; m.pos = {handPos.x + d.x * 0.5f, handPos.y + d.y * 0.5f, handPos.z + d.z * 0.5f};
         m.vel = {-d.x * 1.4f, -d.y * 1.4f, -d.z * 1.4f}; m.life = 0.35f; m.size0 = 0.05f; m.size1 = 0.09f;
         m.additive = false; m.color0 = withAlpha(pal.mid, 0.2f); m.color1 = withAlpha(pal.mid, 0.95f); add(m);
+    }
+}
+
+float SpellFx::circleRadius(int tier) {
+    static const float k[] = {0.48f, 0.58f, 0.72f, 0.82f, 0.95f, 1.1f, 1.35f};
+    return k[clampTier(tier)];
+}
+
+namespace {
+    // How many circles a tier's spell stacks.
+    int circleLayers(int tier) {
+        static const int k[] = {1, 1, 2, 2, 3, 3, 4};
+        return k[clampTier(tier)];
+    }
+    constexpr float kCircleGap = 0.24f;   // between stacked circles, along the way they face
+}
+
+void SpellFx::castCircle(Element element, int tier, const Vector3& pos, const Vector3& dir, float progress) {
+    tier = clampTier(tier);
+    Palette pal = palette(element);
+    Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+    float radius = circleRadius(tier);
+    int layers = circleLayers(tier);
+    for (int i = 0; i < layers; i++) {
+        // Each opens after the one behind it, all of them by two thirds of the wind-up.
+        float k = std::clamp((progress - 0.45f * i / layers) / 0.3f, 0.0f, 1.0f);
+        if (k <= 0.0f) continue;
+        k = 1.0f - (1.0f - k) * (1.0f - k);
+        float r = radius * (1.0f - 0.17f * i) * (0.35f + 0.65f * k), turn = clock_ * (i % 2 ? -1.6f : 1.2f) + i * 0.7f;
+        Particle c; c.upright = true; c.face = dir; c.life = 0.001f; c.cell = RUNE;
+        c.pos = {pos.x + dir.x * kCircleGap * i, pos.y, pos.z + dir.z * kCircleGap * i};
+        // The colour laid on first, so it reads against bright ground, then its light.
+        c.additive = false; c.size0 = c.size1 = r; c.rot = turn; c.color0 = c.color1 = withAlpha(pal.outer, 0.6f * k); add(c);
+        c.additive = true; c.color0 = c.color1 = withAlpha(glow, (0.65f + 0.35f * progress) * k); add(c);
+        c.size0 = c.size1 = r * 0.58f; c.rot = -turn * 1.4f; c.color0 = c.color1 = withAlpha(pal.core, 0.75f * k); add(c);
+        c.cell = RING; c.size0 = c.size1 = r * 1.06f; c.rot = 0; c.color0 = c.color1 = withAlpha(glow, 0.8f * k); add(c);
+    }
+    // The spell gathering at its centre.
+    Particle g; g.pos = pos; g.life = 0.001f; g.size0 = g.size1 = radius * 0.5f * progress * rnd(0.9f, 1.1f);
+    g.color0 = g.color1 = withAlpha(pal.core, 0.8f * progress); add(g);
+}
+
+void SpellFx::castBurst(Element element, int tier, const Vector3& pos, const Vector3& dir, float groundY) {
+    tier = clampTier(tier);
+    Palette pal = palette(element);
+    float aura = auraOf(tier), grow = 0.8f + 1.1f * aura;
+    {   // The circles burst open and fade.
+        Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+        float radius = circleRadius(tier);
+        for (int i = 0, layers = circleLayers(tier); i < layers; i++) {
+            float r = radius * (1.0f - 0.17f * i);
+            Particle c; c.upright = true; c.face = dir; c.cell = RUNE; c.life = 0.35f + 0.25f * aura;
+            c.pos = {pos.x + dir.x * kCircleGap * i, pos.y, pos.z + dir.z * kCircleGap * i};
+            c.rot = clock_ * (i % 2 ? -1.6f : 1.2f) + i * 0.7f; c.spin = i % 2 ? -5.0f : 5.0f;
+            c.size0 = r; c.size1 = r * 1.3f; c.color0 = withAlpha(pal.core, 1.0f); c.color1 = withAlpha(glow, 0); add(c);
+            c.cell = RING; c.size0 = r; c.size1 = r * 1.7f; c.color0 = withAlpha(glow, 0.9f); add(c);
+        }
+    }
+    Particle f; f.pos = pos; f.life = 0.12f; f.cell = STAR; f.size0 = 0.9f * grow; f.size1 = 0.2f; f.rot = rnd(0, 0.8f);
+    f.color0 = pal.core; f.color1 = withAlpha(pal.mid, 0); add(f);
+    Particle r; r.pos = pos; r.life = 0.25f; r.cell = RING; r.size0 = 0.15f; r.size1 = 1.1f * grow;
+    r.color0 = withAlpha(pal.mid, 0.8f); r.color1 = withAlpha(pal.outer, 0); add(r);
+    // The tongue thrown forward.
+    for (int k = 0, n = 8 + (int) (22 * aura); k < n; k++) {
+        float spread = 0.9f + 1.4f * aura, v = rnd(3.0f, 7.5f) * grow;
+        Particle p; p.pos = pos;
+        p.vel = {dir.x * v + rnd(-spread, spread), dir.y * v + rnd(-0.5f, 1.2f), dir.z * v + rnd(-spread, spread)};
+        p.drag = 4.0f; p.life = rnd(0.25f, 0.5f); p.size0 = rnd(0.22f, 0.36f) * grow; p.size1 = 0.05f; p.additive = k % 2 == 0;
+        p.color0 = p.additive ? withAlpha(pal.mid, 0.85f) : withAlpha(pal.mid, 0.95f); p.color1 = withAlpha(pal.outer, 0); add(p);
+    }
+    if (tier < SPIKES) return;
+    // The ground catches: a ring racing out and flames standing up along it.
+    Particle g; g.pos = {pos.x, groundY + 0.05f, pos.z}; g.flat = true; g.cell = RING; g.life = 0.45f;
+    g.size0 = 0.4f; g.size1 = 2.0f * grow; g.color0 = withAlpha(pal.mid, 0.9f); g.color1 = withAlpha(pal.outer, 0); add(g);
+    for (int k = 0, n = 10 + (int) (18 * aura); k < n; k++) {
+        float a = k * 6.2832f / n;
+        Particle p; p.pos = {pos.x + cosf(a) * 0.5f, groundY + 0.1f, pos.z + sinf(a) * 0.5f};
+        p.vel = {cosf(a) * 2.6f * grow, rnd(0.8f, 2.2f) * grow, sinf(a) * 2.6f * grow}; p.drag = 2.5f;
+        p.life = rnd(0.35f, 0.65f); p.size0 = 0.3f * grow; p.size1 = 0.05f; p.additive = false;
+        p.color0 = withAlpha(pal.mid, 0.9f); p.color1 = withAlpha(pal.outer, 0); add(p);
     }
 }
 
@@ -668,6 +765,10 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
                 float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
                 a = {cr, 0, sr};
                 b = {-sr, 0, cr};
+            } else if (p.upright) {
+                float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
+                a = {p.face.z * cr, sr, -p.face.x * cr};
+                b = {-p.face.z * sr, cr, p.face.x * sr};
             } else {
                 float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
                 a = {R.x * cr + U.x * sr, R.y * cr + U.y * sr, R.z * cr + U.z * sr};

@@ -164,7 +164,10 @@ class MainActivity : GameActivity() {
 
         inventoryScreen = InventoryScreen(this,
             gear = { getGearRows() },
-            equip = { equipInventoryItem(it) },
+            equip = {
+                if (quickSpellBars(it)) Toast.makeText(this, "Your quick attack is ${getQuickChoice()}: empty hands or a staff only. Take it off in Skills first", Toast.LENGTH_LONG).show()
+                equipInventoryItem(it)
+            },
             unequip = { unequipSlot(it) },
             icon = { itemIcon(it) },
             spellIcon = { skillIcon(it) },
@@ -909,9 +912,9 @@ class MainActivity : GameActivity() {
             val off = getQuickChoice() == node.name
             if (setQuickSpell(if (off) "" else node.name)) {
                 Toast.makeText(this, when {
-                    off -> "Quick attack: your weapon"
+                    off -> "Quick attack: your weapon. Equip one from your pack"
                     getQuickSpell() != node.name -> "${node.name} set as your quick attack - your collar holds your magic until it breaks"
-                    else -> "Tap: ${node.name}. Hold: your weapon"
+                    else -> "Tap: ${node.name}. Empty hands or a staff only"
                 }, Toast.LENGTH_SHORT).show()
                 showSkillCard(node)
             } else Toast.makeText(this, if (draftCount(node.name) > 0) "Commit your points first" else "${node.name} isn't learned yet", Toast.LENGTH_SHORT).show()
@@ -1599,8 +1602,12 @@ class MainActivity : GameActivity() {
                 hint = "The horde: waves keep coming.", then = { debugGauntlet() }),
             TestMode("Cinematic skills", "Every built cinematic skill learned, four slotted, then waves.",
                 hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
-            TestMode("Magic: quick attack", "A fire spell on the attack button's tap (hold for the sword), then waves. Cast on the move.",
-                hint = "Tap ATK to cast, hold it for the sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
+            TestMode("Magic: fire", "Every fire spell with empty hands: Ember Spark on the attack button, the other four on the skill buttons, then waves.",
+                hint = "Tap ATK to punch fire. The buttons hold the bigger spells.", then = { debugLive("firespells"); debugGauntlet() }),
+            TestMode("Magic: staff", "The same fire spells cast from the head of a staff, then waves.",
+                hint = "Tap ATK to cast from the staff.", then = { debugLive("firespells"); debugEquip("Oak Staff"); debugGauntlet() }),
+            TestMode("Magic: quick attack", "A spell on the attack button, which empties your hands (a staff is the only weapon allowed), then waves.",
+                hint = "Tap ATK to cast. Try to equip a sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
             TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
                 hint = "Swap weapons in the pack; styles in the pause menu.", then = { debugEquip("Steel Greatsword"); debugGauntlet() }),
         )),
@@ -2258,6 +2265,7 @@ class MainActivity : GameActivity() {
     private external fun setQuickSpell(name: String): Boolean
     private external fun getQuickSpell(): String    // what a tap casts now ("" the weapon, or the collar holds it)
     private external fun getQuickChoice(): String   // as picked
+    private external fun quickSpellBars(index: Int): Boolean   // the pack item can't be worn beside it
     private external fun setSpellSlot(slot: Int, spellName: String): Boolean
     private external fun setWorldPaused(paused: Boolean)
     private external fun getDamagePopups(): FloatArray?

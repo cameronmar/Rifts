@@ -389,6 +389,11 @@ Java_com_example_rifts_MainActivity_setQuickSpell(JNIEnv *env, jobject thiz, jst
     return ok;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_quickSpellBars(JNIEnv *env, jobject thiz, jint index) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->quickSpellBars(index);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_getQuickChoice(JNIEnv *env, jobject thiz) {
     std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->getQuickChoice() : "";

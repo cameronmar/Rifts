@@ -971,12 +971,16 @@ def build(rig, spec, sock, sock_l):
         twist = math.radians(smooth_keys(spec.get('twist'), t, 0.0))
         if drv: twist *= drv['spine']     # the hips carry the rest of the turn
         if lean:
-            R = axis_angle(RIGHT, lean)
+            # `signed`: the sign is probed with a fixed turn. Without it (every clip before mag_styles.py)
+            # it's probed with the keyed angle, whose own sign cancels: -20 leans forward exactly as +20
+            # does, and a twist of -30 turns the trunk the same way as +30. Kept so rebuilding an old
+            # clip doesn't change it; docs/CINEMATIC.md section I.
+            R = axis_angle(RIGHT, 0.3 if spec.get('signed') else lean)
             sgn = 1 if (R @ UP) @ FWD > 0 else -1
             for name, share in (('Spine', 0.4), ('Spine01', 0.35), ('Spine02', 0.25)):
                 rig.turn(name, axis_angle(RIGHT, sgn * lean * share))
         if twist:
-            R = axis_angle(UP, twist)
+            R = axis_angle(UP, 0.3 if spec.get('signed') else twist)
             sgn = 1 if (R @ RIGHT) @ FWD < 0 else -1    # + : right shoulder back
             for name, share in (('Spine', 0.3), ('Spine01', 0.35), ('Spine02', 0.35)):
                 rig.turn(name, axis_angle(UP, sgn * twist * share))
@@ -1020,6 +1024,7 @@ def build(rig, spec, sock, sock_l):
     elbows = {}
     for i, t in enumerate(times):
         L, mid, frame, grip, blade, RIGHT, FWD = pose_at(t, None)
+        report.setdefault('frames', []).append((mid.copy(), frame.copy()))   # what the keys are laid out in
         G = weapon_frame(grip, blade, E[i])
         GLi = None
         if lkeys:

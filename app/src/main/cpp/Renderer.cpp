@@ -255,7 +255,11 @@ void Renderer::render() {
             if (!has()) player_->grantWeaponSamples();   // new characters only carry their kit's weapon
             const auto& inv = player_->getInventory();
             for (int i = 0; i < (int) inv.size(); i++)
-                if (inv[i] && inv[i]->getName() == equip) { equipInventoryItem(i); aout << "DEBUG: equipped " << equip << std::endl; break; }
+                if (inv[i] && inv[i]->getName() == equip) {
+                    bool ok = equipInventoryItem(i);
+                    aout << "DEBUG: " << (ok ? "equipped " : "COULD NOT equip ") << equip << std::endl;
+                    break;
+                }
         }
     }
     if (player_ && debugGauntletPending_.exchange(false)) startHordeMode();   // endless waves to test on
@@ -432,6 +436,15 @@ void Renderer::render() {
                 }
                 break;
             case FxEvent::CAST_GLOW: spellFx_.castGlow(e.element, e.tier, e.pos, e.dir, e.dt); break;
+            case FxEvent::CAST_CIRCLE: spellFx_.castCircle(e.element, e.tier, e.pos, e.dir, e.dt); break;
+            case FxEvent::CAST_BURST:
+                spellFx_.castBurst(e.element, e.tier, e.pos, e.dir, groundHeight(e.pos.x, e.pos.z));
+                if (gCineOn.load()) {   // the bigger the spell, the harder the camera feels it leave
+                    float k = std::clamp(e.tier / (float) SpellTier::ULTIMATE, 0.0f, 1.0f);
+                    camShake_ = std::max(camShake_, 0.22f + 0.7f * k);
+                    camPunch_ = std::max(camPunch_, 0.25f + 0.75f * k);
+                }
+                break;
             case FxEvent::SPELL_IMPACT: spellFx_.impact(e.element, e.tier, e.pos); break;
             case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::ARROW: spellFx_.arrow(e.pos, e.dir); break;
@@ -1088,6 +1101,20 @@ void Renderer::render() {
                 offhandY_.store(playerRenderPos.y + ly);
                 offhandZ_.store(playerRenderPos.z - sn * lx + c * lz);
                 offhandValid_.store(true);
+                auto worldOf = [&](int joint) {
+                    Vector3 j = skinJoints_[joint];
+                    float x = (j.x - o.x) * s * look.build, y = (j.y - o.y) * s * look.height, z = (j.z - o.z) * s * look.build;
+                    return Vector3{playerRenderPos.x + c * x + sn * z, playerRenderPos.y + y, playerRenderPos.z - sn * x + c * z};
+                };
+                if (playerRightHandJoint_ >= 0 && playerRightHandJoint_ < (int) skinJoints_.size()) rightHandAt_ = worldOf(playerRightHandJoint_);
+                if (debugCamLog_.load() && isCastClip(playerAnim_.oneShot)) {   // where the feet really are (a far foot reads high on screen)
+                    int lf = pSkel->jointIndex("LeftFoot"), rf = pSkel->jointIndex("RightFoot");
+                    if (lf >= 0 && rf >= 0 && std::max(lf, rf) < (int) skinJoints_.size()) {
+                        Vector3 a = worldOf(lf), b = worldOf(rf);
+                        aout << "FEET: " << playerAnim_.oneShot << " t " << playerAnim_.oneShotTime << " layered " << playerAnim_.layered
+                             << " left " << (a.y - groundHeight(a.x, a.z)) * 100.0f << " cm, right " << (b.y - groundHeight(b.x, b.z)) * 100.0f << " cm" << std::endl;
+                    }
+                }
                 // The focus gauntlets' crystals and the caster's staff head glow with the mana held.
                 bool focus = fstArmed() && fstStyle() == 2, casterStaff = stfArmed() && stfStyle() == 2 && !gsSheathed_;
                 if ((focus || casterStaff) && player_->getMaxMana() > 0.0f) {
@@ -1677,7 +1704,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed" ||
                            clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed" ||
                            clip == "stf_walk" || clip == "stf_run" || clip == "stf_idle_relaxed" || clip == "stf_cast_idle" ||
-                           clip == "stf_cast_bolt" || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
+                           clip == "stf_cast_bolt" || clip == "mag_staff_bolt" || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
                            clip == "mh_walk" || clip == "mh_run" || clip == "mh_idle_relaxed" || clip.rfind("ax_throw", 0) == 0 ||
                            clip == "kat_idle_relaxed" || clip == "kat_run" || clip == "kat_iai_chiburi")) on = 0.0f;
             if (katArmed() && gsSheathed_ && clip != "kat_iai_ready" && clip != "kat_iai_noto") on = 0.0f;   // sheathed: the hands free
@@ -1705,8 +1732,10 @@ void Renderer::updatePlayerHands(float deltaTime) {
                 mix(kHandGrip, on);
                 drift -= 0.8f * on;
             }
-            if (isCastClip(clip)) mix(kHandOpen, 1.0f);
+            if (clip.rfind("mag_fire_", 0) == 0) mix(kHandFist, 1.0f);   // fire is punched
+            else if (isCastClip(clip)) mix(kHandOpen, 1.0f);
         }
+        if (h == 0 && heldWeaponType() == WeaponType::NONE && clip.rfind("mag_fire_", 0) == 0) mix(kHandFist, 1.0f);
         if (h == drawingHand && reachOpen > 0.0f) {
             mix(kHandOpen, reachOpen);
             mix(kHandGrip, reachClose);
@@ -2788,7 +2817,7 @@ std::vector<std::string> Renderer::getEquippedSpells() {
 }
 
 std::string Renderer::getQuickSpell() const {
-    if (!player_ || (storyBoundTo_ && story_.collared())) return "";   // the collar holds it: the weapon swings
+    if (!player_ || !player_->mageHands() || (storyBoundTo_ && story_.collared())) return "";   // the weapon swings (the collar holds magic)
     return player_->getQuickSpell();
 }
 
@@ -4817,7 +4846,7 @@ bool Renderer::handleForgeRequest() {
         return false;
     }
     auto newItem = SmithingSystem::createGear("Steel Sword", Slot::HAND_R, MetalType::STEEL, 3, ManaStoneRank::UNCOMMON);
-    player_->equipItem(newItem);
+    if (!player_->equipItem(newItem)) { player_->addItemToInventory(newItem); return true; }   // (a spell's on the quick attack)
     aout << "SMITHING: Equipped new forged item!" << std::endl;
     return true;
 }
@@ -5383,6 +5412,15 @@ namespace {
              {"cast", "Mage_Cast_Left"},
              {"cast2", "Mage_Cast2_Left"},
              {"cast3", "Mage_Cast3_Left"},
+             // Each element's own casts (tools/warden/mag_styles.py).
+             {"mag_fire_jab", "mag_fire_jab"}, {"mag_fire_hook", "mag_fire_hook"}, {"mag_fire_drive", "mag_fire_drive"},
+             {"mag_fire_lash", "mag_fire_lash"}, {"mag_fire_rise", "mag_fire_rise"}, {"mag_fire_sweep", "mag_fire_sweep"},
+             {"mag_fire_cataclysm", "mag_fire_cataclysm"},
+             {"mag_fire_cross", "mag_fire_cross"}, {"mag_fire_twin", "mag_fire_twin"}, {"mag_fire_rise2", "mag_fire_rise2"},
+             {"mag_fire_sweep2", "mag_fire_sweep2"}, {"mag_fire_cataclysm2", "mag_fire_cataclysm2"},
+             // Any spell with a staff in hand: the caster's staff's clips, as casts and not its blows.
+             {"mag_staff_bolt", "stf_cast_bolt"}, {"mag_staff_push", "stf_cast_push"},
+             {"mag_staff_ground", "stf_cast_ground"}, {"mag_staff_channel", "stf_cast_channel"},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"},
@@ -8069,6 +8107,39 @@ std::string Renderer::debugLive(const std::string& cmd) {
         aout << "QUICK: " << n << (ok ? " set" : " REFUSED") << ", now [" << player_->getQuickSpell() << "]" << std::endl;
         return ok ? "Quick attack: " + n : "Can't go on the quick attack: " + n;
     }
+    if (cmd == "hands" && player_) {
+        auto name = [&](Slot s) { auto it = player_->getEquippedItem(s); return it ? it->getName() : std::string("empty"); };
+        std::string o = "right [" + name(Slot::HAND_R) + "] left [" + name(Slot::HAND_L) + "] quick [" + player_->getQuickSpell() + "]";
+        aout << "HANDS: " << o << std::endl;
+        return o;
+    }
+    if (cmd == "quicksave" && player_) {   // a save from before the rule: a quick spell beside a sword. The sword must stay.
+        Character old(Order::WARDEN, Gender::MALE);   // (a new character holds the Warden's Blade)
+        std::string data = old.saveData(), key = "|spells";
+        size_t at = data.find(key);
+        if (at != std::string::npos) data.insert(at, "|quickEmber Spark");
+        Character back(Order::WARDEN, Gender::MALE);
+        back.loadData(data);
+        auto held = back.getEquippedItem(Slot::HAND_R);
+        std::string o = "old save with a sword and a quick spell: right [" + (held ? held->getName() : std::string("empty")) + "] quick [" + back.getQuickSpell() + "]";
+        back.setQuickSpell("Ember Spark");
+        held = back.getEquippedItem(Slot::HAND_R);
+        Character again(Order::WARDEN, Gender::MALE);
+        again.loadData(back.saveData());
+        auto kept = again.getEquippedItem(Slot::HAND_R);
+        o += " | set it: right [" + (held ? held->getName() : std::string("empty")) + "] | saved and loaded: right [" +
+             (kept ? kept->getName() : std::string("empty")) + "] quick [" + again.getQuickSpell() + "] pack " +
+             std::to_string(back.getInventory().size()) + " -> " + std::to_string(again.getInventory().size());
+        aout << "QUICKSAVE: " << o << std::endl;
+        return o;
+    }
+    if (cmd == "firespells" && player_) {   // every fire attack spell: the first on the quick attack, the rest on the buttons
+        player_->debugFireSpells();
+        std::string o;
+        for (const auto& n : player_->getEquippedSpells()) o += "[" + n + "]";
+        aout << "FIRESPELLS: quick [" << player_->getQuickSpell() << "] " << o << std::endl;
+        return o;
+    }
     if (cmd == "spellsave" && player_) {   // the slots and the quick spell through a save and a load
         auto show = [](const Character& c) { std::string o; for (const auto& n : c.getEquippedSpells()) o += "[" + n + "]"; return o + " quick [" + c.getQuickSpell() + "]"; };
         std::string data = player_->saveData();
@@ -8140,6 +8211,7 @@ std::string Renderer::debugLive(const std::string& cmd) {
         }
         auto item = LegendaryItems::named(kind, player_->getLevel(), dmg);
         if (!item) return "No legendary for that weapon";
+        if (player_->quickSpellBars(*item)) player_->setQuickSpell("");   // the test wants the weapon
         player_->equipItem(item);
         aout << "LEGEND: debug equipped " << item->getName() << std::endl;
         return "Equipped " + item->getName();

@@ -1017,6 +1017,8 @@ bool Character::setQuickSpell(const std::string& name) {
     if (!name.empty()) {
         const Spell* s = findSpellByName(name);
         if (!s || s->isWard || s->tier != SpellTier::BULLET) return false;
+        for (Slot slot : {Slot::HAND_R, Slot::HAND_L})
+            if (auto it = getEquippedItem(slot); it && !mageHeld(*it)) unequipToInventory(slot);
     }
     quickSpell_ = name;
     return true;

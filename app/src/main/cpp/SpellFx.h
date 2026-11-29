@@ -31,6 +31,14 @@ public:
     // The glow gathering in the casting hand before the release; strong
     // spells also draw a rune circle and rising light round the caster's feet.
     void castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt);
+    // The magic circle a spell comes out of, standing in front of the caster and facing `dir`, this
+    // frame of the wind-up (progress 0..1): rune circles turning against each other, more of them
+    // stacked along dir, and bigger, the bigger the spell.
+    void castCircle(Element element, int tier, const Vector3& pos, const Vector3& dir, float progress);
+    static float circleRadius(int tier);
+    // The spell leaving that circle along `dir`: the circle bursts open and fades, a flash and a
+    // tongue of it thrown forward; from spikes up the ground catches.
+    void castBurst(Element element, int tier, const Vector3& pos, const Vector3& dir, float groundY);
     // An arrow in flight this frame (dir: unit travel direction).
     void arrow(const Vector3& pos, const Vector3& dir);
     // A thrown chakram this frame: a spinning steel ring.
@@ -63,7 +71,7 @@ public:
 private:
     enum Cell { DOT, CRESCENT, RING, STREAK, ROCK, RUNE, STAR, CELL_COUNT };
     struct Particle {
-        Vector3 pos, vel;
+        Vector3 pos{0, 0, 0}, vel{0, 0, 0};   // (vel was left unset: still bursts and rings drifted off at random)
         float age = 0, life = 1;
         float size0 = 0.2f, size1 = 0.2f;
         Vector4 color0{1, 1, 1, 1}, color1{1, 1, 1, 0};
@@ -73,6 +81,8 @@ private:
         Cell cell = DOT;
         bool additive = true;
         bool flat = false;          // lies on the ground instead of facing the camera
+        bool upright = false;       // stands square to `face` (a unit, horizontal direction)
+        Vector3 face{0, 0, 1};
     };
     // One element's projectile body (the bolt look); trail scales its shedding.
     void body(Element element, float s, const Vector3& pos, const Vector3& dir, float dt, float trail);

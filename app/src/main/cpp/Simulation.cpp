@@ -18,6 +18,7 @@
 #include <cstring>
 
 #include "SimShared.h"
+#include "SpellFx.h"
 
 // One step of the world (BUILD_ORDER.md step 2): everything that decides
 // what happens, nothing that draws it. The Renderer calls it once a frame,
@@ -1869,24 +1870,37 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     // The release that ended a cycle isn't a tap.
     if (wantAttack && gsPressCycled_ && !attackHeld_.load()) gsPressCycled_ = false;
 
+    // The casts activeCast_ is thrown with (SimShared.h).
+    auto castSet = [&]() -> CastSet {
+        return activeCast_.plain ? CastSet{kCastCombo, 3} : castSetFor(activeCast_.element, activeCast_.tier, activeCast_.hands);
+    };
     // Off-hand cast: start a queued one when free (or chain it once the
     // current cast has released its spell).
     {
         bool haveCast;
         { std::lock_guard<std::mutex> lock(castMutex_); haveCast = !castQueue_.empty(); }
-        const CastStep& now = kCastCombo[castStep_];
+        const CastStep& now = castSet().steps[castStep_];
         bool chainCast = casting && castReleased_ && now.chainAt >= 0.0f && playerAnim_.oneShotTime >= now.chainAt;
         if (haveCast && canMove && skel && skel->hasClip("cast") && (!busy || chainCast)) {
+            const CastStep* was = castSet().steps;   // the casts being chained from
             { std::lock_guard<std::mutex> lock(castMutex_); activeCast_ = castQueue_.front(); castQueue_.erase(castQueue_.begin()); }
-            int step = chainCast ? castStep_ + 1 : 0;
-            if (step >= kCastComboLength || !skel->hasClip(kCastCombo[step].clip)) step = 0;
+            // The combo goes on while the same set of casts is thrown; another starts its own.
+            auto inRight = player_->getEquippedItem(Slot::HAND_R);
+            activeCast_.hands = inRight ? (inRight->getWeaponKind() == WeaponKind::STAFF ? CAST_STAFF : CAST_ARMED)
+                              : player_->getEquippedItem(Slot::HAND_L) ? CAST_ARMED : CAST_BARE;
+            if (activeCast_.hands == CAST_STAFF && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }   // straight off the back
+            CastSet set = castSet();
+            if (!skel->hasClip(set.steps[0].clip)) { activeCast_.plain = true; set = {kCastCombo, 3}; }
+            int step = chainCast && set.steps == was ? castStep_ + 1 : 0;
+            if (step >= set.count || !skel->hasClip(set.steps[step].clip)) step = 0;
             castStep_ = step;
+            const CastStep& next = set.steps[step];
             lockOnNearest();   // face the target before the spell leaves the hand
-            triggerOneShot(playerAnim_, skel, kCastCombo[step].clip);
+            triggerOneShot(playerAnim_, skel, next.clip);
             playSfx(SFX_SPELL);
-            playerAnim_.oneShotRate = kCastCombo[step].rate;
-            activeCast_.scale = kCastCombo[step].damageScale;
-            aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << kCastCombo[step].clip << ")" << std::endl;
+            playerAnim_.oneShotRate = next.rate;
+            activeCast_.scale = next.damageScale;
+            aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << next.clip << ")" << std::endl;
             castReleased_ = false;
             // On the move the chest and arms cast over running legs, as the combo cuts do. (It used to
             // stop the player, then let the stick slide them along in the whole-body pose.)
@@ -1904,19 +1918,34 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             beginCrossfade(playerAnim_);
             playerAnim_.layered = true;
         }
-        const CastStep& cast = kCastCombo[castStep_];
-        if (!castReleased_ && offhandValid_.load())
-            fx({FxEvent::CAST_GLOW, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerPos_, activeCast_.element, activeCast_.tier, false, deltaTime});
+        const CastStep& cast = castSet().steps[castStep_];
+        if (!castReleased_ && offhandValid_.load()) {
+            fx({FxEvent::CAST_GLOW, castPoint(cast.hand == 2 ? 0 : cast.hand), playerPos_, activeCast_.element, activeCast_.tier, false, deltaTime});
+            float face = playerYawDeg_ * (3.14159265f / 180.0f);
+            fx({FxEvent::CAST_CIRCLE, castCircleAt(cast.hand, activeCast_.tier), {sinf(face), 0.0f, cosf(face)}, activeCast_.element, activeCast_.tier, false,
+                std::clamp(playerAnim_.oneShotTime / cast.release, 0.0f, 1.0f)});
+            if (cast.hand == 2) fx({FxEvent::CAST_GLOW, castPoint(1), playerPos_, activeCast_.element, activeCast_.tier, false, deltaTime});
+        }
         if (!castReleased_ && playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= cast.release) {
             castReleased_ = true;
-            Vector3 castFrom = offhandValid_.load()
-                    ? Vector3{offhandX_.load(), offhandY_.load(), offhandZ_.load()} : playerPos_;
+            Vector3 hand = castPoint(cast.hand), castFrom = castCircleAt(cast.hand, activeCast_.tier);
+            static const char* kFrom[] = {"left hand", "right hand", "both hands", "staff"};
+            aout << "COMBAT: cast with the " << kFrom[cast.hand] << ", reaching " << hypotf(hand.x - playerPos_.x, hand.z - playerPos_.z)
+                 << " m; its circle " << hypotf(castFrom.x - playerPos_.x, castFrom.z - playerPos_.z) << " m ahead, "
+                 << castFrom.y - groundHeight(playerPos_.x, playerPos_.z) << " m up" << std::endl;
+            {
+                float face = playerYawDeg_ * (3.14159265f / 180.0f);
+                fx({FxEvent::CAST_BURST, castFrom, {sinf(face), 0.0f, cosf(face)}, activeCast_.element, activeCast_.tier});
+            }
+            if (cast.clip[0] == 'm') {   // a styled cast (mag_): the blow's own sound
+                playSfx(activeCast_.tier >= (int) SpellTier::SPIKES ? SFX_SWING_HEAVY : SFX_SWING_LIGHT);
+            }
             if (spellTarget()) {
                 auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, activeCast_.spell);
                 spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, result.damage * activeCast_.scale, true, result.specialEffect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
                 aout << "COMBAT: spell released at the target" << std::endl;
             } else {
-                // Nobody to aim at: straight ahead, level with the hand.
+                // Nobody to aim at: straight ahead, level with the circle.
                 float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
                 spawnProjectile(castFrom, {castFrom.x + sinf(yaw) * kLockOnRange, castFrom.y, castFrom.z + cosf(yaw) * kLockOnRange},
                                 0.0f, true, "", activeCast_.element, activeCast_.skill, false, activeCast_.tier);
@@ -2494,6 +2523,8 @@ void Simulation::weaponCast(const std::string& clip) {
         aout << "COMBAT: ground cast (x" << damage << ")" << std::endl;
         return;
     }
+    from = castCircleAt(staff ? 3 : 0, tier);   // out of a circle, like any spell
+    fx({FxEvent::CAST_BURST, from, {sinf(yaw), 0.0f, cosf(yaw)}, element, tier});
     spawnProjectile(from, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, damage, true, "", element, skill, false, tier);
     aout << "COMBAT: weapon cast " << damage << std::endl;
 }
@@ -4695,6 +4726,33 @@ void Simulation::handleSpell(int index) {
     }
 }
 
+Vector3 Simulation::castPoint(int hand) const {
+    if (!offhandValid_.load()) return playerPos_;
+    Vector3 left = {offhandX_.load(), offhandY_.load(), offhandZ_.load()};
+    if (hand == 1) return rightHandAt_;
+    if (hand == 2) return {(left.x + rightHandAt_.x) * 0.5f, (left.y + rightHandAt_.y) * 0.5f, (left.z + rightHandAt_.z) * 0.5f};
+    if (hand == 3) {
+        if (bladeValid_) return bladeNow_.tip;
+        float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+        return {playerPos_.x + sinf(yaw) * 0.6f, playerGroundedY_ + 1.9f, playerPos_.z + cosf(yaw) * 0.6f};
+    }
+    return left;
+}
+
+Vector3 Simulation::castCircleAt(int hand, int tier) const {
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f), sx = sinf(yaw), sz = cosf(yaw);
+    float ground = groundHeight(playerPos_.x, playerPos_.z);
+    float y = ground + std::max(1.3f, SpellFx::circleRadius(tier) + 0.15f);
+    float ahead = hand == 3 ? 1.75f : 1.05f;
+    for (float d = 0.3f; d <= ahead; d += 0.1f) {
+        Vector3 p = {playerPos_.x + sx * d, y, playerPos_.z + sz * d}, q = p;
+        solidsCollide(q, 0.1f, p.y);
+        siloCollide(q, 0.1f);
+        if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f || p.y < groundHeight(p.x, p.z) + 0.2f) { ahead = std::max(0.2f, d - 0.1f); break; }
+    }
+    return {playerPos_.x + sx * ahead, y, playerPos_.z + sz * ahead};
+}
+
 bool Simulation::spellTarget() const {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return false;
     float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
@@ -4731,6 +4789,7 @@ bool Simulation::queueCast(const Spell& spell) {
 bool Simulation::quickCast() {
     if (!player_ || player_->getQuickSpell().empty() || creatorMode_) return false;
     if (storyBoundTo_ && story_.collared()) return false;
+    if (!player_->mageHands()) return false;   // (equipping is barred; anything that got past it fights as it is)
     const Spell* spell = player_->findSpellByName(player_->getQuickSpell());
     const SkeletalModel* skel = currentPlayerSkeletal();
     if (!spell || !skel || !skel->hasClip("cast")) return false;
@@ -5684,7 +5743,7 @@ void Simulation::flinchFrom(const Vector3& from, float share) {
 // Every melee weapon gets the cinematic layer (GAMEPLAY_UPGRADE_1 step 2; bows don't swing).
 bool Simulation::cineClip(const std::string& c) {
     static const char* kPrefixes[] = {"gs_", "mt_", "zw_", "sp_", "ss_", "tb_", "ls_", "ax_", "mh_", "spr_", "dg_",
-                                      "kat_", "fst_", "stf_", "chk_"};
+                                      "kat_", "fst_", "stf_", "chk_", "mag_"};
     for (const char* p : kPrefixes) if (c.rfind(p, 0) == 0) return true;
     return false;
 }
@@ -5692,8 +5751,8 @@ bool Simulation::cineClip(const std::string& c) {
 // How heavy the weapon behind a clip is: 0 light (daggers, fists, the chakram),
 // 1 one-handed and the longsword, 2 heavy (greatsword, axe, mace and hammer, spear, staff).
 int Simulation::weaponWeight(const std::string& c) {
-    static const char* kLight[] = {"dg_", "fst_", "chk_"};
-    static const char* kHeavy[] = {"gs_", "mt_", "zw_", "sp_", "ax_", "mh_", "spr_", "stf_"};
+    static const char* kLight[] = {"dg_", "fst_", "chk_", "mag_fire_jab", "mag_fire_hook"};
+    static const char* kHeavy[] = {"mag_staff_ground", "mag_staff_channel", "mag_fire_rise", "mag_fire_sweep", "mag_fire_cataclysm", "gs_", "mt_", "zw_", "sp_", "ax_", "mh_", "spr_", "stf_"};
     for (const char* p : kLight) if (c.rfind(p, 0) == 0) return 0;
     for (const char* p : kHeavy) if (c.rfind(p, 0) == 0) return 2;
     return 1;

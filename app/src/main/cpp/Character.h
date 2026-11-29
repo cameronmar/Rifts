@@ -296,7 +296,8 @@ public:
         return n >= 4;
     }
     // The quick attack (a tap of the attack button): "" is the weapon, else a first-level attack
-    // spell (SpellTier::BULLET) the player put there. False if the spell can't go on it.
+    // spell (SpellTier::BULLET) the player put there. False if the spell can't go on it. Setting one
+    // puts whatever it bars (a sword, a shield...) back in the pack.
     bool setQuickSpell(const std::string& name);
     const std::string& getQuickSpell() const { return quickSpell_; }
     // The first slotted spell (a casting weapon's), "" if none.
@@ -829,7 +830,19 @@ public:
     float getBlockChance() const;
     float getTotalPierce() const;
 
-    bool equipItem(std::shared_ptr<Item> item) { if (!item) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
+    // A spell on the quick attack needs empty hands or a mage's staff (Cameron, 29 Nov): nothing
+    // else goes in either hand while it's set.
+    static bool mageHeld(const Item& it) {
+        if (it.getSlot() == Slot::HAND_L) return false;
+        return it.getSlot() != Slot::HAND_R || it.getWeaponKind() == WeaponKind::STAFF;
+    }
+    bool mageHands() const {
+        for (Slot s : {Slot::HAND_R, Slot::HAND_L})
+            if (auto it = getEquippedItem(s); it && !mageHeld(*it)) return false;
+        return true;
+    }
+    bool quickSpellBars(const Item& it) const { return !quickSpell_.empty() && !mageHeld(it); }
+    bool equipItem(std::shared_ptr<Item> item) { if (!item || quickSpellBars(*item)) return false; equipment_[item->getSlot()] = item; recalculateStats(); return true; }
     // Takes off what's worn in `slot` and puts it in the pack.
     bool unequipToInventory(Slot slot) {
         auto it = equipment_.find(slot);
@@ -880,7 +893,7 @@ public:
         if (index < 0 || index >= (int)inventory_.size()) return false;
         auto item = inventory_[index];
         auto previous = getEquippedItem(item->getSlot());
-        equipItem(item);
+        if (!equipItem(item)) return false;
         inventory_.erase(inventory_.begin() + index);
         if (previous) inventory_.push_back(previous);
         return true;
@@ -934,6 +947,20 @@ public:
     void grantSkillPoints(int n) { skillPoints_ += n; }   // debug test kit
     // Test runs ("Forge: master smith"): every Smithing node at its cap, Strength and
     // Dexterity up by `body`, and the town's forge at its top level.
+    // Debug: fire's attack spells all open, the first on the quick attack, the others on the buttons;
+    // the mana full and the ultimate ready again.
+    void debugFireSpells() {
+        for (int t = 0; t < 5; ++t) {
+            const auto& node = SkillTreeData::kFireTree[t];
+            auto it = skills_.find(node.name);
+            if (it != skills_.end() && it->second->getLevel() < SkillTreeData::kPrerequisiteLevel) it->second->setLevel(SkillTreeData::kPrerequisiteLevel);
+        }
+        syncTreeSpells();
+        setQuickSpell(SkillTreeData::kFireTree[0].name);
+        for (int t = 1; t < 5; ++t) setSpellSlot(t - 1, SkillTreeData::kFireTree[t].name);
+        currentMana_ = maxMana_;
+        resetBattle();
+    }
     void debugMasterSmith(int body) {
         for (const auto& node : SkillTreeData::kSmithingTree)
             if (skills_.count(node.name)) skills_[node.name]->setLevel(SkillTreeData::capOf(node));
@@ -1356,7 +1383,7 @@ public:
                 std::string n;
                 for (int slot = 0; slot < 4 && std::getline(sp, n, ','); ++slot) if (!n.empty()) setSpellSlot(slot, n);
             }
-            else if (item.rfind("quick", 0) == 0) setQuickSpell(item.substr(5));
+            else if (item.rfind("quick", 0) == 0) quickSpell_ = item.substr(5);   // checked below; a load never moves gear
             else if (item.rfind("sxp", 0) == 0) {
                 std::stringstream xs(item.substr(3));
                 std::string pair;
@@ -1410,6 +1437,8 @@ public:
                 if (std::getline(cs, v, ',')) contractTarget_ = std::stoi(v);
             }
         }
+        // A quick spell saved beside a weapon (before the rule), or one no longer known: the weapon stays.
+        if (!quickSpell_.empty() && (!mageHands() || !setQuickSpell(quickSpell_))) quickSpell_.clear();
         if (!sawOrder || order_ == Order::NONE) order_ = Order::WARDEN;
         // Items saved before armour classes get theirs from their gear set.
         auto inferClass = [](const std::shared_ptr<Item>& it) {

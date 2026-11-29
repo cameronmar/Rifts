@@ -235,8 +235,9 @@ first), 4 the least cinematic weapon styles (the sword first).
 - **Damage** is worked out when the spell is released (or when a free one hits), against the enemy it's aimed at,
   not when the button is pressed. A cast knocked out of the hand is lost.
 - **Quick attack.** A first-level attack spell (`SpellTier::BULLET`) can take the attack button's tap
-  (`Character::setQuickSpell`): QUICK ATTACK on its skill card, and again to go back to the weapon. A hold is still
-  the weapon's heavy, and parries come first. With no mana or with the collar on, the weapon swings.
+  (`Character::setQuickSpell`): QUICK ATTACK on its skill card, and again to go back to the weapon. It needs empty
+  hands or a staff (section I). A hold is still the fists' or the staff's own, and parries come first. With no mana
+  or with the collar on, the fists or the staff strike.
 - **Saved.** The four slots, by place (`|spells`), and the quick attack (`|quick`). Neither was saved before, so each
   load put the four starting spells back. Older saves still start with those four.
 - Test mode: Battle > Magic: quick attack. Debug: live `quick <spell>|none`, `spellsave`.
@@ -244,3 +245,48 @@ first), 4 the least cinematic weapon styles (the sword first).
 Open: the once-a-battle limit on ultimates is never reset (nothing calls `Character::resetBattle`), so an ultimate
 fires once per launch; aimed spells always hit their target; the quick spells' damage against their 0.1 mana.
 Not tested: running out of mana, the collar, a cast being interrupted, a free spell hitting an enemy.
+
+## I. Magic, step 2: the magic circle, what's in the hands, and fire (29 Nov 2026)
+
+- **The magic circle (Cameron).** Every spell comes out of a rune circle standing in front of the caster and facing
+  the way they do (`Simulation::castCircleAt`, `SpellFx::castCircle`). It opens through the wind-up, the spell
+  gathers at its middle, and it bursts open as the spell leaves (`castBurst`, with a shake and a punch-in that grow
+  with the spell). The bigger the spell, the bigger the circle and the more of them stacked: 1, 1, 2, 2, 3, 3, 4
+  from bullet to ultimate, in the element's colour. It stands 1.05 m ahead (1.75 m for a staff), past the fist's
+  reach, and is drawn back from walls and hills so nothing is cast through them.
+- **What's in the hands (Cameron).** With a spell on the quick attack, the hands are empty or hold a staff:
+  nothing else can be equipped in either hand (`Character::mageHeld`, `quickSpellBars`), and the pack says why.
+  Setting one puts a barred weapon or shield in the pack; taking it off leaves the hands empty. A load never moves
+  gear: an old save with a weapon and a quick spell keeps the weapon and drops the spell.
+  - Empty hands: either hand or both. Any staff: every element is cast from the staff with the caster's staff's
+    clips, loaded under other names (`mag_staff_*`) so a cast isn't taken for a blow.
+  - A weapon in hand (spells on the skill buttons only): the left hand.
+- **Fire is punched** (`tools/warden/mag_styles.py`, `castSetFor` in SimShared.h). The bigger the spell, the longer
+  and lower the wind-up. The spell leaves as the blow lands.
+
+  | Spell | Empty hands | With a weapon (left hand) | Leaves at |
+  |---|---|---|---|
+  | Ember Spark | left jab, right cross, both fists | jab, hook, straight | 0.24, 0.34, 0.60 s |
+  | Flame Lash | the arm whipped over (left) | the same | 0.60 s |
+  | Cinderstorm | both fists, gathered low and driven up | a left uppercut | 0.92 s |
+  | Pyroclasm | arms crossed, then flung wide | a left backfist | 1.08 s |
+  | Inferno Cataclysm | both fists raised overhead and slammed | the left fist | 2.02 s |
+
+- **Balance.** Ember Spark's faster blows do 0.55, 0.65 and 1.0 of its damage, to keep the old combo's damage a
+  second. The staff's do 0.75, 0.75 and 1.0. Cinderstorm and Pyroclasm do 1.2 and 1.4 for their longer wind-ups.
+- **Fixed:** particles with no speed set drifted off at random (`Particle::vel` was never initialised).
+- Test modes: Battle > Magic: fire, Magic: staff, Magic: quick attack. Debug: live `firespells`, `hands`,
+  `quicksave`; `camlog on` logs both ankles' heights through a cast (`FEET`). Check the toes too: see below.
+
+**Two faults found in the weapon clips' generator, not fixed in the weapons (step 4):**
+
+1. `gs_styles.py` **loses the sign of `twist` and `lean`.** It finds the way to turn with the keyed angle itself, so
+   the sign cancels. A twist of -30 turns the trunk the same way as +30, and a lean of -20 bends forward. Cuts keyed
+   to coil one way and unwind the other don't (the hips, `body=`, do turn properly). `signed=True` on a clip fixes
+   it; only `mag_styles.py` uses it, so rebuilding a weapon's clips doesn't change them yet.
+2. Weapon clips built on **`Idle_02`** stand with their feet 43 cm apart and their toes 4-6 cm off the ground
+   (measured in `ls_lich_zornhau`). The game stands in `Idle_Life`: 30 cm apart, feet flat. Fire is built on that.
+
+Making punches with `gs_styles.py`: a hand out of reach is pulled in without a "miss" (read `pulls`); keys turn with
+the chest, 40 degrees round as a blow lands (use `ahead`); and a hand's "edge" isn't its own axis (`settle`
+straightens the wrist). Look at renders: a clip can pass the audit and still not look like a punch.

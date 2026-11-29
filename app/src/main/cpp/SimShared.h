@@ -8,6 +8,7 @@
 #include <cmath>
 #include <string>
 #include <android/asset_manager.h>
+#include "SpellSystem.h"
 #include "Terrain.h"
 
 namespace {
@@ -601,16 +602,82 @@ namespace {
         float release, chainAt, cancelAt;
         float rate;
         float damageScale;
+        int hand = 0;   // where the spell leaves: 0 the left hand, 1 the right, 2 both, 3 the staff's head
     };
     constexpr CastStep kCastCombo[] = {
             {"cast",  0.62f, 0.80f, 0.85f, 1.0f, 1.0f},   // Mage Spell Cast: quick off-hand flick
             {"cast2", 1.42f, 1.75f, 1.85f, 1.5f, 1.2f},   // lunging two-handed push
             {"cast3", 1.67f, -1.0f, 2.00f, 1.3f, 1.6f},   // finisher: gathers low, rises, releases
     };
-    constexpr int kCastComboLength = 3;
+    // Fire's casts are punches (tools/warden/mag_styles.py; docs/CINEMATIC.md section I). The spell
+    // leaves as the fist lands (between the clip's hit_open and hit_close). Ember Spark has a combo
+    // of three; its shares keep the old combo's damage a second (3.8 over 4.0 s standing, 3.5 s
+    // moving; now 2.2 over 2.4 and 2.0 s). Every bigger spell has its own blow, its wind-up longer
+    // the bigger it is, its share its time to the next cast (the ultimate, once a battle: 1).
+    constexpr CastStep kFireSpark[] = {
+            {"mag_fire_jab",   0.24f, 0.46f, 0.46f, 1.0f, 0.55f},
+            {"mag_fire_hook",  0.34f, 0.58f, 0.58f, 1.0f, 0.65f},
+            {"mag_fire_drive", 0.60f, -1.0f, 0.92f, 1.0f, 1.0f},
+    };
+    constexpr CastStep kFireLash[] = {{"mag_fire_lash", 0.60f, 0.88f, 0.88f, 1.0f, 0.9f}};
+    constexpr CastStep kFireRise[] = {{"mag_fire_rise", 0.92f, 1.18f, 1.18f, 1.0f, 1.2f}};
+    constexpr CastStep kFireSweep[] = {{"mag_fire_sweep", 1.08f, 1.42f, 1.42f, 1.0f, 1.4f}};
+    constexpr CastStep kFireCataclysm[] = {{"mag_fire_cataclysm", 2.02f, -1.0f, 2.44f, 1.0f, 1.0f}};
+
+    // Empty-handed: either fist, or both (the same times and shares).
+    constexpr CastStep kBareSpark[] = {
+            {"mag_fire_jab",   0.24f, 0.46f, 0.46f, 1.0f, 0.55f, 0},
+            {"mag_fire_cross", 0.34f, 0.58f, 0.58f, 1.0f, 0.65f, 1},
+            {"mag_fire_twin",  0.60f, -1.0f, 0.92f, 1.0f, 1.0f, 2},
+    };
+    constexpr CastStep kBareRise[] = {{"mag_fire_rise2", 0.92f, 1.18f, 1.18f, 1.0f, 1.2f, 2}};
+    constexpr CastStep kBareSweep[] = {{"mag_fire_sweep2", 1.08f, 1.42f, 1.42f, 1.0f, 1.4f, 2}};
+    constexpr CastStep kBareCataclysm[] = {{"mag_fire_cataclysm2", 2.02f, -1.0f, 2.44f, 1.0f, 1.0f, 2}};
+    // With a staff in hand every element is cast from its head: the caster's staff's own clips under
+    // other names (Renderer.cpp's kPlayerClips), so a cast isn't taken for one of its blows. The
+    // shares keep the shared combo's damage a second (2.5 over 2.7 s standing, 2.3 s moving).
+    constexpr CastStep kStaffSpark[] = {
+            {"mag_staff_bolt", 0.40f, 0.66f, 0.66f, 1.0f, 0.75f, 3},
+            {"mag_staff_bolt", 0.40f, 0.66f, 0.66f, 1.0f, 0.75f, 3},
+            {"mag_staff_push", 0.60f, -1.0f, 1.00f, 1.0f, 1.0f, 3},
+    };
+    constexpr CastStep kStaffPush[] = {{"mag_staff_push", 0.60f, 1.00f, 1.00f, 1.0f, 1.0f, 3}};
+    constexpr CastStep kStaffGround[] = {{"mag_staff_ground", 0.62f, 1.05f, 1.05f, 1.0f, 1.1f, 3}};
+    constexpr CastStep kStaffChannel[] = {{"mag_staff_channel", 1.30f, 1.50f, 1.50f, 1.0f, 1.4f, 3}};
+    constexpr CastStep kStaffUltimate[] = {{"mag_staff_channel", 1.30f, -1.0f, 1.50f, 1.0f, 1.0f, 3}};
+
+    // What's in the hands as a cast starts.
+    enum CastHands { CAST_ARMED, CAST_BARE, CAST_STAFF };
+    // The casts a spell is thrown with: the staff's, its element's own, or the shared three.
+    struct CastSet { const CastStep* steps; int count; };
+    CastSet castSetFor(Element element, int tier, int hands) {
+        if (hands == CAST_STAFF) switch ((SpellTier) tier) {
+            case SpellTier::BULLET: return {kStaffSpark, 3};
+            case SpellTier::BOLT: return {kStaffPush, 1};
+            case SpellTier::SPIKES: case SpellTier::SPEARS: return {kStaffGround, 1};
+            case SpellTier::ULTIMATE: return {kStaffUltimate, 1};
+            default: return {kStaffChannel, 1};
+        }
+        if (element == Element::FIRE && hands == CAST_BARE) switch ((SpellTier) tier) {
+            case SpellTier::BULLET: return {kBareSpark, 3};
+            case SpellTier::SPIKES: case SpellTier::SPEARS: return {kBareRise, 1};
+            case SpellTier::WAVE: case SpellTier::NOVA: return {kBareSweep, 1};
+            case SpellTier::ULTIMATE: return {kBareCataclysm, 1};
+            default: break;   // the lash is one-handed either way
+        }
+        if (element == Element::FIRE) switch ((SpellTier) tier) {
+            case SpellTier::BULLET: return {kFireSpark, 3};
+            case SpellTier::BOLT: return {kFireLash, 1};
+            case SpellTier::SPIKES: case SpellTier::SPEARS: return {kFireRise, 1};
+            case SpellTier::WAVE: case SpellTier::NOVA: return {kFireSweep, 1};
+            case SpellTier::ULTIMATE: return {kFireCataclysm, 1};
+            default: break;
+        }
+        return {kCastCombo, 3};
+    }
 
     bool isCastClip(const std::string& clip) {
-        return clip == "cast" || clip == "cast2" || clip == "cast3";
+        return clip == "cast" || clip == "cast2" || clip == "cast3" || clip.rfind("mag_", 0) == 0;
     }
 
     bool isAttackClip(const std::string& clip) {
