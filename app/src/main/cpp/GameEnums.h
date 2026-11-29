@@ -55,7 +55,7 @@ enum class Gender { MALE, FEMALE, NONE };
 enum class Origin { SOLDIER, HEDGE_MAGE, SMITH, HUNTER, WANDERER, ACOLYTE, COUNT };
 
 // The weapon a new character starts with (one per moveset).
-enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, COUNT };
+enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, MAGE_STAFF, COUNT };   // (CharacterCreator.kt's order)
 
 // Which physical skill a weapon's attacks feed usage-XP into (see
 // Renderer::handleAttack / Character::addCombatSkillExperience). NONE means

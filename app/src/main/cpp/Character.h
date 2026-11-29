@@ -966,18 +966,21 @@ public:
     void grantSkillPoints(int n) { skillPoints_ += n; }   // debug test kit
     // Test runs ("Forge: master smith"): every Smithing node at its cap, Strength and
     // Dexterity up by `body`, and the town's forge at its top level.
-    // Debug: fire's attack spells all open, the first on the quick attack, the others on the buttons;
-    // the mana full and the ultimate ready again.
-    void debugFireSpells() {
+    // Debug: an element's attack spells all open, the first on the quick attack, the others on the
+    // buttons; the mana full and the ultimate ready again.
+    void debugFireSpells() { debugSpells(Element::FIRE); }
+    void debugSpells(Element el) {
+        const auto& tree = el == Element::WATER ? SkillTreeData::kWaterTree : el == Element::WIND ? SkillTreeData::kWindTree
+                         : el == Element::EARTH ? SkillTreeData::kEarthTree : SkillTreeData::kFireTree;
         for (int t = 0; t < 5; ++t) {
-            const auto& node = SkillTreeData::kFireTree[t];
+            const auto& node = tree[t];
             auto it = skills_.find(node.name);
             if (it != skills_.end() && it->second->getLevel() < SkillTreeData::kPrerequisiteLevel) it->second->setLevel(SkillTreeData::kPrerequisiteLevel);
         }
         syncTreeSpells();
-        setQuickSpell(SkillTreeData::kFireTree[0].name);
-        for (int t = 1; t < 4; ++t) setSpellSlot(t - 1, SkillTreeData::kFireTree[t].name);
-        setSpellSlot(kSkillSlots, SkillTreeData::kFireTree[4].name);
+        setQuickSpell(tree[0].name);
+        for (int t = 1; t < 4; ++t) setSpellSlot(t - 1, tree[t].name);
+        setSpellSlot(kSkillSlots, tree[4].name);
         currentMana_ = maxMana_;
         resetBattle();
     }

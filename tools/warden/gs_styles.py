@@ -122,7 +122,7 @@ def trail(a, b):
 #   root     the engine extracts root motion (EmbeddedClip flag; recorded only)
 #   body     the whole body drives the cut (Cameron, 22 Nov: "the body does not move with them... look at
 #            Skyrim, Final Fantasy: swinging a sword involves moving the whole body"), for clips whose
-#            source stands still: dict(step='Left'|'Right'|None, stride, drop, shift, lean, hips, spine).
+#            source stands still: dict(step='Left'|'Right'|None, stride, drop, shift, lean, hips, spine, lift).
 #            The hips turn ahead of the shoulders (hips x the keyed twist, 0.06 s early), the weight
 #            sinks and drives forward into each blow and comes back, the lead foot steps in before the
 #            blow and back out after it, the rear foot pivots, and leg IK keeps both feet planted.
@@ -623,6 +623,29 @@ class Rig:
         return swing, twist
 
 
+WRIST_EASE, WRIST_MOST = 60.0, 85.0      # deg: a wrist bends freely to the first, and never past the second
+
+
+def unbend(rig, side, share=1.0):
+    """Eases a wrist bent too far back toward its forearm (29 Nov 2026: keyed blades had forced wrists
+    to 100-160 deg). Returns True if it moved."""
+    swing, _ = rig.swing_twist(side)
+    if swing <= WRIST_EASE: return False
+    span = WRIST_MOST - WRIST_EASE
+    want = WRIST_EASE + span * (1.0 - math.exp(-(swing - WRIST_EASE) / span))
+    h = rig.index[side + 'Hand']
+    axis = unit(rig.base[h][0])
+    P = rig.W[rig.parent[h]][:3, :3]; P = P / np.linalg.norm(P, axis=0)
+    d = quat_to_m(unit(rig.L[h][1])) @ quat_to_m(unit(rig.base[h][1])).T
+    turn = rot_between(d @ axis, axis)
+    w = np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]])
+    if np.linalg.norm(w) < 1e-6: return False
+    W = rig.W[h].copy()
+    W[:3, :3] = P @ axis_angle(w, math.radians((swing - want) * share)) @ P.T @ W[:3, :3]
+    rig.set_world(side + 'Hand', W)
+    return True
+
+
 def body_drive(spec, t):
     """The whole-body drive at clip time t (spec['body']): hip yaw (deg, the sign of the twist),
     weight forward (m), sink (m), extra lean (deg), and the stepping foot's offset (forward, up)."""
@@ -667,7 +690,7 @@ def body_drive(spec, t):
         r0 = min(closes[-1] + 0.04, r1 - 0.12)
         f = smooth_keys([(a0, 0.0), (a1, 1.0), (r0, 1.0), (r1, 0.0)], t, 0.0)
         lift = 0.0
-        if a0 < t < a1: lift = 0.07 * math.sin(math.pi * (t - a0) / (a1 - a0))
+        if a0 < t < a1: lift = b.get('lift', 0.07) * math.sin(math.pi * (t - a0) / (a1 - a0))
         if r0 < t < r1: lift = 0.05 * math.sin(math.pi * (t - r0) / (r1 - r0))
         step = (b['step'], stride * f, lift, 0.05 * f)
         # While a foot is out in front, the weight stays over it (between blows too).
@@ -971,10 +994,12 @@ def build(rig, spec, sock, sock_l):
         twist = math.radians(smooth_keys(spec.get('twist'), t, 0.0))
         if drv: twist *= drv['spine']     # the hips carry the rest of the turn
         if lean:
-            # `signed`: the sign is probed with a fixed turn. Without it (every clip before mag_styles.py)
-            # it's probed with the keyed angle, whose own sign cancels: -20 leans forward exactly as +20
-            # does, and a twist of -30 turns the trunk the same way as +30. Kept so rebuilding an old
-            # clip doesn't change it; docs/CINEMATIC.md section I.
+            # `signed`: the sign is probed with a fixed turn. Without it it's probed with the keyed angle,
+            # whose own sign cancels: -20 leans forward exactly as +20 does, and a twist of -30 turns the
+            # trunk the same way as +30 (against the hips, which `body` turns the right way). The spells,
+            # every sword and the staff are signed (29 Nov 2026); the other weapons aren't yet, so that
+            # rebuilding one doesn't change it. Before signing one, check each turn against its blow
+            # (a blade going left wants the twist falling): some were keyed backwards by eye.
             R = axis_angle(RIGHT, 0.3 if spec.get('signed') else lean)
             sgn = 1 if (R @ UP) @ FWD > 0 else -1
             for name, share in (('Spine', 0.4), ('Spine01', 0.35), ('Spine02', 0.25)):
@@ -1053,13 +1078,47 @@ def build(rig, spec, sock, sock_l):
             if not okr: G[:3, 3] = mid + (G[:3, 3] - mid) * 0.97
             if not okl: GLi[:3, 3] = mid + (GLi[:3, 3] - mid) * 0.97
             report['pulls'] += 1
+        # Elbows: out and down; the left elbow tucks in when the hand is on the ricasso.
+        e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
+        # Signed clips' wrists have a limit: past it the weapon follows the hand, and the left hand the
+        # weapon. (Not a draw or a sheathe: the weapon must meet its sheath.)
+        limit = spec.get('signed') and not spec.get('edge_lock') and not spec.get('ahead')
+        if limit and wr > 0.5:
+            hand0 = rig.W[rig.index['RightHand']].copy()
+            def eased(share):
+                """The weapon with the wrist eased by `share`, and how far short of it the left hand falls
+                (sliding it along a shaft if that helps), and where it slides to."""
+                rig.set_world('RightHand', hand0)
+                if not unbend(rig, 'Right', share): return None
+                Wg = rig.W[rig.index['RightHand']] @ sock
+                E2 = np.eye(4); E2[:3, :3] = Wg[:3, :3] / np.linalg.norm(Wg[:3, :3], axis=0); E2[:3, 3] = Wg[:3, 3]
+                if GLi is not None or wl < 0.05: return E2, 0.0, gap
+                arm = np.linalg.norm(rig.pos('LeftForeArm') - rig.pos('LeftArm')) + np.linalg.norm(rig.pos('LeftHand') - rig.pos('LeftForeArm'))
+                best = None
+                room = spec.get('slide', 0.0)
+                for g2 in ([gap] if not room else [gap + d for d in np.linspace(-room, room, 25)]):
+                    if g2 * gap <= 0 or abs(g2) < 0.14 and abs(gap) > 0.14: continue      # (never across the right hand)
+                    Gh = E2.copy(); Gh[:3, 3] = E2[:3, 3] - E2[:3, 1] * g2
+                    short = max(0.0, np.linalg.norm((Gh @ np.linalg.inv(sock_l))[:3, 3] - rig.pos('LeftArm')) - arm * 0.985)
+                    cost = short + abs(g2 - gap) * 0.02
+                    if best is None or cost < best[0]: best = (cost, short, g2)
+                return E2, best[1], best[2]
+            got = eased(1.0)
+            if got is not None:
+                if got[1] > 0.004:
+                    lo, hi = 0.0, 1.0              # as far as the left hand can follow
+                    for _ in range(7):
+                        m = (lo + hi) / 2
+                        if eased(m)[1] > 0.004: hi = m
+                        else: lo = m
+                    got = eased(lo)
+                G, gap = got[0], got[2]
         if GLi is not None:
             GL = GLi
         else:
             GL = G.copy(); GL[:3, 3] = G[:3, 3] - G[:3, 1] * gap
-        # Elbows: out and down; the left elbow tucks in when the hand is on the ricasso.
-        e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
         e2 = rig.arm('Left', GL @ np.linalg.inv(sock_l), rig.pos('LeftArm') - RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
+        if limit and wl > 0.5: unbend(rig, 'Left')
         for side, w_, e_ in (('R', wr, e1), ('L', wl, e2)):
             if w_ > 0.5 and e_ > report['miss']: report['miss'], report['miss_at'] = e_, '%s@%.2f' % (side, t)
         # Ease each arm back toward the source clip where its weight drops.
@@ -1165,6 +1224,8 @@ def write(g, rig, spec, times, out_L, events, srcs):
     extras = {'events': [{'name': n, 't': round(float(t), 3)} for n, t in events]}
     if spec.get('guard'): extras['guard'] = spec['guard']
     if spec.get('loop'): extras['loop'] = True
+    # Built on clips whose feet are planted (feet_flat.py): so are this one's.
+    if all(rig.anims[s[0]].get('extras', {}).get('feet') for s in spec['src']): extras['feet'] = 1
     J['animations'].append({'name': spec['name'], 'samplers': samplers, 'channels': chans, 'extras': extras})
 
 
@@ -1283,6 +1344,8 @@ def main(clips=None, prefix=None, sheath=None):
     first key's right-hand pose is the weapon at rest there, (grip, dir, edge))."""
     global CLIPS, PREFIX
     if clips is not None: CLIPS = clips
+    else:
+        for c in CLIPS: c['signed'] = True      # the greatsword's own (29 Nov 2026)
     if prefix is not None: PREFIX = prefix
     if sheath is None: sheath = ('BackSheath', 'Spine02', 'gs_draw', BACK)
     ap = argparse.ArgumentParser()

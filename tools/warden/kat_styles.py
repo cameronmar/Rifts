@@ -77,7 +77,7 @@ clip('kat_iai_nukitsuke', STANCE, 1.20,
      [drawn(0, 0.0), drawn(0.10, 0.30), drawn(0.17, 0.62),
       k(0.24, ((-0.02, -0.26, 0.42), (-0.70, 0.02, 0.71))), k(0.38, ((0.24, -0.24, 0.44), (0.78, 0.05, 0.62))), k(0.55, RIGHT_OUT), k(1.2, RIGHT_OUT)],
      left=[saya(0), saya(0.10, 0.12), saya(0.20, 0.22), saya(0.55, 0.10), saya(0.90), saya(1.2)],
-     twist=[(0, 0), (0.17, 10), (0.40, -26), (0.8, -12), (1.2, -8)], lean=[(0, 14), (0.3, 18), (0.8, 10)],
+     twist=[(0, 0), (0.17, -10), (0.40, 26), (0.80, 12), (1.20, 8)], lean=[(0, 14), (0.3, 18), (0.8, 10)],
      edge_lock=[(0, 0.18)], events=[('unsheathe', 0.18)] + hits((0.22, 0.40)) + trail(0.20, 0.42) + [('cancel_open', 0.70)], **LONG)
 clip('kat_iai_kirioroshi', STANCE, 1.10, [k(0, RIGHT_OUT), k(0.30, ((0.08, 0.30, 0.02), (0.0, 0.72, -0.70))), k(0.52, ((0.02, -0.26, 0.46), (0.0, -0.32, 0.95))),
                                           k(0.62, ((0.02, -0.28, 0.46), (0.0, -0.36, 0.93))), k(1.1, KEN)],
@@ -102,16 +102,20 @@ AGE0 = ((-0.05, -0.45, 0.30), (-0.50, -0.60, 0.62))
 AGE1 = ((0.20, 0.12, 0.42), (0.55, 0.60, 0.58))
 TSUKI = ((0.04, -0.20, 0.62), (0.0, 0.10, 0.99))
 clip('kat_ken_kesa_giri', IDLE, 1.10, [k(0, KEN), k(0.28, KESA0), k(0.50, KESA1), k(0.60, KESA1), k(1.1, KEN)], gap=[(0, GAP)],
-     twist=[(0, 0), (0.28, -18), (0.52, 22), (1.0, 0)], lean=[(0, 0), (0.5, 12), (1.0, 0)],
+     twist=[(0, 0), (0.28, 18), (0.52, -22), (1.0, 0)], lean=[(0, 0), (0.5, 12), (1.0, 0)],
      events=hits((0.38, 0.56)) + trail(0.32, 0.58) + [('cancel_open', 0.74)])
 clip('kat_ken_kiri_age', IDLE, 1.10, [k(0, KEN), k(0.26, AGE0), k(0.50, AGE1), k(0.60, AGE1), k(1.1, KEN)], gap=[(0, GAP)],
-     twist=[(0, 0), (0.26, 16), (0.52, -20), (1.0, 0)], events=hits((0.36, 0.54)) + trail(0.30, 0.56) + [('cancel_open', 0.74)])
+     twist=[(0, 0), (0.26, -16), (0.52, 20), (1.0, 0)], events=hits((0.36, 0.54)) + trail(0.30, 0.56) + [('cancel_open', 0.74)])
 clip('kat_ken_tsuki', STANCE, 1.00, [k(0, KEN), k(0.16, ((0.08, -0.30, 0.24), (-0.05, 0.30, 0.95))), k(0.36, TSUKI), k(0.46, TSUKI), k(1.0, KEN)],
      gap=[(0, GAP)], lean=[(0, 4), (0.36, 16), (0.9, 4)], events=hits((0.28, 0.46)) + [('cancel_open', 0.62)], root=True, **LONG)
 clip('kat_ken_combo', IDLE, 2.10,
      [k(0, KEN), k(0.24, KESA0), k(0.44, KESA1), k(0.70, AGE0), k(0.92, AGE1), k(1.20, ((0.08, -0.30, 0.24), (-0.05, 0.30, 0.95))), k(1.42, TSUKI), k(2.1, KEN)],
-     gap=[(0, GAP)], twist=[(0, 0), (0.24, -18), (0.46, 22), (0.70, 18), (0.94, -20), (1.42, 0)], lean=[(0, 0), (0.44, 12), (1.42, 16), (2.0, 0)],
+     gap=[(0, GAP)], twist=[(0, 0), (0.24, 18), (0.46, -22), (0.70, -18), (0.94, 20), (1.42, 0)], lean=[(0, 0), (0.44, 12), (1.42, 16), (2.0, 0)],
      events=hits((0.34, 0.48), (0.82, 0.96), (1.34, 1.50)) + trail(0.3, 1.0) + [('cancel_open', 1.70)])
+
+# Twists and leans keep their sign (29 Nov 2026; see build()). Four blows had been keyed
+# backwards by eye while the sign was lost; they're the right way round now.
+for c in CLIPS: c['signed'] = True
 
 if __name__ == '__main__':
     G.main(clips=CLIPS, prefix=('kat_',), sheath=[('KatHipL', 'Hips', 'kat_iai_ready', HIP), ('KatSaya', 'Hips', 'kat_iai_ready', SAYA_REST)])

@@ -107,5 +107,8 @@ clip('stf_cast_push', [('Attack', 0.0, 0.05, 0.0), ('GS_Sweep', 0.0, 1.37, 1.0)]
      [k(0, CAST), k(0.30, ((0.25, -0.20, 0.0), (0.80, 0.30, 0.50))), k(0.70, ((0.0, -0.20, 0.35), (-0.70, 0.30, 0.65))), k(1.4, CAST)],
      gap=[(0, -0.30)], events=hits((0.45, 0.75)) + [('knockback', 0.55), ('cancel_open', 1.0)], xfade=0.3)
 
+# Twists and leans keep their sign (29 Nov 2026; see build()).
+for c in CLIPS: c['signed'] = True; c['slide'] = 0.24      # (the left hand may slide this far along the pole)
+
 if __name__ == '__main__':
     G.main(clips=CLIPS, prefix=('stf_',), sheath=('StaffBack', 'Spine02', 'stf_draw', BACK))

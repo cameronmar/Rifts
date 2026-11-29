@@ -147,11 +147,13 @@ namespace {
     // Fraction of the dodge clip after which stick input can cut it short.
     constexpr float kDodgeCancelableAt = 0.6f;
 
-    // One-handed sword moveset. Tapping ATK chains combo1 -> combo2 ->
-    // combo3; holding it does heavy. Times are seconds into each clip,
-    // measured offline from the sword hand's speed peak (impact) - a tap
-    // during a hit is buffered and the next hit starts at chainAt; moving
-    // the stick cuts the recovery short after cancelAt.
+    // One-handed sword moveset, with nothing in the other hand (tools/warden/
+    // sw_styles.py). Tapping ATK chains the first three; holding it does the
+    // fourth. Times are seconds into each clip (impact is inside its hit
+    // window) - a tap during a hit is buffered and the next hit starts at
+    // chainAt; moving the stick cuts the recovery short after cancelAt.
+    // Quicker than the stock swings these replaced (3.6 over 3.95 s, the
+    // heavy 2.5 over 2.75 s): the shares keep the same damage a second.
     struct AttackMove {
         const char* clip;
         float impact;
@@ -161,10 +163,10 @@ namespace {
         float rate = 1.0f;   // playback speed (times above are clip seconds)
     };
     constexpr AttackMove kOneHandedMoves[] = {
-        {"combo1", 0.54f, 0.75f, 0.85f, 1.0f},   // Right-hand Sword Slash
-        {"combo2", 1.08f, 1.30f, 1.40f, 1.1f},   // Attack
-        {"combo3", 1.50f, -1.0f, 1.90f, 1.5f},   // Thrust Slash (finisher)
-        {"heavy",  2.33f, -1.0f, 2.75f, 2.5f},   // Jump Attack
+        {"sw_cut",   0.47f, 0.72f, 0.72f, 0.7f},    // forehand, down across
+        {"sw_back",  0.43f, 0.70f, 0.70f, 0.7f},    // backhand, up and out
+        {"sw_lunge", 0.66f, -1.0f, 1.15f, 0.95f},   // the long thrust (finisher)
+        {"sw_heavy", 1.10f, -1.0f, 1.50f, 1.4f},    // coiled, raised, brought down
     };
     // Two-handed (greatswords, axes): slower, heavier blows, both hands on the
     // grip - each move starts where the last ended (tools/warden/gs_clips.py).
@@ -646,6 +648,60 @@ namespace {
     constexpr CastStep kStaffChannel[] = {{"mag_staff_channel", 1.30f, 1.50f, 1.50f, 1.0f, 1.4f, 3}};
     constexpr CastStep kStaffUltimate[] = {{"mag_staff_channel", 1.30f, -1.0f, 1.50f, 1.0f, 1.0f, 3}};
 
+    // Water pours, wind whips round and earth stomps (29 Nov 2026; they shared kCastCombo before). Five
+    // moves each: the first spell's combo of three (the second spell is the combo's last), one for the
+    // third and fourth spells, one for the ultimate. Armed, the left hand's; empty-handed, the second
+    // is the right's and the rest both hands'. As with fire, a blow's share follows its time to the
+    // next cast (the old combo: 3.8 over 4.0 s standing, 3.5 s moving), so the damage a second holds.
+    constexpr CastStep kWaterFirst[] = {
+            {"mag_water_a", 0.36f, 0.56f, 0.56f, 1.0f, 0.62f, 0},
+            {"mag_water_b", 0.42f, 0.64f, 0.64f, 1.0f, 0.72f, 0},
+            {"mag_water_c", 0.80f, -1.0f, 1.06f, 1.0f, 1.10f, 0},
+    };
+    constexpr CastStep kWaterSecond[] = {{"mag_water_c", 0.80f, 1.06f, 1.06f, 1.0f, 1.06f, 0}};
+    constexpr CastStep kWaterWide[] = {{"mag_water_wide", 1.06f, 1.38f, 1.38f, 1.0f, 1.35f, 0}};
+    constexpr CastStep kWaterUlt[] = {{"mag_water_ult", 2.08f, -1.0f, 2.52f, 1.0f, 1.00f, 0}};
+    constexpr CastStep kBareWaterFirst[] = {
+            {"mag_water_a", 0.36f, 0.56f, 0.56f, 1.0f, 0.62f, 0},
+            {"mag_water_b2", 0.42f, 0.64f, 0.64f, 1.0f, 0.72f, 1},
+            {"mag_water_c2", 0.80f, -1.0f, 1.06f, 1.0f, 1.10f, 2},
+    };
+    constexpr CastStep kBareWaterSecond[] = {{"mag_water_c2", 0.80f, 1.06f, 1.06f, 1.0f, 1.06f, 2}};
+    constexpr CastStep kBareWaterWide[] = {{"mag_water_wide2", 1.06f, 1.38f, 1.38f, 1.0f, 1.35f, 2}};
+    constexpr CastStep kBareWaterUlt[] = {{"mag_water_ult2", 2.08f, -1.0f, 2.52f, 1.0f, 1.00f, 2}};
+    constexpr CastStep kWindFirst[] = {
+            {"mag_wind_a", 0.28f, 0.44f, 0.44f, 1.0f, 0.50f, 0},
+            {"mag_wind_b", 0.34f, 0.52f, 0.52f, 1.0f, 0.58f, 0},
+            {"mag_wind_c", 0.66f, -1.0f, 0.88f, 1.0f, 0.90f, 0},
+    };
+    constexpr CastStep kWindSecond[] = {{"mag_wind_c", 0.66f, 0.88f, 0.88f, 1.0f, 0.88f, 0}};
+    constexpr CastStep kWindWide[] = {{"mag_wind_wide", 0.94f, 1.24f, 1.24f, 1.0f, 1.20f, 0}};
+    constexpr CastStep kWindUlt[] = {{"mag_wind_ult", 2.02f, -1.0f, 2.44f, 1.0f, 1.00f, 0}};
+    constexpr CastStep kBareWindFirst[] = {
+            {"mag_wind_a", 0.28f, 0.44f, 0.44f, 1.0f, 0.50f, 0},
+            {"mag_wind_b2", 0.34f, 0.52f, 0.52f, 1.0f, 0.58f, 1},
+            {"mag_wind_c2", 0.66f, -1.0f, 0.88f, 1.0f, 0.90f, 2},
+    };
+    constexpr CastStep kBareWindSecond[] = {{"mag_wind_c2", 0.66f, 0.88f, 0.88f, 1.0f, 0.88f, 2}};
+    constexpr CastStep kBareWindWide[] = {{"mag_wind_wide2", 0.94f, 1.24f, 1.24f, 1.0f, 1.20f, 2}};
+    constexpr CastStep kBareWindUlt[] = {{"mag_wind_ult2", 2.02f, -1.0f, 2.44f, 1.0f, 1.00f, 2}};
+    constexpr CastStep kEarthFirst[] = {
+            {"mag_earth_a", 0.51f, 0.74f, 0.74f, 1.0f, 0.80f, 0},
+            {"mag_earth_b", 0.56f, 0.80f, 0.80f, 1.0f, 0.90f, 0},
+            {"mag_earth_c", 0.93f, -1.0f, 1.22f, 1.0f, 1.35f, 0},
+    };
+    constexpr CastStep kEarthSecond[] = {{"mag_earth_c", 0.93f, 1.22f, 1.22f, 1.0f, 1.22f, 0}};
+    constexpr CastStep kEarthWide[] = {{"mag_earth_wide", 1.18f, 1.54f, 1.54f, 1.0f, 1.50f, 0}};
+    constexpr CastStep kEarthUlt[] = {{"mag_earth_ult", 2.28f, -1.0f, 2.72f, 1.0f, 1.00f, 0}};
+    constexpr CastStep kBareEarthFirst[] = {
+            {"mag_earth_a", 0.51f, 0.74f, 0.74f, 1.0f, 0.80f, 0},
+            {"mag_earth_b2", 0.56f, 0.80f, 0.80f, 1.0f, 0.90f, 1},
+            {"mag_earth_c2", 0.93f, -1.0f, 1.22f, 1.0f, 1.35f, 2},
+    };
+    constexpr CastStep kBareEarthSecond[] = {{"mag_earth_c2", 0.93f, 1.22f, 1.22f, 1.0f, 1.22f, 2}};
+    constexpr CastStep kBareEarthWide[] = {{"mag_earth_wide2", 1.18f, 1.54f, 1.54f, 1.0f, 1.50f, 2}};
+    constexpr CastStep kBareEarthUlt[] = {{"mag_earth_ult2", 2.28f, -1.0f, 2.72f, 1.0f, 1.00f, 2}};
+
     // What's in the hands as a cast starts.
     enum CastHands { CAST_ARMED, CAST_BARE, CAST_STAFF };
     // The casts a spell is thrown with: the staff's, its element's own, or the shared three.
@@ -673,6 +729,22 @@ namespace {
             case SpellTier::ULTIMATE: return {kFireCataclysm, 1};
             default: break;
         }
+        const bool bare = hands == CAST_BARE;
+        auto of = [&](const CastStep* first, const CastStep* second, const CastStep* wide, const CastStep* ult) -> CastSet {
+            switch ((SpellTier) tier) {
+                case SpellTier::BULLET: return {first, 3};
+                case SpellTier::BOLT: return {second, 1};
+                case SpellTier::SPIKES: case SpellTier::SPEARS: case SpellTier::WAVE: case SpellTier::NOVA: return {wide, 1};
+                case SpellTier::ULTIMATE: return {ult, 1};
+                default: return {kCastCombo, 3};
+            }
+        };
+        if (element == Element::WATER) return bare ? of(kBareWaterFirst, kBareWaterSecond, kBareWaterWide, kBareWaterUlt)
+                                        : of(kWaterFirst, kWaterSecond, kWaterWide, kWaterUlt);
+        if (element == Element::WIND) return bare ? of(kBareWindFirst, kBareWindSecond, kBareWindWide, kBareWindUlt)
+                                       : of(kWindFirst, kWindSecond, kWindWide, kWindUlt);
+        if (element == Element::EARTH) return bare ? of(kBareEarthFirst, kBareEarthSecond, kBareEarthWide, kBareEarthUlt)
+                                        : of(kEarthFirst, kEarthSecond, kEarthWide, kEarthUlt);
         return {kCastCombo, 3};
     }
 

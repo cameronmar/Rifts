@@ -438,6 +438,7 @@ void Renderer::render() {
                 }
                 break;
             case FxEvent::CAST_GLOW: spellFx_.castGlow(e.element, e.tier, e.pos, e.dir, e.dt); break;
+            case FxEvent::DARK: spellFx_.dark(e.pos, e.heavy, e.dt); break;
             case FxEvent::CAST_CIRCLE: spellFx_.castCircle(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::CAST_BURST:
                 spellFx_.castBurst(e.element, e.tier, e.pos, e.dir, groundHeight(e.pos.x, e.pos.z));
@@ -1168,7 +1169,7 @@ void Renderer::render() {
             }
         } else {
             // 4. Draw Enemy (Combat Mode)
-            if (currentMonster_ && !cutInHides(enemyPos_)) {
+            if (currentMonster_ && !cutInHides(enemyPos_) && !unseen(enemyBrain_)) {
                 const SkeletalModel* eSkelDraw = currentEnemySkeletal();
                 // Rigged enemies show hits and death with clips; only the
                 // fallback meshes pulse and shrink.
@@ -1181,6 +1182,7 @@ void Renderer::render() {
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
                 Vector4 enemyTint = roleTint(enemyRaceTint(currentMonsterRace_), *currentMonster_);
+                if (float lit = emergeLight(enemyBrain_); lit < 1.0f) enemyTint = {enemyTint.r * lit, enemyTint.g * lit, enemyTint.b * lit, enemyTint.a};
                 if (monsterHitTimer_ > 0.0f) {
                     float flash = monsterHitTimer_ / kHitFlashDuration;
                     enemyTint = {enemyTint.r + flash * 2.5f, enemyTint.g + flash * 2.5f, enemyTint.b + flash * 2.5f, enemyTint.a};
@@ -1229,9 +1231,10 @@ void Renderer::render() {
             // model as currentMonster_ (falling back to the static mesh only
             // if the rig failed to load), race-tinted, flashing when hit.
             for (const auto& squadMember : squadMonsters_) {
-                if (cutInHides(squadMember.pos)) continue;   // in the cut-in's way
+                if (cutInHides(squadMember.pos) || unseen(squadMember.brain)) continue;   // in the cut-in's way, or still in the dark
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
                 Vector4 squadTint = squadMember.monster ? roleTint(enemyRaceTint(squadMember.race), *squadMember.monster) : enemyRaceTint(squadMember.race);
+                if (float lit = emergeLight(squadMember.brain); lit < 1.0f) squadTint = {squadTint.r * lit, squadTint.g * lit, squadTint.b * lit, squadTint.a};
                 if (squadMember.hitFlash > 0.0f) {
                     float flash = squadMember.hitFlash / kHitFlashDuration;
                     squadTint = {squadTint.r + flash * 2.5f, squadTint.g + flash * 2.5f, squadTint.b + flash * 2.5f, squadTint.a};
@@ -1366,7 +1369,7 @@ void Renderer::render() {
             std::lock_guard<std::mutex> lock(popupMutex_);
             popupData_.swap(popups);
         }
-        if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
+        if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !unseen(enemyBrain_)) {
             drawLockOnRing(viewProjection, animClock(frameStart));
         }
         drawInteractHighlight(viewProjection, animClock(frameStart));
@@ -1424,8 +1427,15 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (mining_ >= 0 && pickaxeModel_)
         return buildHeldModel(skel, skinJointMatrices_, *pickaxeModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
+    // A mage's staff stays on the back until there's magic to cast with it, and in the creator until
+    // the hand takes it.
+    if (mageStaffBackModel_ && skel.socket("StaffBack") &&
+        (staffMuted() || (creatorMage() && creatorDraw_ < creatorGrabAt() && (creatorArmed_ || creatorDraw_ > 0.0f))))
+        return buildHeldModel(skel, skinJointMatrices_, *mageStaffBackModel_, out, nullptr, "StaffBack");
+    if (creatorMage() && creatorDraw_ >= creatorGrabAt() && mageStaffModel_)
+        return buildHeldModel(skel, skinJointMatrices_, *mageStaffModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
     // The creator's greatsword waits on the back until the hand takes it.
-    if (creatorGsDraw() && creatorDraw_ < creatorGrabAt() && (creatorArmed_ || creatorDraw_ > 0.0f) &&
+    if (creatorGsDraw() && !creatorMage() && creatorDraw_ < creatorGrabAt() && (creatorArmed_ || creatorDraw_ > 0.0f) &&
         greatswordModel_ && skel.socket("BackSheath"))
         return buildHeldModel(skel, skinJointMatrices_, *greatswordModel_, out, nullptr, "BackSheath");
     // The model follows the held weapon's type (placeholder until items carry a model id).
@@ -1624,7 +1634,7 @@ void Renderer::updateCreatorDraw(float deltaTime) {
     // The greatsword comes up and over the shoulder: a longer draw (the
     // game's own, gs_draw, where the body has it).
     float drawSeconds = creatorHeld_ == WeaponType::TWO_HANDED ? kDrawSeconds * 1.4f : kDrawSeconds;
-    if (creatorGsDraw()) drawSeconds = currentPlayerSkeletal()->clipDuration("gs_draw");
+    if (creatorGsDraw()) drawSeconds = currentPlayerSkeletal()->clipDuration(creatorMage() ? "stf_draw" : "gs_draw");
     float step = deltaTime / drawSeconds;
     creatorDraw_ = target > creatorDraw_ ? std::min(target, creatorDraw_ + step) : std::max(target, creatorDraw_ - step);
     // Drawn, the arms settle from the draw's last pose into the style's guard.
@@ -1738,7 +1748,8 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (clip.rfind("mag_fire_", 0) == 0) mix(kHandFist, 1.0f);   // fire is punched
             else if (isCastClip(clip)) mix(kHandOpen, 1.0f);
         }
-        if (h == 0 && heldWeaponType() == WeaponType::NONE && clip.rfind("mag_fire_", 0) == 0) mix(kHandFist, 1.0f);
+        if (h == 0 && heldWeaponType() == WeaponType::NONE && clip.rfind("mag_", 0) == 0)
+            mix(clip.rfind("mag_fire_", 0) == 0 ? kHandFist : kHandOpen, 1.0f);   // (nothing in the right hand: it casts too)
         if (h == drawingHand && reachOpen > 0.0f) {
             mix(kHandOpen, reachOpen);
             mix(kHandGrip, reachClose);
@@ -1769,9 +1780,10 @@ void Renderer::buildPlayerPose(const SkeletalModel& skel) {
     if (creatorGsDraw()) {
         // The greatsword: the game's draw off the back (gs_draw) over the arms,
         // then the chosen style's guard (its idle's arms), as in play.
-        float d = skel.clipDuration("gs_draw");
+        const char* draw = creatorMage() ? "stf_draw" : "gs_draw";
+        float d = skel.clipDuration(draw);
         float w = smoothStep(creatorDraw_ / 0.08f);
-        std::string guard = gsClip("idle");
+        std::string guard = creatorMage() ? "stf_cast_idle" : gsClip("idle");
         if (!skel.hasClip(guard)) guard = "gs_mt_idle";
         float gt = fmodf(handClock_, std::max(0.1f, skel.clipDuration(guard)));
         static const char* kArms[] = {"RightShoulder", "RightArm", "RightForeArm", "RightHand",
@@ -1779,7 +1791,7 @@ void Renderer::buildPlayerPose(const SkeletalModel& skel) {
         for (const char* name : kArms) {
             int j = skel.jointIndex(name);
             if (j < 0 || j >= (int) n || w <= 0.0f) continue;
-            Quaternion r = skel.clipRotation("gs_draw", j, std::min(creatorDraw_, 0.999f) * d);
+            Quaternion r = skel.clipRotation(draw, j, std::min(creatorDraw_, 0.999f) * d);
             if (creatorGsHold_ > 0.0f) r = quatNlerp(r, skel.clipRotation(guard, j, gt), smoothStep(creatorGsHold_));
             playerPose_.rotation[j] = r;
             playerPose_.weight[j] = w;
@@ -2000,7 +2012,7 @@ void Renderer::refreshTargetCard(float deltaTime) {
     // stayed on the card after a fight (in the den, behind the end dialog).
     float tdx = enemyPos_.x - playerPos_.x, tdz = enemyPos_.z - playerPos_.z;
     bool near = tdx * tdx + tdz * tdz < 25.0f * 25.0f;
-    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_ && near) {
+    if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_ && near && !unseen(enemyBrain_)) {
         const Monster& m = *currentMonster_;
         char line[200];
         // Story enemies go by their own names; the rest by race and class.
@@ -2271,10 +2283,10 @@ void Renderer::drawFootShadows(const float* viewProj) {
     };
     if (player_) pool(playerPos_, kFootShadowPlayer, 1.0f);
     if (!creatorMode_ && state_ == GameState::COMBAT) {
-        if (currentMonster_) pool(enemyPos_, kFootShadowEnemy * engagedSize(), isMonsterDying_ ? std::clamp(monsterDeathTimer_, 0.0f, 1.0f) : 1.0f);
+        if (currentMonster_ && !unseen(enemyBrain_)) pool(enemyPos_, kFootShadowEnemy * engagedSize(), isMonsterDying_ ? std::clamp(monsterDeathTimer_, 0.0f, 1.0f) : 1.0f);
         std::lock_guard<std::mutex> lock(squadMutex_);
         for (const auto& m : squadMonsters_) {
-            if (!m.monster) continue;
+            if (!m.monster || unseen(m.brain)) continue;
             pool(m.pos, kFootShadowEnemy * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.falling() ? std::min(m.deathTimer, 1.0f) : 1.0f);
         }
     }
@@ -4759,10 +4771,10 @@ void Renderer::refreshNav(float deltaTime) {
         float dx = x - playerPos_.x, dz = z - playerPos_.z;
         if (dx * dx + dz * dz < bestD) { bestD = dx * dx + dz * dz; bestX = x; bestZ = z; }
     };
-    if (currentMonster_ && !isMonsterDying_) enemy(enemyPos_.x, enemyPos_.z);
+    if (currentMonster_ && !isMonsterDying_ && !unseen(enemyBrain_)) enemy(enemyPos_.x, enemyPos_.z);
     {
         std::lock_guard<std::mutex> lock(squadMutex_);
-        for (const auto& sq : squadMonsters_) if (!sq.falling()) enemy(sq.pos.x, sq.pos.z);
+        for (const auto& sq : squadMonsters_) if (!sq.falling() && !unseen(sq.brain)) enemy(sq.pos.x, sq.pos.z);
     }
     const auto& w = Terrain::world();
     m.push_back("C|" + f(Camp::x()) + "|" + f(Camp::z()));
@@ -4824,7 +4836,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     // Return player pos and monster pos
     std::vector<std::string> entities;
     entities.push_back("PLAYER|" + std::to_string(playerPos_.x) + "|" + std::to_string(playerPos_.z));
-    if (currentMonster_) {
+    if (currentMonster_ && !unseen(enemyBrain_)) {
         entities.push_back("ENEMY|" + std::to_string(enemyPos_.x) + "|" + std::to_string(enemyPos_.z));
     }
     {
@@ -4834,7 +4846,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
         // to read it safely. See squadMutex_'s declaration in Renderer.h.
         std::lock_guard<std::mutex> lock(squadMutex_);
         for (const auto& squadMember : squadMonsters_) {
-            if (squadMember.falling()) continue;
+            if (squadMember.falling() || unseen(squadMember.brain)) continue;
             entities.push_back("ENEMY|" + std::to_string(squadMember.pos.x) + "|" + std::to_string(squadMember.pos.z));
         }
     }
@@ -5410,6 +5422,8 @@ namespace {
              {"combo2", "Attack", true},
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
+             // The one-handed sword's own moves (tools/warden/sw_styles.py).
+             {"sw_cut", "sw_cut"}, {"sw_back", "sw_back"}, {"sw_lunge", "sw_lunge"}, {"sw_heavy", "sw_heavy"},
              {"2h1", "GS_Cleave", true},
              {"2h2", "GS_Sweep", true},
              {"2h3", "GS_Spin", true},
@@ -5430,6 +5444,12 @@ namespace {
              {"mag_fire_cataclysm", "mag_fire_cataclysm"},
              {"mag_fire_cross", "mag_fire_cross"}, {"mag_fire_twin", "mag_fire_twin"}, {"mag_fire_rise2", "mag_fire_rise2"},
              {"mag_fire_sweep2", "mag_fire_sweep2"}, {"mag_fire_cataclysm2", "mag_fire_cataclysm2"},
+             {"mag_water_a", "mag_water_a"}, {"mag_water_b", "mag_water_b"}, {"mag_water_c", "mag_water_c"}, {"mag_water_wide", "mag_water_wide"}, {"mag_water_ult", "mag_water_ult"},
+             {"mag_water_b2", "mag_water_b2"}, {"mag_water_c2", "mag_water_c2"}, {"mag_water_wide2", "mag_water_wide2"}, {"mag_water_ult2", "mag_water_ult2"},
+             {"mag_wind_a", "mag_wind_a"}, {"mag_wind_b", "mag_wind_b"}, {"mag_wind_c", "mag_wind_c"}, {"mag_wind_wide", "mag_wind_wide"}, {"mag_wind_ult", "mag_wind_ult"},
+             {"mag_wind_b2", "mag_wind_b2"}, {"mag_wind_c2", "mag_wind_c2"}, {"mag_wind_wide2", "mag_wind_wide2"}, {"mag_wind_ult2", "mag_wind_ult2"},
+             {"mag_earth_a", "mag_earth_a"}, {"mag_earth_b", "mag_earth_b"}, {"mag_earth_c", "mag_earth_c"}, {"mag_earth_wide", "mag_earth_wide"}, {"mag_earth_ult", "mag_earth_ult"},
+             {"mag_earth_b2", "mag_earth_b2"}, {"mag_earth_c2", "mag_earth_c2"}, {"mag_earth_wide2", "mag_earth_wide2"}, {"mag_earth_ult2", "mag_earth_ult2"},
              // Any spell with a staff in hand: the caster's staff's clips, as casts and not its blows.
              {"mag_staff_bolt", "stf_cast_bolt"}, {"mag_staff_push", "stf_cast_push"},
              {"mag_staff_ground", "stf_cast_ground"}, {"mag_staff_channel", "stf_cast_channel"},
@@ -6608,7 +6628,9 @@ void Renderer::spawnCampWave(int i, int wave) {
         Slavers::guardSpot(i, first, n, x, z, yaw);
         enemyPos_ = {x, groundHeight(x, z), z};
         enemyYawDeg_ = atan2f(playerPos_.x - x, playerPos_.z - z) * (180.0f / 3.14159265f);
+        enemyBrain_.emerge = 0.0f;   // (in plain sight all along)
         std::lock_guard<std::mutex> lock(squadMutex_);
+        for (auto& m : squadMonsters_) m.brain.emerge = 0.0f;
         for (size_t j = 0; j < squadMonsters_.size(); ++j) {
             Slavers::guardSpot(i, first + 1 + (int) j, n, x, z, yaw);
             squadMonsters_[j].pos = {x, groundHeight(x, z), z};
@@ -8167,11 +8189,64 @@ std::string Renderer::debugLive(const std::string& cmd) {
         aout << "ULTSAVE: " << o << std::endl;
         return o;
     }
-    if (cmd == "firespells" && player_) {   // every fire attack spell: the first on the quick attack, the rest on the buttons
-        player_->debugFireSpells();
+    if (cmd == "kits") {   // each weapon the creator offers: in hand, alone, and the same after a save
+        static const char* kNames[(int) StartingKit::COUNT] = {"one-handed", "two-handed", "bow", "unarmed", "mage's staff"};
+        std::string all;
+        for (int k = 0; k < (int) StartingKit::COUNT; k++) {
+            auto show = [](Character& c) {
+                auto it = c.getEquippedItem(Slot::HAND_R);
+                std::string o = it ? it->getName() + " (kind " + std::to_string((int) it->getWeaponKind()) + ")" : "empty hands";
+                int weapons = 0;
+                for (const auto& i : c.getInventory()) if (i && i->getSlot() == Slot::HAND_R) weapons++;
+                return o + ", " + std::to_string(weapons) + " more in the pack";
+            };
+            Character c(Order::WARDEN, Gender::FEMALE);
+            CreationChoices choice;
+            choice.kit = (StartingKit) k;
+            c.applyCreation(choice);
+            Character again(Order::WARDEN, Gender::FEMALE);
+            again.loadData(c.saveData());
+            std::string first = show(c), second = show(again);
+            std::string o = std::string(kNames[k]) + ": " + first + (first == second ? " | saved and loaded SAME" : " | saved and loaded DIFFERENT: " + second);
+            aout << "KITS: " << o << std::endl;
+            all += o + "\n";
+        }
+        return all;
+    }
+    if (cmd == "movecheck") {   // each spell and starting-sword move: its clip there, its moment inside the clip's blow
+        const SkeletalModel* skel = currentPlayerSkeletal();
+        int checked = 0, wrong = 0;
+        auto check = [&](const char* clip, float at, float cancel, bool needsBlow) {
+            checked++;
+            std::string bad;
+            if (!skel || !skel->hasClip(clip)) bad = "no clip";
+            else {
+                float open = skel->clipEvent(clip, "hit_open"), close = skel->clipEvent(clip, "hit_close"), end = skel->clipDuration(clip);
+                float off = skel->clipEvent(clip, "cancel_open");
+                if (open < 0.0f && needsBlow) bad = "no blow marked";
+                else if (needsBlow && (at < open || at > close)) bad = "at " + std::to_string(at) + ", the blow is " + std::to_string(open) + " to " + std::to_string(close);
+                else if (needsBlow && off >= 0.0f && fabsf(off - cancel) > 0.02f) bad = "cancels at " + std::to_string(cancel) + ", the clip at " + std::to_string(off);
+                else if (at > end || cancel > end) bad = "past the clip's end";
+            }
+            if (!bad.empty()) { wrong++; aout << "MOVECHECK: " << clip << " WRONG - " << bad << std::endl; }
+        };
+        for (const AttackMove& m : kOneHandedMoves) check(m.clip, m.impact, m.cancelAt, true);
+        for (Element el : {Element::FIRE, Element::WATER, Element::WIND, Element::EARTH})
+            for (SpellTier tier : {SpellTier::BULLET, SpellTier::BOLT, SpellTier::SPIKES, SpellTier::WAVE, SpellTier::ULTIMATE})
+                for (int hands : {CAST_ARMED, CAST_BARE, CAST_STAFF}) {
+                    CastSet set = castSetFor(el, (int) tier, hands);
+                    for (int i = 0; i < set.count; i++) check(set.steps[i].clip, set.steps[i].release, set.steps[i].cancelAt, hands != CAST_STAFF);
+                }
+        std::string o = std::to_string(checked) + " moves checked, " + std::to_string(wrong) + " wrong";
+        aout << "MOVECHECK: " << o << std::endl;
+        return o;
+    }
+    if ((cmd == "firespells" || cmd == "waterspells" || cmd == "windspells" || cmd == "earthspells") && player_) {
+        // Every attack spell of one element: the first on the quick attack, the rest on the buttons.
+        player_->debugSpells(cmd[0] == 'f' ? Element::FIRE : cmd == "waterspells" ? Element::WATER : cmd[0] == 'w' ? Element::WIND : Element::EARTH);
         std::string o;
         for (const auto& n : player_->getEquippedSpells()) o += "[" + n + "]";
-        aout << "FIRESPELLS: quick [" << player_->getQuickSpell() << "] " << o << std::endl;
+        aout << "SPELLS: quick [" << player_->getQuickSpell() << "] " << o << std::endl;
         return o;
     }
     if (cmd == "spellsave" && player_) {   // the slots and the quick spell through a save and a load

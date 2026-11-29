@@ -36,6 +36,9 @@ public:
     // stacked along dir, and bigger, the bigger the spell.
     void castCircle(Element element, int tier, const Vector3& pos, const Vector3& dir, float progress);
     static float circleRadius(int tier);
+    // The dark an enemy comes out of, this frame, its feet at `pos`: thick while it gathers, then
+    // wisps trailing off whoever steps out of it.
+    void dark(const Vector3& pos, bool gathering, float dt);
     // The spell leaving that circle along `dir`: the circle bursts open and fades, a flash and a
     // tongue of it thrown forward; from spikes up the ground catches.
     void castBurst(Element element, int tier, const Vector3& pos, const Vector3& dir, float groundY);

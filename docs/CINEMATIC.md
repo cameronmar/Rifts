@@ -277,7 +277,8 @@ Not tested: running out of mana, the collar, a cast being interrupted, a free sp
 - Test modes: Battle > Magic: fire, Magic: staff, Magic: quick attack. Debug: live `firespells`, `hands`,
   `quicksave`; `camlog on` logs both ankles' heights through a cast (`FEET`). Check the toes too: see below.
 
-**Two faults found in the weapon clips' generator, not fixed in the weapons (step 4):**
+**Two faults found in the weapon clips' generator** (both fixed later that day for every sword and the staff, and the
+feet in every clip: section K. The other weapons still have the first):
 
 1. `gs_styles.py` **loses the sign of `twist` and `lean`.** It finds the way to turn with the keyed angle itself, so
    the sign cancels. A twist of -30 turns the trunk the same way as +30, and a lean of -20 bends forward. Cuts keyed
@@ -300,12 +301,12 @@ straightens the wrist). Look at renders: a clip can pass the audit and still not
     or the one known best. A hold charges that spell; a parry answers with the ground cast. With nobody to aim at
     they go straight ahead.
   - It never swings. Out of mana nothing comes of any attack, and it says "Out of mana" (a hold and a parry's answer
-    still play their casting motion). Collared, the collar takes it. It can't use
-    the two-handed tree's showpieces (`heldTree`), and has no raw force from its strike power.
+    still play their casting motion). Collared, it stays on the back and the
+    fists fight (section K). It can't use the two-handed tree's showpieces (`heldTree`), and has no raw force from its strike power.
   - Melee staves (Oak Staff, Shod Staff) are the quarterstaff or bojutsu. They can't be held with a quick spell, and
     the caster's style is gone from their list (one saved on it fights as the quarterstaff).
-  - **Not decided: how players get one.** The only one is the test kit's "Mage Staff"; new characters don't keep it.
-    Saves from before gear version 8 are given it with the other samples. It can't be forged and has no legendary.
+  - **Chosen in the character creator (Cameron), as the player's main weapon** (section K). Before that, the only one
+    was the test kit's. Saves from before gear version 8 are given it with the other samples. It can't be forged and has no legendary.
 - **Two ultimate buttons (Cameron)** to the right of the stick: slots 4 and 5 (`Character::kSkillSlots`, `kSlots`).
   Ultimates (an element's top attack spell, a weapon tree's last cinematic skill: `isUltimate`) go only there, and
   nothing else does. A skill's card offers only the buttons it can go on. A save with an ultimate on a skill button
@@ -315,4 +316,61 @@ straightens the wrist). Look at renders: a clip can pass the audit and still not
   time the game was started. Weapon ultimates keep their 45 s cooldowns.
 - Debug: live `ultsave`, `nomana on|off` (the mana held at nothing).
 
-Known: the Oak Staff's pole is drawn mostly white (its texture's wood is a thin band and its UVs reach past it).
+The Oak Staff's pole was drawn mostly white (its texture's wood is a thin band and its UVs reached past it), and part
+of the chakram the same; both mended 29 Nov (`docs/MODEL_CHECK.md`).
+
+## K. Main-weapon staff, area ultimate, out of the dark, and the animation pass (29 Nov 2026)
+
+- **The mage's staff is the creator's fifth weapon** (`StartingKit::MAGE_STAFF`, after UNARMED). The preview draws
+  it from the back with the staff's own draw, so the creator's bodies have `stf_draw` and `stf_cast_idle`.
+  - There's no magic until the collar breaks, and a mage's staff never swings. Until then it stays on the back and
+    the player **fights with their fists** (`staffMuted`: `movesetInHand`, `stfArmed`, `heldWeaponType`). It used to
+    leave them with no attack.
+- **The staff's ultimate hits everything within 8 m of you** (`staffNova`, `kStaffNovaRadius`), its damage worked out
+  against each foe, and throws them. If its target was caught in the burst it isn't hit again; a target further off
+  still gets the aimed bolt. Only an ultimate cast from a mage's staff does this.
+- **Out of the dark (Cameron), in the close third-person and first-person views.** A fresh group comes from 15-18 m
+  off, 25-45 degrees to one side, spread out (`comeFromDark`, `darkSpot`; open ground, not inside solids, or nearer
+  and further round). Dark gathers for 0.8 s while each is unseen (it can't act, be targeted or be hit, and has no
+  shadow, marker or card), then it walks out as a black shape that lightens over 1.8 s. They come for you at once.
+  - Underground they come out of the dark where they stand. Story scenes, a slaver camp's guards (in plain sight
+    already) and the top-down view are unchanged.
+  - Found on the phone: squad enemies were drawn at the height of the ground where they appeared, so after 15 m over
+    a slope they were buried to the shoulders. Everyone's height now follows the ground each frame
+    (`updateEnemies`), which also means shots at the engaged enemy go to where it is.
+- **Feet (`tools/warden/feet_flat.py`).** The clip library tips every foot about 20 degrees toe-up and bends the toes
+  back down, at a different height per clip. Measured on the soles of the male body, 587 of 674 standing feet
+  were more than 2 cm toe-up, 300 stood more than 1.5 cm too high and 112 had toes or heels over 1.5 cm
+  underground. Now it's 15 (the worst are walks at heel strike), 30 (the worst are runs) and 0.
+  - **All** clips on both game bodies and the creator's bodies have been done, whatever the weapon, except
+    deaths, rolls and vaults. Only the hips' height, legs and feet changed.
+  - `idle_life.py`'s flat foot (22 Nov) had left the toes bent, 3 cm into the ground. Measure the sole, not the joint.
+  - After rebuilding any weapon, run `feet_flat.py` again (clips already done are marked and skipped).
+- **The starting sword (Warden's Blade, no shield)** had only the library's stock swings. It now has its own moves
+  (`tools/warden/sw_styles.py`): cut, backhand and lunge, and a held heavy. Same damage a second as before.
+- **Shoulders and hips turn together** in every sword clip (greatsword, longsword, sword and shield, katana) and the
+  staff's: the generator lost the sign of `twist` and `lean`, so the shoulders turned against the hips after a
+  forehand, and a lean back went forward. Four of the katana's blows and the shield's boss punch had been keyed
+  backwards under that bug; those are flipped. **Spears, axes, maces, daggers, twin blades, fists, the chakram and
+  the bow still have the bug.** Check each turn against its blow before signing them.
+- **Wrists.** Keyed blades had bent wrists up to 162 degrees. In those clips a wrist now eases toward at most 85, as
+  far as the left hand can follow (on the staff it can slide along the pole); the weapon tips with it. Clips over
+  100 went from 57 to 7 on the male body: five draws or sheathes (left alone, so the weapon meets its sheath), the
+  greatsword's death and a moment of `gs_mt_altibaxo`. Others still peak at 85-100.
+- **Water, wind and earth have styles of their own** (`mag_styles.py`), instead of sharing three stock casts. Water
+  gives way and pours forward; wind whips the whole body round, on light feet; earth is low, heaves and stomps.
+  Nine clips each: the left hand's, and the right's or both for empty hands. Same damage a second as the old combo.
+  Spells from a mage's staff use the staff's clips, which had the same foot, turn and wrist fixes.
+- **Models:** `docs/MODEL_CHECK.md`.
+- Debug: live `kits` (each creator weapon, saved and loaded), `movecheck` (each spell's and starting-sword move's
+  moment is inside its clip's blow), `waterspells`, `windspells`, `earthspells`; `--ez creator true`
+  opens the character creator with no save slot picked and nothing saved.
+- Seen on the phone: `movecheck` 88 moves, 0 wrong; `kits` all five the same after a save and load; the staff drawn
+  and held in the creator (male body); fists with the staff on the back while collared; the ultimate hitting and
+  throwing all 4 round the player; enemies as black shapes lightening as they come, on the ground (close third
+  person); the starting sword's four moves; moves from each new element and their ultimates (empty hands).
+- Not seen on the phone: a female character; the rebuilt greatsword, longsword, shield, katana and melee staff moves;
+  enemies coming out of the dark in first person, underground or in story fights; armed casting with the new
+  elements; a target beyond 8 m when the ultimate goes off.
+- Known: a level-up just before a story scene almost certainly leaves its flash frozen over the player while the
+  scene is read (seen after a test mode's story skip, as a pale shape on the chest). Not fixed.

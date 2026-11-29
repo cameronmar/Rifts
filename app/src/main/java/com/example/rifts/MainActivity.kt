@@ -108,6 +108,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("townspeed")) debugTownSpeed(i.getFloatExtra("townspeed", 1f))   // --ef townspeed 20: the town's test clock
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
+            if (i.getBooleanExtra("creator", false)) { testRun = true; Scores.off = true; openCreator() }   // --ez creator true: the character creator, with no slot picked and nothing saved
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("townfound", false)) { debugTownKit(); debugTownFound() }   // --ez townfound true: a founded settlement (as TEST MODES' town)
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
@@ -1613,10 +1614,22 @@ class MainActivity : GameActivity() {
                 hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
             TestMode("Magic: fire", "Every fire spell with empty hands: Ember Spark on the attack button, the other four on the skill buttons, then waves.",
                 hint = "Tap ATK to punch fire. The ultimate is by the stick.", then = { debugLive("firespells"); debugGauntlet() }),
-            TestMode("Magic: staff", "The same fire spells cast from a mage's staff, then waves.",
-                hint = "Tap ATK to cast, hold it to charge. The ultimate is by the stick.", then = { debugLive("firespells"); debugEquip("Mage Staff"); debugGauntlet() }),
+            TestMode("Magic: water", "Every water spell with empty hands: the hands give way and pour forward. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("waterspells"); debugGauntlet() }),
+            TestMode("Magic: wind", "Every wind spell with empty hands: quick, the body whipping round. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("windspells"); debugGauntlet() }),
+            TestMode("Magic: earth", "Every earth spell with empty hands: low and heavy, with a stomp. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("earthspells"); debugGauntlet() }),
+            TestMode("Magic: staff", "Fire spells cast from a mage's staff; its ultimate hits everything round you. Then waves.",
+                hint = "Tap ATK to cast, hold it to charge. Let them close in, then use the ultimate by the stick.", then = { debugLive("firespells"); debugEquip("Mage Staff"); debugGauntlet() }),
             TestMode("Magic: quick attack", "A spell on the attack button, which empties your hands (a staff is the only weapon allowed), then waves.",
                 hint = "Tap ATK to cast. Try to equip a sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
+            TestMode("Magic: staff, collared", "Still collared, with a mage's staff and no magic yet: it stays on your back and you fight with your fists. Then waves.",
+                skip = "a1_break", hint = "The staff is on your back. Tap ATK to punch.", then = { debugEquip("Mage Staff"); debugGauntlet() }),
+            TestMode("Sword: the starting blade", "The one-handed sword with no shield: tap for cut, backhand and lunge, hold for the heavy. Then waves.",
+                hint = "Tap ATK three times for the combo, hold it for the heavy.", then = { debugEquip("Warden's Blade"); debugGauntlet() }),
+            TestMode("Out of the dark", "Waves in the close third-person view: they come out of the dark off to one side. First person does the same.",
+                hint = "Watch to either side. They come out of the dark.", then = { setCameraView(1); debugGauntlet() }),
             TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
                 hint = "Swap weapons in the pack; styles in the pause menu.", then = { debugEquip("Steel Greatsword"); debugGauntlet() }),
         )),

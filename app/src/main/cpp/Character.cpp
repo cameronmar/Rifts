@@ -819,16 +819,16 @@ void Character::grantOrderSet() {
 void Character::applyStartingKit(StartingKit kit) {
     // Every new character is handed one weapon of each moveset (see the
     // constructor); the kit decides which is in hand, the rest are dropped.
-    static const char* kKitWeapons[] = {"Warden's Blade", "Steel Greatsword", "Hunter's Longbow"};
+    static const char* kKitWeapons[(int) StartingKit::COUNT] = {"Warden's Blade", "Steel Greatsword", "Hunter's Longbow", nullptr, "Mage Staff"};
     auto isKitWeapon = [](const std::shared_ptr<Item>& it) {
         if (!it) return false;
-        for (const char* n : kKitWeapons) if (it->getName() == n) return true;
+        for (const char* n : kKitWeapons) if (n && it->getName() == n) return true;
         return false;
     };
     std::shared_ptr<Item> chosen;
-    int want = (int)kit;
+    const char* want = kit < StartingKit::COUNT ? kKitWeapons[(int) kit] : nullptr;
     auto take = [&](const std::shared_ptr<Item>& it) {
-        if (want < 3 && it && it->getName() == kKitWeapons[want]) chosen = it;
+        if (want && it && it->getName() == want) chosen = it;
     };
     if (auto hand = getEquippedItem(Slot::HAND_R)) {
         take(hand);

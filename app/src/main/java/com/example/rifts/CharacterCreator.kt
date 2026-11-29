@@ -70,6 +70,7 @@ class CharacterCreator(
         Choice("Greatsword", "Two-handed: slow, heavy, wide swings."),
         Choice("Longbow", "Shoot from range; spells still from the off hand."),
         Choice("Unarmed", "Fists, kicks and spells. Travel light: +2 attribute points."),
+        Choice("Mage's staff", "Only for casting: tap to cast, hold to charge. Until your magic wakes, you fight with your fists."),
     )
     private val attributeNames = listOf("Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
     private val attributeHints = listOf(

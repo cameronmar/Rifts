@@ -483,6 +483,19 @@ void SpellFx::castGlow(Element element, int tier, const Vector3& handPos, const 
     }
 }
 
+void SpellFx::dark(const Vector3& pos, bool gathering, float dt) {
+    float want = (gathering ? 34.0f : 12.0f) * dt;
+    for (int n = (int) want + (rnd(0, 1) < want - (float) (int) want ? 1 : 0); n > 0; n--) {
+        float a = rnd(0, 6.2832f), r = rnd(0.0f, gathering ? 0.8f : 0.5f);
+        Particle p; p.additive = false;
+        p.pos = {pos.x + cosf(a) * r, pos.y + rnd(0.1f, gathering ? 1.9f : 1.3f), pos.z + sinf(a) * r};
+        p.vel = {-cosf(a) * 0.25f, rnd(0.1f, 0.5f), -sinf(a) * 0.25f};
+        p.life = rnd(0.7f, 1.2f); p.size0 = rnd(0.45f, 0.75f); p.size1 = p.size0 * 1.7f; p.drag = 0.8f;
+        p.color0 = {0.015f, 0.012f, 0.025f, gathering ? 0.75f : 0.45f}; p.color1 = {0.03f, 0.02f, 0.05f, 0.0f};
+        add(p);
+    }
+}
+
 float SpellFx::circleRadius(int tier) {
     static const float k[] = {0.48f, 0.58f, 0.72f, 0.82f, 0.95f, 1.1f, 1.35f};
     return k[clampTier(tier)];

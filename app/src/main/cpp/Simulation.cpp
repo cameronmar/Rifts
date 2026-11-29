@@ -383,14 +383,16 @@ void Simulation::easeStance(CharacterAnimState& st, const std::string& want, flo
 bool Simulation::creatorGsDraw() const {
     if (!creatorMode_ || creatorHeld_ != WeaponType::TWO_HANDED) return false;
     const SkeletalModel* skel = currentPlayerSkeletal();
+    if (creatorMage()) return skel && skel->hasClip("stf_draw") && skel->hasClip("stf_cast_idle");
     return skel && skel->hasClip("gs_draw") && skel->hasClip("gs_mt_idle");
 }
 
 float Simulation::creatorGrabAt() const {
     if (creatorGsDraw()) {
         const SkeletalModel* skel = currentPlayerSkeletal();
-        float grab = skel->clipEvent("gs_draw", "grab");
-        float d = skel->clipDuration("gs_draw");
+        const char* draw = creatorMage() ? "stf_draw" : "gs_draw";
+        float grab = skel->clipEvent(draw, "grab");
+        float d = skel->clipDuration(draw);
         if (grab > 0.0f && d > 0.0f) return grab / d;
     }
     return kDrawGrab;
@@ -398,6 +400,7 @@ float Simulation::creatorGrabAt() const {
 
 WeaponType Simulation::heldWeaponType() const {
     if (creatorMode_) return creatorDraw_ >= creatorGrabAt() ? creatorHeld_ : WeaponType::NONE;
+    if (staffMuted()) return WeaponType::NONE;   // on the back: nothing in the hands
     auto weapon = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
     return weapon ? weapon->getWeaponType() : WeaponType::NONE;
 }
@@ -1224,11 +1227,17 @@ void Simulation::updateEnemies(float deltaTime) {
         for (const auto& m : squadMonsters_) if (!m.falling() && m.monster) crowd_.push_back(m.pos);
     }
 
+    // Out of the dark: it gathers, then trails off whoever steps from it. Nobody acts unseen.
+    auto emerge = [&](EnemyBrain& b, const Vector3& at) {
+        if (b.emerge <= 0.0f) return;
+        fx({FxEvent::DARK, {at.x, groundHeight(at.x, at.z), at.z}, {0, 0, 0}, Element::NONE, 0, unseen(b), deltaTime});
+        b.emerge = std::max(0.0f, b.emerge - deltaTime);
+    };
+    if (currentMonster_) emerge(enemyBrain_, enemyPos_);   // (the dying too: none stays black)
     if (engagedActive) {
         EnemyFighter e{*currentMonster_, enemyPos_, enemyYawDeg_, enemyAnim_, enemyBrain_, monsterHitTimer_, eSkel, engagedSize(), true};
         e.drawScale = engagedKind().drawScale;
-        updateEnemyBrain(e, deltaTime, parryOpen);
-        noteThreat(e);
+        if (!unseen(enemyBrain_)) { updateEnemyBrain(e, deltaTime, parryOpen); noteThreat(e); }
         enemyMoving = e.moving;
         enemyRunning = e.running;
         engagedRate = e.locoRate;
@@ -1268,6 +1277,7 @@ void Simulation::updateEnemies(float deltaTime) {
         std::lock_guard<std::mutex> lock(squadMutex_);
         for (auto& m : squadMonsters_) {
             m.hitFlash = std::max(0.0f, m.hitFlash - deltaTime);
+            if (m.monster) emerge(m.brain, m.pos);
             m.pos.x += m.knock.x * deltaTime;
             m.pos.z += m.knock.z * deltaTime;
             if (m.monster) stepReaction(m.brain, m.pos, m.knock, deltaTime, m.falling());
@@ -1282,7 +1292,7 @@ void Simulation::updateEnemies(float deltaTime) {
             }
             EnemyFighter e{*m.monster, m.pos, m.yawDeg, m.anim, m.brain, m.hitFlash, kind.skel, kind.size, false};
             e.drawScale = kind.drawScale;
-            if (fighting) { updateEnemyBrain(e, deltaTime, parryOpen); noteThreat(e); }
+            if (fighting && !unseen(m.brain)) { updateEnemyBrain(e, deltaTime, parryOpen); noteThreat(e); }
             advanceAnimState(m.anim, kind.skel, e.moving, e.running, deltaTime, e.locoRate);
         }
         squadMonsters_.erase(std::remove_if(squadMonsters_.begin(), squadMonsters_.end(),
@@ -1292,6 +1302,14 @@ void Simulation::updateEnemies(float deltaTime) {
     updateEnemyArrows(deltaTime);
     updateAllies(deltaTime);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
+    // Everyone stays on the ground they've walked to. (Their height was only set where they appeared: the
+    // squad is drawn at it, so far enough over a slope they sank to the shoulders, and shots at the engaged
+    // enemy went to its old height. A thrown body's own height is apart from this, in its Reaction.)
+    if (currentMonster_) enemyPos_.y = groundHeight(enemyPos_.x, enemyPos_.z);
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (auto& m : squadMonsters_) m.pos.y = groundHeight(m.pos.x, m.pos.z);
+    }
     refreshTargetCard(deltaTime);
 }
 
@@ -1472,6 +1490,7 @@ void Simulation::spawnMonster() {
                 squadMonsters_.push_back(std::move(member));
             }
         }
+        comeFromDark(0, true);
     }
 
     static const char* kRaceNames[] = {"Beast-Men", "Cael-Haran", "Ironblood", "Demon", "Fallen", "Angelic", "Human", "Lizard-Men", "Orc", "Frost Troll", "Bog Lizardman", "Bouda", "Kobold", "Werewolf", "Wolf"};
@@ -1483,6 +1502,88 @@ void Simulation::spawnMonster() {
 
 void Simulation::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect, Element element, const std::string& skillName, bool isHeavy, int tier) {
     activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy, tier});
+}
+
+void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel) {
+    if (!m || !player_) return;
+    if (currentMonster_ && m == currentMonster_.get()) {
+        if (isMonsterDying_) return;
+        auto r = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, spell);
+        processHit(r.damage * scale, r.specialEffect, skill, reel >= 2);
+        if (reel >= 0 && currentMonster_) startReaction(enemyBrain_, *currentMonster_, enemyPos_, reel);
+        return;
+    }
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& s : squadMonsters_) {
+        if (s.monster.get() != m || s.falling()) continue;
+        auto r = CombatSystem::calculateDamageToMonster(*player_, *s.monster, spell);
+        hurtSquadMember(s, r.damage * scale, skill, reel >= 2);
+        if (reel >= 0 && s.monster) startReaction(s.brain, *s.monster, s.pos, reel);
+        return;
+    }
+}
+
+bool Simulation::staffNova() {
+    Vector3 feet = {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z};
+    fx({FxEvent::SLAM, feet, {0, 0, 0}, Element::NONE, 0, true, kStaffNovaRadius / 3.2f});   // its ring runs out to the edge
+    fx({FxEvent::SPELL_IMPACT, {feet.x, feet.y + 1.2f, feet.z}, {0, 0, 0}, activeCast_.element, activeCast_.tier});
+    const Monster* engaged = currentMonster_.get();
+    bool struckEngaged = false;
+    auto foes = foesNear(playerPos_, kStaffNovaRadius);
+    for (const auto& [m, at] : foes) {
+        fx({FxEvent::SPELL_IMPACT, {at.x, at.y + 1.2f, at.z}, {0, 0, 0}, activeCast_.element, (int) SpellTier::SPIKES});
+        struckEngaged |= m == engaged;
+        spellStrike(m, activeCast_.spell, activeCast_.scale, activeCast_.skill, (int) Reaction::LAUNCH - 1);
+    }
+    aout << "COMBAT: the staff's ultimate bursts out round you - " << foes.size() << " struck within " << kStaffNovaRadius << " m" << std::endl;
+    return struckEngaged;
+}
+
+// --- Out of the dark (the close views; Cameron, 29 Nov) ----------------------
+
+Vector3 Simulation::darkSpot(float sideDeg, float dist) const {
+    auto at = [&](float deg, float d) {
+        float a = camYawRad_ + deg * (3.14159265f / 180.0f);   // the camera looks along (-sin, -cos)
+        return Vector3{playerPos_.x - sinf(a) * d, 0.0f, playerPos_.z - cosf(a) * d};
+    };
+    float here = groundHeight(playerPos_.x, playerPos_.z);
+    // The first open ground near the way asked for: further round first, then nearer.
+    for (float d = dist; d >= 8.0f; d -= 2.0f)
+        for (float turn : {0.0f, 12.0f, -12.0f, 26.0f, -26.0f, 45.0f, -45.0f, 70.0f, -70.0f, 100.0f, -100.0f, 140.0f, -140.0f}) {
+            Vector3 p = at(sideDeg + turn, d), q = p;
+            clampToMapBounds(q);
+            solidsCollide(q, 1.0f);
+            siloCollide(q, 1.0f);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) continue;
+            p.y = groundHeight(p.x, p.z);
+            if (fabsf(p.y - here) < 2.5f) return p;
+        }
+    Vector3 p = at(sideDeg, 7.0f);
+    clampToMapBounds(p);
+    p.y = groundHeight(p.x, p.z);
+    return p;
+}
+
+void Simulation::comeFromDark(size_t firstSquad, bool leader) {
+    if (!closeView()) return;
+    auto facing = [&](const Vector3& p) { return yawDegFromDirection(playerPos_.x - p.x, playerPos_.z - p.z); };
+    const bool place = !indoors();   // (a room has no dark edge to come from: they come out of it where they stand)
+    float side = (aiRand() < 0.5f ? -1.0f : 1.0f) * (25.0f + 20.0f * aiRand());
+    if (leader) {
+        if (place) { enemyPos_ = darkSpot(side, 15.0f); enemyYawDeg_ = facing(enemyPos_); }
+        enemyBrain_.emerge = kEmergeTime;
+    }
+    int n = 0;
+    for (size_t i = firstSquad; i < squadMonsters_.size(); i++, n++) {
+        SquadMonster& m = squadMonsters_[i];
+        float turn = 14.0f * (float) (n / 2 + 1) * (n % 2 ? -1.0f : 1.0f);
+        if (place) { m.pos = darkSpot(side + turn, 15.0f + 1.5f * (float) (n % 3)); m.yawDeg = facing(m.pos); }
+        m.brain.emerge = kEmergeTime + 0.15f * (float) (n + 1);   // one after another
+    }
+    squadAlerted_ = true;   // they come for you (so far off they wouldn't have noticed)
+    aout << "DARK: " << n + (leader ? 1 : 0) << " come out of the dark, " << (place ? "off to one side" : "where they stand");
+    if (leader) aout << ", the first " << hypotf(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z) << " m off";
+    aout << std::endl;
 }
 
 void Simulation::flyFree(Projectile& p, float deltaTime) {
@@ -1504,18 +1605,7 @@ void Simulation::flyFree(Projectile& p, float deltaTime) {
             const Monster* m = foes.front().first;
             burst();
             player_->onOrderEvent(OrderSystem::ContractKind::SPELL_HITS);
-            if (currentMonster_ && m == currentMonster_.get()) {
-                auto r = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, p.spell);
-                processHit(r.damage * p.scale, r.specialEffect, p.skillName, false);
-            } else {
-                std::lock_guard<std::mutex> lock(squadMutex_);
-                for (auto& s : squadMonsters_)
-                    if (s.monster.get() == m && !s.falling()) {
-                        auto r = CombatSystem::calculateDamageToMonster(*player_, *s.monster, p.spell);
-                        hurtSquadMember(s, r.damage * p.scale, p.skillName, false);
-                        break;
-                    }
-            }
+            spellStrike(m, p.spell, p.scale, p.skillName, -1);
             aout << "COMBAT: a free spell hit someone" << std::endl;
             return;
         }
@@ -1778,11 +1868,6 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     };
 
     if (debugNoMana_.load()) player_->debugEmptyMana();
-    if (wantAttack && staffMuted()) {
-        hudFlash_.store(story_.zone() == StoryData::kSiloLine ? 1 : 2);
-        hudFlashTimer_.store(2.5f);
-        wantAttack = false;
-    }
     // The quick attack set to a spell: a tap casts it (a hold is still the weapon's heavy, and the
     // release that ends a held cycle isn't a tap). Out of mana or collared, the weapon swings.
     if (wantAttack && canMove && !attackHeavyRequested_.load() && !(styled() && gsPressCycled_) && quickCast()) wantAttack = false;
@@ -1954,7 +2039,9 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             if (cast.clip[0] == 'm') {   // a styled cast (mag_): the blow's own sound
                 playSfx(activeCast_.tier >= (int) SpellTier::SPIKES ? SFX_SWING_HEAVY : SFX_SWING_LIGHT);
             }
-            if (spellTarget()) {
+            if (cast.hand == 3 && activeCast_.tier == (int) SpellTier::ULTIMATE && staffNova()) {
+                // (the one it was aimed at was caught in it)
+            } else if (spellTarget()) {
                 auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, activeCast_.spell);
                 spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, result.damage * activeCast_.scale, true, result.specialEffect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
                 aout << "COMBAT: spell released at the target" << std::endl;
@@ -2497,7 +2584,7 @@ int Simulation::stfStyle() const {
 }
 
 bool Simulation::stfArmed() const {
-    if (creatorMode_ || !player_ || story_.unarmed() || (heldKind() != WeaponKind::STAFF && heldKind() != WeaponKind::MAGE_STAFF)) return false;
+    if (creatorMode_ || !player_ || story_.unarmed() || staffMuted() || (heldKind() != WeaponKind::STAFF && heldKind() != WeaponKind::MAGE_STAFF)) return false;
     const SkeletalModel* skel = currentPlayerSkeletal();
     return skel && skel->hasClip("stf_qs_idle") && skel->hasClip("stf_walk");
 }
@@ -3433,7 +3520,9 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
 // Starts one move from the one-handed moveset: plays its clip (moving the
 // player by its root motion) and locks in this swing's damage and skill.
 int Simulation::movesetInHand() const {
-    if (story_.unarmed()) return UNARMED_SET;   // collared, with nothing but your hands
+    // Collared, with nothing but your hands; or a mage's staff and no magic yet to cast with it (it
+    // never swings, and anyone who chose it in the creator would have had no attack at all).
+    if (story_.unarmed() || staffMuted()) return UNARMED_SET;
     auto weapon = player_->getEquippedItem(Slot::HAND_R);
     WeaponType type = weapon ? weapon->getWeaponType() : WeaponType::NONE;
     if (bowArmed()) return bowStyle() == 1 ? BOW_LONG_SET : bowStyle() == 2 ? BOW_KYU_SET : BOW_HORSE_SET;
@@ -3580,13 +3669,13 @@ void Simulation::lockOnNearest() {
         float best = sqrtf(dist2(enemyPos_)) - kLockOnStickiness;
         int pick = -1;
         for (int i = 0; i < (int) squadMonsters_.size(); i++) {
-            if (squadMonsters_[i].falling()) continue;
+            if (squadMonsters_[i].falling() || unseen(squadMonsters_[i].brain)) continue;
             float d = sqrtf(dist2(squadMonsters_[i].pos));
-            if (d < best) { best = d; pick = i; }
+            if (d < best || (unseen(enemyBrain_) && pick < 0)) { best = d; pick = i; }
         }
         if (pick >= 0) swapEngagedWith(pick);
     }
-    if (dist2(enemyPos_) <= kLockOnRange * kLockOnRange) {
+    if (!unseen(enemyBrain_) && dist2(enemyPos_) <= kLockOnRange * kLockOnRange) {
         playerYawDeg_ = yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
         rootMotionYawDeg_ = playerYawDeg_;
     }
@@ -3960,9 +4049,9 @@ std::vector<std::pair<const Monster*, Vector3>> Simulation::foesNear(const Vecto
         float dx = p.x - at.x, dz = p.z - at.z;
         if (dx * dx + dz * dz <= r * r) out.push_back({m, p});
     };
-    if (currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead()) take(currentMonster_.get(), enemyPos_);
+    if (currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead() && !unseen(enemyBrain_)) take(currentMonster_.get(), enemyPos_);
     std::lock_guard<std::mutex> lock(squadMutex_);
-    for (const auto& m : squadMonsters_) if (m.monster && !m.falling()) take(m.monster.get(), m.pos);
+    for (const auto& m : squadMonsters_) if (m.monster && !m.falling() && !unseen(m.brain)) take(m.monster.get(), m.pos);
     return out;
 }
 
@@ -4804,7 +4893,7 @@ Vector3 Simulation::castCircleAt(int hand, int tier) const {
 }
 
 bool Simulation::spellTarget() const {
-    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return false;
+    if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || currentMonster_->isDead() || unseen(enemyBrain_)) return false;
     float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
     return inSubMap_ || dx * dx + dz * dz <= kLockOnRange * kLockOnRange;
 }
@@ -4964,7 +5053,9 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
     std::vector<const EncounterWave*> members;
     for (const auto& w : group) for (int i = 0; i < std::max(1, w.count); i++) members.push_back(&w);
     size_t first = 0;
+    bool freshLeader = false;
     if (!adds || !currentMonster_) {
+        freshLeader = true;
         currentMonster_ = make(*members[0]);
         currentMonsterRace_ = members[0]->race;
         // In front of you, or the first way round that's clear of buildings
@@ -4995,6 +5086,7 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
     std::lock_guard<std::mutex> lock(squadMutex_);
     if (!adds) squadMonsters_.clear();
     int base = adds ? (int) squadMonsters_.size() + 3 : 0;
+    const size_t had = squadMonsters_.size();
     for (size_t i = first; i < members.size(); i++) {
         int slot = (int) (i - first) + base;
         Vector3 pos = {enemyPos_.x + 2.5f * (float) ((slot % 3) - 1), 0.0f, enemyPos_.z - 1.5f * (float) (slot / 3) - (adds ? 3.0f : 0.5f)};
@@ -5004,6 +5096,7 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
         member.anim.time = (float) (rand() % 100) / 100.0f * 1.5f;
         squadMonsters_.push_back(std::move(member));
     }
+    comeFromDark(had, freshLeader);
     aout << "GROUP: " << members.size() << (adds ? " join the fight" : " come on") << ", led by " << members[0]->name
          << " (level " << level << ")" << std::endl;
 }
@@ -5797,7 +5890,7 @@ void Simulation::flinchFrom(const Vector3& from, float share) {
 
 // Every melee weapon gets the cinematic layer (GAMEPLAY_UPGRADE_1 step 2; bows don't swing).
 bool Simulation::cineClip(const std::string& c) {
-    static const char* kPrefixes[] = {"gs_", "mt_", "zw_", "sp_", "ss_", "tb_", "ls_", "ax_", "mh_", "spr_", "dg_",
+    static const char* kPrefixes[] = {"sw_", "gs_", "mt_", "zw_", "sp_", "ss_", "tb_", "ls_", "ax_", "mh_", "spr_", "dg_",
                                       "kat_", "fst_", "stf_", "chk_", "mag_"};
     for (const char* p : kPrefixes) if (c.rfind(p, 0) == 0) return true;
     return false;
@@ -5806,8 +5899,8 @@ bool Simulation::cineClip(const std::string& c) {
 // How heavy the weapon behind a clip is: 0 light (daggers, fists, the chakram),
 // 1 one-handed and the longsword, 2 heavy (greatsword, axe, mace and hammer, spear, staff).
 int Simulation::weaponWeight(const std::string& c) {
-    static const char* kLight[] = {"dg_", "fst_", "chk_", "mag_fire_jab", "mag_fire_hook"};
-    static const char* kHeavy[] = {"mag_staff_ground", "mag_staff_channel", "mag_fire_rise", "mag_fire_sweep", "mag_fire_cataclysm", "gs_", "mt_", "zw_", "sp_", "ax_", "mh_", "spr_", "stf_"};
+    static const char* kLight[] = {"dg_", "fst_", "chk_", "mag_fire_jab", "mag_fire_hook", "mag_wind_a", "mag_wind_b"};
+    static const char* kHeavy[] = {"sw_heavy", "mag_earth_", "mag_water_wide", "mag_water_ult", "mag_wind_ult", "mag_staff_ground", "mag_staff_channel", "mag_fire_rise", "mag_fire_sweep", "mag_fire_cataclysm", "gs_", "mt_", "zw_", "sp_", "ax_", "mh_", "spr_", "stf_"};
     for (const char* p : kLight) if (c.rfind(p, 0) == 0) return 0;
     for (const char* p : kHeavy) if (c.rfind(p, 0) == 0) return 2;
     return 1;

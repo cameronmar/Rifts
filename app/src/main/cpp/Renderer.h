@@ -476,6 +476,8 @@ public:
     float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
     bool orbitDragged_ = false;
     bool thirdPerson() const;
+    // (Not while a scene is read: the shots show who's there, and the world holds still.)
+    bool closeView() const override { return thirdPerson() && !story_.paused(); }
     // First person (docs/CAMERA.md, step 8): the camera in the character's head, the head not drawn.
     // It rides on the close view: picked, the close view is on too, and first person blends in over it.
     bool firstPersonPicked() const;

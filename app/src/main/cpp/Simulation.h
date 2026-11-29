@@ -249,7 +249,8 @@ public:
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
         enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH,
-                    SLAM, SKID, DASH, CAST_BURST, CAST_CIRCLE } kind;   // CAST_CIRCLE: the circle a spell comes out of, facing dir (dt: the wind-up, 0..1); CAST_BURST: the spell leaving it
+                    SLAM, SKID, DASH, CAST_BURST, CAST_CIRCLE, DARK } kind;   // DARK: the dark an enemy comes out of (heavy: gathering; dt: the frame)
+                       // CAST_CIRCLE: the circle a spell comes out of, facing dir (dt: the wind-up, 0..1); CAST_BURST: the spell leaving it
                           // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
@@ -489,6 +490,9 @@ protected:
     };
     struct EnemyBrain {
         Reaction reel;               // cinematic combat B: how its body is taking the last blow
+        // Coming out of the dark (the close views): seconds left of it. Unseen at first, while the
+        // dark gathers, then a black shape that lightens as it comes (emergeLight).
+        float emerge = 0.0f;
         EnemyAI ai = EnemyAI::Idle;
         float timer = 0.0f;
         int attackVariant = 0;
@@ -950,6 +954,25 @@ protected:
     bool fstArmed() const;
     // A mage's staff: every attack is a cast (a tap a spell, a hold the charged cast, a parry's answer
     // the ground cast); it never swings. Muted: the collar holds the magic, so it does nothing.
+    static constexpr float kEmergeTime = 2.6f, kEmergeHidden = 0.8f;
+    static bool unseen(const EnemyBrain& b) { return b.emerge > kEmergeTime - kEmergeHidden; }
+    // How lit an enemy coming out of the dark is: 0 a black shape .. 1 itself.
+    static float emergeLight(const EnemyBrain& b) {
+        float t = std::clamp(1.0f - b.emerge / (kEmergeTime - kEmergeHidden), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+    // In the close views a fresh group comes out of the dark, 15 to 18 m off to one side, instead of
+    // standing up in front of the player: the engaged enemy (if `leader`) and the squad from
+    // `firstSquad` on. Call with squadMutex_ held.
+    void comeFromDark(size_t firstSquad, bool leader);
+    Vector3 darkSpot(float sideDeg, float dist) const;
+    virtual bool closeView() const { return false; }
+    // A spell striking one foe, its damage worked out against that foe (reel: the reaction, -1 none).
+    void spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel);
+    // The mage's staff's ultimate bursts out round the caster; true if it struck the engaged enemy.
+    bool staffNova();
+    static constexpr float kStaffNovaRadius = 8.0f;
+    bool creatorMage() const { return creatorMode_ && creatorHeld_ == WeaponType::TWO_HANDED && heldKind() == WeaponKind::MAGE_STAFF; }
     bool mageStaff() const;
     bool staffMuted() const;
     // The spell a tap casts: the quick attack's, or with a mage's staff and none set, bulletSpell().
