@@ -948,6 +948,14 @@ protected:
     // The staff: 0 quarterstaff, 1 bojutsu, 2 the caster's staff.
     int fstStyle() const;
     bool fstArmed() const;
+    // A mage's staff: every attack is a cast (a tap a spell, a hold the charged cast, a parry's answer
+    // the ground cast); it never swings. Muted: the collar holds the magic, so it does nothing.
+    bool mageStaff() const;
+    bool staffMuted() const;
+    // The spell a tap casts: the quick attack's, or with a mage's staff and none set, bulletSpell().
+    const Spell* tapSpell() const;
+    inline static std::atomic<bool> debugNoMana_{false};   // debug: the mana held at nothing (it comes back too fast to test without)
+    float calm_ = 0.0f;   // seconds with no foe near: the battle's over (Character::resetBattle)
     int stfStyle() const;
     bool stfArmed() const;
     float castCharge_ = 1.0f;       // a held cast's charge (fst_foc_cast_charged, stf_cast_channel)

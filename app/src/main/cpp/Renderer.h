@@ -454,7 +454,9 @@ public:
     }
     std::string getQuickChoice() const { return player_ ? player_->getQuickSpell() : ""; }   // as picked, collar or not
     bool setQuickSpell(const std::string& name) { return player_ && player_->setQuickSpell(name); }
-    bool areSpellSlotsFull();
+    bool areSpellSlotsFull(const std::string& name);   // no slot of its sort left (ultimates have their own two)
+    bool isUltimate(const std::string& name) const { return player_ && player_->isUltimate(name); }
+    bool slotReady(int slot) const;   // what's on a button could be used now (its cooldown, mana, weapon; not whether there's a foe)
 
 
     void testMagicSystem();
@@ -872,6 +874,8 @@ private:
     std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_, longswordModel_, daggerModel_, daggerRevModel_;
     const Model* leftBladeModel() const;   // the left hand's blade (twin blades), or null
     std::shared_ptr<Model> katanaModel_, sayaModel_, chakramModel_;
+    std::shared_ptr<Model> mageStaffModel_, mageStaffBackModel_;   // tools/props/mage_staff.py (the second as it hangs on the back, crystal up)
+    const Model* heldStaffModel() const { return heldKind() == WeaponKind::MAGE_STAFF && mageStaffModel_ ? mageStaffModel_.get() : staffModel_.get(); }
     std::shared_ptr<Model> staffModel_, daneAxeModel_, beardedAxeModel_, maceModel_, pollaxeModel_, greatHammerModel_;
     // Mining: the pick (in hand while a vein is worked, tools/props/pickaxe.py) and the
     // veins (StoryData::veins; tools/props/ore_veins.py): iron, steel, mana, and a spent one.

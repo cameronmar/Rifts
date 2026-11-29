@@ -289,12 +289,28 @@ public:
     void awakenElement(Element e);
     void unequipSpell(const std::string& skillName);
     bool isSpellEquipped(const std::string& skillName) const;
-    // The four HUD slots by position: an empty name is an empty slot (trailing empties trimmed).
+    // The HUD slots by position: 0-3 the skill buttons, 4-5 the two ultimate buttons by the stick
+    // (Cameron, 29 Nov). Ultimates go only on theirs, everything else only on the first four. An
+    // empty name is an empty slot (trailing empties trimmed).
+    static constexpr int kSkillSlots = 4, kSlots = 6;
     std::vector<std::string> getEquippedSpells() const { return equippedSpellNames_; }
-    bool areSpellSlotsFull() const {
-        int n = 0; for (const auto& s : equippedSpellNames_) n += !s.empty();
-        return n >= 4;
+    // An element's top attack spell, or a weapon tree's last cinematic skill.
+    bool isUltimate(const std::string& name) const {
+        if (const Cinematic::Def* c = Cinematic::byName(name)) return c->rank == 4;
+        const Spell* s = findSpellByName(name);
+        return s && s->tier == SpellTier::ULTIMATE;
     }
+    bool slotTakes(int slot, const std::string& name) const {
+        return slot >= 0 && slot < kSlots && isUltimate(name) == (slot >= kSkillSlots);
+    }
+    bool slotsFullFor(const std::string& name) const {
+        for (int i = isUltimate(name) ? kSkillSlots : 0, end = isUltimate(name) ? kSlots : kSkillSlots; i < end; ++i)
+            if (i >= (int) equippedSpellNames_.size() || equippedSpellNames_[i].empty()) return false;
+        return true;
+    }
+    // A mage's staff with no quick attack set still casts: the first first-level attack spell on a
+    // button, else the one known best. "" if there's none.
+    std::string bulletSpell() const;
     // The quick attack (a tap of the attack button): "" is the weapon, else a first-level attack
     // spell (SpellTier::BULLET) the player put there. False if the spell can't go on it. Setting one
     // puts whatever it bars (a sword, a shield...) back in the pack.
@@ -302,7 +318,8 @@ public:
     const std::string& getQuickSpell() const { return quickSpell_; }
     // The first slotted spell (a casting weapon's), "" if none.
     std::string firstSpell() const {
-        for (const auto& s : equippedSpellNames_) if (!s.empty()) return s;
+        for (int i = 0; i < kSkillSlots && i < (int) equippedSpellNames_.size(); ++i)   // (never an ultimate)
+            if (!equippedSpellNames_[i].empty()) return equippedSpellNames_[i];
         return "";
     }
     // Puts a known spell into HUD slot 0-3 (replacing what was there, moving
@@ -737,6 +754,8 @@ public:
     void castSpell(const Spell& spell);
     bool spendMana(float m) { if (currentMana_ < m) return false; currentMana_ -= m; return true; }
     void resetBattle() { ultimateCastThisBattle_ = false; }
+    void debugEmptyMana() { currentMana_ = 0.0f; }
+    bool ultimateSpent() const { return ultimateCastThisBattle_; }
 
     void addSpell(Element e, SpellTier t, int level = 1) {
         Spell s; s.element = e; s.tier = t; s.level = level;
@@ -834,7 +853,7 @@ public:
     // else goes in either hand while it's set.
     static bool mageHeld(const Item& it) {
         if (it.getSlot() == Slot::HAND_L) return false;
-        return it.getSlot() != Slot::HAND_R || it.getWeaponKind() == WeaponKind::STAFF;
+        return it.getSlot() != Slot::HAND_R || it.getWeaponKind() == WeaponKind::MAGE_STAFF;
     }
     bool mageHands() const {
         for (Slot s : {Slot::HAND_R, Slot::HAND_L})
@@ -957,7 +976,8 @@ public:
         }
         syncTreeSpells();
         setQuickSpell(SkillTreeData::kFireTree[0].name);
-        for (int t = 1; t < 5; ++t) setSpellSlot(t - 1, SkillTreeData::kFireTree[t].name);
+        for (int t = 1; t < 4; ++t) setSpellSlot(t - 1, SkillTreeData::kFireTree[t].name);
+        setSpellSlot(kSkillSlots, SkillTreeData::kFireTree[4].name);
         currentMana_ = maxMana_;
         resetBattle();
     }
@@ -1381,7 +1401,10 @@ public:
                 equippedSpellNames_.clear();
                 std::stringstream sp(item.substr(6));
                 std::string n;
-                for (int slot = 0; slot < 4 && std::getline(sp, n, ','); ++slot) if (!n.empty()) setSpellSlot(slot, n);
+                std::vector<std::string> moved;   // an ultimate saved on a skill button, from before they had their own
+                for (int slot = 0; slot < kSlots && std::getline(sp, n, ','); ++slot)
+                    if (!n.empty() && !setSpellSlot(slot, n) && isUltimate(n)) moved.push_back(n);
+                for (const auto& u : moved) if (auto* c = Cinematic::byName(u); !c || knowsCinematic(c->id)) equipSpell(u);
             }
             else if (item.rfind("quick", 0) == 0) quickSpell_ = item.substr(5);   // checked below; a load never moves gear
             else if (item.rfind("sxp", 0) == 0) {

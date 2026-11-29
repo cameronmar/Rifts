@@ -270,8 +270,10 @@ void Renderer::render() {
         int slot = 0;
         for (int pass = 0; pass < 2; pass++)   // a shield's first, when one is on the arm
             for (const auto& d : Cinematic::kSkills)
-                if (!d.onAttack && slot < 4 && canShow(d.id) && (pass == 0) == !strcmp(d.tree, "Shield"))
-                    player_->setSpellSlot(slot++, d.name);
+                if (!d.onAttack && canShow(d.id) && (pass == 0) == !strcmp(d.tree, "Shield")) {
+                    if (d.rank == 4) player_->equipSpell(d.name);   // on an ultimate button
+                    else if (slot < Character::kSkillSlots) player_->setSpellSlot(slot++, d.name);
+                }
         aout << "DEBUG: cinematic skills learned, " << slot << " slotted" << std::endl;
     }
     if (player_ && debugSpendPending_.exchange(false)) {
@@ -1122,7 +1124,7 @@ void Renderer::render() {
                     int tier = pct > 80 ? 2 : pct > 40 ? 1 : 0;
                     Element el = Element::NONE;
                     std::string first = player_->firstSpell();
-                    if (const Spell* sp = first.empty() ? nullptr : player_->findSpellByName(first)) el = sp->element;
+                    if (const Spell* sp = mageStaff() ? tapSpell() : first.empty() ? nullptr : player_->findSpellByName(first)) el = sp->element;
                     if (pct > 5 && focus) {
                         spellFx_.castGlow(el, tier, {offhandX_.load(), offhandY_.load(), offhandZ_.load()}, playerRenderPos, frameDeltaTime_);
                         if (playerRightHandJoint_ >= 0 && playerRightHandJoint_ < (int) skinJoints_.size()) {
@@ -1445,10 +1447,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
                     return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, nullptr, back);
                 return buildHeldModel(skel, skinJointMatrices_, *axMhModel(), out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
             }
-            if (stfArmed() && staffModel_) {
+            if (const Model* staff = heldStaffModel(); stfArmed() && staff) {
                 if (gsSheathed_ && skel.socket("StaffBack"))
-                    return buildHeldModel(skel, skinJointMatrices_, *staffModel_, out, nullptr, "StaffBack");
-                return buildHeldModel(skel, skinJointMatrices_, *staffModel_, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
+                    return buildHeldModel(skel, skinJointMatrices_, heldKind() == WeaponKind::MAGE_STAFF && mageStaffBackModel_ ? *mageStaffBackModel_ : *staff,
+                                          out, nullptr, "StaffBack");
+                return buildHeldModel(skel, skinJointMatrices_, *staff, out, &playerAnim_, "RightHand", playerBlade_, gsGripM_);
             }
             if (sprArmed() && spearModel_) {
                 if (gsSheathed_ && skel.socket("SpearBack"))
@@ -2821,9 +2824,17 @@ std::string Renderer::getQuickSpell() const {
     return player_->getQuickSpell();
 }
 
-bool Renderer::areSpellSlotsFull() {
+bool Renderer::areSpellSlotsFull(const std::string& name) {
+    return player_ && player_->slotsFullFor(name);
+}
+
+bool Renderer::slotReady(int slot) const {
     if (!player_) return false;
-    return player_->areSpellSlotsFull();
+    auto names = player_->getEquippedSpells();
+    if (slot < 0 || slot >= (int) names.size() || names[slot].empty()) return false;
+    if (const Cinematic::Def* c = Cinematic::byName(names[slot])) return canShow(c->id) && cineCool_[c->id] <= 0.0f;
+    const Spell* s = player_->findSpellByName(names[slot]);
+    return s && !(storyBoundTo_ && story_.collared()) && player_->canCastSpell(*s);
 }
 
 std::vector<std::string> Renderer::getKnownSpellNames() {
@@ -3637,6 +3648,7 @@ std::string Renderer::objectiveText() const {
             case 4: return "The beasts cover you";
             case 5: return "You fell back. Try again from the beacon";
             case 6: return mineNotice();
+            case 9: return "Out of mana";
         }
     }
     if (std::string fight = story_.encounterName(); !fight.empty()) return fight;
@@ -4306,7 +4318,7 @@ namespace {
             case WeaponKind::CHAKRAM: return "chakram";
             case WeaponKind::AXE: return "dane_axe";
             case WeaponKind::MACE: return "flanged_mace";
-            case WeaponKind::STAFF: return "shod_staff";
+            case WeaponKind::STAFF: case WeaponKind::MAGE_STAFF: return "shod_staff";
             case WeaponKind::BOW: return "longbow";
             case WeaponKind::SHIELD: return "shield";
             default: return "sword";
@@ -5799,6 +5811,8 @@ void Renderer::createModels() {
     daggerModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger.glb"), 160, 160, 170, false);
     daggerRevModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dagger_rev.glb"), 160, 160, 170, false);
     staffModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "staff.glb"), 150, 120, 90, false);
+    mageStaffBackModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "mage_staff_back.glb"), 90, 60, 40, false);
+    mageStaffModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "mage_staff.glb"), 90, 60, 40, false);
     katanaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "katana.glb"), 160, 160, 170, false);
     sayaModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "saya.glb"), 30, 25, 22, false);
     chakramModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "chakram.glb"), 170, 170, 180, false);
@@ -7829,7 +7843,7 @@ float Renderer::heldBladeLength() const {
     switch (heldWeaponType()) {
         case WeaponType::TWO_HANDED:
             model = heldKind() == WeaponKind::SPEAR ? spearModel_.get() : heldKind() == WeaponKind::LONGSWORD ? longswordModel_.get()
-                  : heldKind() == WeaponKind::STAFF ? staffModel_.get() : (axArmed() || mhArmed()) ? axMhModel()
+                  : heldKind() == WeaponKind::STAFF || heldKind() == WeaponKind::MAGE_STAFF ? heldStaffModel() : (axArmed() || mhArmed()) ? axMhModel()
                   : katArmed() ? katanaModel_.get() : greatswordModel_.get();
             break;
         case WeaponType::ONE_HANDED: {
@@ -8131,6 +8145,26 @@ std::string Renderer::debugLive(const std::string& cmd) {
              (kept ? kept->getName() : std::string("empty")) + "] quick [" + again.getQuickSpell() + "] pack " +
              std::to_string(back.getInventory().size()) + " -> " + std::to_string(again.getInventory().size());
         aout << "QUICKSAVE: " << o << std::endl;
+        return o;
+    }
+    if (cmd == "nomana on" || cmd == "nomana off") { debugNoMana_.store(cmd == "nomana on"); return cmd; }
+    if (cmd == "ultsave" && player_) {   // a save from before the ultimate buttons: an ultimate on a skill button moves to one
+        auto show = [](const Character& c) { std::string o; for (const auto& n : c.getEquippedSpells()) o += "[" + n + "]"; return o; };
+        Character c(Order::WARDEN, Gender::MALE);
+        c.debugFireSpells();
+        std::string data = c.saveData();
+        size_t at = data.find("|spells"), end = data.find('|', at + 1);
+        data.replace(at, end - at, "|spellsFlame Lash,Inferno Cataclysm,,Pyroclasm");
+        Character old(Order::WARDEN, Gender::MALE);
+        old.loadData(data);
+        Character again(Order::WARDEN, Gender::MALE);
+        again.loadData(old.saveData());
+        std::string o = "old save [Flame Lash][Inferno Cataclysm][][Pyroclasm] loads as " + show(old) + " | saved and loaded " + show(again) +
+                        (show(old) == show(again) ? " SAME" : " DIFFERENT");
+        bool wrong1 = old.setSpellSlot(0, "Inferno Cataclysm"), wrong2 = old.setSpellSlot(4, "Flame Lash"), right = old.setSpellSlot(5, "Inferno Cataclysm");
+        o += std::string(" | ultimate on button 1 ") + (wrong1 ? "ALLOWED" : "refused") + ", Flame Lash on an ultimate button " + (wrong2 ? "ALLOWED" : "refused") +
+             ", ultimate on the second one " + (right ? "allowed " : "REFUSED ") + show(old);
+        aout << "ULTSAVE: " << o << std::endl;
         return o;
     }
     if (cmd == "firespells" && player_) {   // every fire attack spell: the first on the quick attack, the rest on the buttons

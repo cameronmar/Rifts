@@ -69,12 +69,14 @@ enum class WeaponType { NONE, ONE_HANDED, TWO_HANDED, RANGED };
 // (The design docs call this WeaponType; the code already used that name for
 // the categories, so the kinds are WeaponKind.)
 enum class WeaponKind { NONE, SWORD, GREATSWORD, LONGSWORD, SPEAR, KATANA, TWIN_BLADES, DAGGERS, FIST, CHAKRAM,
-                        AXE, MACE, STAFF, BOW, SHIELD, COUNT };
+                        AXE, MACE, STAFF, BOW, SHIELD,
+                        MAGE_STAFF,   // for casting only, never swung (a STAFF is a melee weapon); new kinds go on the end: items save the number
+                        COUNT };
 
 inline WeaponType categoryOf(WeaponKind k) {
     switch (k) {
         case WeaponKind::GREATSWORD: case WeaponKind::LONGSWORD: case WeaponKind::SPEAR:
-        case WeaponKind::KATANA: case WeaponKind::STAFF: return WeaponType::TWO_HANDED;
+        case WeaponKind::KATANA: case WeaponKind::STAFF: case WeaponKind::MAGE_STAFF: return WeaponType::TWO_HANDED;
         case WeaponKind::BOW: case WeaponKind::CHAKRAM: return WeaponType::RANGED;
         case WeaponKind::NONE: case WeaponKind::SHIELD: case WeaponKind::COUNT: return WeaponType::NONE;
         default: return WeaponType::ONE_HANDED;

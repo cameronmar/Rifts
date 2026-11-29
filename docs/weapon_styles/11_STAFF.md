@@ -44,6 +44,8 @@
 
 ## Caster's staff
 
+> **Changed 29 Nov 2026 (Cameron).** Some staves are melee weapons, but a mage's staff is a special weapon used only for casting magic. It's now its own weapon (`MAGE_STAFF`) and never strikes, so the melee below no longer applies, and melee staves no longer have this style. See `docs/CINEMATIC.md`, section J.
+
 **Idea:** the staff focuses and throws magic from its head. Melee is a backup: short sweeps and pushes to get space to cast.
 
 **Body:** upright, staff held in one hand or planted beside the caster.

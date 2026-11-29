@@ -42,7 +42,7 @@ class InventoryScreen(
     private val knownSpells: () -> Array<String>?,
     private val equippedSpells: () -> Array<String>?,
     private val toggleSpell: (String) -> Unit,
-    private val spellSlotsFull: () -> Boolean,
+    private val spellSlotsFull: (String) -> Boolean,
     private val header: () -> String,
     private val save: () -> Unit,
     private val close: () -> Unit,
@@ -277,8 +277,8 @@ class InventoryScreen(
             val on = (equippedSpells() ?: emptyArray()).contains(s)
             card.addView(text(if (on) "On your spell bar" else "Known spell", 11f, R.color.rifts_text_dim))
             cardActions.addView(button(if (on) "REMOVE FROM BAR" else "PUT ON SPELL BAR", R.drawable.ui_button_gold_small, 10f) {
-                if (on || !spellSlotsFull()) { toggleSpell(s); buildGrid(); buildCard() }
-                else card.addView(text("Your four spell slots are full.", 11f, R.color.rifts_gold))
+                if (on || !spellSlotsFull(s)) { toggleSpell(s); buildGrid(); buildCard() }
+                else card.addView(text("Its slots are full (four for skills, two for ultimates).", 11f, R.color.rifts_gold))
             }, LinearLayout.LayoutParams(-1, px(38)))
             return
         }

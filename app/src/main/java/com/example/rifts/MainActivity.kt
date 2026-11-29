@@ -165,7 +165,7 @@ class MainActivity : GameActivity() {
         inventoryScreen = InventoryScreen(this,
             gear = { getGearRows() },
             equip = {
-                if (quickSpellBars(it)) Toast.makeText(this, "Your quick attack is ${getQuickChoice()}: empty hands or a staff only. Take it off in Skills first", Toast.LENGTH_LONG).show()
+                if (quickSpellBars(it)) Toast.makeText(this, "Your quick attack is ${getQuickChoice()}: empty hands or a mage's staff only. Take it off in Skills first", Toast.LENGTH_LONG).show()
                 equipInventoryItem(it)
             },
             unequip = { unequipSlot(it) },
@@ -174,7 +174,7 @@ class MainActivity : GameActivity() {
             knownSpells = { getKnownSpells() },
             equippedSpells = { getEquippedSpells() },
             toggleSpell = { toggleSpellEquip(it) },
-            spellSlotsFull = { areSpellSlotsFull() },
+            spellSlotsFull = { areSpellSlotsFull(it) },
             header = { inventoryHeader() },
             save = { saveGame() },
             close = { switchUI(UIState.HUD) })
@@ -914,12 +914,12 @@ class MainActivity : GameActivity() {
                 Toast.makeText(this, when {
                     off -> "Quick attack: your weapon. Equip one from your pack"
                     getQuickSpell() != node.name -> "${node.name} set as your quick attack - your collar holds your magic until it breaks"
-                    else -> "Tap: ${node.name}. Empty hands or a staff only"
+                    else -> "Tap: ${node.name}. Empty hands or a mage's staff only"
                 }, Toast.LENGTH_SHORT).show()
                 showSkillCard(node)
             } else Toast.makeText(this, if (draftCount(node.name) > 0) "Commit your points first" else "${node.name} isn't learned yet", Toast.LENGTH_SHORT).show()
         }
-        val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4)
+        val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4, R.id.card_slot_5, R.id.card_slot_6)
         for ((i, id) in slotIds.withIndex()) {
             skillCategoriesView.findViewById<Button>(id).setOnClickListener {
                 val node = web.selected ?: return@setOnClickListener
@@ -927,8 +927,8 @@ class MainActivity : GameActivity() {
                 if (setSpellSlot(i, name)) {
                     // Equipped - but before the collar breaks the bar shows no magic (Renderer::getEquippedSpells).
                     val shows = (getEquippedSpells() ?: emptyArray()).getOrNull(i) == name
-                    Toast.makeText(this, if (shows) "$name equipped to slot ${i + 1}"
-                        else "$name set in slot ${i + 1} - your collar holds your magic until it breaks", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, if (shows) "$name equipped to ${slotLabel(i)}"
+                        else "$name set in ${slotLabel(i)} - your collar holds your magic until it breaks", Toast.LENGTH_SHORT).show()
                     refreshSkillWeb()
                 } else {
                     // It used to fail without a word.
@@ -992,7 +992,7 @@ class MainActivity : GameActivity() {
             node.mastered -> "Mastered"
             else -> "Level ${node.level} / ${node.cap}"
         }
-        val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in slot ${node.slot + 1}" else "  ·  Spell") else ""
+        val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in ${slotLabel(node.slot)}" else "  ·  Spell") else ""
         // A Blacksmith node: the techniques and perks it gives, and the level each comes at.
         val perks = if (node.tree != "Smithing" && node.tree != "Mining") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
             .filter { it.size >= 5 && it[0] == node.name }
@@ -1014,6 +1014,10 @@ class MainActivity : GameActivity() {
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
         card.findViewById<View>(R.id.card_slots).visibility = if ((node.isSpell && node.unlocked) || cineSlotName != null) View.VISIBLE else View.GONE
+        // Ultimates go on their own two buttons, everything else on the four.
+        val ult = isUltimate(cineSlotName ?: node.name)
+        listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4).forEach { card.findViewById<View>(it).visibility = if (ult) View.GONE else View.VISIBLE }
+        listOf(R.id.card_slot_5, R.id.card_slot_6).forEach { card.findViewById<View>(it).visibility = if (ult) View.VISIBLE else View.GONE }
         // First-level attack spells only (Character::setQuickSpell): branch 0, tier 0 of an element's tree.
         val canQuick = node.isSpell && node.unlocked && node.branch == 0 && node.tier == 0
         val onQuick = canQuick && getQuickChoice() == node.name
@@ -1396,12 +1400,17 @@ class MainActivity : GameActivity() {
                 .setNegativeButton("Back", null).show()
             return
         }
+        if (kind == 15) {
+            android.app.AlertDialog.Builder(this).setTitle("Mage's staff")
+                .setMessage("Made for casting, never for blows. Tap to cast your quick attack spell (or your best first-level spell), hold to charge it, and parry to strike the ground with it.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
         if (kind == 12) {
             val stf = arrayOf(
                 "Quarterstaff: strong and simple. Tap for the overhead, the back end and the thrust; hold to take a blow on the haft.",
-                "Bojutsu: spinning, both ends. Tap for the combo, the sweep and the vault; hold to keep the staff spinning.",
-                "Caster's staff: magic from its head (your first spell, or raw force from mana). Tap to cast, then push them back; hold to channel; parry to strike the ground.")
-            var pickT = getFightingStyle(12)
+                "Bojutsu: spinning, both ends. Tap for the combo, the sweep and the vault; hold to keep the staff spinning.")
+            var pickT = if (getFightingStyle(12) == 1) 1 else 0   // (casting is the mage's staff's alone)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: staff")
                 .setSingleChoiceItems(stf, pickT) { _, which -> pickT = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(12, pickT) }
@@ -1603,9 +1612,9 @@ class MainActivity : GameActivity() {
             TestMode("Cinematic skills", "Every built cinematic skill learned, four slotted, then waves.",
                 hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
             TestMode("Magic: fire", "Every fire spell with empty hands: Ember Spark on the attack button, the other four on the skill buttons, then waves.",
-                hint = "Tap ATK to punch fire. The buttons hold the bigger spells.", then = { debugLive("firespells"); debugGauntlet() }),
-            TestMode("Magic: staff", "The same fire spells cast from the head of a staff, then waves.",
-                hint = "Tap ATK to cast from the staff.", then = { debugLive("firespells"); debugEquip("Oak Staff"); debugGauntlet() }),
+                hint = "Tap ATK to punch fire. The ultimate is by the stick.", then = { debugLive("firespells"); debugGauntlet() }),
+            TestMode("Magic: staff", "The same fire spells cast from a mage's staff, then waves.",
+                hint = "Tap ATK to cast, hold it to charge. The ultimate is by the stick.", then = { debugLive("firespells"); debugEquip("Mage Staff"); debugGauntlet() }),
             TestMode("Magic: quick attack", "A spell on the attack button, which empties your hands (a staff is the only weapon allowed), then waves.",
                 hint = "Tap ATK to cast. Try to equip a sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
             TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
@@ -1804,6 +1813,8 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellSlotClicked(1) }
         hud.findViewById<Button>(R.id.btn_spell_3).setOnClickListener { onSpellSlotClicked(2) }
         hud.findViewById<Button>(R.id.btn_spell_4).setOnClickListener { onSpellSlotClicked(3) }
+        hud.findViewById<Button>(R.id.btn_ult_1).setOnClickListener { onSpellSlotClicked(4) }
+        hud.findViewById<Button>(R.id.btn_ult_2).setOnClickListener { onSpellSlotClicked(5) }
 
         hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
@@ -1956,12 +1967,15 @@ class MainActivity : GameActivity() {
 
     // A HUD spell button shows its spell's icon (the spell's initials until
     // the icon exists); an empty slot shows its number.
-    private val slotShowing = arrayOfNulls<String>(4)
+    // Slots 0-3 are the skill buttons, 4-5 the ultimates' (Character::kSkillSlots).
+    private val slotButtonIds = listOf(R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4, R.id.btn_ult_1, R.id.btn_ult_2)
+    private fun slotLabel(slot: Int) = if (slot >= 4) "ultimate button ${slot - 3}" else "slot ${slot + 1}"
+    private val slotShowing = arrayOfNulls<String>(6)
     private fun showSpellInSlot(button: Button, spell: String?, index: Int) {
         if (slotShowing[index] == (spell ?: "")) return
         slotShowing[index] = spell ?: ""
         val icon = spell?.let { skillIcon(it) }
-        val ring = resources.getDrawable(R.drawable.circle_button_spell, theme)
+        val ring = resources.getDrawable(if (index >= 4) R.drawable.circle_button else R.drawable.circle_button_spell, theme)
         if (icon != null) {
             // Ring underneath, the spell's icon inside it.
             button.text = ""
@@ -1972,7 +1986,7 @@ class MainActivity : GameActivity() {
             }
         } else {
             button.background = ring
-            button.text = spell?.split(" ")?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.take(1) } ?: "S${index + 1}"
+            button.text = spell?.split(" ")?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.take(1) } ?: if (index >= 4) "ULT" else "S${index + 1}"
         }
     }
 
@@ -1981,6 +1995,9 @@ class MainActivity : GameActivity() {
         // No slots at all: the collar (the engine says "not yet" / "the collar drinks it").
         if (equipped.getOrNull(index)?.isNotEmpty() == true || equipped.none { it.isNotEmpty() }) {
             onSpellClicked(index)
+        } else if (index >= 4) {
+            // (beside the stick: a slip of the thumb mustn't open a menu in a fight)
+            Toast.makeText(this, "No ultimate here yet. They're the last attack skill of each element and weapon", Toast.LENGTH_SHORT).show()
         } else {
             // An empty slot means there's nothing new to equip until a skill
             // tree node is actually invested in, so send the player to the
@@ -2060,8 +2077,11 @@ class MainActivity : GameActivity() {
                 // The skill buttons follow their slots (a cinematic skill or a spell set from a menu or the engine).
                 if (++slotTick % 15 == 0 && currentUIState == UIState.HUD && isEngineReady()) {
                     val equipped = getEquippedSpells() ?: emptyArray()
-                    listOf(R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4).forEachIndexed { i, id ->
-                        hudView.findViewById<Button>(id)?.let { showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i) }
+                    slotButtonIds.forEachIndexed { i, id ->
+                        hudView.findViewById<Button>(id)?.let {
+                            showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i)
+                            if (i >= 4) it.alpha = if (slotReady(i)) 1f else 0.45f   // dim: used, cooling, no mana, wrong weapon, or empty
+                        }
                     }
                 }
                 mapUpdateHandler.postDelayed(this, 30)
@@ -2270,7 +2290,9 @@ class MainActivity : GameActivity() {
     private external fun setWorldPaused(paused: Boolean)
     private external fun getDamagePopups(): FloatArray?
     private external fun getEquippedSpells(): Array<String>?
-    private external fun areSpellSlotsFull(): Boolean
+    private external fun areSpellSlotsFull(name: String): Boolean   // no slot of its sort left
+    private external fun isUltimate(name: String): Boolean
+    private external fun slotReady(slot: Int): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun creatorBegin()
     private external fun creatorCancel()
@@ -2686,12 +2708,9 @@ class MainActivity : GameActivity() {
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
             
             val equipped = getEquippedSpells() ?: emptyArray()
-            val s1 = findViewById<Button>(R.id.btn_spell_1)
-            val s2 = findViewById<Button>(R.id.btn_spell_2)
-            val s3 = findViewById<Button>(R.id.btn_spell_3)
-            val s4 = findViewById<Button>(R.id.btn_spell_4)
             
-            for ((i, button) in listOf(s1, s2, s3, s4).withIndex()) showSpellInSlot(button, equipped.getOrNull(i)?.takeIf { it.isNotEmpty() }, i)
+            for ((i, id) in slotButtonIds.withIndex())
+                findViewById<Button>(id)?.let { b -> showSpellInSlot(b, equipped.getOrNull(i)?.takeIf { it.isNotEmpty() }, i) }
 
             val dialogue = findViewById<TextView>(R.id.text_dialogue)
             val prefix = when(questStatus) {

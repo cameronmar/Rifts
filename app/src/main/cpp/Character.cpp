@@ -388,11 +388,15 @@ void Character::awakenElement(Element e) {
 }
 
 bool Character::equipSpell(const std::string& skillName) {
-    if (skillName.empty() || areSpellSlotsFull() || isSpellEquipped(skillName)) return false;
-    // Slots keep their places: the first empty one takes it.
-    for (auto& s : equippedSpellNames_) if (s.empty()) { s = skillName; return true; }
-    equippedSpellNames_.push_back(skillName);
-    return true;
+    if (skillName.empty() || slotsFullFor(skillName) || isSpellEquipped(skillName)) return false;
+    // Slots keep their places: the first empty one of its sort takes it.
+    for (int i = 0; i < kSlots; ++i) {
+        if (!slotTakes(i, skillName) || (i < (int) equippedSpellNames_.size() && !equippedSpellNames_[i].empty())) continue;
+        if ((int) equippedSpellNames_.size() <= i) equippedSpellNames_.resize(i + 1);
+        equippedSpellNames_[i] = skillName;
+        return true;
+    }
+    return false;
 }
 
 void Character::unequipSpell(const std::string& skillName) {
@@ -837,7 +841,7 @@ void Character::applyStartingKit(StartingKit kit) {
     // character carries only the kit's weapon and forges the rest from ore
     // (debug builds hand any back through the `equip` test extra).
     static const char* kSamples[] = {"Ash Spear", "Arming Longsword", "Round Shield", "Buckler", "Scutum", "Twin Blades",
-        "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Dane Axe", "Bearded Axe", "Flanged Mace", "Pollaxe",
+        "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Mage Staff", "Dane Axe", "Bearded Axe", "Flanged Mace", "Pollaxe",
         "Great Hammer", "Katana", "Chakram"};
     inventory_.erase(std::remove_if(inventory_.begin(), inventory_.end(), [](const std::shared_ptr<Item>& it) {
         if (!it) return false;
@@ -1013,6 +1017,16 @@ void Character::syncTreeSpells() {
     }
 }
 
+std::string Character::bulletSpell() const {
+    for (const auto& n : equippedSpellNames_)
+        if (const Spell* s = findSpellByName(n); s && !s->isWard && s->tier == SpellTier::BULLET) return n;
+    const Spell* best = nullptr;
+    for (const auto& [element, list] : spells_)
+        for (const auto& s : list)
+            if (!s.isWard && s.tier == SpellTier::BULLET && (!best || getSkillLevel(s.name) > getSkillLevel(best->name))) best = &s;
+    return best ? best->name : "";
+}
+
 bool Character::setQuickSpell(const std::string& name) {
     if (!name.empty()) {
         const Spell* s = findSpellByName(name);
@@ -1027,7 +1041,7 @@ bool Character::setQuickSpell(const std::string& name) {
 bool Character::setSpellSlot(int slot, const std::string& spellName) {
     const Cinematic::Def* cine = Cinematic::byName(spellName);
     bool skill = cine && !cine->onAttack && knowsCinematic(cine->id);
-    if (slot < 0 || slot >= 4 || (!findSpellByName(spellName) && !skill)) return false;
+    if (!slotTakes(slot, spellName) || (!findSpellByName(spellName) && !skill)) return false;
     unequipSpell(spellName);
     // Into exactly that slot ("slot 4" with one spell slotted went in slot 2 before).
     if ((int) equippedSpellNames_.size() <= slot) equippedSpellNames_.resize(slot + 1);
@@ -1075,6 +1089,7 @@ void Character::grantMissingWeaponSamples() {
     add("Caestus", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Focus Gauntlets", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Oak Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::STAFF);
+    add("Mage Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::MAGE_STAFF);
     // Axes, maces and hammers (09, 10).
     add("Dane Axe", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::AXE);
     add("Bearded Axe", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::AXE);

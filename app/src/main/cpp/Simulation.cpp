@@ -49,6 +49,14 @@ void Simulation::step(float deltaTime) {
     trialResultTimer_ = std::max(0.0f, trialResultTimer_ - deltaTime);
     hudFlashTimer_.store(std::max(0.0f, hudFlashTimer_.load() - deltaTime));
     if (!player_) return;
+    if (debugNoMana_.load()) player_->debugEmptyMana();
+    // An ultimate spell is once a battle; five seconds with no foe within 25 m ends one. (Nothing
+    // ever called resetBattle, so it was once each time the game was started.)
+    calm_ = foesNear(playerPos_, 25.0f).empty() ? calm_ + deltaTime : 0.0f;
+    if (calm_ > 5.0f && player_->ultimateSpent()) {
+        player_->resetBattle();
+        aout << "COMBAT: the battle's over - the ultimate is ready again" << std::endl;
+    }
     for (const auto& e : story_.takeEvents()) {
         switch (e.kind) {
             case StoryDirector::Event::REWARD: {
@@ -1769,6 +1777,12 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         playerVelocity_ = {0, 0, 0};
     };
 
+    if (debugNoMana_.load()) player_->debugEmptyMana();
+    if (wantAttack && staffMuted()) {
+        hudFlash_.store(story_.zone() == StoryData::kSiloLine ? 1 : 2);
+        hudFlashTimer_.store(2.5f);
+        wantAttack = false;
+    }
     // The quick attack set to a spell: a tap casts it (a hold is still the weapon's heavy, and the
     // release that ends a held cycle isn't a tap). Out of mana or collared, the weapon swings.
     if (wantAttack && canMove && !attackHeavyRequested_.load() && !(styled() && gsPressCycled_) && quickCast()) wantAttack = false;
@@ -1855,7 +1869,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     } else if (canMove && wantParry && skel && (!busy || attacking)) {
         // A parry cuts a swing short. The spadone answers it at once.
         if (styled() && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }
-        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed() || katArmed() || chkArmed()) {   // a counter at once
+        if ((gsArmed() && gsStyle() == GsStyle::SPADONE) || ssArmed() || sprArmed() || lsArmed() || tbArmed() || dgArmed() || fstArmed() || (stfArmed() && !staffMuted()) || axArmed() || mhArmed() || katArmed() || chkArmed()) {   // a counter at once
             gsCycling_ = false;
             startMove(kExtraMove, skel);
         } else {
@@ -1886,7 +1900,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             { std::lock_guard<std::mutex> lock(castMutex_); activeCast_ = castQueue_.front(); castQueue_.erase(castQueue_.begin()); }
             // The combo goes on while the same set of casts is thrown; another starts its own.
             auto inRight = player_->getEquippedItem(Slot::HAND_R);
-            activeCast_.hands = inRight ? (inRight->getWeaponKind() == WeaponKind::STAFF ? CAST_STAFF : CAST_ARMED)
+            activeCast_.hands = inRight ? (inRight->getWeaponKind() == WeaponKind::MAGE_STAFF ? CAST_STAFF : CAST_ARMED)
                               : player_->getEquippedItem(Slot::HAND_L) ? CAST_ARMED : CAST_BARE;
             if (activeCast_.hands == CAST_STAFF && gsSheathed_) { gsSheathed_ = false; gsSheath_.clear(); }   // straight off the back
             CastSet set = castSet();
@@ -2464,10 +2478,26 @@ bool Simulation::fstArmed() const {
     return skel && skel->hasClip("fst_cae_idle") && skel->hasClip("fst_walk");
 }
 
-int Simulation::stfStyle() const { return player_ ? std::clamp(player_->getFightingStyle(WeaponKind::STAFF), 0, 2) : 0; }
+bool Simulation::mageStaff() const { return !creatorMode_ && heldKind() == WeaponKind::MAGE_STAFF; }
+
+bool Simulation::staffMuted() const { return mageStaff() && storyBoundTo_ && story_.collared(); }
+
+const Spell* Simulation::tapSpell() const {
+    if (!player_) return nullptr;
+    std::string name = player_->mageHands() ? player_->getQuickSpell() : "";
+    if (name.empty() && mageStaff()) name = player_->bulletSpell();
+    return name.empty() ? nullptr : player_->findSpellByName(name);
+}
+
+// A mage's staff is always the caster's (2). A melee staff is the quarterstaff (0) or bojutsu (1); one
+// saved on the old caster's style is the quarterstaff.
+int Simulation::stfStyle() const {
+    if (heldKind() == WeaponKind::MAGE_STAFF) return 2;
+    return player_ && player_->getFightingStyle(WeaponKind::STAFF) == 1 ? 1 : 0;
+}
 
 bool Simulation::stfArmed() const {
-    if (creatorMode_ || !player_ || story_.unarmed() || heldKind() != WeaponKind::STAFF) return false;
+    if (creatorMode_ || !player_ || story_.unarmed() || (heldKind() != WeaponKind::STAFF && heldKind() != WeaponKind::MAGE_STAFF)) return false;
     const SkeletalModel* skel = currentPlayerSkeletal();
     return skel && skel->hasClip("stf_qs_idle") && skel->hasClip("stf_walk");
 }
@@ -2478,19 +2508,27 @@ bool Simulation::stfArmed() const {
 void Simulation::weaponCast(const std::string& clip) {
     if (!player_) return;
     if (clip == "fst_foc_ward") { aout << "COMBAT: ward raised" << std::endl; return; }   // the block is the ward
-    bool fighting = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_;
+    const bool mage = mageStaff();
+    bool fighting = mage ? spellTarget() : state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_;
     Element element = Element::NONE;
     std::string skill = strikeSkill_;
     int tier = 0;
     float damage = player_->getStrikePower() * 0.9f;
     std::string first = player_->firstSpell();
-    const Spell* spell = first.empty() ? nullptr : player_->findSpellByName(first);
+    const Spell* spell = mage ? tapSpell() : first.empty() ? nullptr : player_->findSpellByName(first);
+    if (mage && (!spell || !player_->canCastSpell(*spell))) {   // magic or nothing: no raw force from its strike power
+        hudFlash_.store(9);
+        hudFlashTimer_.store(1.5f);
+        castCharge_ = 1.0f;
+        aout << "COMBAT: the mage's staff has no mana to cast with" << std::endl;
+        return;
+    }
     if (!spell) aout << "COMBAT: no spell slotted - raw force" << std::endl;
     else if (!player_->canCastSpell(*spell)) aout << "COMBAT: not enough mana for " << spell->name << " - raw force" << std::endl;
-    if (spell && !spell->isWard && player_->canCastSpell(*spell) && fighting) {
+    if (spell && !spell->isWard && player_->canCastSpell(*spell) && (fighting || mage)) {
         aout << "COMBAT: weapon casts " << spell->name << std::endl;
         player_->castSpell(*spell);
-        damage = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell).damage;
+        if (fighting) damage = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, *spell).damage;
         element = spell->element;
         skill = MagicSystem::getElementName(element);
         tier = (int) spell->tier;
@@ -2500,9 +2538,21 @@ void Simulation::weaponCast(const std::string& clip) {
         return;
     }
     damage *= castCharge_;
+    const float charge = castCharge_;
     castCharge_ = 1.0f;
-    if (!fighting) { aout << "COMBAT: cast (no target)" << std::endl; return; }
     float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    if (!fighting && mage) {   // straight ahead, as any spell with nobody to aim at
+        Vector3 at = castCircleAt(3, tier);
+        fx({FxEvent::CAST_BURST, at, {sinf(yaw), 0.0f, cosf(yaw)}, element, tier});
+        spawnProjectile(at, {at.x + sinf(yaw) * kLockOnRange, at.y, at.z + cosf(yaw) * kLockOnRange}, 0.0f, true, "", element, skill, false, tier);
+        Projectile& p = activeProjectiles_.back();
+        p.free = true;
+        p.spell = *spell;
+        p.scale = charge;
+        aout << "COMBAT: weapon cast straight ahead (x" << charge << ")" << std::endl;
+        return;
+    }
+    if (!fighting) { aout << "COMBAT: cast (no target)" << std::endl; return; }
     bool staff = clip.rfind("stf_", 0) == 0;
     if (clip == "fst_foc_palm_strike") {
         // A burst from the palm on whoever it struck.
@@ -3297,7 +3347,7 @@ void Simulation::updateGreatsword(const SkeletalModel* skel, float deltaTime, fl
             startMove(kHeavyMove, skel);
         }
     }
-    if ((tbArmed() || dgArmed() || fstArmed() || stfArmed() || axArmed() || mhArmed() || katArmed() || chkArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
+    if ((tbArmed() || dgArmed() || fstArmed() || (stfArmed() && !staffMuted()) || axArmed() || mhArmed() || katArmed() || chkArmed()) && attackHeld_.load() && !gsPressCycled_ && canMove && !playerDying_ && playerAnim_.oneShot.empty()) {
         long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()).count();
         bool loop = (tbArmed() && tbStyle() == 0) || (stfArmed() && stfStyle() == 1);   // the weave, the bo's spin
@@ -3895,7 +3945,7 @@ float Simulation::blowTime(const SkeletalModel* skel, const std::string& clip) c
 
 const char* Simulation::heldTree() const {
     auto w = player_ ? player_->getEquippedItem(Slot::HAND_R) : nullptr;
-    if (!w) return nullptr;
+    if (!w || w->getWeaponKind() == WeaponKind::MAGE_STAFF) return nullptr;   // (two-handed, but never swung)
     switch (w->getWeaponType()) {
         case WeaponType::ONE_HANDED: return "One-Handed";
         case WeaponType::TWO_HANDED: return "Two-Handed";
@@ -4787,17 +4837,22 @@ bool Simulation::queueCast(const Spell& spell) {
 }
 
 bool Simulation::quickCast() {
-    if (!player_ || player_->getQuickSpell().empty() || creatorMode_) return false;
+    if (!player_ || creatorMode_) return false;
     if (storyBoundTo_ && story_.collared()) return false;
-    if (!player_->mageHands()) return false;   // (equipping is barred; anything that got past it fights as it is)
-    const Spell* spell = player_->findSpellByName(player_->getQuickSpell());
+    const bool mage = mageStaff();
+    const Spell* spell = tapSpell();   // (none if the hands hold anything else that got past the bar on equipping)
     const SkeletalModel* skel = currentPlayerSkeletal();
-    if (!spell || !skel || !skel->hasClip("cast")) return false;
+    if (!spell || !skel || !skel->hasClip("cast")) return mage;
     {   // one already waiting: the tap is spent on it, not on a stray swing
         std::lock_guard<std::mutex> lock(castMutex_);
         if (!castQueue_.empty()) return true;
     }
-    if (!queueCast(*spell)) return false;
+    if (!queueCast(*spell)) {
+        if (!mage) return false;   // the fists strike instead
+        hudFlash_.store(9);        // a mage's staff never swings
+        hudFlashTimer_.store(1.5f);
+        return true;
+    }
     aout << "COMBAT: quick attack casts " << spell->name << std::endl;
     return true;
 }

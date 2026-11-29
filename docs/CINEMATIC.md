@@ -236,14 +236,13 @@ first), 4 the least cinematic weapon styles (the sword first).
   not when the button is pressed. A cast knocked out of the hand is lost.
 - **Quick attack.** A first-level attack spell (`SpellTier::BULLET`) can take the attack button's tap
   (`Character::setQuickSpell`): QUICK ATTACK on its skill card, and again to go back to the weapon. It needs empty
-  hands or a staff (section I). A hold is still the fists' or the staff's own, and parries come first. With no mana
-  or with the collar on, the fists or the staff strike.
+  hands or a mage's staff (sections I and J). With empty hands a hold is still the fists', and with no mana or with
+  the collar on the fists strike. Parries come first.
 - **Saved.** The four slots, by place (`|spells`), and the quick attack (`|quick`). Neither was saved before, so each
   load put the four starting spells back. Older saves still start with those four.
 - Test mode: Battle > Magic: quick attack. Debug: live `quick <spell>|none`, `spellsave`.
 
-Open: the once-a-battle limit on ultimates is never reset (nothing calls `Character::resetBattle`), so an ultimate
-fires once per launch; aimed spells always hit their target; the quick spells' damage against their 0.1 mana.
+Open: aimed spells always hit their target; the quick spells' damage against their 0.1 mana.
 Not tested: running out of mana, the collar, a cast being interrupted, a free spell hitting an enemy.
 
 ## I. Magic, step 2: the magic circle, what's in the hands, and fire (29 Nov 2026)
@@ -254,11 +253,11 @@ Not tested: running out of mana, the collar, a cast being interrupted, a free sp
   with the spell). The bigger the spell, the bigger the circle and the more of them stacked: 1, 1, 2, 2, 3, 3, 4
   from bullet to ultimate, in the element's colour. It stands 1.05 m ahead (1.75 m for a staff), past the fist's
   reach, and is drawn back from walls and hills so nothing is cast through them.
-- **What's in the hands (Cameron).** With a spell on the quick attack, the hands are empty or hold a staff:
+- **What's in the hands (Cameron).** With a spell on the quick attack, the hands are empty or hold a mage's staff:
   nothing else can be equipped in either hand (`Character::mageHeld`, `quickSpellBars`), and the pack says why.
   Setting one puts a barred weapon or shield in the pack; taking it off leaves the hands empty. A load never moves
   gear: an old save with a weapon and a quick spell keeps the weapon and drops the spell.
-  - Empty hands: either hand or both. Any staff: every element is cast from the staff with the caster's staff's
+  - Empty hands: either hand or both. A mage's staff: every element is cast from it with the caster's staff's
     clips, loaded under other names (`mag_staff_*`) so a cast isn't taken for a blow.
   - A weapon in hand (spells on the skill buttons only): the left hand.
 - **Fire is punched** (`tools/warden/mag_styles.py`, `castSetFor` in SimShared.h). The bigger the spell, the longer
@@ -290,3 +289,30 @@ Not tested: running out of mana, the collar, a cast being interrupted, a free sp
 Making punches with `gs_styles.py`: a hand out of reach is pulled in without a "miss" (read `pulls`); keys turn with
 the chest, 40 degrees round as a blow lands (use `ahead`); and a hand's "edge" isn't its own axis (`settle`
 straightens the wrist). Look at renders: a clip can pass the audit and still not look like a punch.
+
+## J. The mage's staff and the ultimate buttons (29 Nov 2026)
+
+- **The mage's staff (Cameron).** Some staves are melee weapons; a mage's staff is a special weapon only for casting.
+  It's a kind of its own, `WeaponKind::MAGE_STAFF` (on the end of the list: items save the number). It has its own
+  model and icon (`tools/props/mage_staff.py`; `mage_staff_back.glb` is the same staff turned over, so the crystal is
+  at the shoulder when it's carried).
+  - A tap casts (`tapSpell`): the quick attack's spell, or with none set a first-level attack spell from a button,
+    or the one known best. A hold charges that spell; a parry answers with the ground cast. With nobody to aim at
+    they go straight ahead.
+  - It never swings. Out of mana nothing comes of any attack, and it says "Out of mana" (a hold and a parry's answer
+    still play their casting motion). Collared, the collar takes it. It can't use
+    the two-handed tree's showpieces (`heldTree`), and has no raw force from its strike power.
+  - Melee staves (Oak Staff, Shod Staff) are the quarterstaff or bojutsu. They can't be held with a quick spell, and
+    the caster's style is gone from their list (one saved on it fights as the quarterstaff).
+  - **Not decided: how players get one.** The only one is the test kit's "Mage Staff"; new characters don't keep it.
+    Saves from before gear version 8 are given it with the other samples. It can't be forged and has no legendary.
+- **Two ultimate buttons (Cameron)** to the right of the stick: slots 4 and 5 (`Character::kSkillSlots`, `kSlots`).
+  Ultimates (an element's top attack spell, a weapon tree's last cinematic skill: `isUltimate`) go only there, and
+  nothing else does. A skill's card offers only the buttons it can go on. A save with an ultimate on a skill button
+  moves it. The buttons dim while theirs can't be used (`Renderer::slotReady`: the cooldown, mana, once a battle, the
+  weapon in hand, the collar), and an empty one only shows a message.
+- **Once a battle now ends:** five seconds with no foe within 25 m readies an ultimate spell again. It was once each
+  time the game was started. Weapon ultimates keep their 45 s cooldowns.
+- Debug: live `ultsave`, `nomana on|off` (the mana held at nothing).
+
+Known: the Oak Staff's pole is drawn mostly white (its texture's wood is a thin band and its UVs reach past it).

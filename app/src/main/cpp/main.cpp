@@ -431,12 +431,26 @@ Java_com_example_rifts_MainActivity_getEquippedSpells(JNIEnv *env, jobject thiz)
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz) {
-    if (g_pApp && g_pApp->userData) {
-        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        return pRenderer->areSpellSlotsFull();
-    }
-    return false;
+Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(name, 0);
+    bool full = reinterpret_cast<Renderer *>(g_pApp->userData)->areSpellSlotsFull(n);
+    env->ReleaseStringUTFChars(name, n);
+    return full;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isUltimate(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(name, 0);
+    bool ult = reinterpret_cast<Renderer *>(g_pApp->userData)->isUltimate(n);
+    env->ReleaseStringUTFChars(name, n);
+    return ult;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_slotReady(JNIEnv *env, jobject thiz, jint slot) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->slotReady(slot);
 }
 
 JNIEXPORT jbooleanArray JNICALL
