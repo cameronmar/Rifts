@@ -925,7 +925,7 @@ class ForgeAnvilView(context: Context) : View(context) {
                     else "Blow ${results.size + if (phase == Phase.HEAT) 1 else 0}  ·  Tap the white-hot heart  ·  Hold the fire to reheat"
         }
         c.drawText(line, w / 2, 60f * dp, text)
-        // Blows struck so far: embers, bright for good ones.
+        // Blows struck so far, bright for good ones.
         val dotsY = 80f * dp
         val n = results.size
         val gap = min(22f * dp, w * 0.5f / max(1, n))
@@ -942,8 +942,14 @@ class ForgeAnvilView(context: Context) : View(context) {
                 add.shader = RadialGradient(x, dotsY, 12f * dp, intArrayOf(Color.argb(160, Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
                 c.drawCircle(x, dotsY, 12f * dp, add); add.shader = null
             }
-            fill.color = col
-            c.drawCircle(x, dotsY, 5f * dp, fill)
+            // Each blow's mark: a gold star for a perfect one, a gold stud for a good one, a ruby for a poor one,
+            // dull steel for a miss.
+            UiKit.drawSprite(c, context, when {
+                av >= 0.92f -> R.drawable.ui_star
+                av >= 0.5f -> R.drawable.ui_stud_gold
+                av > 0f -> R.drawable.ui_gem_red
+                else -> R.drawable.ui_stud_steel
+            }, x, dotsY, (if (av >= 0.92f) 15f else 12f) * dp)
         }
         // The bar's heat and the work done, side by side under them.
         if (phase != Phase.REVEAL && phase != Phase.OVER) {
@@ -988,12 +994,9 @@ class ForgeAnvilView(context: Context) : View(context) {
     // gold and the bar's heat as a bright notch; a red end past the band.
     private val stripR = RectF()
     private fun trough(c: Canvas, x: Float, y: Float, sw: Float, sh: Float) {
-        stripR.set(x - 2 * dp, y - 2 * dp, x + sw + 2 * dp, y + sh + 2 * dp)
-        fill.shader = LinearGradient(0f, stripR.top, 0f, stripR.bottom, Color.rgb(20, 14, 10), Color.rgb(60, 44, 30), Shader.TileMode.CLAMP)
-        c.drawRoundRect(stripR, 4 * dp, 4 * dp, fill); fill.shader = null
-        stroke.strokeWidth = 1.2f * dp
-        stroke.shader = LinearGradient(0f, stripR.top, 0f, stripR.bottom, Color.rgb(236, 206, 130), Color.rgb(110, 80, 40), Shader.TileMode.CLAMP)
-        c.drawRoundRect(stripR, 4 * dp, 4 * dp, stroke); stroke.shader = null
+        // The kit's recessed steel track with its gold lip (ui_bar_trough), as the HUD's bars use.
+        stripR.set(x - 3 * dp, y - 3 * dp, x + sw + 3 * dp, y + sh + 3 * dp)
+        UiKit.drawBox(c, context, R.drawable.ui_bar_trough, stripR.left, stripR.top, stripR.right, stripR.bottom)
     }
     private fun stripLabel(c: Canvas, s: String, x: Float, y: Float) {
         text.textSize = 10f * dp; text.letterSpacing = 0.15f
@@ -1010,15 +1013,15 @@ class ForgeAnvilView(context: Context) : View(context) {
         // Dim what's outside the working band.
         fill.color = Color.argb(120, 0, 0, 0)
         c.drawRect(x, y, x + sw * HEAT_LOW, y + sh, fill)
-        stroke.strokeWidth = 2f * dp; stroke.color = Color.rgb(244, 221, 160)
-        for (b in floatArrayOf(HEAT_LOW, HEAT_HIGH)) c.drawLine(x + sw * b, y - 3 * dp, x + sw * b, y + sh + 3 * dp, stroke)
+        // The working band's ends: raised gold pins.
+        for (b in floatArrayOf(HEAT_LOW, HEAT_HIGH)) UiKit.metalLine(c, x + sw * b, y - 3 * dp, x + sw * b, y + sh + 3 * dp, 2.6f * dp)
         // The bar's heat.
         val hx = x + sw * bodyHeat().coerceIn(0f, 1f)
         val col = heatColour(bodyHeat())
         add.shader = RadialGradient(hx, y + sh / 2, 12 * dp, intArrayOf(Color.argb(220, Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         c.drawCircle(hx, y + sh / 2, 12 * dp, add); add.shader = null
-        stroke.strokeWidth = 3f * dp; stroke.color = Color.WHITE
-        c.drawLine(hx, y - 5 * dp, hx, y + sh + 5 * dp, stroke)
+        // The bar's heat: a bright steel needle standing over the strip.
+        UiKit.metalLine(c, hx, y - 5 * dp, hx, y + sh + 5 * dp, 3.4f * dp, UiKit.Metal.STEEL)
         stripLabel(c, if (phase == Phase.FIRE && barHeat >= 0.999f) "HEAT  -  WHITE: LET GO" else "HEAT", x + sw / 2, y + sh + 16 * dp)
     }
     private fun drawWorkStrip(c: Canvas, x: Float, y: Float, sw: Float) {

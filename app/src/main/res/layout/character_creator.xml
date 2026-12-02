@@ -106,7 +106,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:backgroundTint="@color/rifts_gold_dim"
+                    android:background="@drawable/ui_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:textColorHint="@color/rifts_text_dim"
                     android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
                     android:inputType="textPersonName|textCapWords|textNoSuggestions"
                     android:maxLength="20"
@@ -119,9 +124,9 @@
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:layout_marginStart="4dp"
-                    android:text="?"
-                    android:textColor="#2A1C08"
-                    android:textSize="16sp" />
+                    android:background="@drawable/random_name_button"
+                    android:contentDescription="Random name"
+                    android:text="" />
             </LinearLayout>
         </LinearLayout>
 

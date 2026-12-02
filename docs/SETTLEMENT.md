@@ -102,7 +102,7 @@ The Hall itself is gated by rank: level 2 Sergeant, 3 Captain, 4 Major, 5 Colone
 | Healer's Tent | Free healing in town | Nothing yet | Heals; levels add nothing |
 | War Room | Missions | | No |
 | Training Yard | The squad | | No |
-| Collar Wall | Trophies | | No |
+| Collar Room | A room of the Hall, not a plot: +1% XP for each collared enemy's name on the wall | 5 more pegs (up to +5% more) for each Hall level | Yes |
 
 ## Costs
 
@@ -254,6 +254,29 @@ Needs the Band state on a server (CODER_PROMPT priority 5). Cameron's rule, 19 N
 - **Band buildings take much longer** than a solo player's (first guess: ten times the work), so they need many members' builders.
 
 This replaces the first idea from the same day (a member's building levels lifting the hub's, with a snapshot handed back on leaving). Still to settle: how much of their output a member lends (all of it, or a share they choose), whether a leaver's lent builders simply come home, and the 48-hour wait before joining another Band.
+
+## The town view (built 30 Nov 2026)
+
+Cameron, 30 Nov: building happens from above, like Clash of Clans or Age of Empires, which is also lighter on the phone. Walking the town stays third person, to go into the shops and talk to people.
+
+- **TOWN VIEW / WALK.** A button at the top centre of the HUD. It shows on the settlement's ground (founded, within 92 m of the Hall), out of a fight and out of the story's scenes. TOWN VIEW lifts the camera above the town and hides the stick. WALK brings you back down. A fight, a scene or walking off the ground drops you out of it.
+- **The view.** The camera looks down at about 55 degrees from 25 to 90 m up. It starts over the Hall. Drag with one finger to pan (up to 90 m from the Hall) and pinch with two to zoom. Shadows are off while you're up there, and the far plane reaches 180 m so the whole town fits.
+- **Tap a plot** to open its building screen, the same one the plot button opens on foot. A cottage plot opens Houses, and a field plot opens Farm.
+- **Streets by Hall level.** The gaps between buildings are the 24 m grid lines round every built plot. Hall 1 leaves them grass. Hall 2 makes them mud paths, Hall 3 cobbled streets and Hall 4 and up paved city streets with kerbs. They are painted into the ground's colour map, so they cost nothing to draw. The ground is rebuilt when a new building adds streets or the Hall levels up, which takes a moment.
+- **Townsfolk.** One walker for every 3 people, from 2 up to 12. Each walks from one building's door to another's along the streets at 1.35 m/s, waits 3 to 5 seconds, and goes on. A crowd gathers at the Trader's Hut, 2 for each of its levels (up to 8). They're drawn like the builders: everyday clothes and a head, the light pieces from above. They're drawn within 50 m of you on foot, or within 90 m of the view's centre from above.
+
+Code: `Renderer::townViewOn/townTouch/townPlotAt/syncTownStreets/drawTownsfolk` and `Terrain::setTownStreets`. JNI: `setTownView`, `townViewAvailable` and `takeTownPick`. Kotlin: `MainActivity.syncTownView` (polled every 300 ms).
+
+Not yet: talking to the townsfolk, building placement by drag, and night lamps on the city streets.
+
+## The Collar Room (built 1 Dec 2026)
+
+Cameron, 1 Dec: the Collar Wall becomes a room in the Hall rather than a building of its own.
+
+- **Getting in:** the Hall's building screen has **ENTER · THE COLLAR ROOM**. There's no plot to walk to and nothing to build; it opens with the Hall.
+- **What's on the wall:** one collar for every enemy you gave the COLLAR verdict to (the Fates, `FateSystem.h`), each on its own peg with the name on a brass plate, oldest first. It's drawn in code (`CollarRoomScreen.kt`), so it needs no picture.
+- **What it does:** +1% XP for each name on a peg, on all character XP (`Character::addOverallExperience`). The wall has 5 pegs for each Hall level, so up to +5% at Hall 1 and +25% at Hall 5. Names past the pegs still hang (dimmed, on nails) but add nothing until the Hall grows.
+- **In code:** `Town::collarPegs` and `collarXpMult` (TownSystem.h), `Renderer::getCollarRoom` (JNI `getCollarRoom`). The old Collar Wall plot (`BuildingType::COLLAR_WALL`) can't be built and is skipped by the plot finder; the enum stays so saves keep their meaning.
 
 ## Saving
 

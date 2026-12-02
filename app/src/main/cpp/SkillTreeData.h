@@ -167,6 +167,131 @@ namespace SkillTreeData {
         {"Heart of the Mountain", Branch::PASSIVE, 4, "Titan's Blood"},
     }};
 
+    // --- Hidden magic (HiddenMagic.h): the same shape as the elements' trees (Cameron,
+    // 30 Nov: "just match it"), 3 branches of 5 with an ultimate at the top of the offence.
+    // They open when both parent elements reach Journeyman. The offence's second and fourth
+    // nodes keep the names of the bolt and the wave the combination gave before the trees.
+    constexpr std::array<SkillNode, 15> kBlastTree = {{
+        {"Flash Pop", Branch::OFFENSIVE, 0, ""},
+        {"Concussive Burst", Branch::OFFENSIVE, 1, "Flash Pop"},
+        {"Cluster Charge", Branch::OFFENSIVE, 2, "Concussive Burst"},
+        {"Shockwave", Branch::OFFENSIVE, 3, "Cluster Charge"},
+        {"Skybreaker Detonation", Branch::OFFENSIVE, 4, "Shockwave"},
+
+        {"Recoil Screen", Branch::DEFENSIVE, 0, ""},
+        {"Blastproof Mantle", Branch::DEFENSIVE, 1, "Recoil Screen"},
+        {"Shrapnel Ward", Branch::DEFENSIVE, 2, "Blastproof Mantle"},
+        {"Cannonade Shell", Branch::DEFENSIVE, 3, "Shrapnel Ward"},
+        {"Unshaken Thunder", Branch::DEFENSIVE, 4, "Cannonade Shell"},
+
+        {"Powder Nerves", Branch::PASSIVE, 0, ""},
+        {"Ringing Ears", Branch::PASSIVE, 1, "Powder Nerves"},
+        {"Kindled Gale", Branch::PASSIVE, 2, "Ringing Ears"},
+        {"Thunderous Pulse", Branch::PASSIVE, 3, "Kindled Gale"},
+        {"Heart of the Powder Keg", Branch::PASSIVE, 4, "Thunderous Pulse"},
+    }};
+    constexpr std::array<SkillNode, 15> kLightningTree = {{
+        {"Static Prick", Branch::OFFENSIVE, 0, ""},
+        {"Spark Lance", Branch::OFFENSIVE, 1, "Static Prick"},
+        {"Forked Bolt", Branch::OFFENSIVE, 2, "Spark Lance"},
+        {"Chain Storm", Branch::OFFENSIVE, 3, "Forked Bolt"},
+        {"Wrath of the Thunder King", Branch::OFFENSIVE, 4, "Chain Storm"},
+
+        {"Static Veil", Branch::DEFENSIVE, 0, ""},
+        {"Grounding Ward", Branch::DEFENSIVE, 1, "Static Veil"},
+        {"Arc Barrier", Branch::DEFENSIVE, 2, "Grounding Ward"},
+        {"Faraday Aegis", Branch::DEFENSIVE, 3, "Arc Barrier"},
+        {"Living Storm", Branch::DEFENSIVE, 4, "Faraday Aegis"},
+
+        {"Charged Nerves", Branch::PASSIVE, 0, ""},
+        {"Quickened Reflex", Branch::PASSIVE, 1, "Charged Nerves"},
+        {"Ion Blood", Branch::PASSIVE, 2, "Quickened Reflex"},
+        {"Stormborn Soul", Branch::PASSIVE, 3, "Ion Blood"},
+        {"Heart of the Tempest Spark", Branch::PASSIVE, 4, "Stormborn Soul"},
+    }};
+    constexpr std::array<SkillNode, 15> kIceTree = {{
+        {"Frost Needle", Branch::OFFENSIVE, 0, ""},
+        {"Frost Shard", Branch::OFFENSIVE, 1, "Frost Needle"},
+        {"Hailfall", Branch::OFFENSIVE, 2, "Frost Shard"},
+        {"Glacial Nova", Branch::OFFENSIVE, 3, "Hailfall"},
+        {"Absolute Zero", Branch::OFFENSIVE, 4, "Glacial Nova"},
+
+        {"Rime Veil", Branch::DEFENSIVE, 0, ""},
+        {"Frost Armour", Branch::DEFENSIVE, 1, "Rime Veil"},
+        {"Glacier Wall", Branch::DEFENSIVE, 2, "Frost Armour"},
+        {"Permafrost Aegis", Branch::DEFENSIVE, 3, "Glacier Wall"},
+        {"Eternal Winter", Branch::DEFENSIVE, 4, "Permafrost Aegis"},
+
+        {"Cold Blood", Branch::PASSIVE, 0, ""},
+        {"Winter's Breath", Branch::PASSIVE, 1, "Cold Blood"},
+        {"Frozen Patience", Branch::PASSIVE, 2, "Winter's Breath"},
+        {"Glacial Soul", Branch::PASSIVE, 3, "Frozen Patience"},
+        {"Heart of the Glacier", Branch::PASSIVE, 4, "Glacial Soul"},
+    }};
+    constexpr std::array<SkillNode, 15> kPlantTree = {{
+        {"Seed Shot", Branch::OFFENSIVE, 0, ""},
+        {"Thorn Volley", Branch::OFFENSIVE, 1, "Seed Shot"},
+        {"Bramble Lash", Branch::OFFENSIVE, 2, "Thorn Volley"},
+        {"Strangling Roots", Branch::OFFENSIVE, 3, "Bramble Lash"},
+        {"World Tree's Wrath", Branch::OFFENSIVE, 4, "Strangling Roots"},
+
+        {"Bark Skin", Branch::DEFENSIVE, 0, ""},
+        {"Thornward", Branch::DEFENSIVE, 1, "Bark Skin"},
+        {"Living Hedge", Branch::DEFENSIVE, 2, "Thornward"},
+        {"Ironwood Aegis", Branch::DEFENSIVE, 3, "Living Hedge"},
+        {"Evergreen", Branch::DEFENSIVE, 4, "Ironwood Aegis"},
+
+        {"Green Pulse", Branch::PASSIVE, 0, ""},
+        {"Sap Blood", Branch::PASSIVE, 1, "Green Pulse"},
+        {"Deep Roots", Branch::PASSIVE, 2, "Sap Blood"},
+        {"Sylvan Soul", Branch::PASSIVE, 3, "Deep Roots"},
+        {"Heart of the Old Wood", Branch::PASSIVE, 4, "Sylvan Soul"},
+    }};
+    constexpr std::array<SkillNode, 15> kLavaTree = {{
+        {"Cinder Spit", Branch::OFFENSIVE, 0, ""},
+        {"Magma Bolt", Branch::OFFENSIVE, 1, "Cinder Spit"},
+        {"Obsidian Hail", Branch::OFFENSIVE, 2, "Magma Bolt"},
+        {"Molten Tide", Branch::OFFENSIVE, 3, "Obsidian Hail"},
+        {"Caldera Eruption", Branch::OFFENSIVE, 4, "Molten Tide"},
+
+        {"Basalt Skin", Branch::DEFENSIVE, 0, ""},
+        {"Slag Shell", Branch::DEFENSIVE, 1, "Basalt Skin"},
+        {"Magma Wall", Branch::DEFENSIVE, 2, "Slag Shell"},
+        {"Obsidian Aegis", Branch::DEFENSIVE, 3, "Magma Wall"},
+        {"Undying Caldera", Branch::DEFENSIVE, 4, "Obsidian Aegis"},
+
+        {"Warm Stone", Branch::PASSIVE, 0, ""},
+        {"Molten Core", Branch::PASSIVE, 1, "Warm Stone"},
+        {"Lava Veins", Branch::PASSIVE, 2, "Molten Core"},
+        {"Volcanic Soul", Branch::PASSIVE, 3, "Lava Veins"},
+        {"Heart of the Caldera", Branch::PASSIVE, 4, "Volcanic Soul"},
+    }};
+    constexpr std::array<SkillNode, 15> kSandTree = {{
+        {"Grit Spray", Branch::OFFENSIVE, 0, ""},
+        {"Scouring Blast", Branch::OFFENSIVE, 1, "Grit Spray"},
+        {"Sand Spikes", Branch::OFFENSIVE, 2, "Scouring Blast"},
+        {"Sandstorm", Branch::OFFENSIVE, 3, "Sand Spikes"},
+        {"Desert's Maw", Branch::OFFENSIVE, 4, "Sandstorm"},
+
+        {"Dust Veil", Branch::DEFENSIVE, 0, ""},
+        {"Sandskin", Branch::DEFENSIVE, 1, "Dust Veil"},
+        {"Dune Wall", Branch::DEFENSIVE, 2, "Sandskin"},
+        {"Shifting Sands Aegis", Branch::DEFENSIVE, 3, "Dune Wall"},
+        {"Endless Desert", Branch::DEFENSIVE, 4, "Shifting Sands Aegis"},
+
+        {"Dry Wind", Branch::PASSIVE, 0, ""},
+        {"Desert Patience", Branch::PASSIVE, 1, "Dry Wind"},
+        {"Shifting Step", Branch::PASSIVE, 2, "Desert Patience"},
+        {"Dune Soul", Branch::PASSIVE, 3, "Shifting Step"},
+        {"Heart of the Desert", Branch::PASSIVE, 4, "Dune Soul"},
+    }};
+    constexpr const char* kBlastTitleWord = "Blastcaller";
+    constexpr const char* kLightningTitleWord = "Stormcaller";
+    constexpr const char* kIceTitleWord = "Cryomancer";
+    constexpr const char* kPlantTitleWord = "Druid";
+    constexpr const char* kLavaTitleWord = "Volcanist";
+    constexpr const char* kSandTitleWord = "Sandshaper";
+
     // --- Weapons (1 chain of 5 tiers each, Recruit/Fighter/Warrior/Master/
     // Grandmaster) - Skyrim-style, mastery is per-weapon, no cross-skill
     // requirement ("Master Swordsman" only needs One-Handed maxed). ---
@@ -333,6 +458,8 @@ namespace SkillTreeData {
         for (const auto& node : kWaterTree) if (skillName == node.name) return &node;
         for (const auto& node : kWindTree) if (skillName == node.name) return &node;
         for (const auto& node : kEarthTree) if (skillName == node.name) return &node;
+        for (const auto* t : {&kBlastTree, &kLightningTree, &kIceTree, &kPlantTree, &kLavaTree, &kSandTree})
+            for (const auto& node : *t) if (skillName == node.name) return &node;
         for (const auto& node : kOneHandedTree) if (skillName == node.name) return &node;
         for (const auto& node : kTwoHandedTree) if (skillName == node.name) return &node;
         for (const auto& node : kRangedTree) if (skillName == node.name) return &node;

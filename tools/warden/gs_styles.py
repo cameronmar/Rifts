@@ -597,6 +597,12 @@ class Rig:
         Whd[:3, :3] = hand_world[:3, :3]
         self.set_world(hd, Whd)
         _, roll = self.swing_twist(side, signed=True)
+        if prev is not None:
+            # Followed round past half a turn: wrapped from 180 to -180, half of it spun the forearm
+            # half a turn in one frame (29 Nov 2026; polish.py takes those out of clips already made).
+            last = prev.get(side + ' roll')
+            if last is not None: roll += 360.0 * round((last - roll) / 360.0)
+            prev[side + ' roll'] = roll
         axis = unit(self.pos(hd) - self.pos(fa))
         Wfa = self.W[self.index[fa]].copy()
         Wfa[:3, :3] = axis_angle(axis, math.radians(roll) * 0.5) @ Wfa[:3, :3]

@@ -15,7 +15,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 
 // The character creator screen (layout/character_creator.xml). The engine
 // draws the character behind it; every change is sent straight on through
@@ -194,11 +193,11 @@ class CharacterCreator(
     private fun onBegin() {
         val name = nameField.text.toString().trim()
         if (name.isEmpty()) {
-            Toast.makeText(context, "Give your character a name", Toast.LENGTH_SHORT).show()
+            UiKit.toast(context, "Give your character a name")
             return
         }
         if (order != 1 && orderSkillUsed() < orderSkillPoints) {
-            Toast.makeText(context, "Spend your ${orderSkillPoolName[order]} on the Skills tab first", Toast.LENGTH_SHORT).show()
+            UiKit.toast(context, "Spend your ${orderSkillPoolName[order]} on the Skills tab first")
             showTab(5)
             return
         }
@@ -478,13 +477,11 @@ class CharacterCreator(
 
     // Tap steps by one, long-press by five.
     private fun stepButton(label: String, enabled: Boolean, onStep: (Int) -> Unit): Button = Button(context).apply {
-        text = if (label == "-") "−" else label
-        textSize = 16f
-        paint.isFakeBoldText = true
+        // The gold sign on the kit's small box, not a typed "+" or "-".
+        text = ""
+        contentDescription = if (label == "-") "Less" else "More"
         setPadding(0, 0, 0, 0)
-        // Plain gold-on-dark, not the theme's ornate button art (which hid the sign).
-        background = UiKit.box(context, UiKit.Box.PLAIN)
-        setTextColor(context.getColor(R.color.rifts_gold_light))
+        background = UiKit.sign(context, label != "-", R.drawable.ui_box, 14)
         stateListAnimator = null
         isEnabled = enabled
         alpha = if (enabled) 1f else 0.35f

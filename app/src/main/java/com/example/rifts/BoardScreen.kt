@@ -97,7 +97,8 @@ class BoardScreen(context: Context, private val rows: () -> Array<String>?, priv
         setPadding(px(12), px(4), px(12), px(4))
         background = UiKit.box(context, if (done) UiKit.Box.LIT else if (weekly) UiKit.Box.VIOLET else UiKit.Box.PLAIN)
         val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        line.addView(text((if (done) "✔  " else "") + what, 13f, if (done) R.color.rifts_gold_light else R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+        line.addView(text(what, 13f, if (done) R.color.rifts_gold_light else R.color.rifts_text).also { if (done) UiKit.lead(it, R.drawable.ui_check, 14) },
+            LinearLayout.LayoutParams(0, -2, 1f))
         line.addView(text("${minOf(prog, target)} / $target", 12f, R.color.rifts_gold_light))
         addView(line)
         addView(Bar(ctx, prog.toFloat() / maxOf(1, target), done, weekly), LinearLayout.LayoutParams(-1, px(8)).apply { topMargin = px(5) })

@@ -29,14 +29,34 @@
         <item name="android:textColorSecondary">@color/rifts_text</item>
         <item name="android:colorAccent">@color/rifts_gold</item>
         <item name="android:buttonBarButtonStyle">@style/RiftsDialogButton</item>
+        <item name="android:buttonBarPositiveButtonStyle">@style/RiftsDialogButton</item>
+        <item name="android:buttonBarNegativeButtonStyle">@style/RiftsDialogButton.Steel</item>
+        <item name="android:buttonBarNeutralButtonStyle">@style/RiftsDialogButton.Steel</item>
+        <!-- List rows (UiKit.kitItems / kitSingleChoice) are textured boxes: a gap between them, no line. -->
+        <item name="android:listDividerAlertDialog">@drawable/list_gap</item>
         <item name="android:backgroundDimAmount">0.6</item>
     </style>
 
+    <!-- The dialog's buttons are the kit's buttons: gold for the main answer, steel for the others. -->
     <style name="RiftsDialogButton" parent="android:Widget.Material.Button.Borderless">
+        <item name="android:background">@drawable/btn_fantasy</item>
         <item name="android:textColor">@color/rifts_gold_light</item>
         <item name="android:fontFamily">@font/cinzel</item>
         <item name="android:textStyle">bold</item>
         <item name="android:letterSpacing">0.06</item>
+        <item name="android:shadowColor">#CC000000</item>
+        <item name="android:shadowDy">2</item>
+        <item name="android:shadowRadius">3</item>
+        <item name="android:minHeight">44dp</item>
+        <item name="android:minWidth">96dp</item>
+        <item name="android:paddingStart">22dp</item>
+        <item name="android:paddingEnd">22dp</item>
+        <item name="android:layout_marginStart">6dp</item>
+        <item name="android:stateListAnimator">@animator/ui_press</item>
+    </style>
+
+    <style name="RiftsDialogButton.Steel">
+        <item name="android:background">@drawable/pause_row_button</item>
     </style>
 
     <style name="RiftsButton" parent="Widget.AppCompat.Button">

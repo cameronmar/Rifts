@@ -19,6 +19,85 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- The title tree (TitleTreeView, TitleTree.h): the default view; ALL SKILLS shows the web above. -->
+    <com.example.rifts.TitleTreeView
+        android:id="@+id/title_tree"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/title_tree_panel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="18dp"
+        android:layout_marginTop="66dp"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/title_tree_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/cinzel"
+            android:text="Choose your first skill"
+            android:textColor="@color/rifts_gold_light"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/title_tree_need"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="380dp"
+            android:textColor="@color/rifts_text_dim"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/title_tree_msg"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:maxWidth="380dp"
+            android:textColor="@color/rifts_text"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/title_tree_earned"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|left"
+        android:layout_marginLeft="18dp"
+        android:layout_marginBottom="12dp"
+        android:maxWidth="360dp"
+        android:maxLines="3"
+        android:textColor="@color/rifts_text_dim"
+        android:textSize="10sp" />
+
+    <LinearLayout
+        android:id="@+id/title_tree_side"
+        android:layout_width="300dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="right|bottom"
+        android:layout_marginRight="10dp"
+        android:layout_marginBottom="10dp"
+        android:layout_marginTop="66dp"
+        android:background="@drawable/ui_panel_small"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:id="@+id/title_tree_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -77,12 +156,25 @@
             android:textColor="@color/rifts_text" />
 
         <Button
-            android:id="@id/btn_web_commit"
+            android:id="@+id/btn_skill_view_toggle"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
             android:layout_centerVertical="true"
             android:layout_marginRight="8dp"
             android:layout_toLeftOf="@id/btn_skill_web_list"
+            android:background="@drawable/pause_row_button"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:text="ALL SKILLS"
+            android:textColor="@color/rifts_text" />
+
+        <Button
+            android:id="@id/btn_web_commit"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_centerVertical="true"
+            android:layout_marginRight="8dp"
+            android:layout_toLeftOf="@id/btn_skill_view_toggle"
             android:background="@drawable/ui_button_gold_small"
             android:paddingLeft="14dp"
             android:paddingRight="14dp"
@@ -176,11 +268,10 @@
             android:layout_width="46dp"
             android:layout_height="46dp"
             android:layout_marginLeft="10dp"
-            android:background="@drawable/pause_row_button"
+            android:background="@drawable/steel_minus"
+            android:contentDescription="Take a point back"
             android:padding="0dp"
-            android:text="−"
-            android:textSize="20sp"
-            android:textColor="@color/rifts_text" />
+            android:text="" />
 
         <Button
             android:id="@+id/card_invest"

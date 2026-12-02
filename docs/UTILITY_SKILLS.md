@@ -1,6 +1,6 @@
 # Utility skills: ranks and perks
 
-Status: the rank structure is built (19 Nov 2026); the perks below, other than the Blacksmith's, are proposals waiting on their skill's system.
+Status: every utility skill has its perks built (30 Nov 2026, `UtilityPerks.h`; the Blacksmith's are `SmithPerks.h`, Mining's first six `Character::miningPerks`). Each rank's card in the skill web lists them with a tick for those held. **Not phone-tested yet.** The tables further down are the original proposals; where the build differs, the section "Built 30 Nov 2026" says how.
 
 Every utility skill has six ranks: Novice (5 levels), Apprentice (10), Journeyman (15), Master (20), Grand Master (25) and Legendary (30). A rank opens when the one before it is mastered, so 99 points master a skill and a character can master several. `SkillTreeData.h` has the caps.
 
@@ -18,6 +18,25 @@ Reaching a rank opens its metal (iron, steel, orichalcum, titanium, adamantium, 
 | Master | Practised Hand: +2% to rank-ups | Sure Grip: never lose two ranks | Thrift: 10% less gold | Master's Eye: critical fails three tenths rarer | | |
 | Grand Master | Finer Work: +4% more | Sure Hand: +2% more | Hold the Line: 1 in 3 critical fails caught | Lucky Hammer: +5% for Luck by hand | Perfect Strike: 1 in 5 clean rank-ups gain two ranks | |
 | Legendary | Finest Work: +4% more | Master's Hand: +2% more | Living Steel: steel and orichalcum can't critically fail | Deep Quench: a quarter more durability | Luckier Hammer: +5% more | Legend's Hand: critical fails and flawed pieces halved |
+
+## Built 30 Nov 2026 (`UtilityPerks.h`)
+
+All eleven skills follow the Blacksmith's rule: a rank opens something, and something lands every 5 levels inside it. The full list with numbers is the table in `UtilityPerks.h`; `Character::perks()` holds what the player has (refreshed twice a second). Numbers are placeholders for balance.
+
+- **Learnt by doing:** Mining (the pick), Appraisal (kills and counter sales), Athleticism (stamina, as before), Cartographer (new ground on the map), Sneak (blows on enemies that haven't seen you), Lock picking (locks), Alteration (blows taken in a fight), Transfiguration (fist blows, and blows taken below half health). **Started with a skill point** (they train only once their first rank has a point): Support, Summoning, Enchanting.
+- **Mining:** the rest of the table: Prospector and Vein Sense mark veins on the map, Foreman/Master Foreman on the town's mine, Second Seam, Gem Eye, Rich Seam, Tireless, Mother Lode, Heartstone, Pure Ore, Endless Seam, Legend of the Deep. *Changed:* Sure Footing (swings cost no stamina, but they never did) trains Mining a fifth faster; Earth's Favour waits on mithril veins.
+- **Appraisal:** more gold, likelier gear, an extra stone from elites, stones a grade better, better counter prices and cheaper shops. *Not built:* worth shown on loot, hidden properties and the rare-drop preview (UI work), and the trade fee (the market is a stand-in until the server).
+- **Athleticism:** Sprint and Long Stride (run faster), stamina, Catch Breath, Light Step (cheaper dodges), Second Wind, Hard Knuckles and Felling Blow (fists), Featherfoot, Long Roll, Tireless. *Changed:* Vault, Climb and Wall run need traversal animations and level geometry, so their ranks open Catch Breath, Iron Lungs and Featherfoot for now.
+- **Cartographer:** the map clears further, Pathfinder and Old Roads (faster on foot), veins and enemies on the map, chests marked, Born Explorer draws each place on arrival. *Not built:* map selling, fast travel, weather and rift sites.
+- **Sneak (new system):** enemies notice you closer; the first blow on enemies that haven't noticed you is an Ambush (double, triple at Master, Shadow Craft on top); Pickpocket lifts gold on an ambush; Unnoticed delays the rest of a pack; Vanish turns aside one blow a fight; Unseen halves notice range. *Not built:* a crouch button, silent roll and sleeping foes.
+- **Lock picking (new system):** chests have locks (`Interactables::lockOf`: the steppe's four are simple, simple, sturdy and iron). Your tier opens; one tier past it is a 35% try, and a failure jams it till tomorrow; past that it needs the rank. Deep Pockets, Light Fingers and Cracksman add to what's inside. *Not built:* picks as items and a picking mini-game.
+- **Support:** Mend (healing out of a fight; Sanctuary in one), Cleanse (a ward clears burns and bleeds), Aegis (a shield once a fight), Rally (heals allies and shades), Second Life (survive one killing blow a fight).
+- **Summoning:** bound shades fight beside you when a fight starts (one, up to four at Legendary, one a caster from Master), using the territory battles' ally fighters; none while allies are already out. *For later:* their own look (they wear the player bodies).
+- **Enchanting:** runes on what you wear (Flame: blows harder; Warding: armour's Defence; Drinker: blows heal you) and on what you forge (Keen: durability; Fortune: higher stats); Twin Runes adds half again. It trains as you forge.
+- **Alteration:** Stoneskin (lighter blows), Featherweight (heavy armour's stamina cost halved), Haste (faster swings), Ironblood (burns and bleeds halved), Timeslip (quicker rolls).
+- **Transfiguration:** Beast Sense (threat markers further), Claws (fists), Thick Hide (health), Wolf's Run, Feral and Beast Aspect (below half health), Regrowth.
+
+The magic schools are passive for now: they need cast buttons to become spells.
 
 ## Proposed for the others
 

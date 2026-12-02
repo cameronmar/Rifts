@@ -50,13 +50,14 @@ void Simulation::step(float deltaTime) {
     hudFlashTimer_.store(std::max(0.0f, hudFlashTimer_.load() - deltaTime));
     if (!player_) return;
     if (debugNoMana_.load()) player_->debugEmptyMana();
-    // An ultimate spell is once a battle; five seconds with no foe within 25 m ends one. (Nothing
-    // ever called resetBattle, so it was once each time the game was started.)
-    calm_ = foesNear(playerPos_, 25.0f).empty() ? calm_ + deltaTime : 0.0f;
-    if (calm_ > 5.0f && player_->ultimateSpent()) {
-        player_->resetBattle();
-        aout << "COMBAT: the battle's over - the ultimate is ready again" << std::endl;
-    }
+    lootCalm_ = battleOn() ? 0.0f : lootCalm_ + deltaTime;
+    battle_.store(lootCalm_ < kLootCalm);
+    if (ultSpend_.exchange(false)) ult_.spend();
+    if (debugUltFull_.exchange(false)) ult_.refund();
+    ult_.update(deltaTime);
+    player_->setUltimateReady(ult_.ready());
+    ultShown_.store((int) (ult_.charge * 1000.0f) | std::min(63, ult_.streak) << 10 | (ult_.ready() ? 1 << 16 : 0));
+    stepUltStorm(deltaTime);
     for (const auto& e : story_.takeEvents()) {
         switch (e.kind) {
             case StoryDirector::Event::REWARD: {
@@ -69,6 +70,12 @@ void Simulation::step(float deltaTime) {
             }
             case StoryDirector::Event::TRAVEL: {
                 requestAutosave();
+                {   // nothing that lay here follows you: it's picked up
+                    std::lock_guard<std::mutex> lock(lootMutex_);
+                    for (const auto& p : ashPiles_) player_->addLoot(p.loot);
+                    ashPiles_.clear();
+                }
+                storm_ = UltStorm{};
                 // Each zone starts at its hub, the camp, with the field quiet -
                 // or where its opening plays (Act 1: the Horizon Camp's cages).
                 // You come to whole: the rift took a night.
@@ -128,6 +135,7 @@ void Simulation::step(float deltaTime) {
 
     updateMining(deltaTime);
     updateAshPiles(deltaTime);
+    updateTutorial(deltaTime);
     player_->update(deltaTime);
     if (player_->isDead()) {
         const SkeletalModel* skel = currentPlayerSkeletal();
@@ -144,8 +152,21 @@ void Simulation::step(float deltaTime) {
         }
     }
     player_->getMap().setZone(worldZone_, Terrain::meshHalfExtent(), Terrain::meshCentreX());
-    player_->getMap().updateFog(playerPos_);
+    // Cartographer (UtilityPerks.h): seeing further, practice for new ground, Born Explorer draws a place on arrival.
+    if (player_->perks().has(UtilityPerks::MAP_EXPLORER) && explorerZone_ != worldZone_) { explorerZone_ = worldZone_; player_->getMap().revealAll(); }
+    if (int fresh = player_->getMap().updateFog(playerPos_, player_->perks().revealMult()); fresh > 0)
+        player_->addSkillExperience("Cartographer", 0.05f * (float) fresh);
     if ((autosaveTimer_ += deltaTime) >= kAutosaveSeconds) { autosaveTimer_ = 0.0f; requestAutosave(); }
+    // Hidden magic woken (HiddenMagic.h): said, with the level-up's burst of light.
+    if (std::string woke = player_->takeHiddenNotice(); !woke.empty()) {
+        size_t bar = woke.find('|');
+        flashNotice("Hidden magic woken: " + woke.substr(0, bar) + ". " + (bar == std::string::npos ? "" : woke.substr(bar + 1)));
+        playSfx(SFX_LEVEL_UP);
+        playerLevelUpTimer_ = kLevelUpDuration;
+        levelUpOrigin_ = playerPos_;
+        levelUpBlastHit_.clear();
+        requestAutosave();
+    }
     if (player_->getLevel() > lastKnownPlayerLevel_) {
         requestAutosave();
         playSfx(SFX_LEVEL_UP);
@@ -354,7 +375,10 @@ void Simulation::step(float deltaTime) {
             }
             float landed = p.damage;
             if (!p.isMagic && currentMonster_) landed = currentMonster_->afterDefense(landed);
+            int rl = -1;
+            if (p.isMagic && currentMonster_ && !isMonsterDying_) hiddenEffect(p.element, enemyBrain_, enemyPos_, currentMonster_.get(), landed, rl);
             processHit(landed, p.specialEffect, p.skillName, p.isHeavy);
+            if (rl >= 0 && currentMonster_ && !isMonsterDying_) startReaction(enemyBrain_, *currentMonster_, enemyPos_, rl);
         } else {
             p.pos.x += (dir.x / dist) * p.speed * deltaTime;
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
@@ -646,6 +670,9 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     bool reacting = e.anim.oneShot == "hit";
     brain.disarmed = std::max(0.0f, brain.disarmed - deltaTime);
     brain.guardDown = std::max(0.0f, brain.guardDown - deltaTime);
+    brain.slow = std::max(0.0f, brain.slow - deltaTime);    // hidden magic (HiddenMagic.h)
+    brain.root = std::max(0.0f, brain.root - deltaTime);
+    brain.blind = std::max(0.0f, brain.blind - deltaTime);
     if (reacting && brain.ai == EnemyAI::Attack) {
         // A hit interrupts the swing: no damage from it.
         brain.strikeDone = true;
@@ -736,7 +763,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     }
     switch (brain.ai) {
         case EnemyAI::Idle:
-            if (dist < kOrcNoticeRange) squadAlerted_ = true;
+            if (dist < kOrcNoticeRange * (player_ ? player_->perks().noticeMult() : 1.0f)) squadAlerted_ = true;   // Sneak
             if (!squadAlerted_) break;
             if (e.leader) {
                 brain.ai = EnemyAI::Notice;
@@ -744,7 +771,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 rush_ = 2.5f;
             } else {
                 brain.ai = EnemyAI::Recover;
-                brain.timer = (rand() % 100) / 100.0f * kJoinFightMaxDelay;
+                brain.timer = (rand() % 100) / 100.0f * kJoinFightMaxDelay
+                              + (player_ && player_->perks().has(UtilityPerks::SNK_UNNOTICED) ? 1.0f : 0.0f);   // Sneak's Unnoticed
             }
             break;
         case EnemyAI::Notice:
@@ -888,7 +916,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 }
             }
             float wx = want.x - e.pos.x, wz = want.z - e.pos.z, wd = sqrtf(wx * wx + wz * wz);
-            float sp = wd < 0.15f ? 0.0f : std::min(speed * brain.speedMul * pace, wd * 2.0f);
+            float sp = wd < 0.15f ? 0.0f : std::min(speed * brain.speedMul * pace * brain.hexPace(), wd * 2.0f);
             float mx = wd > 0.001f ? wx / wd : 0.0f, mz = wd > 0.001f ? wz / wd : 0.0f;
             // Going round solid things (a fire pit, a boulder, a silo): a few
             // times a second it feels a step ahead; if something would push
@@ -999,7 +1027,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
             if (brain.lunge && e.anim.oneShotTime < impact * 0.85f && dist > reach * 0.75f) {
                 // The lunge: it closes the last strides as it winds up.
-                float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * pace * deltaTime, dist - reach * 0.7f);
+                float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * pace * brain.hexPace() * deltaTime, dist - reach * 0.7f);
                 if (s > 0.0f && dist > 0.001f) { e.pos.x += dx / dist * s; e.pos.z += dz / dist * s; }
             }
             if (brain.feint && !brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow * 0.45f) {
@@ -1054,6 +1082,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 activeDamageTexts_.push_back({-2.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                 player_->addSkillExperience("Luck", 4.0f);
                 aout << "COMBAT: Parried the swing - enemy staggered" << std::endl;
+                tutorial_.parried(story_.hasFlag("awakened"));
                 playSfx(SFX_PARRY);
                 player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
                 addTrialScore(OrderSystem::kScoreParry);
@@ -1068,7 +1097,11 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 float evadeFor = playerAnim_.oneShot == "roll" ? 0.7f : isDodgeClip(playerAnim_.oneShot) ? 0.6f : 0.0f;
                 bool evaded = evadeFor > 0.0f && pSkel &&
                               playerAnim_.oneShotTime < pSkel->clipDuration(playerAnim_.oneShot) * evadeFor;
-                if (evaded && dist <= mReach) {
+                // Sand in its eyes (HiddenMagic.h): it swings wide two times in five.
+                if (!evaded && brain.blind > 0.0f && dist <= mReach && rand() % 5 < 2) {
+                    activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
+                    aout << "COMBAT: a blinded enemy swings wide" << std::endl;
+                } else if (evaded && dist <= mReach) {
                     activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     aout << "COMBAT: Dodged the orc's swing" << std::endl;
                     playSfx(SFX_DODGE);
@@ -1089,6 +1122,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             brain.ai = EnemyAI::Recover;
                             brain.timer = std::max(brain.timer, 0.8f);
                             aout << "COMBAT: parried" << std::endl;
+                            tutorial_.parried(story_.hasFlag("awakened"));
                             legendParry();
                         }
                     }
@@ -1300,6 +1334,9 @@ void Simulation::updateEnemies(float deltaTime) {
     }
     parryWindowOpen_.store(parryOpen);
     updateEnemyArrows(deltaTime);
+    if (player_) player_->setInFight(state_ == GameState::COMBAT && !playerDying_);
+    updateShades(deltaTime);
+    updateHiddenMagic(deltaTime);
     updateAllies(deltaTime);
     if (state_ == GameState::COMBAT) resolveBodyCollisions();
     // Everyone stays on the ground they've walked to. (Their height was only set where they appeared: the
@@ -1509,6 +1546,7 @@ void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, 
     if (currentMonster_ && m == currentMonster_.get()) {
         if (isMonsterDying_) return;
         auto r = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, spell);
+        hiddenEffect(spell.element, enemyBrain_, enemyPos_, m, r.damage * scale, reel);
         processHit(r.damage * scale, r.specialEffect, skill, reel >= 2);
         if (reel >= 0 && currentMonster_) startReaction(enemyBrain_, *currentMonster_, enemyPos_, reel);
         return;
@@ -1517,26 +1555,266 @@ void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, 
     for (auto& s : squadMonsters_) {
         if (s.monster.get() != m || s.falling()) continue;
         auto r = CombatSystem::calculateDamageToMonster(*player_, *s.monster, spell);
+        hiddenEffect(spell.element, s.brain, s.pos, m, r.damage * scale, reel);
         hurtSquadMember(s, r.damage * scale, skill, reel >= 2);
         if (reel >= 0 && s.monster) startReaction(s.brain, *s.monster, s.pos, reel);
         return;
     }
 }
 
-bool Simulation::staffNova() {
-    Vector3 feet = {playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z};
-    fx({FxEvent::SLAM, feet, {0, 0, 0}, Element::NONE, 0, true, kStaffNovaRadius / 3.2f});   // its ring runs out to the edge
-    fx({FxEvent::SPELL_IMPACT, {feet.x, feet.y + 1.2f, feet.z}, {0, 0, 0}, activeCast_.element, activeCast_.tier});
-    const Monster* engaged = currentMonster_.get();
-    bool struckEngaged = false;
-    auto foes = foesNear(playerPos_, kStaffNovaRadius);
-    for (const auto& [m, at] : foes) {
-        fx({FxEvent::SPELL_IMPACT, {at.x, at.y + 1.2f, at.z}, {0, 0, 0}, activeCast_.element, (int) SpellTier::SPIKES});
-        struckEngaged |= m == engaged;
-        spellStrike(m, activeCast_.spell, activeCast_.scale, activeCast_.skill, (int) Reaction::LAUNCH - 1);
+// --- Hidden magic's signature effects (HiddenMagic.h) ---------------------------------
+
+void Simulation::hiddenEffect(Element el, EnemyBrain& b, const Vector3& pos, const Monster* m, float dealt, int& reel) {
+    if (!HiddenMagic::isHidden(el) || !player_) return;
+    using namespace HiddenMagic;
+    switch (el) {
+        case Element::ICE:   b.slow = std::max(b.slow, kIceSlow); break;                       // slowed
+        case Element::SAND:  b.blind = std::max(b.blind, kSandBlind); break;                   // swings go wide
+        case Element::BLAST: reel = std::max(reel, 2); break;                                   // knocked back
+        case Element::PLANT:                                                                    // rooted, and you're healed
+            b.root = std::max(b.root, kPlantRoot);
+            player_->healHealth(dealt * kPlantHeal);
+            break;
+        case Element::LAVA:                                                                     // burning ground
+            lavaPools_.push_back({{pos.x, groundHeight(pos.x, pos.z), pos.z}, kLavaLife, dealt * kLavaDps, 0.0f});
+            break;
+        case Element::LIGHTNING:                                                                // leaps to the next one
+            if (dealt > 1.0f) chains_.push_back({pos, m, dealt * kChainShare});
+            break;
+        default: break;
     }
-    aout << "COMBAT: the staff's ultimate bursts out round you - " << foes.size() << " struck within " << kStaffNovaRadius << " m" << std::endl;
-    return struckEngaged;
+}
+
+void Simulation::updateHiddenMagic(float deltaTime) {
+    // A lightning strike leaps once to the nearest other enemy (after the hit, outside its lock).
+    std::vector<Chain> chains;
+    chains.swap(chains_);
+    for (const auto& c : chains) {
+        const Monster* best = nullptr; Vector3 bestAt{}; float bd = 1e9f;
+        for (const auto& [m, at] : foesNear(c.from, HiddenMagic::kChainRange)) {
+            if (m == c.skip) continue;
+            float d = (at.x - c.from.x) * (at.x - c.from.x) + (at.z - c.from.z) * (at.z - c.from.z);
+            if (d < bd) { bd = d; best = m; bestAt = at; }
+        }
+        if (!best) continue;
+        allyBlow_ = true;   // the leap is the spell's, not a new blow: no ambush, no Drinker Rune
+        hitFoe(best, c.damage, 0);
+        allyBlow_ = false;
+        for (int k = 0; k <= 4; ++k) {
+            float u = k / 4.0f;
+            fx({FxEvent::CAST_GLOW, {c.from.x + (bestAt.x - c.from.x) * u, c.from.y + 1.3f + 0.2f * sinf(u * 9.0f),
+                                     c.from.z + (bestAt.z - c.from.z) * u}, {0, 0, 0}, Element::LIGHTNING, 1});
+        }
+        fx({FxEvent::SPELL_IMPACT, {bestAt.x, bestAt.y + 1.2f, bestAt.z}, {0, 0, 0}, Element::LIGHTNING, 1});
+    }
+    // Lava burns whoever stands in it, half a second at a time.
+    for (auto& p : lavaPools_) {
+        p.life -= deltaTime;
+        p.tick -= deltaTime;
+        if (p.tick > 0.0f) continue;
+        p.tick = 0.5f;
+        fx({FxEvent::SPELL_IMPACT, {p.pos.x, p.pos.y + 0.2f, p.pos.z}, {0, 0, 0}, Element::LAVA, 0});
+        for (const auto& [m, at] : foesNear(p.pos, HiddenMagic::kLavaRadius)) { allyBlow_ = true; hitFoe(m, p.dps * 0.5f, -1); allyBlow_ = false; }
+    }
+    lavaPools_.erase(std::remove_if(lavaPools_.begin(), lavaPools_.end(), [](const LavaPool& p) { return p.life <= 0.0f; }), lavaPools_.end());
+}
+
+// --- The element ultimates (docs/ULTIMATES.md) ---------------------------------
+
+void Simulation::beginUltimate(const std::string& name) {
+    aegis_ = std::max(aegis_, 5.0f);
+    cutIn_ = 0.9f;
+    cutInShot_ = 1.25f;
+    pickCutSide();
+    cineCue(name);
+    camPunch_ = std::max(camPunch_, 0.8f);
+}
+
+// Every foe between `from` and `to` metres of `at`. once: only those the wave hasn't reached yet.
+void Simulation::stormHit(const Vector3& at, float from, float to, float share, int reel, bool once) {
+    for (const auto& [m, p] : foesNear(at, to)) {
+        float dx = p.x - at.x, dz = p.z - at.z;
+        if (dx * dx + dz * dz < from * from) continue;
+        if (once) {
+            if (std::find(storm_.struck.begin(), storm_.struck.end(), m) != storm_.struck.end()) continue;
+            storm_.struck.push_back(m);
+        }
+        spellStrike(m, storm_.spell, storm_.scale * share, storm_.skill, reel);
+    }
+}
+
+// Draws the foes within r toward `at` (metres a second) and round it. The big ones hold their ground better.
+void Simulation::moveFoes(const Vector3& at, float r, float in, float round, float dt) {
+    auto move = [&](Vector3& p, MonsterClass cls) {
+        float dx = at.x - p.x, dz = at.z - p.z, d = sqrtf(dx * dx + dz * dz);
+        if (d > r || d < 1.3f) return;
+        float k = (cls >= MonsterClass::CAPTAIN ? 0.3f : 1.0f) * dt;
+        Vector3 q = {p.x + (dx / d * in + dz / d * round) * k, p.y, p.z + (dz / d * in - dx / d * round) * k};
+        solidsCollide(q, 0.5f, q.y);
+        siloCollide(q, 0.5f);
+        if (inHall_) DungeonHall::collide(q, 0.5f, 0.0f, 0.0f);
+        p.x = q.x; p.z = q.z;
+    };
+    if (currentMonster_ && !isMonsterDying_) move(enemyPos_, currentMonster_->getMonsterClass());
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (auto& m : squadMonsters_) if (m.monster && !m.falling()) move(m.pos, m.monster->getMonsterClass());
+}
+
+void Simulation::startUltStorm() {
+    storm_ = UltStorm{};
+    storm_.on = true;
+    storm_.element = activeCast_.element;
+    storm_.spell = activeCast_.spell;
+    storm_.skill = activeCast_.skill;
+    storm_.scale = activeCast_.scale;
+    // Round the caster with a staff; otherwise where it's aimed.
+    Vector3 at = playerPos_;
+    if (activeCast_.hands != CAST_STAFF) {
+        float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+        at = spellTarget() ? enemyPos_ : Vector3{playerPos_.x + sinf(yaw) * 5.0f, 0.0f, playerPos_.z + cosf(yaw) * 5.0f};
+    }
+    at.y = groundHeight(at.x, at.z);
+    storm_.at = at;
+    fx({FxEvent::SPELL_IMPACT, {at.x, at.y + 1.2f, at.z}, {0, 0, 0}, storm_.element, (int) SpellTier::ULTIMATE});   // its circle, burned into the ground
+    playSfx(SFX_SWING_HEAVY);
+    aout << "ULTIMATE: " << storm_.spell.name << " at " << at.x << "," << at.z << ", " << foesNear(at, kUltRadius).size() << " within " << kUltRadius << " m" << std::endl;
+}
+
+// All of it at once: everyone in reach is thrown, and the world slows to see it.
+void Simulation::ultFinale() {
+    const Vector3& c = storm_.at;
+    const int nova = (int) SpellTier::NOVA;
+    fx({FxEvent::SPELL_IMPACT, {c.x, c.y + 1.2f, c.z}, {0, 0, 0}, storm_.element, (int) SpellTier::ULTIMATE});
+    fx({FxEvent::SLAM, c, {0, 0, 0}, Element::NONE, 0, true, kUltRadius / 3.2f});
+    for (int k = 0; k < 7; k++) {
+        float a = 6.2832f * k / 7, r = kUltRadius * 0.55f;
+        Vector3 p = {c.x + sinf(a) * r, 0.0f, c.z + cosf(a) * r};
+        p.y = groundHeight(p.x, p.z);
+        fx({FxEvent::SPELL_IMPACT, {p.x, p.y + 1.2f, p.z}, {0, 0, 0}, storm_.element, nova});
+    }
+    int n = (int) foesNear(c, kUltRadius).size();
+    stormHit(c, 0.0f, kUltRadius, 1.6f, (int) Reaction::LAUNCH - 1);
+    cineCue("!");
+    camShake_ = std::max(camShake_, 1.4f);
+    camPunch_ = std::max(camPunch_, 1.0f);
+    hitStop_ = std::max(hitStop_, 0.12f);
+    slowMo_ = std::max(slowMo_, 0.8f);
+    playSfxAt(SFX_THUD, c);
+    playSfx(SFX_HIT_HEAVY);
+    aout << "ULTIMATE: " << storm_.spell.name << " ends on " << n << std::endl;
+}
+
+void Simulation::stepUltStorm(float dt) {
+    if (!storm_.on || dt <= 0.0f) return;
+    if (!player_ || playerDying_) { storm_ = UltStorm{}; return; }
+    storm_.t += dt;
+    const float t = storm_.t, R = kUltRadius;
+    const Vector3 c = storm_.at;
+    auto ground = [&](float a, float r) {
+        Vector3 p = {c.x + sinf(a) * r, 0.0f, c.z + cosf(a) * r};
+        p.y = groundHeight(p.x, p.z);
+        return p;
+    };
+    auto burst = [&](const Vector3& p, SpellTier tier) { fx({FxEvent::SPELL_IMPACT, {p.x, p.y + 1.2f, p.z}, {0, 0, 0}, storm_.element, (int) tier}); };
+    float ends = 2.6f;
+    if (!storm_.finished) switch (storm_.element) {
+        case Element::WATER: {
+            // A wall of water runs out from the middle, then drags everyone back in with it.
+            ends = 2.5f;
+            while (storm_.beat < 8 && t >= 0.16f * storm_.beat) {
+                float r = R * (storm_.beat + 1) / 8.0f;
+                for (int k = 0, n = 4 + storm_.beat; k < n; k++) burst(ground(6.2832f * k / n + 0.4f * storm_.beat, r), SpellTier::SPIKES);
+                stormHit(c, 0.0f, r, 0.5f, 1, true);
+                playSfxAt(SFX_THUD, c, 0.6f);
+                camShake_ = std::max(camShake_, 0.45f);
+                ++storm_.beat;
+            }
+            if (t > 1.35f) {
+                moveFoes(c, R, 6.5f, 2.0f, dt);
+                float r = R * std::max(0.1f, 1.0f - (t - 1.35f) / 1.15f);
+                for (int k = 0; k < 4; k++) {
+                    float a = 1.5708f * k + t * 2.5f;
+                    Vector3 p = ground(a, r);
+                    fx({FxEvent::SPELL_TRAIL, {p.x, p.y + 0.7f, p.z}, {-sinf(a), 0.0f, -cosf(a)}, storm_.element, (int) SpellTier::SPEARS, false, dt});
+                }
+            }
+            break;
+        }
+        case Element::WIND: {
+            // A cyclone: it draws them in and whirls them round.
+            ends = 2.6f;
+            moveFoes(c, R, 4.0f, 6.0f, dt);
+            for (int k = 0; k < 5; k++) {
+                float up = fmodf(t * 1.1f + k * 0.2f, 1.0f);             // each arm climbs, wider as it goes
+                float a = t * 7.0f + 1.2566f * k + up * 5.0f, r = 1.2f + 3.8f * up;
+                Vector3 p = ground(a, r);
+                fx({FxEvent::SPELL_TRAIL, {p.x, c.y + 0.4f + 7.0f * up, p.z}, {cosf(a), 0.25f, -sinf(a)}, storm_.element, (int) SpellTier::SPEARS, false, dt});
+            }
+            while (storm_.beat < 6 && t >= 0.4f * (storm_.beat + 1)) {
+                stormHit(c, 0.0f, R, 0.1f, 0);
+                burst(ground(1.9f * storm_.beat, 2.5f + 1.2f * storm_.beat), SpellTier::SPIKES);
+                playSfxAt(SFX_SWING_HEAVY, c, 0.8f);
+                camShake_ = std::max(camShake_, 0.35f);
+                ++storm_.beat;
+            }
+            break;
+        }
+        case Element::EARTH: {
+            // The ground breaks open in rings, each further out, and then all of it heaves.
+            ends = 2.1f;
+            while (storm_.beat < 5 && t >= 0.3f * storm_.beat) {
+                float r = R * (storm_.beat + 1) / 5.0f;
+                for (int k = 0, n = 4 + 2 * storm_.beat; k < n; k++) {
+                    Vector3 p = ground(6.2832f * k / n + 0.5f * storm_.beat, r - R / 10.0f);
+                    burst(p, SpellTier::SPIKES);
+                    if (k % 2 == 0) fx({FxEvent::SLAM, p, {0, 0, 0}, Element::NONE, 0, true, 0.75f});
+                }
+                stormHit(c, r - R / 5.0f, r, 0.5f, 1);
+                playSfxAt(SFX_THUD, c);
+                camShake_ = std::max(camShake_, 0.8f);
+                ++storm_.beat;
+            }
+            break;
+        }
+        default: {
+            // Fire: burning rock out of the sky, on them and round them, and last the one that ends it.
+            ends = 2.9f;
+            while (storm_.beat < 13 && t >= 0.15f * storm_.beat) {
+                bool last = storm_.beat == 12;
+                Vector3 to = ground(aiRand() * 6.2832f, R * 0.8f * sqrtf(aiRand()));
+                if (auto foes = foesNear(c, R); !last && storm_.beat % 2 == 0 && !foes.empty()) to = foes[(storm_.beat / 2) % foes.size()].second;
+                if (last) to = c;
+                to.y = groundHeight(to.x, to.z);
+                storm_.rocks.push_back({{to.x - 5.0f, to.y + 17.0f, to.z - 3.0f}, to, 0.0f, last ? 1.05f : 0.6f});
+                ++storm_.beat;
+            }
+            for (size_t i = 0; i < storm_.rocks.size();) {
+                auto& k = storm_.rocks[i];
+                k.t += dt;
+                bool big = k.life > 1.0f;
+                float u = std::min(1.0f, k.t / k.life);
+                Vector3 d = {k.to.x - k.from.x, k.to.y - k.from.y, k.to.z - k.from.z};
+                float len = std::max(0.1f, sqrtf(d.x * d.x + d.y * d.y + d.z * d.z));
+                fx({FxEvent::SPELL_TRAIL, {k.from.x + d.x * u, k.from.y + d.y * u, k.from.z + d.z * u}, {d.x / len, d.y / len, d.z / len},
+                    storm_.element, (int) (big ? SpellTier::ULTIMATE : SpellTier::SPEARS), false, dt});
+                if (u < 1.0f) { ++i; continue; }
+                Vector3 to = k.to;
+                storm_.rocks.erase(storm_.rocks.begin() + i);
+                if (big) continue;   // the finale is its landing
+                burst(to, SpellTier::SPEARS);
+                fx({FxEvent::SLAM, to, {0, 0, 0}, Element::NONE, 0, true, 0.8f});
+                stormHit(to, 0.0f, 3.0f, 0.35f, 1);
+                playSfxAt(SFX_THUD, to, 0.8f);
+                camShake_ = std::max(camShake_, 0.55f);
+            }
+            break;
+        }
+    }
+    if (!storm_.finished && t >= ends) {
+        storm_.finished = true;
+        storm_.t = 100.0f;
+        ultFinale();
+    } else if (storm_.finished && t > 101.2f) storm_ = UltStorm{};   // (the camera stays wide to see them land)
 }
 
 // --- Out of the dark (the close views; Cameron, 29 Nov) ----------------------
@@ -1629,8 +1907,12 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     // stall it at 1.0 forever and freeze the wave/squad from ever advancing.
     if (!currentMonster_ || isMonsterDying_) return;
 
+    damage *= ambush(!squadAlerted_ && enemyBrain_.ai == EnemyAI::Idle);
     float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
+    drinkLife(hpBefore - currentMonster_->getHealth());
+    if (player_ && !allyBlow_ && player_->unarmed()) player_->practise(UtilityPerks::TRANSFIGURATION, 0.5f);
+    tutorial_.landed(story_.hasFlag("awakened"));
     monsterHitTimer_ = kHitFlashDuration;
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
@@ -1680,20 +1962,26 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
             fx({FxEvent::DUST, {pos.x, deathGroundY + 1, pos.z}, vel});
         }
 
-    auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel());
-    if (inHall_ && dungeon_.on) hallDrops_.push_back({{pos.x, groundHeight(pos.x, pos.z), pos.z}, drops});   // on the floor: walk over it
-    else if (crumbles) {
-        // The pile forms as the death clip ends (the body falls, then goes to ash).
+    auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel(), &player_->perks());
+    player_->practise(UtilityPerks::APPRAISAL, 1.0f + (float) (int) monster.getMonsterClass());
+    {
+        // The pile or pouch is there once the death clip ends (the soulless go to ash then).
         AshPile p;
         p.pos = {pos.x, deathGroundY, pos.z};
         p.loot = drops;
-        p.serial = ++ashSerial_;
+        p.ash = crumbles;
+        p.hall = inHall_ && dungeon_.on;
         const SkeletalModel* skel = kindFor(monster.getRace(), monster.getMonsterClass()).skel;
         p.delay = skel && skel->hasClip("death") ? std::max(0.6f, skel->clipDuration("death") - 0.1f) : 0.9f;
+        std::lock_guard<std::mutex> lock(lootMutex_);
+        p.serial = ++ashSerial_;
         ashPiles_.push_back(p);
-        if ((int) ashPiles_.size() > kAshPileCap) ashPiles_.erase(ashPiles_.begin());   // the oldest blows away
+        if ((int) ashPiles_.size() > kAshPileCap) {   // too many to keep: the oldest is picked up for you
+            player_->addLoot(ashPiles_.front().loot);
+            ashPiles_.erase(ashPiles_.begin());
+        }
     }
-    else player_->addLoot(drops);
+    ult_.kill((int) monster.getMonsterClass());
     player_->incrementKills();
     legendKill(monster, pos);
     dropLegendary(monster);
@@ -1743,6 +2031,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     float worldPerModelUnit = skel ? skel->normScale() * playerBodyScale() : 1.1f;
     float walkSpeed = kWardenWalkSpeedModel * worldPerModelUnit;
     float runSpeed = kWardenRunSpeedModel * worldPerModelUnit;
+    if (player_) {   // Sprint, Long Stride, Pathfinder, Old Roads, Wolf's Run (UtilityPerks.h)
+        float pace = player_->perks().runMult();
+        runSpeed *= pace;
+        if (player_->perks().has(UtilityPerks::MAP_PATHFINDER)) walkSpeed *= 1.03f;
+    }
     if (playerDying_) {
         // Hold the last frame of the fall instead of standing back up.
         if (skel && isDeathClip(playerAnim_.oneShot)) {
@@ -1862,6 +2155,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     Vector3 facing = {sinf(yawRad), 0, cosf(yawRad)};
     auto startRootMotionAction = [&](const char* clipName) {
         triggerOneShot(playerAnim_, skel, clipName);
+        playerAnim_.oneShotRate *= player_->perks().dodgeSpeedMult();   // Alteration's Timeslip
         rootMotionPrev_ = {0, 0, 0};
         rootMotionYawDeg_ = playerYawDeg_;
         playerVelocity_ = {0, 0, 0};
@@ -1878,7 +2172,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         if (cancelSwing) { stepLeft_ = 0.0f; playerAnim_.layered = false; }
         // consumeStamina() is what makes stamina an actual dodge/roll gate
         // (and feeds Athleticism's stamina-depletion XP).
-        if (player_->consumeStamina(wantRoll ? kRollStaminaCost : kDodgeStaminaCost)) {
+        // Athleticism: Light Step makes both cheaper; Featherfoot lets 1 roll in 3 go free.
+        float dodgeCost = (wantRoll ? kRollStaminaCost : kDodgeStaminaCost) * player_->perks().dodgeCostMult();
+        if (wantRoll && player_->perks().has(UtilityPerks::ATH_FEATHERFOOT) && rand() % 3 == 0) dodgeCost = 0.0f;
+        if (player_->consumeStamina(dodgeCost)) {
             if (wantRoll) {
                 Vector3 dir = (stick > 0.0f) ? stickDir : facing;
                 playerYawDeg_ = yawDegFromDirection(dir.x, dir.z);
@@ -1892,6 +2189,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                     rollTimer_ = kRollDuration;
                 }
                 aout << "INPUT: Executing Roll!" << std::endl;
+                tutorial_.rolled(true);
                 legendDodge();
                 playSfx(SFX_DODGE);
             } else {
@@ -1909,6 +2207,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 }
                 player_->addSkillExperience("Luck", 1.0f);
                 aout << "INPUT: Executing Dodge!" << std::endl;
+                tutorial_.dodged(true);
                 legendDodge();
                 playSfx(SFX_DODGE);
             }
@@ -1971,6 +2270,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
 
     // The casts activeCast_ is thrown with (SimShared.h).
     auto castSet = [&]() -> CastSet {
+        if (activeCast_.spell.isWard) return activeCast_.plain ? CastSet{kWardPlain, 1} : wardCastFor(activeCast_.wardMove, activeCast_.hands);
         return activeCast_.plain ? CastSet{kCastCombo, 3} : castSetFor(activeCast_.element, activeCast_.tier, activeCast_.hands);
     };
     // Off-hand cast: start a queued one when free (or chain it once the
@@ -1999,6 +2299,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             playSfx(SFX_SPELL);
             playerAnim_.oneShotRate = next.rate;
             activeCast_.scale = next.damageScale;
+            if (activeCast_.tier == (int) SpellTier::ULTIMATE) beginUltimate(activeCast_.spell.name);
             aout << "COMBAT: Spell combo cast " << (step + 1) << " (" << next.clip << ")" << std::endl;
             castReleased_ = false;
             // On the move the chest and arms cast over running legs, as the combo cuts do. (It used to
@@ -2010,6 +2311,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     // Knocked out of a cast before the spell left the hand: it's lost (the hand's glow used to stay lit).
     if (!castReleased_ && !isCastClip(playerAnim_.oneShot)) {
         castReleased_ = true;
+        if (activeCast_.tier == (int) SpellTier::ULTIMATE) ult_.refund();   // it never left the hand
         aout << "COMBAT: cast interrupted" << std::endl;
     }
     if (isCastClip(playerAnim_.oneShot)) {
@@ -2027,11 +2329,16 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         }
         if (!castReleased_ && playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate >= cast.release) {
             castReleased_ = true;
+            tutorial_.cast(true);
             Vector3 hand = castPoint(cast.hand), castFrom = castCircleAt(cast.hand, activeCast_.tier);
             static const char* kFrom[] = {"left hand", "right hand", "both hands", "staff"};
             aout << "COMBAT: cast with the " << kFrom[cast.hand] << ", reaching " << hypotf(hand.x - playerPos_.x, hand.z - playerPos_.z)
                  << " m; its circle " << hypotf(castFrom.x - playerPos_.x, castFrom.z - playerPos_.z) << " m ahead, "
                  << castFrom.y - groundHeight(playerPos_.x, playerPos_.z) << " m up" << std::endl;
+            if (activeCast_.spell.isWard) {
+                raiseWard(activeCast_.element);
+                playSfx(SFX_SWING_HEAVY);
+            } else {
             {
                 float face = playerYawDeg_ * (3.14159265f / 180.0f);
                 fx({FxEvent::CAST_BURST, castFrom, {sinf(face), 0.0f, cosf(face)}, activeCast_.element, activeCast_.tier});
@@ -2039,8 +2346,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             if (cast.clip[0] == 'm') {   // a styled cast (mag_): the blow's own sound
                 playSfx(activeCast_.tier >= (int) SpellTier::SPIKES ? SFX_SWING_HEAVY : SFX_SWING_LIGHT);
             }
-            if (cast.hand == 3 && activeCast_.tier == (int) SpellTier::ULTIMATE && staffNova()) {
-                // (the one it was aimed at was caught in it)
+            if (activeCast_.tier == (int) SpellTier::ULTIMATE) {
+                startUltStorm();
             } else if (spellTarget()) {
                 auto result = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, activeCast_.spell);
                 spawnProjectile(castFrom, {enemyPos_.x, enemyPos_.y + 1.2f, enemyPos_.z}, result.damage * activeCast_.scale, true, result.specialEffect, activeCast_.element, activeCast_.skill, false, activeCast_.tier);
@@ -2056,6 +2363,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 p.scale = activeCast_.scale;
                 aout << "COMBAT: spell released straight ahead" << std::endl;
             }
+            }   // (not a ward)
         }
         if (stick > 0.0f && castReleased_ && playerAnim_.oneShotTime >= cast.cancelAt) {
             beginCrossfade(playerAnim_);
@@ -2244,6 +2552,16 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // Swings: the sideways lurch in the clip steadies with mastery
         // (forward steps stay - they carry the blow).
         if (currentMove_ >= 0) dx *= 1.0f - kSwingSteadyAtMastery * swingMastery_;
+        // Athleticism's Long Roll: rolls carry further.
+        if (player_ && (current == "roll" || current == "spr_vault")) { float m = player_->perks().dodgeReachMult(); dx *= m; dz *= m; }
+        // A performed blow or cast (tools/warden/moves.py) stops short of whoever it's aimed at, not in them.
+        if (dz > 0.0f && skel->clipPolished(current) && (isAttackClip(current) || isCastClip(current)) && show_.kind == Showpiece::NONE && currentMonster_ && !isMonsterDying_ &&
+            !currentMonster_->isDead() && state_ == GameState::COMBAT) {
+            float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z, ed = sqrtf(ex * ex + ez * ez);
+            float yr = rootMotionYawDeg_ * (3.14159265f / 180.0f);
+            if (ed > 0.01f && (sinf(yr) * ex + cosf(yr) * ez) / ed > 0.5f)
+                dz = std::min(dz, std::max(0.0f, ed - (kStrikeOffset + 0.45f * engagedSize())) / worldPerModelUnit);
+        }
         float actionYaw = rootMotionYawDeg_ * (3.14159265f / 180.0f);
         float c = cosf(actionYaw), s = sinf(actionYaw);
         // Same yaw rotation Utility::buildModelMatrix() applies to the mesh.
@@ -2317,6 +2635,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     playerPos_.z += playerVelocity_.z * deltaTime;
     Vector3 unclamped = playerPos_;
     clampToMapBounds(playerPos_);
+    if (inHall_) siloCollide(playerPos_, 0.4f);   // the hall's walls, fighting or not (the bodies' own pass is only in a fight)
     if (playerPos_.x != unclamped.x) playerVelocity_.x = 0.0f; // stop pushing into the world edge
     if (playerPos_.z != unclamped.z) playerVelocity_.z = 0.0f;
 
@@ -2567,7 +2886,7 @@ bool Simulation::fstArmed() const {
 
 bool Simulation::mageStaff() const { return !creatorMode_ && heldKind() == WeaponKind::MAGE_STAFF; }
 
-bool Simulation::staffMuted() const { return mageStaff() && storyBoundTo_ && story_.collared(); }
+bool Simulation::staffMuted() const { return mageStaff() && storyBoundTo_ && story_.magicHeld(); }
 
 const Spell* Simulation::tapSpell() const {
     if (!player_) return nullptr;
@@ -3588,7 +3907,8 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         auto w = player_->getEquippedItem(Slot::HAND_R);
         swingMastery_ = player_->weaponMastery(w ? w->getWeaponType() : WeaponType::NONE);
     }
-    playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_) * (1.0f + player_->swingSpeedBonus());
+    playerAnim_.oneShotRate = m.rate * (1.0f + kSwingSpeedAtMastery * swingMastery_) * (1.0f + player_->swingSpeedBonus())
+                              * player_->perks().swingMult(player_->lowHealth());   // Alteration's Haste, Beast Aspect
     rootMotionPrev_ = {0, 0, 0};
     lockOnNearest();
     if (currentMoveset_ == BOW_SET && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_) {
@@ -3627,7 +3947,10 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
         float yaw = playerYawDeg_ * 0.0174533f;
         if (d > stop + 0.25f && d < kStepInReach && (sinf(yaw) * dx + cosf(yaw) * dz) / d > 0.3f) {
             stepDir_ = {dx / d, 0, dz / d};
-            stepLeft_ = d - stop;
+            // (less what a performed move, tools/warden/moves.py, itself travels by the time it lands)
+            float own = skel->clipPolished(clipName) && skel->hasRootMotion(clipName) && !playerAnim_.layered
+                        ? std::max(0.0f, skel->rootMotion(clipName, std::max(0.0f, blowTime(skel, clipName))).z) * skel->normScale() * playerBodyScale() : 0.0f;
+            stepLeft_ = std::max(0.0f, d - stop - own);
             playerYawDeg_ = yawDegFromDirection(dx, dz);
             rootMotionYawDeg_ = playerYawDeg_;
         }
@@ -3856,9 +4179,57 @@ void Simulation::strikeSquadMember(SquadMonster& m) {
     hurtSquadMember(m, m.monster->afterDefense(strikeDamage_), strikeSkill_, strikeHeavy_);
 }
 
+// --- Utility perks in a fight (UtilityPerks.h) -----------------------------------
+
+// Sneak: the first blow on enemies that haven't noticed you (Ambush, Assassin, Shadow Craft;
+// Pickpocket lifts a purse). Trains Sneak whether or not the perk is held.
+float Simulation::ambush(bool unseen) {
+    if (!player_ || !unseen || allyBlow_) return 1.0f;
+    player_->practise(UtilityPerks::SNEAK, 6.0f);
+    float m = player_->perks().ambushMult();
+    if (player_->perks().has(UtilityPerks::SNK_PICKPOCKET)) player_->addGold(5 + 2 * player_->getLevel(), "pickpocket");
+    if (m > 1.0f) { flashNotice("Ambush!"); aout << "PERK: ambush x" << m << std::endl; }
+    return m;
+}
+
+// Enchanting's Drinker Rune: blows heal you for a share of the damage they do.
+void Simulation::drinkLife(float dealt) {
+    if (!player_ || dealt <= 0.0f || allyBlow_) return;
+    float d = player_->perks().lifeDrink();
+    if (d > 0.0f && player_->getMaxHealth() > 0.0f) player_->healHealth(dealt * d);
+}
+
+// Summoning: bound shades stand with you when a fight starts and go when it ends
+// (none when allies are already out, as in a territory battle). Support's Rally heals them.
+void Simulation::updateShades(float deltaTime) {
+    if (!player_) return;
+    const auto& p = player_->perks();
+    bool fight = player_->inFight();
+    if (fight && !shadeFight_) {
+        shadeFight_ = true;
+        int want = p.shades();
+        if (want > 0 && allies_.empty()) {
+            bool caster = p.has(UtilityPerks::SUM_CASTER);
+            spawnAllies(want - (caster ? 1 : 0), caster ? 1 : 0);
+            for (auto& a : allies_) { a.maxHp *= p.shadeHpMult(); a.hp = a.maxHp; a.damage *= p.shadeDmgMult(); }
+            shadesOut_ = true;
+            player_->practise(UtilityPerks::SUMMONING, 4.0f * (float) want);
+            flashNotice(want == 1 ? "A bound shade stands with you." : std::to_string(want) + " bound shades stand with you.");
+        }
+    } else if (!fight && shadeFight_) {
+        shadeFight_ = false;
+        if (shadesOut_) { allies_.clear(); shadesOut_ = false; }
+    }
+    if (fight && p.has(UtilityPerks::SUP_RALLY))
+        for (auto& a : allies_) if (!a.down()) a.hp = std::min(a.maxHp, a.hp + 0.02f * a.maxHp * deltaTime);
+}
+
 void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string& skill, bool heavy) {
+    dealt *= ambush(!squadAlerted_);
     squadAlerted_ = true;
+    float hpBefore = m.monster->getHealth();
     m.monster->takeDamage(dealt);
+    drinkLife(hpBefore - m.monster->getHealth());
     m.hitFlash = kHitFlashDuration;
     playSfx(heavy ? SFX_HIT_HEAVY : SFX_HIT);
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
@@ -4136,7 +4507,7 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
     if (!player_->knowsCinematic((Id) id)) return say("not learned");
     if (!canShow((Id) id)) return say("needs a weapon of its tree in hand");
     if (state_ != GameState::COMBAT || playerDying_) return say("not in a fight");
-    if (cineCool_[id] > 0.0f) return say("not ready");
+    if (def.rank == 4 ? !ult_.ready() : cineCool_[id] > 0.0f) return say("not ready");
     if (!currentMonster_ || isMonsterDying_ || currentMonster_->isDead()) return say("no foe");
     float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
     float ux = d > 0.01f ? dx / d : sinf(playerYawDeg_ * 0.0174533f), uz = d > 0.01f ? dz / d : cosf(playerYawDeg_ * 0.0174533f);
@@ -4144,11 +4515,11 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
     float reachOf[COUNT] = {};
     reachOf[RISING_SLASH] = 6.0f; reachOf[WHIRLWIND] = 99.0f; reachOf[BLADE_STORM] = 10.0f;
     reachOf[EARTHSPLITTER] = 99.0f; reachOf[CYCLONE] = 99.0f; reachOf[METEOR_DROP] = 12.0f;
-    reachOf[ONE_ULTIMATE] = 9.0f; reachOf[TWO_ULTIMATE] = 99.0f;
+    reachOf[ONE_ULTIMATE] = 14.0f; reachOf[TWO_ULTIMATE] = 99.0f;
     reachOf[ARROW_RAIN] = kBowRange; reachOf[VAULT_SHOT] = kBowRange; reachOf[HAIL_OF_ARROWS] = kBowRange; reachOf[RANGED_ULTIMATE] = kBowRange;
     reachOf[BULWARK_SLAM] = 99.0f; reachOf[SHIELD_TOSS] = 12.0f; reachOf[AEGIS_BREAK] = 99.0f; reachOf[SHIELD_ULTIMATE] = 99.0f;
     if (d > reachOf[id]) return say("the foe is too far");
-    if (def.stamina > 0.0f && !player_->consumeStamina(def.stamina)) return say("out of breath");
+    if (def.rank < 4 && def.stamina > 0.0f && !player_->consumeStamina(def.stamina)) return say("out of breath");
     if (show_.kind != Showpiece::NONE) endShow();
     auto play = [&](int move) {
         cineBusy_ = true;
@@ -4197,13 +4568,13 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
             show_.kind = Showpiece::MOON;
             show_.home = playerPos_;
             visited_.clear();
-            auto foes = foesNear(playerPos_, 9.0f);
+            auto foes = foesNear(playerPos_, 14.0f);
             std::sort(foes.begin(), foes.end(), [&](const auto& a, const auto& b) {
                 float ax = a.second.x - playerPos_.x, az = a.second.z - playerPos_.z, bx = b.second.x - playerPos_.x, bz = b.second.z - playerPos_.z;
                 return ax * ax + az * az < bx * bx + bz * bz;
             });
-            for (const auto& f : foes) if (visited_.size() < 8) visited_.push_back(f.first);
-            show_.damageMul = 3.0f;
+            for (const auto& f : foes) if (visited_.size() < 14) visited_.push_back(f.first);
+            show_.damageMul = 4.0f;
             cutIn_ = 0.9f; cutInShot_ = 1.25f;
             pickCutSide();
             cineCue(def.name);
@@ -4306,7 +4677,8 @@ void Simulation::startCinematic(int id, const SkeletalModel* skel) {
         default: return say("not built yet");
     }
     if (open <= 0.0f) { endShow(); return say("this weapon's move has no blow to carry it"); }
-    cineCool_[id] = def.cooldown;
+    if (def.rank == 4) { ult_.spend(); aegis_ = std::max(aegis_, 4.0f); }   // charged by kills, and nothing stops it
+    else cineCool_[id] = def.cooldown;
     camPunch_ = std::max(camPunch_, 0.8f);
     aout << "CINE: " << def.name << " (" << d << " m)" << std::endl;
 }
@@ -4591,9 +4963,17 @@ void Simulation::stepShowpiece(float dt) {
                 strikeAround(at, 0.6f, true);
                 fx({FxEvent::DASH, {at.x, groundHeight(at.x, at.z), at.z}, {0, 0, 0}});
             }
+            // ... and the ground splits out from where you stand.
+            for (int ring = 1; ring <= 3; ring++)
+                for (int k = 0, n = 5 + 3 * ring; k < n; k++) {
+                    float a = 6.2832f * k / n, r = 2.6f * ring;
+                    groundFx({show_.home.x + sinf(a) * r, show_.home.y, show_.home.z + cosf(a) * r}, 0.8f);
+                }
+            strikeAround(show_.home, 8.0f, true);
             strikeDamage_ = saved;
             cineCue("!");
-            camShake_ = std::max(camShake_, 1.0f);
+            camShake_ = std::max(camShake_, 1.3f);
+            slowMo_ = std::max(slowMo_, 0.6f);
             hitStop_ = std::max(hitStop_, 0.12f);
             playSfx(SFX_HIT_HEAVY);
             aout << "CINE: Severing Moon lands on " << strikeHits_.size() << std::endl;
@@ -4618,11 +4998,11 @@ void Simulation::stepShowpiece(float dt) {
                 forceTier_ = 3;
                 return;
             }
-            // After the landing: a ring every 0.12 s, 2.5, 4.5 and 6.5 m out.
+            // After the landing: a ring every 0.12 s, five of them, the last 11.5 m out.
             show_.t += dt;
-            int due = std::min(3, (int) (show_.t / 0.12f) + 1);
+            int due = std::min(5, (int) (show_.t / 0.12f) + 1);
             while (show_.hops < due) {
-                float r = 2.5f + 2.0f * show_.hops;
+                float r = 2.7f + 2.2f * show_.hops;
                 ++show_.hops;
                 int n = 6 + 3 * show_.hops;
                 for (int k = 0; k < n; k++) {
@@ -4637,7 +5017,7 @@ void Simulation::stepShowpiece(float dt) {
                 playSfxAt(SFX_THUD, show_.home);
                 camShake_ = std::max(camShake_, 1.0f);
             }
-            if (show_.hops >= 3) { aout << "CINE: Worldbreaker breaks the ground under " << strikeHits_.size() << std::endl; endShow(); }
+            if (show_.hops >= 5) { slowMo_ = std::max(slowMo_, 0.6f); cineCue("!"); aout << "CINE: Worldbreaker breaks the ground under " << strikeHits_.size() << std::endl; endShow(); }
             return;
         }
         case Showpiece::CHARGE: {
@@ -4699,9 +5079,14 @@ void Simulation::stepShowpiece(float dt) {
                 if (u < 1.0f) return;
                 // The wave: bursts running 6 m ahead.
                 float saved = strikeDamage_;
-                strikeDamage_ = player_->getStrikePower() * 1.8f;
+                strikeDamage_ = player_->getStrikePower() * 2.2f;
                 forceTier_ = show_.hops < 2 ? 2 : 3;
                 strikeHits_.clear();
+                {   // and all round, further with each drive: 5, 7 and 9 m
+                    float r = 5.0f + 2.0f * show_.hops;
+                    for (int k = 0; k < 14; k++) { float a = 6.2832f * k / 14; groundFx({playerPos_.x + sinf(a) * r * 0.8f, playerPos_.y, playerPos_.z + cosf(a) * r * 0.8f}, 0.7f); }
+                    strikeAround(playerPos_, r, true);
+                }
                 for (int k = 1; k <= 6; k++) {
                     Vector3 at = {playerPos_.x + f.x * k, playerPos_.y, playerPos_.z + f.z * k};
                     groundFx(at, 0.6f + 0.15f * show_.hops);
@@ -4734,8 +5119,8 @@ void Simulation::stepShowpiece(float dt) {
                 show_.t = 0.0f;
                 return;
             }
-            float wait = star ? 0.6f : 0.25f, every = star ? 0.033f : 0.045f, spread = star ? 6.0f : 2.5f;
-            int count = star ? 30 : 14;
+            float wait = star ? 0.6f : 0.25f, every = star ? 0.033f : 0.045f, spread = star ? 9.0f : 2.5f;
+            int count = star ? 54 : 14;
             if (show_.t < wait) return;
             int due = std::min(count, (int) ((show_.t - wait) / every) + 1);
             while (show_.hops < due) {
@@ -4827,8 +5212,8 @@ void Simulation::handleSpell(int index) {
         if (index >= 0 && index < (int) names.size())
             if (const Cinematic::Def* cine = Cinematic::byName(names[index])) { cineRequest_.store(cine->id); return; }
     }
-    if (storyBoundTo_ && story_.collared()) {
-        // On Earth there's nothing there yet; in Eden the collar takes it.
+    if (storyBoundTo_ && story_.magicHeld()) {
+        // On Earth there's nothing there until it wakes; in Eden the collar takes it.
         hudFlash_.store(story_.zone() == StoryData::kSiloLine ? 1 : 2);
         hudFlashTimer_.store(2.5f);
         return;
@@ -4842,6 +5227,8 @@ void Simulation::handleSpell(int index) {
         }
 
         if (!spell->isWard) { queueCast(*spell); return; }
+        // A ward is cast like a spell now (docs/CINEMATIC.md section N): it goes up as the cast releases.
+        if (const SkeletalModel* skel = currentPlayerSkeletal(); skel && skel->hasClip("cast")) { queueWard(*spell); return; }
         if (!player_->canCastSpell(*spell)) {
             aout << "COMBAT: Not enough mana to cast " << spell->name << "!" << std::endl;
             return;
@@ -4854,10 +5241,7 @@ void Simulation::handleSpell(int index) {
             // combat / +8 in combat, on the activation edge) rather than the
             // generic elemental cast-XP below, and a ward has no
             // projectile/damage - it just raises the player's guard.
-            player_->setWard(spell->element, true, state_ == GameState::COMBAT);
-            aout << "COMBAT: Ward raised!" << std::endl;
-            if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
-            wardFxElement_.store((int) spell->element);
+            raiseWard(spell->element);
         }
     } else {
         aout << "INPUT: Empty spell slot " << index << ". Opening skill tree." << std::endl;
@@ -4909,15 +5293,22 @@ bool Simulation::queueCast(const Spell& spell) {
         return false;
     }
     if (!player_->canCastSpell(spell)) {
-        aout << "COMBAT: Not enough mana to cast " << spell.name << "!" << std::endl;
+        aout << "COMBAT: " << (spell.tier == SpellTier::ULTIMATE ? "Not charged: " : "Not enough mana to cast ") << spell.name << std::endl;
         return false;
     }
+    if (spell.tier == SpellTier::ULTIMATE) ultSpend_.store(true);
     player_->castSpell(spell);
     // "Using the skill on its own" - awarded on every successful cast,
     // independent of whether it goes on to hit/kill anything.
     // Fire/Water/Wind/Earth route straight into that element's
     // Offensive branch tree (see Character::routeMigratedSkillExperience()).
     std::string elementSkill = MagicSystem::getElementName(spell.element);
+    if (const HiddenMagic::Combo* c = HiddenMagic::comboOf(spell.element)) {
+        // Hidden magic trains its own tree (its name routes to its offence) and, a little,
+        // the two elements it comes from (HiddenMagic.h).
+        player_->addSkillExperience(MagicSystem::getElementName(c->a), 0.4f);
+        player_->addSkillExperience(MagicSystem::getElementName(c->b), 0.4f);
+    }
     player_->addSkillExperience(elementSkill, 1.0f);
     // Cast from the off (left) hand: the render thread plays the cast and fires
     // this at the release moment (see the cast block in updatePlayerMovement()).
@@ -4925,9 +5316,34 @@ bool Simulation::queueCast(const Spell& spell) {
     return true;
 }
 
+bool Simulation::queueWard(const Spell& spell) {
+    std::lock_guard<std::mutex> lock(castMutex_);
+    if (!castQueue_.empty()) return false;
+    if (!player_->canCastSpell(spell)) {
+        aout << "COMBAT: Not enough mana to cast " << spell.name << "!" << std::endl;
+        return false;
+    }
+    player_->castSpell(spell);
+    // Its circle is a bolt's size; hidden magic is raised with its first parent's move.
+    PendingCast c{spell, spell.element, "", (int) SpellTier::BOLT, 1.0f};
+    if (const HiddenMagic::Combo* h = HiddenMagic::comboOf(spell.element)) c.wardMove = h->a;
+    else c.wardMove = spell.element;
+    castQueue_.push_back(c);
+    return true;
+}
+
+void Simulation::raiseWard(Element element) {
+    // Defensive Magic's XP comes from setWard() itself (+1 out of combat, +8 in combat, on the
+    // activation edge); a ward has no projectile or damage, it raises the player's guard.
+    player_->setWard(element, true, state_ == GameState::COMBAT);
+    aout << "COMBAT: Ward raised!" << std::endl;
+    if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
+    wardFxElement_.store((int) element);
+}
+
 bool Simulation::quickCast() {
     if (!player_ || creatorMode_) return false;
-    if (storyBoundTo_ && story_.collared()) return false;
+    if (storyBoundTo_ && story_.magicHeld()) return false;
     const bool mage = mageStaff();
     const Spell* spell = tapSpell();   // (none if the hands hold anything else that got past the bar on equipping)
     const SkeletalModel* skel = currentPlayerSkeletal();
@@ -5113,6 +5529,7 @@ namespace {
 
 void Simulation::spawnAllies(int soldiers, int mages) {
     allies_.clear();
+    shadesOut_ = false;
     int cap = std::max(0, authority().config().rosterCap - 1);
     soldiers = std::clamp(soldiers, 0, cap);
     mages = std::clamp(mages, 0, cap - soldiers);
@@ -5225,10 +5642,12 @@ void Simulation::updateAllies(float deltaTime) {
             triggerOneShot(a.anim, skel, clip);
             a.swing = a.mage ? kMageSwing : kAllySwing;
             if (engaged) {
+                allyBlow_ = true;   // not the player's: no ambush, no Drinker Rune
                 processHit(currentMonster_->afterDefense(a.damage), "", "", false);
+                allyBlow_ = false;
             } else if (sq) {
                 std::lock_guard<std::mutex> lock(squadMutex_);
-                if (sq->monster && !sq->falling()) hurtSquadMember(*sq, sq->monster->afterDefense(a.damage), "", false);
+                if (sq->monster && !sq->falling()) { allyBlow_ = true; hurtSquadMember(*sq, sq->monster->afterDefense(a.damage), "", false); allyBlow_ = false; }
             }
         }
         advanceAnimState(a.anim, skel, moving, running, deltaTime);
@@ -5389,7 +5808,6 @@ void Simulation::updateDungeon(float deltaTime) {
         if (dungeon_.lastHp >= 0.0f && hp < dungeon_.lastHp) dungeon_.damage += dungeon_.lastHp - hp;
         dungeon_.lastHp = hp;
     }
-    updateHallDrops(deltaTime);
     const auto& pulls = dungeon_.plan.pulls;
     // The boss calls its adds at two-thirds and one-third health.
     bool bossUp = dungeon_.plan.bossPull ? currentMonster_ && currentMonster_->getMonsterClass() >= MonsterClass::ELITE
@@ -5528,7 +5946,8 @@ void Simulation::finishRift() {
 // Into the dungeon's hall: just inside the door, facing north up the rooms (DungeonHall.h).
 void Simulation::enterHall() {
     inHall_ = true;
-    hallDrops_.clear();
+    { std::lock_guard<std::mutex> lock(lootMutex_);
+      ashPiles_.erase(std::remove_if(ashPiles_.begin(), ashPiles_.end(), [](const AshPile& p) { return p.hall; }), ashPiles_.end()); }
     playerPos_ = {DungeonHall::kStart.x, groundHeight(DungeonHall::kStart.x, DungeonHall::kStart.z), DungeonHall::kStart.z};
     playerVelocity_ = {0, 0, 0};
     playerGroundedYInitialized_ = false;
@@ -5537,56 +5956,157 @@ void Simulation::enterHall() {
     aout << "--- DUNGEON: into the hall of " << Dungeons::all()[dungeon_.dungeon].name << " ---" << std::endl;
 }
 
-// Drops on the hall's floor: walked over, they're yours.
-void Simulation::updateHallDrops(float deltaTime) {
-    if (!player_) return;
-    for (auto it = hallDrops_.begin(); it != hallDrops_.end();) {
-        it->t += deltaTime;
-        float dx = it->pos.x - playerPos_.x, dz = it->pos.z - playerPos_.z;
-        if (it->t > 0.6f && dx * dx + dz * dz < 1.5f * 1.5f) {
-            player_->addLoot(it->loot);
-            playSfx(SFX_COIN);
-            for (int i = 0; i < 8; ++i)
-                fx({FxEvent::LOOT_GOLD, {it->pos.x, it->pos.y + 0.4f, it->pos.z}, {(rand() % 100 - 50) / 40.0f, 2.0f + (rand() % 100) / 50.0f, (rand() % 100 - 50) / 40.0f}});
-            aout << "LOOT: picked up " << it->loot.gold << " gold, " << it->loot.stoneCount << " stones" << std::endl;
-            it = hallDrops_.erase(it);
-        } else ++it;
-    }
-}
-
 void Simulation::collectHallDrops() {
     if (!player_) return;
-    for (const auto& d : hallDrops_) player_->addLoot(d.loot);
-    if (!hallDrops_.empty()) aout << "LOOT: " << hallDrops_.size() << " drops gathered at the clear" << std::endl;
-    hallDrops_.clear();
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    int n = 0;
+    for (auto it = ashPiles_.begin(); it != ashPiles_.end();) {
+        if (!it->hall) { ++it; continue; }
+        player_->addLoot(it->loot);
+        it = ashPiles_.erase(it);
+        ++n;
+    }
+    if (n) aout << "LOOT: " << n << " drops gathered at the clear" << std::endl;
+}
+
+float Simulation::clearTo(const Vector3& from, const Vector3& to) {
+    for (float u = 0.15f; u <= 1.0f; u += 0.05f) {
+        Vector3 p = {from.x + (to.x - from.x) * u, from.y + (to.y - from.y) * u, from.z + (to.z - from.z) * u}, q = p;
+        solidsCollide(q, 0.35f, p.y);
+        siloCollide(q, 0.35f);
+        if (inHall_) DungeonHall::collide(q, 0.35f, 0.0f, 0.0f);
+        if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) return std::max(0.1f, u - 0.05f);
+    }
+    return 1.0f;
+}
+
+bool Simulation::battleOn() {
+    if (storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.inEncounter()) return true;   // between its waves as well
+    if (currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead()) return true;
+    std::lock_guard<std::mutex> lock(squadMutex_);
+    for (const auto& m : squadMonsters_) if (m.monster && !m.falling() && !m.monster->isDead()) return true;
+    return false;
+}
+
+bool Simulation::openLoot(int serial) {
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    lootOpen_ = false;
+    if (battle_.load()) return false;
+    for (const auto& p : ashPiles_)
+        if (p.serial == serial && p.burst) { lootAt_ = p.pos; lootOpen_ = true; }
+    return lootOpen_;
+}
+
+void Simulation::closeLoot() {
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    lootOpen_ = false;
+}
+
+std::vector<std::string> Simulation::lootRows() {
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    float px = playerPos_.x - lootAt_.x, pz = playerPos_.z - lootAt_.z;
+    if (!lootOpen_ || battle_.load() || px * px + pz * pz > kLootReach * kLootReach) { lootOpen_ = false; return {}; }
+    int gold = 0, parts = 0, stones[8] = {}, gear = 0;
+    std::vector<std::string> items, rows;
+    for (const auto& p : ashPiles_) {
+        float dx = p.pos.x - lootAt_.x, dz = p.pos.z - lootAt_.z;
+        if (!p.burst || p.hall != inHall_ || dx * dx + dz * dz > kLootGather * kLootGather) continue;
+        gold += p.loot.gold;
+        parts += p.loot.componentCount;
+        stones[std::clamp((int) p.loot.stoneRank, 0, 7)] += p.loot.stoneCount;
+        for (const auto& g : p.loot.gear) items.push_back("3|" + std::to_string(gear++) + "|1|" + (g ? g->getName() : std::string("Gear")));
+    }
+    static const char* kStone[] = {"Common mana stone", "Uncommon mana stone", "Rare mana stone", "Legendary mana stone"};
+    if (gold > 0) rows.push_back("0|0|" + std::to_string(gold) + "|Gold");
+    for (int r = 3; r >= 0; --r) if (stones[r] > 0) rows.push_back("1|" + std::to_string(r) + "|" + std::to_string(stones[r]) + "|" + kStone[r]);
+    if (parts > 0) rows.push_back("2|0|" + std::to_string(parts) + "|Components");
+    rows.insert(rows.end(), items.begin(), items.end());
+    if (rows.empty()) lootOpen_ = false;
+    return rows;
+}
+
+void Simulation::takeLoot(int kind, int key) {
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    if (!lootOpen_ || battle_.load() || !player_) return;
+    int gear = 0;
+    for (auto& p : ashPiles_) {
+        float dx = p.pos.x - lootAt_.x, dz = p.pos.z - lootAt_.z;
+        if (!p.burst || p.hall != inHall_ || dx * dx + dz * dz > kLootGather * kLootGather) continue;
+        if (Loot::empty(p.loot)) continue;
+        DropResult got{};
+        if (kind < 0) { got = p.loot; p.loot = DropResult{}; }
+        else {
+            int k = key, held = (int) p.loot.gear.size();
+            if (kind == Loot::GEAR) { k = key - gear; gear += held; if (k < 0 || k >= held) continue; }
+            got = Loot::take(p.loot, (Loot::Kind) kind, k);
+        }
+        if (!Loot::empty(got)) player_->addLoot(got, Loot::empty(p.loot));
+    }
+    aout << "LOOT: took " << (kind < 0 ? std::string("everything") : std::to_string(kind) + "/" + std::to_string(key)) << std::endl;
 }
 
 // Ash piles (the soul rule, DIALOGUE_AND_STANDING §11): the body goes to ash as its death clip
 // ends; the pile waits two minutes to be looted (the action button), then blows away.
+void Simulation::updateTutorial(float dt) {
+    // The first loyalist is the one to learn on; the two after him are for practice.
+    const bool here = player_ && storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block";
+    if (!here) {
+        if (tutorial_.on()) { tutorial_.end(); aout << "TUTORIAL: over" << std::endl; }
+        tutorialWakeSaid_ = false;
+    } else if (!story_.busy()) {
+        const bool awake = story_.hasFlag("awakened");
+        if (!tutorial_.on() && story_.waveIndex() == 1 && currentMonster_ && !isMonsterDying_) {
+            tutorial_.begin();
+            tutorialWakeSaid_ = false;
+        }
+        tutorial_.update(dt, awake);
+        if (tutorial_.step == Tutorial::WAKE) {
+            if (awake) { tutorial_.woke(); player_->restoreAll(); }
+            else if (!tutorialWakeSaid_) { tutorialWakeSaid_ = true; story_.play(StoryData::magicWakes()); }
+        }
+        // Neither of them falls until the lessons are done.
+        if (currentMonster_ && story_.waveIndex() == 1) currentMonster_->setHealthFloor(tutorial_.learning() ? Tutorial::kFoeFloor : 0.0f);
+        if (tutorial_.step != tutorialLogged_) {
+            aout << "TUTORIAL: step " << (int) tutorial_.step << (tutorial_.managed ? "" : " (moved on)") << std::endl;
+            // What's been given stays given, however this fight goes (HudUnlock).
+            if (tutorial_.step >= Tutorial::DODGE) story_.setFlag("given_dodge");
+            if (tutorial_.step >= Tutorial::ROLL) story_.setFlag("given_roll");
+        }
+    }
+    tutorialLogged_ = tutorial_.step;
+    tutorialShown_.store((int) tutorial_.step | tutorial_.hits << 4 | tutorial_.lessonsDone() << 8 |
+                         (tutorial_.praise > 0.0f ? 1 << 12 : 0) | (tutorial_.managed ? 1 << 13 : 0));
+}
+
 void Simulation::updateAshPiles(float deltaTime) {
-    int want = lootRequest_.exchange(-1);
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    const bool battle = battle_.load();
     for (auto it = ashPiles_.begin(); it != ashPiles_.end();) {
         AshPile& p = *it;
         p.t += deltaTime;
+        if (p.burst && !battle) p.waited += deltaTime;   // its two minutes don't run while you're fighting
         if (!p.burst && p.t >= p.delay) {
             p.burst = true;
-            playSfxAt(SFX_CRUMBLE, p.pos, 0.9f);
-            for (int i = 0; i < 26; ++i) {   // ash and black fragments, up and out
-                Vector3 vel = {(rand() % 100 - 50) / 40.0f, 0.6f + (rand() % 100) / 45.0f, (rand() % 100 - 50) / 40.0f};
-                fx({FxEvent::ASH, {p.pos.x + (rand() % 100 - 50) / 120.0f, p.pos.y + 0.3f + (rand() % 100) / 90.0f, p.pos.z + (rand() % 100 - 50) / 120.0f}, vel});
+            if (p.ash) {
+                playSfxAt(SFX_CRUMBLE, p.pos, 0.9f);
+                for (int i = 0; i < 26; ++i) {   // ash and black fragments, up and out
+                    Vector3 vel = {(rand() % 100 - 50) / 40.0f, 0.6f + (rand() % 100) / 45.0f, (rand() % 100 - 50) / 40.0f};
+                    fx({FxEvent::ASH, {p.pos.x + (rand() % 100 - 50) / 120.0f, p.pos.y + 0.3f + (rand() % 100) / 90.0f, p.pos.z + (rand() % 100 - 50) / 120.0f}, vel});
+                }
             }
+            // What it carried spills out: coins, and a crystal for each stone.
+            auto spill = [&](FxEvent::Kind kind) {
+                float a = (rand() % 628) / 100.0f, out = 0.5f + (rand() % 100) / 110.0f;
+                fx({kind, {p.pos.x, p.pos.y + 0.35f, p.pos.z}, {sinf(a) * out, 2.4f + (rand() % 100) / 70.0f, cosf(a) * out}});
+            };
+            for (int i = 0, n = std::min(8, 2 + p.loot.gold / 25); i < n && p.loot.gold > 0; ++i) spill(FxEvent::LOOT_GOLD);
+            for (int i = 0, n = std::min(3, p.loot.stoneCount); i < n; ++i) spill(FxEvent::LOOT_STONE);
+            playSfxAt(SFX_COIN, p.pos, 0.5f);
         }
-        bool looted = p.burst && want == p.serial && player_;
-        if (looted) {
-            player_->addLoot(p.loot);
-            playSfx(SFX_COIN);
-            for (int i = 0; i < 8; ++i)
-                fx({FxEvent::LOOT_GOLD, {p.pos.x, p.pos.y + 0.4f, p.pos.z}, {(rand() % 100 - 50) / 40.0f, 2.0f + (rand() % 100) / 50.0f, (rand() % 100 - 50) / 40.0f}});
-            aout << "LOOT: ash pile " << p.serial << ": " << p.loot.gold << " gold, " << p.loot.stoneCount << " stones, "
-                 << p.loot.componentCount << " parts" << std::endl;
-        }
-        if (looted || p.t > p.delay + kAshPileLife) {
-            if (!looted)   // the wind takes it
+        const bool taken = p.burst && Loot::empty(p.loot);
+        const bool gone = !p.hall && p.waited > kAshPileLife;
+        if (taken || gone) {
+            if (gone && p.ash)   // the wind takes it
                 for (int i = 0; i < 10; ++i)
                     fx({FxEvent::ASH, {p.pos.x, p.pos.y + 0.15f, p.pos.z}, {1.2f + (rand() % 100) / 80.0f, 0.3f + (rand() % 100) / 150.0f, (rand() % 100 - 50) / 60.0f}});
             it = ashPiles_.erase(it);
@@ -5603,7 +6123,8 @@ void Simulation::leaveDungeon() {
     dungeon_.inside = false;
     dungeon_.on = false;
     inHall_ = false;
-    hallDrops_.clear();
+    { std::lock_guard<std::mutex> lock(lootMutex_);
+      ashPiles_.erase(std::remove_if(ashPiles_.begin(), ashPiles_.end(), [](const AshPile& p) { return p.hall; }), ashPiles_.end()); }
     allies_.clear();
     currentMonster_.reset();
     isMonsterDying_ = false;
@@ -5738,7 +6259,8 @@ void Simulation::handlePlayerDeath() {
         { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
         dungeon_.inside = false;
         inHall_ = false;
-        hallDrops_.clear();   // what lay on the floor stays there
+        { std::lock_guard<std::mutex> lock(lootMutex_);
+      ashPiles_.erase(std::remove_if(ashPiles_.begin(), ashPiles_.end(), [](const AshPile& p) { return p.hall; }), ashPiles_.end()); }   // what lay on the floor stays there
         state_ = GameState::BASE;
         playerPos_ = dungeon_.returnPos;
         playerVelocity_ = {0, 0, 0};
@@ -5864,6 +6386,10 @@ void Simulation::triggerOneShot(CharacterAnimState& st, const SkeletalModel* ske
         st.oneShotTime = 0.0f;
         st.oneShotRate = 1.0f;
         st.layered = false;   // whole-body unless the caller says otherwise (a flinch or roll kept a swing's running legs)
+        if (&st == &playerAnim_) {   // its own travel starts from nothing, the way the player faces (a cast kept the last swing's)
+            rootMotionPrev_ = {0, 0, 0};
+            rootMotionYawDeg_ = playerYawDeg_;
+        }
     }
 }
 
@@ -5927,6 +6453,7 @@ float monoCurve(const float* xs, const float* ys, int n, float x) {
 
 float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, float t) {
     if (!gCineOn.load() || !skel || !cineClip(clip)) return t;
+    if (skel->clipPolished(clip)) return t;   // its timing is laid out already, quickest as the blow lands
     float open = -1.0f, close = -1.0f;
     for (const auto& e : skel->clipEvents(clip)) {
         if (e.first == "hit_open" && open < 0.0f) open = e.second;
@@ -5965,6 +6492,7 @@ bool Simulation::isPlayerWithinMapBounds(float worldX, float worldZ) const {
 }
 
 void Simulation::clampToMapBounds(Vector3& pos) const {
+    if (inHall_) return;   // the zone's edge isn't the hall's: the Silo Line's (z -28) cut the arena off
     constexpr float kClampInset = 0.5f;
     const auto a = Terrain::playArea();
     pos.x = std::max(a.minX + kClampInset, std::min(pos.x, a.maxX - kClampInset));
@@ -6252,46 +6780,58 @@ void Simulation::mineStrike() {
                                   dz / d * 1.5f + (rand() % 100 - 50) / 40.0f}});
     playSfxAt(SFX_PICK, {v.x, 0.0f, v.z});
     int levelBefore = player_->miningLevel();
-    player_->addSkillExperience("Mining", 40.0f);
+    player_->addSkillExperience("Mining", 40.0f * (player_->perks().has(UtilityPerks::MINE_SURE_FOOTING) ? 1.2f : 1.0f));
     if (st.hits > 0) return;
+    using namespace UtilityPerks;
+    const Set& mp = player_->perks();
 
     // Worked out: what it gives grows with the skill, and the rank's perks add to it
     // (docs/UTILITY_SKILLS.md): Quick Hands (Journeyman 10) brings it back a third sooner,
     // Clean Cut (Apprentice 10) +1 ore, Deep Seam (Master 5) +2 more.
-    st.regrow = kVeinRegrow * (player_->miningPerk(2, 10) ? 0.67f : 1.0f);
+    // The later ranks (UtilityPerks.h): Tireless and Endless Seam bring it back sooner still,
+    // Rich Seam and Pure Ore add ore, Mother Lode doubles 1 in 20, Gem Eye lifts stones a grade.
+    st.regrow = kVeinRegrow * (player_->miningPerk(2, 10) ? 0.67f : 1.0f) * mp.mineRegrow();
     int lv = player_->miningLevel();
-    int extra = (player_->miningPerk(1, 10) ? 1 : 0) + (player_->miningPerk(3, 5) ? 2 : 0);
+    int extra = (player_->miningPerk(1, 10) ? 1 : 0) + (player_->miningPerk(3, 5) ? 2 : 0) + mp.mineExtraOre();
+    bool lode = mp.has(MINE_MOTHER_LODE) && rand() % 20 == 0;
+    auto gem = [&](ManaStoneRank r) { return mp.has(MINE_GEM_EYE) && r < ManaStoneRank::LEGENDARY ? (ManaStoneRank) ((int) r + 1) : r; };
     player_->boardEvent(Board::Task::ORE);
     float roll = (rand() % 1000) / 1000.0f;
     int count = 0;
     std::string got;
     switch (v.kind) {
         case OreKind::IRON:
-            count = 2 + lv / 4 + extra;
+            count = (2 + lv / 4 + extra) * (lode ? 2 : 1);
             player_->addMetal(MetalType::IRON, count);
             got = "+" + std::to_string(count) + " iron ore";
             // Eye for Coal (Apprentice 5): iron veins give coal too.
             if (player_->miningPerk(1, 5)) { int coal = 2 + lv / 10; player_->addMetal(MetalType::COAL, coal); got += ", +" + std::to_string(coal) + " coal"; }
             break;
         case OreKind::STEEL:
-            count = 1 + lv / 6 + extra;
+            count = (1 + lv / 6 + extra) * (lode ? 2 : 1);
             player_->addMetal(MetalType::STEEL, count);
             got = "+" + std::to_string(count) + " steel ore";
             break;
         case OreKind::MANA: {
-            count = 1 + (roll < 0.04f * lv ? 1 : 0);
+            count = (1 + (roll < 0.04f * lv ? 1 : 0)) * (lode ? 2 : 1);
             bool fine = (rand() % 1000) / 1000.0f < std::min(0.5f, 0.05f * lv);
-            player_->grantManaStone(fine ? ManaStoneRank::UNCOMMON : ManaStoneRank::COMMON, count);
-            got = "+" + std::to_string(count) + (fine ? " uncommon" : " common") + (count > 1 ? " mana stones" : " mana stone");
+            ManaStoneRank r = gem(fine ? ManaStoneRank::UNCOMMON : ManaStoneRank::COMMON);
+            player_->grantManaStone(r, count);
+            got = "+" + std::to_string(count) + (r == ManaStoneRank::COMMON ? " common" : r == ManaStoneRank::UNCOMMON ? " uncommon" : " rare") + (count > 1 ? " mana stones" : " mana stone");
             break;
         }
         default: break;
     }
     // A stone in the ore now and then, more often for a practised eye; Lucky Strike (Journeyman 15) adds 1 in 10.
-    if (v.kind != OreKind::MANA && roll < std::min(0.3f, 0.03f * lv) + (player_->miningPerk(2, 15) ? 0.1f : 0.0f)) {
-        player_->grantManaStone(ManaStoneRank::COMMON, 1);
+    // Legend of the Deep: every vein.
+    if (v.kind != OreKind::MANA && (mp.has(MINE_LEGEND) || roll < std::min(0.3f, 0.03f * lv) + (player_->miningPerk(2, 15) ? 0.1f : 0.0f))) {
+        player_->grantManaStone(gem(ManaStoneRank::COMMON), 1);
         got += ", a mana stone";
     }
+    if (mp.has(MINE_HEARTSTONE) && rand() % 50 == 0) { player_->grantManaStone(ManaStoneRank::LEGENDARY, 1); got += ", a Legendary stone!"; }
+    if (lode) got += "  ·  Mother lode!";
+    // Second Seam: 1 in 5 veins can be worked again straight away.
+    if (mp.has(MINE_SECOND_SEAM) && rand() % 5 == 0) { st.hits = kVeinHits; st.regrow = 0.0f; got += "  ·  The seam runs on"; }
     player_->addOverallExperience(8.0f);
     if (lv > levelBefore) {
         got += "  ·  Mining " + std::to_string(lv);

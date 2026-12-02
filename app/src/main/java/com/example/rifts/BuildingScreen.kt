@@ -284,10 +284,10 @@ class BuildingScreen(
         words.addView(text(r[3].replace("\n", "  ·  "), 10f, R.color.rifts_text_dim))
         addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         val minus = r[8].toIntOrNull()
-        if (minus != null) addView(button("−", R.drawable.creator_box) { if (action(act, minus)) sound("tap"); refresh() }
-            .apply { textSize = 18f; isEnabled = r[7] == "1"; alpha = if (isEnabled) 1f else 0.35f }, LinearLayout.LayoutParams(px(54), px(38)))
-        addView(button("+", R.drawable.creator_box) { if (action(act, plus)) sound("tap"); refresh() }
-            .apply { textSize = 18f; isEnabled = r[5] == "1"; alpha = if (isEnabled) 1f else 0.35f }, LinearLayout.LayoutParams(px(54), px(38)).apply { leftMargin = px(6) })
+        if (minus != null) addView(button("", R.drawable.creator_box) { if (action(act, minus)) sound("tap"); refresh() }
+            .apply { background = UiKit.sign(ctx, false, R.drawable.creator_box); contentDescription = "Fewer"; isEnabled = r[7] == "1"; alpha = if (isEnabled) 1f else 0.35f }, LinearLayout.LayoutParams(px(54), px(38)))
+        addView(button("", R.drawable.creator_box) { if (action(act, plus)) sound("tap"); refresh() }
+            .apply { background = UiKit.sign(ctx, true, R.drawable.creator_box); contentDescription = "More"; isEnabled = r[5] == "1"; alpha = if (isEnabled) 1f else 0.35f }, LinearLayout.LayoutParams(px(54), px(38)).apply { leftMargin = px(6) })
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) }
     }
 

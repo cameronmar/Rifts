@@ -373,11 +373,17 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (qm_) qm_->setFlag(f);
     }
-    // No magic of your own until the collar breaks (Act 1, Break Your
-    // Collar): on Earth you've never cast; in Eden the collar drinks it.
+    // The collar goes on in Eden and comes off in Act 1 (Break Your Collar): never on Earth.
     bool collared() const {
         std::lock_guard<std::mutex> lock(mutex_);
-        return qm_ && !qm_->hasFlag("collar_broken");
+        return qm_ && zone_ != StoryData::kSiloLine && !qm_->hasFlag("collar_broken");
+    }
+    // No magic to cast: on Earth until it wakes (the first fight), in Eden while the collar drinks it.
+    bool magicHeld() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!qm_) return false;
+        if (zone_ == StoryData::kSiloLine) return !qm_->hasFlag("earth_magic");
+        return !qm_->hasFlag("collar_broken");
     }
 
     // Device tests: zone, quest states, flags, the open encounter, in one line.

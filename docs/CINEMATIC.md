@@ -109,6 +109,9 @@ it takes magic, not swordplay). Still: shields block the Whirlwind's sweeps from
 
 ## D. The ultimates' cut-in (26 Nov 2026)
 
+**Since 29 Nov 2026 kills charge every ultimate, and all of them reach further: see [ULTIMATES.md](ULTIMATES.md). It
+replaces the cooldowns, stamina costs, once-a-battle limit and weapon ranges given here, and `staffNova` (section K).**
+
 An ultimate (each tree's Grandmaster 5 skill) opens with a cut-in before its move:
 
 - **The world holds** for 0.9 s (4% speed, `cutIn_`), the player caught in the move's wind-up.
@@ -374,3 +377,129 @@ of the chakram the same; both mended 29 Nov (`docs/MODEL_CHECK.md`).
   elements; a target beyond 8 m when the ultimate goes off.
 - Known: a level-up just before a story scene almost certainly leaves its flash frozen over the player while the
   scene is read (seen after a test mode's story skip, as a pale shape on the chest). Not fixed.
+
+## L. Less stiff, sharper: three styles to choose from (29 Nov 2026)
+
+**Replaced by section M the same day: the three styles, their setting and `animstyle` are gone. Still in use: the
+forearm fix on the old clips, and playing marked clips without `cineWarp`.**
+
+Cameron: "make the sword animations more sharper and less stiff to make it look natural ... sharpen up the spell
+animations ... show me multiple animations for either so i can choose between."
+
+What was measured:
+- **The forearm spun half a turn in one frame.** It takes half of the hand's roll, and the roll wraps from 180 to
+  -180. 106 of the 367 weapon and spell clips had a joint turning over 100 degrees in 1/60 s, among them 21 of the 39 spells. This
+  was there before the wrist work in section K. `gs_styles.py` now follows the roll round. `polish.py --unflip-only`
+  took out the spins (333 male, 370 female) in every weapon's clips, and the hands haven't moved at all at the
+  clips' own frames. On the male body 16 clips still have a joint turning that far for other reasons. They're in
+  the weapons that aren't restyled; easing them freely moved hands off weapons, so they were left.
+- **Every joint was fastest in the same frame** (`sw_cut`: 0 ms from hips to hand).
+- **Most moves were fastest before the blow.** `cineWarp` snaps at the end of the wind-up and plays the blow itself
+  at normal speed.
+- **Wind-ups froze:** 0.37 s in `sw_heavy`, 0.48 s in `mag_earth_wide`.
+- **The clips had 30 frames a second,** five or six for a whole cut.
+
+`tools/warden/polish.py` lays each move out again at 60 frames a second, quickest as the blow lands:
+- the hips lead, then the spine, chest, arm, forearm and hand;
+- the trunk winds up until the blow and carries past it;
+- the hips sink and rebound over feet that stay put;
+- the head and free arm overshoot and settle.
+
+The starts, the ends and the markers don't change. Loops only have the spins taken out.
+
+| Style | Feel |
+|---|---|
+| A crisp | A fast snap and a small follow-through that settles quickly |
+| B flowing | Each joint clearly trails the last, with a long follow-through |
+| C heavy | A big wind-up, an explosion into the blow, and the knees take it |
+
+- **Not chosen yet.** Until then, both bodies hold the old clip and three styles (`sw_cut`, `sw_cut@A` ...) for the
+  starting sword, the greatsword, the spells and the mage's staff casts. That's about 9 MB more a body. Once
+  Cameron chooses, bake those in (`--style`, no `--keep-as`), drop the others and the setting, and consider the
+  other weapons.
+- **In the game:** Settings, Animation style. The sword's setting also covers the greatsword; the spells' covers
+  every `mag_` clip, including the mage's staff casts. It starts on A for the sword and B for spells. Live
+  `animstyle AB` sets both (0 is as before).
+- A polished clip plays without `cineWarp` (`SkeletalModel::clipPolished`).
+- Don't polish a clip twice: the tool refuses. Run it after `feet_flat.py`.
+- A page compares them side by side (Now, A, B, C) and takes the choice:
+  https://claude.ai/artifact/7yCGATF1FJNXBQ4oL2Nkct (private to Cameron).
+- **Not seen on the phone yet:** the styles, the setting, how long the bigger bodies take to load, and what they
+  do to memory.
+
+## M. The rejected moves rebuilt from whole-body performances (29 Nov 2026)
+
+Cameron: "redo the animations ... more movement and more natural as if a person was using the weapon with how that
+weapons style is like, more movement in general for the character and weapon". Asked about scope, Cameron expected
+only the rejected moves to change, so only these 51 did: the starting sword (4), the four greatsword moves on the
+comparison page, all 39 spells and the mage's staff (4). `moves.py` has drafts for 33 moves of other weapons.
+**They are not wanted: build one only when Cameron asks for it** (`WANTED`). Every other clip is the same as it
+was in the section L bodies with the A/B/C styles left out.
+
+- **Source:** Meshy's motion library (29 moves bought with a rig, 92 credits), clips from the orc's rig, and some
+  already on the body. `library.py` puts them on the player's skeleton; `strips.py` draws a quick look.
+- **`moves.py`** keeps the whole performance and fits the weapon to it: the left hand stays on the grip, the tip
+  stays out of the ground, and the feet step back into the guard. Markers are moved to match.
+- **`arms.py`** chooses both elbows over the whole move. Solving each frame alone let an elbow change sides (100
+  degrees in 1/60 s), which looked like a forearm spin. The rig's elbows are true hinges.
+- **Feet:** `feet_flat.py` sent knees after the toes, which shook spinning feet by up to 20 cm. These moves use
+  `own_knees=True`; the default is unchanged.
+- **Engine:** the 51 travel with root motion. Those moves alone (`clipPolished`) take their own travel off the
+  step-in and stop short of the enemy. Every player action now starts its travel from zero, facing where the player
+  faces (a cast kept the last swing's).
+- **Timing:** times come from the clips. Damage follows the time to the next blow (sword, spells, staff casts);
+  spell ultimates stay at 1. The caster's staff (a melee weapon) shares the four `stf_cast_*` clips, so its looks
+  and timing changed too, and its damage was adjusted. Greatsword cancel times and damage are unchanged, but hits
+  can land at a different moment.
+- **Checked on the PC:** 349 of 400 clips on each body are identical to the build's input, the bodies' timings
+  agree, the APK holds both bodies (before the last damage-only rebuild), and the PC tests pass. A turn over 60
+  degrees in one frame is left in `mag_fire_cataclysm2` (both bodies) and `gs_mt_altibaxo` (female). A few quick
+  foot reversals are left in the bare-handed fire ultimate, wind's third casts and the wind ultimates.
+- **Not phone-tested.** Run `movecheck` and `kits`; look at travel near enemies and walls, each spell's hand and
+  circle, the charge's hold, casting on the move, and the female body.
+- **30 Nov 2026: the 33 drafts built too** (Cameron, the gameplay pass): the greatsword's zweihander sweep and both
+  spadone moves, the longsword (6 Liechtenauer cuts and the combo, Fiore's fendente), the katana (4), axes (4), maces
+  and hammers (6), the staff's quarterstaff and bo (4) and the fist styles (5). `WANTED` now covers every weapon.
+  Built on Windows (`moves.py <body> <out> --only ...`, both game bodies); tables in `tools/warden/_backup_30nov/`
+  beside the bodies as they were before. Both bodies grew about 2 MB. Flags from the build: `kat_ken_kiri_age`'s left
+  hand falls 6-7% short of the grip (SHORT); a few moves had the weapon's end below ground and were lifted.
+  **Not phone-tested.**
+
+## N. Wards as shields (2 Dec 2026)
+
+Cameron, 2 Dec: "make them cinematic as well in the sense that a fire ward should look like a fire shield projecting
+in front of you." Before this a ward went up the instant its button was tapped, with half a second of sparks and a
+ring at the feet; nothing showed while it was up.
+
+- **The cast.** A ward is cast like a spell now (`Simulation::queueWard`): the element's own forward finisher plays,
+  its magic circle opens in front, and at the release the circle becomes the shield (`raiseWard`). Fire drives a
+  punch through it (both fists empty-handed), water pours it out, wind whips it round, earth stomps the wall up; a
+  mage's staff pushes it out from its head. Hidden magic is raised with its first parent's move. The moves are
+  `kWard*` in `SimShared.h` (`wardCastFor`). Knocked out of the cast before the release, the ward is lost, as a
+  spell is. A body without the cast clips still raises it at once.
+- **The shield** (`SpellFx::wardShield`): a disc 2 m across, bowed out 0.22 m like a real shield, 0.78 m ahead of the chest, facing where
+  the player faces. Every ward has the element's colour, a turning rune, an inner rune and a bright rim. On top:
+  | Ward | What it's made of |
+  | --- | --- |
+  | Fire | Flame licking up off the rim and the face, embers thrown higher |
+  | Water | Two rims rippling against each other, rings running out from the middle, water running off the bottom |
+  | Wind | Four crescents wheeling against each other, streaks whipping round the edge |
+  | Earth | Fifteen stones that tear out of the ground into a wall as it forms, rocking a little; grit trickling off |
+  | Lava | The stone wall, dark, with molten light between the stones, flame and smoke |
+  | Ice | Pale stones as facets, glints, a cold breath drifting off |
+  | Lightning | The wind's crescents with jagged bolts crawling across the face |
+  | Sand | The wind's swirl full of grains |
+  | Plant | A wall of bark-brown stones shedding leaves |
+  | Blast | Flame and smoke |
+  | Light | Gold flame |
+- **When it shows** (`Renderer::drawWardShield`): it forms with a flash, a ring across its face and its element
+  thrown out (`wardRaise`), and stays up while a fight is on and for 2.5 s after it's raised. Out of a fight it's
+  put away (the ward still holds); scenes, the creator and the town view put it away too. In first person it's at
+  45%, so it doesn't hide the fight.
+- **A blow it turns** (`Character::noteWardHit`, counted in `CombatSystem::calculateMonsterAttack` whenever the ward
+  takes some of a blow): a flash where it struck, a ring and the element thrown back out (`wardHit`), the shield
+  flaring for 0.4 s and a small shake. Wards only take elemental blows (`MagicSystem::getWardNegation`): a wolf's
+  bite or a loyalist's baton goes through untouched, so the shield doesn't flare for those.
+- **Debug:** `live 'ward fire'` (water, wind, earth) puts that ward on the first spell button; `live 'wardup lava'`
+  raises any element's shield at once, hidden magic included; `live wardhit` makes it take a blow.
+- **Cost:** about 60 to 200 particles while it's up (fire and wind the most), well inside the 1,500 cap.

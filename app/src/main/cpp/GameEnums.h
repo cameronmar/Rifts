@@ -7,6 +7,7 @@ enum class Element {
     FIRE, WATER, WIND, EARTH,
     LIGHTNING, ICE, METAL, PLANT,
     LIGHT,
+    BLAST, LAVA, SAND,   // hidden magic (HiddenMagic.h); appended, so saved numbers keep their meaning
     NONE
 };
 

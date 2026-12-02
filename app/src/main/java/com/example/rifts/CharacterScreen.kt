@@ -100,14 +100,16 @@ class CharacterScreen(
             val added = draftCount(name)
             if (added > 0) r.addView(text("+$added", 11f, R.color.rifts_gold).apply { setTextColor(android.graphics.Color.rgb(120, 210, 110)) })
             r.addView(text(f.getOrElse(1) { "0" }, 13f, R.color.rifts_gold_light).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(px(36), -2))
-            r.addView(button("−", R.drawable.pause_row_button) { refund(name); refresh() }.apply {
+            r.addView(button("", R.drawable.steel_minus) { refund(name); refresh() }.apply {
+                contentDescription = "Take a point back from $name"
                 isEnabled = added > 0; alpha = if (added > 0) 1f else 0.35f
             }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(8) })
-            r.addView(button("+", R.drawable.pause_row_button) { invest(name); refresh() }.apply {
+            r.addView(button("", R.drawable.steel_plus) { invest(name); refresh() }.apply {
+                contentDescription = "Put a point in $name"
                 isEnabled = p > 0; alpha = if (p > 0) 1f else 0.35f
             }, LinearLayout.LayoutParams(px(34), px(30)).apply { leftMargin = px(4) })
             leftPane.addView(r)
-            leftPane.addView(View(ctx).apply { setBackgroundColor(ContextCompat.getColor(ctx, R.color.rifts_border)) }, LinearLayout.LayoutParams(-1, 1))
+            leftPane.addView(UiKit.rule(ctx), LinearLayout.LayoutParams(-1, px(5)))
         }
         middlePane.removeAllViews()
         var group = ""

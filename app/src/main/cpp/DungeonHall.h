@@ -34,6 +34,15 @@ inline const Rect kFloor[] = {
 };
 constexpr int kFloorCount = sizeof(kFloor) / sizeof(kFloor[0]);
 
+// How each piece opens into the rooms beside it: along z (a corridor, at both ends), or on its west or
+// east side (an alcove). There it reaches on into the room for walking (collide), so no wall stands in
+// the doorway.
+enum class Opens { NONE, ENDS, WEST, EAST };
+inline const Opens kOpens[] = {Opens::NONE, Opens::ENDS, Opens::NONE, Opens::WEST, Opens::ENDS, Opens::NONE,
+                               Opens::WEST, Opens::ENDS, Opens::NONE, Opens::EAST, Opens::ENDS, Opens::NONE};
+static_assert(sizeof(kOpens) / sizeof(kOpens[0]) == sizeof(kFloor) / sizeof(kFloor[0]), "one for each piece of floor");
+constexpr float kOpenReach = 2.5f;   // more than any two bodies' widths, less than any room's depth
+
 // Where each pull waits: pull 0 at the far end of the way in, then a room each. The boss in the arena.
 inline const Vector3 kPullAt[] = {{0.0f, 0.0f, 40.0f}, {0.0f, 0.0f, 21.0f}, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f, -23.0f}};
 constexpr int kPullRooms = 4;
@@ -42,12 +51,18 @@ inline const Vector3 kStart{0.0f, 0.0f, 48.5f};   // just inside the door, facin
 
 // The ore in the alcoves: StoryData::veins(StoryData::kDungeonHall) (hall origin 0,0).
 
-// Keeps a body of radius r on the floor: inside one of the rects (shrunk by r), else pushed to the
-// nearest point of the nearest one.
+// Keeps a body of radius r on the floor: inside one of the rects (shrunk by r where there are walls), else
+// pushed to the nearest point of the nearest one. (29 Nov 2026: every side used to be shrunk, doorways
+// too, which left a strip 2r wide across each that nobody could walk over: no one got past the first
+// room. tools/tests/live_rules_test.cpp walks the whole hall.)
 inline void collide(Vector3& p, float r, float ox, float oz) {
     float x = p.x - ox, z = p.z - oz;
     float bestD = 1e9f, bx = x, bz = z;
-    for (const Rect& f : kFloor) {
+    for (int i = 0; i < kFloorCount; i++) {
+        Rect f = kFloor[i];
+        if (kOpens[i] == Opens::ENDS) { f.z0 -= kOpenReach; f.z1 += kOpenReach; }
+        else if (kOpens[i] == Opens::WEST) f.x0 -= kOpenReach;
+        else if (kOpens[i] == Opens::EAST) f.x1 += kOpenReach;
         float x0 = f.x0 + r, x1 = f.x1 - r, z0 = f.z0 + r, z1 = f.z1 - r;
         if (x0 > x1) x0 = x1 = (f.x0 + f.x1) * 0.5f;
         if (z0 > z1) z0 = z1 = (f.z0 + f.z1) * 0.5f;

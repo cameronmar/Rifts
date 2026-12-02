@@ -47,20 +47,26 @@ public:
         std::fill(g.begin(), g.end(), (uint8_t) 1);
     }
 
-    void updateFog(Vector3 playerPos) {
+    // radiusMult: Cartographer's Surveyor and Long Sight. Returns the cells newly seen (Cartographer's practice).
+    int updateFog(Vector3 playerPos, float radiusMult = 1.0f) {
         std::lock_guard<std::mutex> l(mutex_);
         float h = halfLocked();
-        if (h <= 0.0f) return;
+        if (h <= 0.0f) return 0;
         auto& g = grid(zone_);
         float cell = 2.0f * h / GRID_SIZE;
         int cx = (int) ((playerPos.x - centreLocked() + h) / cell), cz = (int) ((playerPos.z + h) / cell);
-        int r = (int) (kRevealRadius / cell) + 1;
-        float r2 = (kRevealRadius / cell) * (kRevealRadius / cell);
+        float reach = kRevealRadius * radiusMult;
+        int r = (int) (reach / cell) + 1;
+        float r2 = (reach / cell) * (reach / cell);
+        int fresh = 0;
         for (int x = cx - r; x <= cx + r; ++x)
             for (int z = cz - r; z <= cz + r; ++z)
                 if (x >= 0 && x < GRID_SIZE && z >= 0 && z < GRID_SIZE &&
-                    (float) ((x - cx) * (x - cx) + (z - cz) * (z - cz)) <= r2)
+                    (float) ((x - cx) * (x - cx) + (z - cz) * (z - cz)) <= r2 && !g[x * GRID_SIZE + z]) {
                     g[x * GRID_SIZE + z] = 1;
+                    fresh++;
+                }
+        return fresh;
     }
 
     bool isExplored(float x, float z) {

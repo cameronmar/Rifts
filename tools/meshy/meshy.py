@@ -8,7 +8,7 @@ Usage (MESHY_API_KEY in env):
   python meshy.py rig <out_dir> --task <image-to-3d task id | model.glb> [--height 1.8]
   python meshy.py anim <out.glb> --rig <rig task id> --actions 0,30,15
 """
-import argparse, base64, csv, io, json, os, sys, time, urllib.error, urllib.request
+import argparse, base64, csv, http.client, io, json, os, sys, time, urllib.error, urllib.request
 
 API = "https://api.meshy.ai/openapi"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,11 +19,17 @@ def call(method, path, body=None):
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": "Bearer " + os.environ["MESHY_API_KEY"],
                                           "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=180) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        sys.exit("Meshy %s %s -> %d: %s" % (method, path, e.code, e.read().decode(errors="replace")[:500]))
+    # A dropped connection is tried again (a status poll only: a POST could start a second paid task).
+    for attempt in range(8):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            sys.exit("Meshy %s %s -> %d: %s" % (method, path, e.code, e.read().decode(errors="replace")[:500]))
+        except (urllib.error.URLError, ConnectionError, http.client.HTTPException) as e:
+            if method != "GET" or attempt == 7: raise
+            print("retrying after", e, flush=True)
+            time.sleep(3 + attempt * 2)
 
 
 def data_uri(path, max_side=1536):
@@ -68,8 +74,14 @@ def wait(path, tid, label):
 
 def fetch(url, dst):
     os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True)
-    urllib.request.urlretrieve(url, dst)
-    return dst
+    for attempt in range(8):
+        try:
+            urllib.request.urlretrieve(url, dst)
+            return dst
+        except (urllib.error.URLError, ConnectionError, http.client.HTTPException) as e:
+            if attempt == 7: raise
+            print("retrying download after", e, flush=True)
+            time.sleep(3 + attempt * 2)
 
 
 def generate_image(out, prompt, refs=(), aspect="1:1"):

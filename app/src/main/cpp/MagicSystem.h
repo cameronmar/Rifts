@@ -17,6 +17,9 @@ public:
             case Element::METAL: return "Metal";
             case Element::PLANT: return "Plant";
             case Element::LIGHT: return "Light";
+            case Element::BLAST: return "Blast";
+            case Element::LAVA: return "Lava";
+            case Element::SAND: return "Sand";
             default: return "None";
         }
     }
@@ -26,19 +29,30 @@ public:
         return e != Element::LIGHT;
     }
 
-    // Classic four-element cycle, each stronger than the next: Water beats
-    // Fire, Fire beats Wind, Wind beats Earth, Earth beats Water. Only
-    // covers the 4 elements actually used for wards/starter spells -
-    // anything else (Lightning/Ice/Metal/Plant/Light/None) never "beats"
-    // another element by this chart.
+    // The counter cycle (docs/DEV_BRIEF.md, Task 4; the canon): Earth beats
+    // Wind, Wind beats Water, Water beats Fire, Fire beats Earth. Only the
+    // four elements are in it - Lightning/Ice/Metal/Plant/Light/None never
+    // "beat" another element by this chart.
     static bool isStrongerThan(Element a, Element b) {
         switch (a) {
+            case Element::EARTH: return b == Element::WIND;
+            case Element::WIND:  return b == Element::WATER;
             case Element::WATER: return b == Element::FIRE;
-            case Element::FIRE:  return b == Element::WIND;
-            case Element::WIND:  return b == Element::EARTH;
-            case Element::EARTH: return b == Element::WATER;
+            case Element::FIRE:  return b == Element::EARTH;
             default: return false;
         }
+    }
+
+    // A spell against an enemy of an element (its race's Judge: Beast Men
+    // wind, Cael'haran earth, Hren'dar fire; EnemyCards' "attack"): the
+    // counter hits harder, the countered one softer. Stacks with the race's
+    // own resistances in enemies.json. Placeholders for balance.
+    static constexpr float kCounterBonus = 1.25f;
+    static constexpr float kCounteredMult = 0.80f;
+    static float counterMult(Element spell, Element target) {
+        if (isStrongerThan(spell, target)) return kCounterBonus;
+        if (isStrongerThan(target, spell)) return kCounteredMult;
+        return 1.0f;
     }
 
     // Fraction of incoming damage a raised Ward cancels, given the ward's

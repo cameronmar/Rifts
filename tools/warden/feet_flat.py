@@ -106,8 +106,10 @@ def level(d, ang):
     return a if pitch(a @ d) < pitch(b @ d) else b
 
 
-def plant(rig, legs, rest, name, report):
-    """The clip's new channels {(node, path): rows} and their times, or None if its feet are right."""
+def plant(rig, legs, rest, name, report, own_knees=False):
+    """The clip's new channels {(node, path): rows} and their times, or None if its feet are right.
+    own_knees: each knee stays bent the way it was performed (a spinning, pointed foot's toes flip about, and
+    a knee sent after them shook the foot by 20 cm; moves.py), not toward the toes."""
     ch, dur = rig.channels(name)
     joints = [rig.index['Hips']] + [rig.index[s + n] for s in SIDES for n in ('UpLeg', 'Leg', 'Foot')]
     keys = [ch[(j, p)][0] for j in joints for p in ('rotation', 'translation') if (j, p) in ch]
@@ -205,7 +207,7 @@ def plant(rig, legs, rest, name, report):
             T[1, 3] += lift[k] + own[s][k]
             knee = legs.pos(s + 'Leg').copy()
             out = G.unit(np.array([d[s][k][0], 0.0, d[s][k][2]]))
-            target[s] = (T, knee + out * 0.25 + UP * lift[k])
+            target[s] = (T, knee + out * (0.01 if own_knees else 0.25) + UP * lift[k])
         Wp = legs.W[rig.parent[hips]][:3, :3]
         legs.L[hips][0] = legs.L[hips][0] + np.linalg.inv(Wp) @ (UP * (lift[k] - down[k]))
         legs.solve()

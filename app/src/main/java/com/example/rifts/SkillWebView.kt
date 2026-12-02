@@ -7,7 +7,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -121,22 +123,24 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
 
     override fun onDraw(canvas: Canvas) {
         val s = d(scale)
-        // Tier rings - the web's spiral threads.
-        webPaint.strokeWidth = max(1f, 1.2f * s)
-        webPaint.color = Color.argb(70, 227, 184, 92)
+        // Tier rings - the web's spiral threads: fine gold wire, faint so the spokes lead.
         val cx = toScreenX(0f)
         val cy = toScreenY(0f)
-        for (t in 0..5) canvas.drawCircle(cx, cy, (ringBase + t * ringStep) * s, webPaint)
-        canvas.drawCircle(cx, cy, hubRadius * s, webPaint)
+        for (t in 0..5) UiKit.metalRing(canvas, cx, cy, (ringBase + t * ringStep) * s, max(1.5f, 1.6f * s), UiKit.Metal.GOLD, 80)
+        UiKit.metalRing(canvas, cx, cy, hubRadius * s, max(1.5f, 1.6f * s), UiKit.Metal.GOLD, 110)
 
-        // Category arcs, just inside the first ring, with a short gap at each end.
+        // Category arcs, just inside the first ring, with a short gap at each end: a gold channel with the
+        // category's colour laid in it like enamel.
         val arcR = hubRadius * s
         for ((cat, from, to) in spans) {
-            webPaint.color = withAlpha(cat.color, 170)
-            webPaint.strokeWidth = max(2f, 5f * s)
             val gap = 0.035f
-            canvas.drawArc(RectF(cx - arcR, cy - arcR, cx + arcR, cy + arcR),
-                Math.toDegrees((from + gap).toDouble()).toFloat(), Math.toDegrees((to - from - 2 * gap).toDouble()).toFloat(), false, webPaint)
+            val arc = Path().apply {
+                addArc(RectF(cx - arcR, cy - arcR, cx + arcR, cy + arcR),
+                    Math.toDegrees((from + gap).toDouble()).toFloat(), Math.toDegrees((to - from - 2 * gap).toDouble()).toFloat())
+            }
+            val w = max(3f, 6f * s)
+            UiKit.metalPath(canvas, arc, w)
+            UiKit.enamel(canvas, arc, cat.color, w * 0.42f, 220)
         }
 
         // Spokes: every chain straight out from the emblem through its nodes.
@@ -144,20 +148,14 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             val sorted = chain.sortedBy { it.tier }
             val first = sorted.firstOrNull() ?: continue
             val len = max(1f, hypot(first.x, first.y))
-            lit(webPaint, cat.color, first.unlocked, s)
-            canvas.drawLine(toScreenX(first.x / len * emblemRadius), toScreenY(first.y / len * emblemRadius),
-                toScreenX(first.x), toScreenY(first.y), webPaint)
-            for (i in 1 until sorted.size) {
-                lit(webPaint, cat.color, sorted[i].unlocked, s)
-                canvas.drawLine(toScreenX(sorted[i - 1].x), toScreenY(sorted[i - 1].y),
-                    toScreenX(sorted[i].x), toScreenY(sorted[i].y), webPaint)
-            }
+            spoke(canvas, toScreenX(first.x / len * emblemRadius), toScreenY(first.y / len * emblemRadius),
+                toScreenX(first.x), toScreenY(first.y), cat.color, first.unlocked, s)
+            for (i in 1 until sorted.size)
+                spoke(canvas, toScreenX(sorted[i - 1].x), toScreenY(sorted[i - 1].y),
+                    toScreenX(sorted[i].x), toScreenY(sorted[i].y), cat.color, sorted[i].unlocked, s)
         }
 
-        // Centre emblem.
-        fill.color = Color.parseColor("#1B1B24")
-        canvas.drawCircle(cx, cy, emblemRadius * s, fill)
-        // The socket ring's centre is solid, so it goes under the icon.
+        // Centre emblem. The socket ring's centre is solid, so it goes under the icon.
         drawSocket(canvas, cx, cy, emblemRadius * s)
         val emblem = iconFile("center_emblem")
         if (emblem != null) drawIconDisc(canvas, emblem, cx, cy, 54f * s)
@@ -167,7 +165,7 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             canvas.drawText("RIFTS", cx, cy + 9f * s, text)
         }
 
-        // Category labels, on a dark plate over the middle of each arc.
+        // Category labels, on a small steel tab over the middle of each arc, the element's picture in a socket.
         for ((cat, from, to) in spans) {
             val mid = (from + to) / 2f
             val lx = toScreenX(cos(mid) * (hubRadius + 46f))
@@ -177,54 +175,48 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
             val w = text.measureText(label) / 2f + 8f * s
             val icon = iconFile("element_" + cat.name.lowercase())
             val iconR = if (icon != null) 11f * s else 0f
-            fill.color = Color.argb(200, 16, 15, 20)
-            canvas.drawRoundRect(RectF(lx - w - iconR * 2, ly - 14f * s, lx + w, ly + 10f * s), 8f * s, 8f * s, fill)
+            UiKit.drawBox(canvas, context, R.drawable.ui_tab_small, lx - w - iconR * 2 - 10f * s, ly - 17f * s, lx + w + 10f * s, ly + 13f * s)
             if (icon != null) {
-                fill.color = withAlpha(cat.color, 230)
-                canvas.drawCircle(lx - w - iconR + 4f * s, ly - 2f * s, iconR, fill)
-                drawIconDisc(canvas, icon, lx - w - iconR + 4f * s, ly - 2f * s, iconR * 0.92f)
+                drawSocket(canvas, lx - w - iconR + 2f * s, ly - 2f * s, iconR * 1.25f)
+                drawIconDisc(canvas, icon, lx - w - iconR + 2f * s, ly - 2f * s, iconR * 0.85f)
             }
             text.color = withAlpha(cat.color, 255)
             canvas.drawText(label, lx, ly + 4f * s, text)
         }
 
         // Nodes.
-        for (cat in categories) for (chain in cat.chains) for (n in chain) drawNode(canvas, n, cat.color, s)
+        for (cat in categories) for (chain in cat.chains) for (n in chain) drawNode(canvas, n, cat.color, s, cat.name.lowercase())
     }
 
-    private fun lit(p: Paint, color: Int, unlocked: Boolean, s: Float) {
-        // Locked spokes stay plainly visible (grey), so every node reads as joined to the centre.
-        p.color = if (unlocked) withAlpha(color, 230) else Color.argb(150, 130, 128, 140)
-        p.strokeWidth = max(1.5f, (if (unlocked) 3.5f else 2.2f) * s)
+    // A spoke: gold wire with the category's colour inlaid once it's open; locked, plain steel wire (still
+    // plainly visible, so every node reads as joined to the centre).
+    private fun spoke(c: Canvas, x0: Float, y0: Float, x1: Float, y1: Float, color: Int, unlocked: Boolean, s: Float) {
+        val w = max(2.5f, (if (unlocked) 4.5f else 3f) * s)
+        val p = Path().apply { moveTo(x0, y0); lineTo(x1, y1) }
+        UiKit.metalPath(c, p, w, if (unlocked) UiKit.Metal.GOLD else UiKit.Metal.STEEL, if (unlocked) 255 else 200)
+        if (unlocked) UiKit.enamel(c, p, color, w * 0.38f, 230)
     }
 
-    private fun drawNode(canvas: Canvas, n: Node, color: Int, s: Float) {
+    private fun drawNode(canvas: Canvas, n: Node, color: Int, s: Float, element: String) {
         val x = toScreenX(n.x)
         val y = toScreenY(n.y)
         val r = nodeRadius * s
         if (x < -r * 2 || y < -r * 2 || x > width + r * 2 || y > height + r * 2) return
         if (n === selected) {
-            fill.color = withAlpha(color, 110)
-            canvas.drawCircle(x, y, r * 1.45f, fill)
+            // The chosen node: a light in its category's colour behind it (light, not a flat disc).
+            fill.shader = RadialGradient(x, y, r * 1.6f, intArrayOf(withAlpha(color, 190), withAlpha(color, 90), withAlpha(color, 0)),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(x, y, r * 1.6f, fill)
+            fill.shader = null
         }
-        drawSocket(canvas, x, y, r, if (n.unlocked) 255 else 120)
-        val icon = iconFor(n.name)
+        // A mastered node sits in the lit gold socket.
+        drawSocket(canvas, x, y, r, if (n.unlocked) 255 else 120, n.mastered)
+        // No picture of its own: its element's (or the dim engraved star), never letters.
+        val icon = iconFor(n.name) ?: iconFile("element_$element")
         bmpPaint.alpha = if (n.unlocked) 255 else 90
-        if (icon != null) {
-            drawIconDisc(canvas, icon, x, y, r * 0.74f)
-            bmpPaint.alpha = 255
-        } else {
-            fill.color = withAlpha(color, if (n.unlocked) 200 else 60)
-            canvas.drawCircle(x, y, r * 0.62f, fill)
-            text.color = if (n.unlocked) Color.WHITE else Color.argb(140, 255, 255, 255)
-            text.textSize = 18f * s
-            canvas.drawText(initials(n.name), x, y + 6f * s, text)
-        }
-        if (n.mastered) {
-            webPaint.color = Color.parseColor("#F4DDA0")
-            webPaint.strokeWidth = max(1.5f, 3f * s)
-            canvas.drawCircle(x, y, r * 1.08f, webPaint)
-        }
+        if (icon != null) drawIconDisc(canvas, icon, x, y, r * 0.74f)
+        else UiKit.drawSprite(canvas, context, R.drawable.hud_slot_empty, x, y, r * 1.48f, 0f, bmpPaint)
+        bmpPaint.alpha = 255
         // Level under the node once it's readable.
         if (s > 0.55f * density) {
             text.color = if (n.unlocked) Color.parseColor("#EDE6D6") else Color.parseColor("#80B0AAA0")
@@ -234,8 +226,8 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         if (n.slot >= 0) {
             val bx = x + r * 0.72f
             val by = y - r * 0.72f
-            fill.color = Color.parseColor("#E3B85C")
-            canvas.drawCircle(bx, by, 11f * s, fill)
+            // Which button it's on: a number struck on a gold stud.
+            UiKit.drawSprite(canvas, context, R.drawable.ui_stud_gold, bx, by, 25f * s)
             text.color = Color.parseColor("#1B1B24")
             text.textSize = 12f * s
             canvas.drawText("${n.slot + 1}", bx, by + 4.5f * s, text)
@@ -249,8 +241,8 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         canvas.restore()
     }
 
-    private fun drawSocket(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int = 255) {
-        val b = socket ?: return
+    private fun drawSocket(canvas: Canvas, x: Float, y: Float, r: Float, alpha: Int = 255, lit: Boolean = false) {
+        val b = (if (lit) UiKit.sprite(context, R.drawable.ui_badge_lit) else socket) ?: return
         bmpPaint.alpha = alpha
         canvas.drawBitmap(b, null, RectF(x - r, y - r, x + r, y + r), bmpPaint)
         bmpPaint.alpha = 255

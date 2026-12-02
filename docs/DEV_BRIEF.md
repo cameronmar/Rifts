@@ -90,7 +90,7 @@ Replace the v1 content in `StoryData.h` and `WorldSystem.h` with v2. The engine 
 
 ### Task 4: Combat systems
 - [ ] **Weapon charge.** Each weapon gets a charge meter sized by its socketed stones, and each hit spends charge. Refill by cracking a stone (fast, uses it up), by spending your own mana, or at a bench. A stone emptied mid-fight is destroyed. Without charge, hits only stagger Judge-made races and the risen.
-- [ ] **Element counter cycle.** Earth beats wind, wind beats water, water beats fire, fire beats earth. Races resist their own Judge's element: Beast Men are wind, Cael'haran earth, Hren'dar fire. Implement this in `Monster::getResistance`.
+- [x] **Element counter cycle.** Done 30 Nov 2026: `MagicSystem::isStrongerThan` (it had the old water-fire-wind-earth chart) and `counterMult` (x1.25 for the counter, x0.8 against it, on every spell through `CombatSystem::calculateDamageToMonster`, ultimates included); the races' own resistances were already in `enemies.json`. Wards follow the same chart. Earth beats wind, wind beats water, water beats fire, fire beats earth. Races resist their own Judge's element: Beast Men are wind, Cael'haran earth, Hren'dar fire. Implement this in `Monster::getResistance`.
 - [ ] **Heart distance.** A per-zone value that scales soulless enemies' stats (strong near their Domain Heart, weak far away).
 - [ ] **Elite affixes:** Packleader, Heart-fed, Glamoured, Plated, Risen Again.
 - [ ] **Status effects:** add root (earth), knockdown (wind), soaked (water) and scorched (fire) to bleed, burn and ward.

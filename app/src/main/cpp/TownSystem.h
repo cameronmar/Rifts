@@ -116,7 +116,8 @@ public:
     //   Ho cottages (two a plot), Re Research Hall, WR War Room, St Storehouse,
     //   He Healer, Tr Trader, Sm Smithy, Ty Training Yard, Mi Mine Works (by the
     //   downs), Fa the farm's barn, Fd wheat fields (two strips a plot, one per farm).
-    //   The Collar Room is a wing of the Hall (its east end).
+    //   The Collar Room is a room of the Hall (Cameron, 1 Dec 2026), not a building of
+    //   its own: it opens with the Hall and grows with it (collarPegs). Its plot is unused.
     static constexpr float kCentreX = -140.0f, kCentreZ = -10.0f, kCell = 24.0f;
     // The exclusion zone (Renderer::safeZones): nothing hostile comes nearer
     // the Hall than this. The grid's far plots reach 78 m (clear of the Salt Pan's
@@ -172,6 +173,14 @@ public:
     static float forgeXpMult(int blacksmithLevel) { return 1.0f + kForgeXpPerLevel * std::clamp(blacksmithLevel - 1, 0, kMaxLevel - 1); }
     float forgeChanceBonus() const { return founded_ ? forgeChanceBonus(level(BuildingType::BLACKSMITH)) : 0.0f; }
     float forgeXpMult() const { return founded_ ? forgeXpMult(level(BuildingType::BLACKSMITH)) : 1.0f; }
+
+    // The Collar Room, a room of the Hall: every name on the collar wall (Fate::Book's
+    // collarWall, the enemies who took your collar) is +1% XP. The wall has 5 pegs for
+    // each Hall level; names past the pegs still hang there but add nothing.
+    static constexpr float kCollarXpPerName = 0.01f;
+    static constexpr int kCollarPegsPerHallLevel = 5;
+    int collarPegs() const { return founded_ ? level(BuildingType::HALL) * kCollarPegsPerHallLevel : 0; }
+    float collarXpMult(int names) const { return 1.0f + kCollarXpPerName * (float) std::min(std::max(names, 0), collarPegs()); }
 
     // Cost of taking `t` from its current level (or count) to `target`.
     static BuildCost costFor(BuildingType t, int target) {
@@ -363,6 +372,7 @@ public:
     // The owner still has to check and take the gold/bars/components.
     std::string whyCannotBuild(BuildingType t, MilitaryRank rank) const {
         if (!founded_) return "Found the settlement first";
+        if (t == BuildingType::COLLAR_WALL) return "The Collar Room is part of the Hall: it grows with the Hall";
         int target = level(t) + 1;
         if (target > maxLevelOf(t)) return counted(t) ? "No room for more" : "Fully built";
         if (isBuilding(t)) return "Already building";

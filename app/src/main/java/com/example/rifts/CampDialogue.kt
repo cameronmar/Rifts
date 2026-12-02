@@ -192,8 +192,8 @@ class CampDialogue(
                     setPadding((30 * density).toInt(), 0, (30 * density).toInt(), 0)   // clear of the frame's end caps
                     if (lock != null) {
                         alpha = 0.75f
-                        val icon = context.getDrawable(R.drawable.ic_lock)?.mutate()
-                        icon?.setBounds(0, 0, (16 * density).toInt(), (16 * density).toInt())
+                        val icon = context.getDrawable(R.drawable.act_locked)?.mutate()   // the steel padlock
+                        icon?.setBounds(0, 0, (20 * density).toInt(), (20 * density).toInt())
                         setCompoundDrawables(icon, null, null, null)
                         compoundDrawablePadding = (8 * density).toInt()
                         // A locked response does nothing: it shows what a stronger Mercy or Iron would open.
@@ -216,7 +216,9 @@ class CampDialogue(
         val iron = parts.getOrNull(0) == "I"
         val secs = parts.getOrNull(1)?.toFloatOrNull() ?: 3f
         interrupt.text = parts.getOrNull(2) ?: ""
-        interrupt.backgroundTintList = android.content.res.ColorStateList.valueOf(col(if (iron) R.color.tone_iron else R.color.tone_mercy))
+        // The gold button with its trim turned Iron red or Mercy blue (tools/ui/kit_sheets.py tones): a flat
+        // colour tint over the 9-patch used to flatten its bevel.
+        interrupt.kitBackground(interrupt.context.getDrawable(if (iron) R.drawable.ui_button_iron else R.drawable.ui_button_mercy)!!)
         (interrupt.layoutParams as android.widget.FrameLayout.LayoutParams).gravity =
             android.view.Gravity.CENTER_VERTICAL or (if (iron) android.view.Gravity.END else android.view.Gravity.START)
         interrupt.requestLayout()

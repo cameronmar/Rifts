@@ -25,7 +25,8 @@ class ActionButton(
     // Interact::Kind order.
     companion object {
         val ICONS = intArrayOf(R.drawable.act_attack, R.drawable.act_talk, R.drawable.act_open, R.drawable.act_mine,
-            R.drawable.act_harvest, R.drawable.act_use, R.drawable.act_build, R.drawable.act_search, R.drawable.act_read)
+            R.drawable.act_harvest, R.drawable.act_use, R.drawable.act_build, R.drawable.act_search, R.drawable.act_read,
+            R.drawable.act_pickup)   // (LOOT: without its own icon it fell back to Attack, and nothing could be looted)
         val LABELS = arrayOf("", "TALK", "OPEN", "MINE", "HARVEST", "USE", "BUILD", "SEARCH", "READ", "LOOT")
     }
 

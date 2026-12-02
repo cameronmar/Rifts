@@ -121,7 +121,7 @@ public:
         // quartermaster is the resistance's own.
         Standing::Band band = c.zoneFactionBand();
         float f = kind == ShopKind::MARKET && band != Standing::Band::Hated ? Standing::priceFactor(band) : 1.0f;   // Red: barred (buy)
-        return std::max(1, (int)(item.basePrice * (1.0f - d) * f));
+        return std::max(1, (int)(item.basePrice * (1.0f - d) * f * c.perks().buyMult()));   // Appraisal's Haggle
     }
 
     enum class BuyResult { OK, NO_GOLD, LOCKED, BAD_INDEX };

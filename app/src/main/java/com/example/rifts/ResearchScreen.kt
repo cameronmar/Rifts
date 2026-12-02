@@ -12,7 +12,6 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 
@@ -92,7 +91,11 @@ class ResearchScreen(
                 card.addView(text("Start a study below", 10f, R.color.rifts_text))
             } else {
                 card.addView(text(sl[3], 12f, R.color.rifts_gold_light))
-                val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+                // The kit's recessed steel trough with its glossy gold fill (slider_track), not the system bar.
+                val bar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 1000
+                    progressDrawable = ctx.getDrawable(R.drawable.slider_track)
+                }
                 card.addView(bar, LinearLayout.LayoutParams(-1, px(10)))
                 val line = text("", 10f, R.color.rifts_text)
                 card.addView(line)
@@ -137,7 +140,7 @@ class ResearchScreen(
 
     private fun send(action: String, id: String, slot: Int) {
         val r = act(action, id, slot)
-        Toast.makeText(ctx, r.substringAfter("|"), Toast.LENGTH_SHORT).show()
+        UiKit.toast(ctx, r.substringAfter("|"))
         key = ""
         refresh()
     }

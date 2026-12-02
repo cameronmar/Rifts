@@ -3,8 +3,9 @@ package com.example.rifts
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -15,7 +16,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 
@@ -148,7 +148,7 @@ class TerritoryMapScreen(
         if (t.timer >= 0) detail.addView(text(timerLine(t), 11f, R.color.rifts_text).also { timerView = it })
         val seen = t.garrison >= 0
         if (seen) {
-            detail.addView(text("Sub-lieutenant: ${t.sub}" + (if (t.handWritten) " ★" else ""), 11f, R.color.rifts_text))
+            detail.addView(text("Sub-lieutenant: ${t.sub}" + (if (t.handWritten) " ★" else ""), 11f, R.color.rifts_text).also { marks(it) })
             detail.addView(text("Usual garrison ${t.garrison}  ·  his strength here ${t.brokerEff}", 11f, R.color.rifts_text))
         } else if (t.reports > 0) {
             detail.addView(text("Trader reports: ${t.reports}  ·  latest: about ${t.reported} men", 11f, R.color.rifts_text))
@@ -249,7 +249,7 @@ class TerritoryMapScreen(
             } else {
                 val left = l[8].toLongOrNull() ?: 0L
                 card.addView(text("Usual garrison ${l[6]}  ·  reported ${l[7]}" + (if (l[10] == "1") "  ☠" else "") +
-                    "  ·  window ${left / 3600} h ${(left % 3600) / 60} min", 10f, R.color.rifts_text))
+                    "  ·  window ${left / 3600} h ${(left % 3600) / 60} min", 10f, R.color.rifts_text).also { marks(it) })
                 // Winning garrisons it from your free troops: say so if they can't reach its threshold.
                 val free = (world.getOrNull(9)?.toIntOrNull() ?: 0) + 3 * (world.getOrNull(10)?.toIntOrNull() ?: 0)
                 val need = terr.getOrNull(target)?.threshold ?: 0
@@ -269,7 +269,7 @@ class TerritoryMapScreen(
     private fun send(i: Int, action: String, a: Int, b: Int, after: () -> Unit) {
         val r = act(i, action, a, b)
         val ok = r.startsWith("1|")
-        Toast.makeText(ctx, r.substringAfter("|"), Toast.LENGTH_SHORT).show()
+        UiKit.toast(ctx, r.substringAfter("|"))
         refresh()
         if (ok) after()
     }
@@ -299,23 +299,24 @@ class TerritoryMapScreen(
         }
     }
 
-    // The map: roads, then each territory as a disc coloured by state.
+    // The ★ (a hand-written report) and ☠ (too strong for you) in a line: the gold star and the skull.
+    private fun marks(t: TextView) = UiKit.glyphs(t, mapOf("★" to R.drawable.ui_star, "☠" to R.drawable.ui_skull))
+
+    // The map: roads, then each territory as a gem coloured by state.
     private inner class MapView(c: Context) : View(c) {
-        private val road = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 170, 140, 90); strokeWidth = 2f * dp; style = Paint.Style.STROKE }
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * dp }
         private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(236, 222, 190); textSize = 9f * dp; textAlign = Paint.Align.CENTER
             setShadowLayer(3f, 0f, 1f, Color.BLACK) }
         private val regionLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(110, 222, 180, 92); textSize = 11f * dp; textAlign = Paint.Align.CENTER
             typeface = ResourcesCompat.getFont(c, R.font.cinzel) ?: Typeface.DEFAULT_BOLD }
-        private val bg = Paint().apply { color = Color.rgb(20, 17, 13) }
 
         private val m get() = 26f * dp
         private fun px(t: T) = m + t.x * (width - 2 * m)
         private fun py(t: T) = m + t.y * (height - 2 * m)
 
         override fun onDraw(cv: Canvas) {
-            cv.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), 8 * dp, 8 * dp, bg)
+            // The map sits in the kit's steel-and-gold box.
+            UiKit.drawBox(cv, context, R.drawable.ui_box, 0f, 0f, width.toFloat(), height.toFloat())
             // Region names, faint, each at its own clear spot (map 0..1, the edges are clear of nodes).
             val anchors = mapOf("coast" to (0.10f to 1.04f), "heartland" to (0.22f to -0.02f), "borderlands" to (0.60f to -0.02f),
                                 "steppe" to (0.87f to -0.02f), "deep" to (0.86f to 1.04f))
@@ -325,19 +326,23 @@ class TerritoryMapScreen(
             }
             for ((a, b) in roads) {
                 val ta = terr.getOrNull(a) ?: continue; val tb = terr.getOrNull(b) ?: continue
-                cv.drawLine(px(ta), py(ta), px(tb), py(tb), road)
+                UiKit.metalLine(cv, px(ta), py(ta), px(tb), py(tb), 2.6f * dp, UiKit.Metal.BRONZE, 200)   // a road: bronze wire
             }
             val r = 9f * dp
             for (t in terr) {
-                fill.color = colour(t.state)
-                cv.drawCircle(px(t), py(t), if (t.final) r * 1.4f else r, fill)
-                ring.pathEffect = if (t.contested) DashPathEffect(floatArrayOf(4 * dp, 3 * dp), 0f) else null
+                val rr = if (t.final) r * 1.4f else r
                 val lead = leads.any { it[3].toIntOrNull() == t.index }
-                ring.color = if (t.index == selected) Color.rgb(255, 230, 140) else if (lead) Color.rgb(250, 250, 250)
-                             else if (t.contested) Color.rgb(240, 90, 60) else Color.argb(200, 30, 24, 16)
-                if (lead && t.index != selected) ring.pathEffect = DashPathEffect(floatArrayOf(3 * dp, 2 * dp), 0f)
-                ring.strokeWidth = (if (t.index == selected) 3f else 2f) * dp
-                cv.drawCircle(px(t), py(t), (if (t.final) r * 1.4f else r) + 2 * dp, ring)
+                // Contested: a red light under it. Chosen: set in the lit gold socket.
+                if (t.contested) {
+                    fill.shader = RadialGradient(px(t), py(t), rr * 2.2f, intArrayOf(Color.argb(200, 240, 90, 60), Color.argb(0, 240, 90, 60)), null, Shader.TileMode.CLAMP)
+                    cv.drawCircle(px(t), py(t), rr * 2.2f, fill); fill.shader = null
+                }
+                if (t.index == selected) UiKit.drawSprite(cv, context, R.drawable.ui_badge_lit, px(t), py(t), rr * 3f)
+                val (gem, tint) = gem(t.state)
+                UiKit.drawSprite(cv, context, gem, px(t), py(t), rr * 2.3f, 0f, tint)
+                // A lead on it, or a fight for it: a broken steel ring round it.
+                if ((lead || t.contested) && t.index != selected)
+                    UiKit.metalRing(cv, px(t), py(t), rr + 3.5f * dp, 2f * dp, if (lead) UiKit.Metal.STEEL else UiKit.Metal.BRONZE, 255, floatArrayOf(4 * dp, 3 * dp))
                 cv.drawText(short(t.name), px(t), py(t) + r + 11 * dp, label)
             }
         }
@@ -353,16 +358,20 @@ class TerritoryMapScreen(
         private fun short(n: String) = n.removePrefix("The ").let { if (it.length > 18) it.substring(0, 17) + "…" else it }
     }
 
-    private fun colour(state: String) = when (state) {
-        "UNSCOUTED" -> Color.rgb(90, 84, 78)
-        "INTEL" -> Color.rgb(96, 128, 160)
-        "SCOUTED" -> Color.rgb(200, 160, 70)
-        "UNSEATING" -> Color.rgb(226, 132, 40)
-        "BATTLE_READY" -> Color.rgb(250, 210, 80)
-        "HELD" -> Color.rgb(80, 170, 90)
-        "UNDER_COUNTER" -> Color.rgb(220, 70, 50)
-        "ENEMY" -> Color.rgb(120, 30, 30)
-        else -> Color.GRAY
+    // Each state's gem: grey unscouted, sapphire for intel, gold once scouted, amber when ready to fight, emerald
+    // held, ruby under attack, a darkened ruby for the enemy's own (the tint, where there is one, multiplies).
+    private val orange = UiKit.tint(Color.rgb(255, 196, 120))
+    private val darkened = UiKit.tint(Color.rgb(140, 110, 110))
+    private fun gem(state: String): Pair<Int, Paint?> = when (state) {
+        "UNSCOUTED" -> R.drawable.ui_gem_grey to null
+        "INTEL" -> R.drawable.ui_gem_blue to null
+        "SCOUTED" -> R.drawable.ui_stud_gold to null
+        "UNSEATING" -> R.drawable.ui_gem_red to orange
+        "BATTLE_READY" -> R.drawable.map_beacon to null
+        "HELD" -> R.drawable.ui_gem_green to null
+        "UNDER_COUNTER" -> R.drawable.ui_gem_red to null
+        "ENEMY" -> R.drawable.ui_gem_red to darkened
+        else -> R.drawable.ui_gem_grey to null
     }
 
     // Your effective strength's share of both sides' (gold) against the Broker's (red).

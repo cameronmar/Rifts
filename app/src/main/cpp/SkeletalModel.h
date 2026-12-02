@@ -67,6 +67,7 @@ struct JointTrack {
 struct AnimationClip {
     std::string name;
     float duration = 0.0f;
+    bool polished = false;   // see SkeletalModel::clipPolished
     std::vector<JointTrack> jointTracks; // indexed same as SkeletalModel::joints_
     // Root motion pulled out of the skeleton root's (Hips) horizontal
     // translation, as the XZ offset from the clip's first frame in skinned
@@ -256,6 +257,8 @@ public:
     bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
+    // A clip laid out with its own timing (tools/warden/moves.py, polish.py): played as it is, without cineWarp.
+    bool clipPolished(const std::string &clipName) const;
     // A clip's markers (empty if none), and the time of the nth one named
     // `event` (-1 if there's no such marker).
     const std::vector<std::pair<std::string, float>>& clipEvents(const std::string &clipName) const;

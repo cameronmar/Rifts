@@ -11,6 +11,7 @@
 #include "GameEnums.h"
 #include "Skill.h"
 #include "SkillTreeData.h"
+#include "UtilityPerks.h"
 #include "CinematicSkills.h"
 #include "MagicSystem.h"
 #include "Item.h"
@@ -35,6 +36,8 @@
 #include "VillainDirector.h"
 #include "FateSystem.h"
 #include "ResearchSystem.h"
+#include "TitleTree.h"
+#include "HiddenMagic.h"
 #include <chrono>
 
 struct DropResult;
@@ -80,7 +83,7 @@ public:
     void initSkillTrees();
     void initManagement();
     void recalculateStats();
-    void addLoot(const DropResult& loot);
+    void addLoot(const DropResult& loot, bool credit = true);   // credit: its renown (once a pile)
     void addMetal(MetalType type, int count) { metals_[type] += count; }
     // Gifts and amends (docs/story/DIALOGUE_AND_STANDING.md §10): what can be handed over, by
     // Standing::Gift order - 0 iron, 1 steel, 2 mana stones (the lowest rank first), 3 parts.
@@ -217,6 +220,17 @@ public:
     Villain::Director& villain() { return villain_; }
     Fate::Book& fates() { return fates_; }
     Research::Lab& lab() { return lab_; }
+    TitleTree::Tree& titleTree() { return titleTree_; }   // the skill screen's title circles (TitleTree.h)
+    // Hidden magic woken since it was last told (HiddenMagic.h): "Blast|about", one at a time; "" none.
+    std::string takeHiddenNotice() {
+        if (hiddenNotices_.empty()) return "";
+        std::string n = hiddenNotices_.front(); hiddenNotices_.erase(hiddenNotices_.begin()); return n;
+    }
+    // The boost a title's rank gives one of its skills (TitleTree.h; "Fire/0", "One-Handed",
+    // "Sneak"...): 0 none, 0.03 = 3%. Refreshed with the perks.
+    float titleBoost(const std::string& track) const { auto it = titleBoost_.find(track); return it == titleBoost_.end() ? 0.0f : it->second; }
+    // Gives up one skill point (the cost of unlearning a title); false with none to give.
+    bool paySkillPoint() { if (skillPoints_ <= 0) return false; skillPoints_--; return true; }
     // Ranks held in orders other than your own (multi-order characters):
     // -1 = none. Granted by the hidden multi-order mission / recognition.
     // Orders the character fights in: their own, plus any Mary teaches at
@@ -403,6 +417,26 @@ public:
         };
         return k;
     }
+    // --- Utility perks (UtilityPerks.h, docs/UTILITY_SKILLS.md) ---
+    // A utility skill's rank (0 Novice .. 5 Legendary) and the level within it.
+    SkillTreeData::RankAt utilityRank(UtilityPerks::Skill s) const;
+    // Every utility perk held, refreshed twice a second and on recalculateStats.
+    const UtilityPerks::Set& perks() const { return perks_; }
+    void refreshPerks();
+    // Practice for a utility skill. The magic schools (Support, Summoning, Enchanting) only
+    // train once started with a point in their first rank; the rest are learnt by doing.
+    void practise(UtilityPerks::Skill s, float xp) {
+        bool school = s == UtilityPerks::SUPPORT || s == UtilityPerks::SUMMONING || s == UtilityPerks::ENCHANTING;
+        if (!school || utilityRank(s).level > 0) addSkillExperience(UtilityPerks::skillName(s), xp);
+    }
+    bool perkHeld(const UtilityPerks::Def& d) const { auto r = utilityRank(d.skill); return UtilityPerks::held(d, r.rank, r.level); }
+    // Simulation says whether a fight is on (perks that work out of a fight, or once a fight).
+    void setInFight(bool f);
+    bool inFight() const { return inFight_; }
+    bool lowHealth() const { return currentHealth_ < 0.5f * maxHealth_; }
+    float getShield() const { return shield_; }
+    // Support's Cleanse: called when a ward goes up.
+    void cleanse() { if (perks_.has(UtilityPerks::SUP_CLEANSE)) effects_.clear(); }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }
 
     // --- Guild ---
@@ -434,6 +468,8 @@ public:
         // Direct calls using a real node name (e.g. from the Fire tree UI's
         // own invest button) fall through to the plain lookup below as
         // before.
+        // A title's rank: its utility skills and magic schools learn faster (TitleTree.h).
+        if (const TitleTree::Family* f = TitleTree::family(name); f && f->cat != TitleTree::WEAPONS) amount *= 1.0f + titleBoost(name);
         if (routeMigratedSkillExperience(name, amount)) return;
 
         if (!skills_.count(name)) return;
@@ -661,6 +697,12 @@ public:
         checkElementTierTitles(kWaterTree, "Water", kWaterTitleWord);
         checkElementTierTitles(kWindTree, "Wind", kWindTitleWord);
         checkElementTierTitles(kEarthTree, "Earth", kEarthTitleWord);
+        checkElementTierTitles(kBlastTree, "Blast", kBlastTitleWord);
+        checkElementTierTitles(kLightningTree, "Lightning", kLightningTitleWord);
+        checkElementTierTitles(kIceTree, "Ice", kIceTitleWord);
+        checkElementTierTitles(kPlantTree, "Plant", kPlantTitleWord);
+        checkElementTierTitles(kLavaTree, "Lava", kLavaTitleWord);
+        checkElementTierTitles(kSandTree, "Sand", kSandTitleWord);
         checkSingularChainTitles(kOneHandedTree);
         checkSingularChainTitles(kTwoHandedTree);
         checkSingularChainTitles(kRangedTree);
@@ -691,6 +733,7 @@ public:
         if (name == "Water") { addTreeExperience(kWaterTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Wind")  { addTreeExperience(kWindTree,  Branch::OFFENSIVE, amount); return true; }
         if (name == "Earth") { addTreeExperience(kEarthTree, Branch::OFFENSIVE, amount); return true; }
+        if (const auto* c = HiddenMagic::comboNamed(name)) { addTreeExperience(HiddenMagic::nodes(c->element), Branch::OFFENSIVE, amount); return true; }
         if (name == "One-Handed")     { addTreeExperience(kOneHandedTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Two-Handed")     { addTreeExperience(kTwoHandedTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Ranged")         { addTreeExperience(kRangedTree, Branch::OFFENSIVE, amount); return true; }
@@ -748,14 +791,16 @@ public:
     }
 
     bool canCastSpell(const Spell& spell) {
-        if (spell.tier == SpellTier::ULTIMATE && ultimateCastThisBattle_) return false;
+        if (spell.tier == SpellTier::ULTIMATE) return ultimateReady_;   // kills pay for it, not mana (UltCharge.h)
         return currentMana_ >= spell.getManaCost();
     }
     void castSpell(const Spell& spell);
     bool spendMana(float m) { if (currentMana_ < m) return false; currentMana_ -= m; return true; }
-    void resetBattle() { ultimateCastThisBattle_ = false; }
+    void setUltimateReady(bool on) { ultimateReady_ = on; }
+    // The element's ultimate, given as the collar breaks: known whatever its tree says, and put on an
+    // ultimate button if both are empty.
+    void giveUltimate(Element e);
     void debugEmptyMana() { currentMana_ = 0.0f; }
-    bool ultimateSpent() const { return ultimateCastThisBattle_; }
 
     void addSpell(Element e, SpellTier t, int level = 1) {
         Spell s; s.element = e; s.tier = t; s.level = level;
@@ -794,17 +839,23 @@ public:
         // or a ward is, so there's nothing to hook this to - by design, see
         // Character::investPoint()/the 3 skill points per player level).
         if (active && !isWardActive_) {
+            cleanse();
+            if (inCombat) practise(UtilityPerks::SUPPORT, 2.0f);
             float amount = inCombat ? 8.0f : 1.0f;
             using namespace SkillTreeData;
             if (e == Element::FIRE)       addTreeExperience(kFireTree,  Branch::DEFENSIVE, amount);
             else if (e == Element::WATER) addTreeExperience(kWaterTree, Branch::DEFENSIVE, amount);
             else if (e == Element::WIND)  addTreeExperience(kWindTree,  Branch::DEFENSIVE, amount);
             else if (e == Element::EARTH) addTreeExperience(kEarthTree, Branch::DEFENSIVE, amount);
+            else if (HiddenMagic::isHidden(e)) addTreeExperience(HiddenMagic::nodes(e), Branch::DEFENSIVE, amount);
         }
         currentWard_ = e;
         isWardActive_ = active;
     }
     bool isWardActive() const { return isWardActive_; }
+    // Blows the ward has taken some of since the shield last looked (Renderer: it flares).
+    void noteWardHit() { wardHits_++; }
+    int takeWardHits() { int n = wardHits_; wardHits_ = 0; return n; }
     Element getCurrentWard() const { return currentWard_; }
 
     void addBladeCharge(float damage) {
@@ -820,10 +871,18 @@ public:
     // What a weapon blow starts from: attack plus the weapon in hand, a
     // two-handed one being that much more steel behind the swing.
     static constexpr float kTwoHandedWeaponMult = 1.6f;
+    bool unarmed() const { auto w = getEquippedItem(Slot::HAND_R); return !w || w->getWeaponKind() == WeaponKind::FIST; }
     float getStrikePower() const {
         auto weapon = getEquippedItem(Slot::HAND_R);
-        if (!weapon) return totalAttack_;
-        return totalAttack_ + weapon->getStats().rawDamage * (weapon->getWeaponType() == WeaponType::TWO_HANDED ? kTwoHandedWeaponMult : 1.0f);
+        // Utility perks: fists (Hard Knuckles, Felling Blow, Claws), Feral below half health, the Flame Rune.
+        float perk = perks_.blowMult(lowHealth()) * perks_.enchantDamage();
+        if (!weapon || weapon->getWeaponKind() == WeaponKind::FIST) perk *= perks_.unarmedMult();
+        // A title's rank: blows with that weapon (bare hands: Athleticism's) land harder (TitleTree.h).
+        WeaponType wt = weapon ? weapon->getWeaponType() : WeaponType::NONE;
+        perk *= 1.0f + titleBoost(wt == WeaponType::ONE_HANDED ? "One-Handed" : wt == WeaponType::TWO_HANDED ? "Two-Handed"
+                                  : wt == WeaponType::RANGED ? "Ranged" : "Athleticism");
+        if (!weapon) return totalAttack_ * perk;
+        return (totalAttack_ + weapon->getStats().rawDamage * (weapon->getWeaponType() == WeaponType::TWO_HANDED ? kTwoHandedWeaponMult : 1.0f)) * perk;
     }
     float getTotalInt() const { return totalInt_; }
     float getDefense() const { return defense_; }
@@ -837,7 +896,7 @@ public:
             if (item && item->getArmorClass() != ArmorClass::NONE) d += item->getStats().defense;
         return d * kArmourDefenceScale;
     }
-    float armourDamageMult() const { return 100.0f / (100.0f + getArmourDefence()); }
+    float armourDamageMult() const { return 100.0f / (100.0f + getArmourDefence() * perks_.enchantDefence()); }   // Warding Rune
     float getResist() const { return resistBonus_; }
     float getGearDamage() const {
         float gearDmg = 0;
@@ -941,6 +1000,7 @@ public:
     }
     void addOverallExperience(float amount, const char* reason = "xp") {
         if (amount <= 0) return;
+        amount *= town_.collarXpMult((int) fates_.collarWall.size());   // the Hall's Collar Room (TownSystem.h)
         RewardRequest r; r.xp = amount * kTestXpMult; r.reason = reason;
         if (!authority().grantReward(r)) return;
         experience_ += amount * kTestXpMult;
@@ -982,7 +1042,6 @@ public:
         for (int t = 1; t < 4; ++t) setSpellSlot(t - 1, tree[t].name);
         setSpellSlot(kSkillSlots, tree[4].name);
         currentMana_ = maxMana_;
-        resetBattle();
     }
     void debugMasterSmith(int body) {
         for (const auto& node : SkillTreeData::kSmithingTree)
@@ -1017,6 +1076,8 @@ public:
     // never drops below this share while it's set. Not saved; the story sets and clears it.
     void setHealthFloor(float share) { healthFloor_ = share; }
     void restoreAll() { currentHealth_ = maxHealth_; currentMana_ = maxMana_; currentStamina_ = maxStamina_; }
+    // Health back by an amount (never past the maximum, never for the fallen).
+    void healHealth(float amount) { if (currentHealth_ > 0.0f) currentHealth_ = std::min(maxHealth_, currentHealth_ + amount); }
     // Back up by a share of the maximum (never past it).
     void heal(float fraction) {
         currentHealth_ = std::min(maxHealth_, currentHealth_ + maxHealth_ * fraction);
@@ -1247,6 +1308,8 @@ public:
         ss << "|vill" << villain_.serialize();     // the Broker's moves (VillainDirector.h)
         ss << "|fate" << fates_.serialize();       // kill / trial / collar (FateSystem.h)
         ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
+        ss << "|ttree" << titleTree_.serialize();  // the title tree (TitleTree.h)
+        { ss << "|hid"; bool first = true; for (int e : hiddenKnown_) { ss << (first ? "" : ",") << e; first = false; } }   // hidden magic told
         ss << "|stock" << componentCount_ << ";";
         for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
         ss << ";";
@@ -1356,7 +1419,9 @@ public:
         camps_ = Slavers::Camps();                                          // nor slaver camps,
         villain_.reset(authority().nowSeconds(), authority().config());     // nor the Broker's moves,
         fates_ = Fate::Book();                                              // nor verdicts,
-        lab_ = Research::Lab();                                             // nor research
+        lab_ = Research::Lab();                                             // nor research,
+        titleTree_ = TitleTree::Tree();                                     // nor the title tree
+        hiddenKnown_.clear(); hiddenNotices_.clear();                       // nor hidden magic told
         ores_.clear();
         while (std::getline(ss, item, '|')) {
             auto num = [&](size_t at) { return std::stoi(item.substr(at)); };
@@ -1447,6 +1512,11 @@ public:
             else if (item.rfind("vill", 0) == 0) villain_.deserialize(item.substr(4), authority().nowSeconds(), authority().config());
             else if (item.rfind("fate", 0) == 0) fates_.deserialize(item.substr(4));
             else if (item.rfind("lab", 0) == 0) lab_.deserialize(item.substr(3));
+            else if (item.rfind("ttree", 0) == 0) titleTree_.deserialize(item.substr(5));
+            else if (item.rfind("hid", 0) == 0) {
+                std::stringstream hs(item.substr(3)); std::string h;
+                while (std::getline(hs, h, ',')) if (!h.empty()) hiddenKnown_.insert(std::stoi(h));
+            }
             else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
             else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
@@ -1513,12 +1583,19 @@ private:
     std::string savedTracked_;
     StatusEffectManager effects_;
     bool isWardActive_;
+    int wardHits_ = 0;
     Element currentWard_;
     float bladeCharge_;
     float accumulatedChargeDamage_;
-    bool ultimateCastThisBattle_;
+    bool ultimateReady_ = false;
+    Element givenUltimate_ = Element::NONE;
     float currentHealth_, maxHealth_, currentMana_, maxMana_;
     float healthFloor_ = 0.0f;
+    // Utility perks: the cache, whether a fight is on, and the once-a-fight ones.
+    UtilityPerks::Set perks_;
+    float perkTimer_ = 0.0f;
+    bool inFight_ = false, secondWindUsed_ = false, aegisUsed_ = false, reviveUsed_ = false, vanishUsed_ = false;
+    float shield_ = 0.0f;
     float currentStamina_ = 100.0f, maxStamina_ = 100.0f;
     float magicDamageMult_ = 1.0f, damageReduction_ = 0.0f, staminaCostMult_ = 1.0f;
     int heavyPieces_ = 0, lightPieces_ = 0, mediumPieces_ = 0;
@@ -1536,6 +1613,10 @@ private:
     Villain::Director villain_;
     Fate::Book fates_;
     Research::Lab lab_;
+    TitleTree::Tree titleTree_;
+    std::map<std::string, float> titleBoost_;
+    std::set<int> hiddenKnown_;                  // hidden magic already announced (saved as "|hid")
+    std::vector<std::string> hiddenNotices_;     // woken, not yet told
     std::string payBoard(int kind);   // grants a task's or a chest's reward; returns what it was
     int contractIndex_ = 0;      // into OrderSystem::contractPool(order_)
     int contractProgress_ = 0;

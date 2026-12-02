@@ -427,6 +427,7 @@ class RankUpScreen(
     private class PipsView(c: Context) : View(c) {
         private val dp = resources.displayMetrics.density
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dim = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = 170 }
         private var total = 0
         private var filled = 0
         private var newest = -1          // the pip just spent, swelling in
@@ -458,24 +459,22 @@ class RankUpScreen(
                     r *= 1f + 0.9f * (1f - t)
                     if (t < 1f) moving = true
                 }
-                p.style = Paint.Style.FILL
-                p.color = when {
-                    blaze > 0f -> Color.argb(255, 255, 226, 140)
-                    lit -> Color.rgb(232, 120, 44)
-                    else -> Color.argb(150, 20, 16, 14)
+                // Each pip a steel socket (the last, which can't fail, in lit gold); a spent one burns with the
+                // gold star-gem and a glow round it.
+                val grow = 1f + 0.35f * blaze.coerceAtLeast(0f)
+                if (lit) {
+                    val g = r * 2.2f * grow
+                    p.shader = RadialGradient(x, y, g, intArrayOf(if (blaze > 0f) Color.argb(200, 255, 220, 120) else Color.argb(170, 255, 110, 30), Color.argb(0, 255, 110, 30)),
+                        null, Shader.TileMode.CLAMP)
+                    c.drawCircle(x, y, g, p)
+                    p.shader = null
                 }
-                if (lit) { p.setShadowLayer(6f * dp, 0f, 0f, if (blaze > 0f) Color.rgb(255, 220, 120) else Color.rgb(255, 110, 30)) } else p.clearShadowLayer()
-                c.drawCircle(x, y, r * (1f + 0.35f * blaze.coerceAtLeast(0f)), p)
-                p.clearShadowLayer()
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = (if (i == total - 1) 2f else 1.1f) * dp
-                p.color = if (i == total - 1) Color.rgb(244, 210, 120) else Color.argb(200, 150, 120, 80)
-                c.drawCircle(x, y, d / 2f, p)
+                UiKit.drawSprite(c, context, if (i == total - 1) R.drawable.ui_badge_lit else R.drawable.ui_socket_ring, x, y, d * 1.15f, 0f, if (lit) null else dim)
+                if (lit) UiKit.drawSprite(c, context, R.drawable.hud_ultimate, x, y, r * 1.7f * grow)
                 x += d + gap
             }
             if (moving) postInvalidateOnAnimation()
         }
 
-        init { setLayerType(LAYER_TYPE_SOFTWARE, null) }   // shadow layers on shapes
     }
 }

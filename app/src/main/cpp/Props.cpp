@@ -196,7 +196,9 @@ bool Props::init(AAssetManager* assets) {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     // Lay out the world again (the first time, or after a lost context).
-    int zone = zone_ < 0 ? 0 : zone_;
+    // (The first time it is the wilds, as Terrain starts. It was called zone 0, so a prologue entered
+    // straight from launch - CONTINUE, a test start - took the farm for already laid out: no farm, the wilds' trees.)
+    int zone = zone_ < 0 ? 99 : zone_;
     zone_ = -1;
     setWorld(zone);
     return true;

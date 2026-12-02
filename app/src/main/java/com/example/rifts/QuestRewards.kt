@@ -205,31 +205,12 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
                 }
             }
             add.shader = null
-            // The medallion.
+            // The medallion: struck gold with its eight-pointed star (amethyst for the week), turning slowly;
+            // a chest's has a second, outer ring of gold wire.
             val r = 54f * dp * grow
             if (r > 1f) {
-                paint.style = Paint.Style.FILL
-                paint.shader = RadialGradient(cx, cy - r * 0.3f, r * 1.3f, intArrayOf(if (weekly) Color.rgb(80, 52, 130) else Color.rgb(120, 78, 24),
-                    if (weekly) Color.rgb(28, 16, 52) else Color.rgb(46, 26, 8)), null, Shader.TileMode.CLAMP)
-                c.drawCircle(cx, cy, r, paint)
-                paint.shader = LinearGradient(cx, cy - r, cx, cy + r, intArrayOf(Color.rgb(255, 236, 170), Color.rgb(196, 140, 52), Color.rgb(255, 220, 130)), null, Shader.TileMode.CLAMP)
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 5f * dp
-                c.drawCircle(cx, cy, r, paint)
-                if (chest) { paint.strokeWidth = 2f * dp; c.drawCircle(cx, cy, r + 8f * dp, paint) }
-                // The star: eight points, gold (or white and violet for the week).
-                paint.style = Paint.Style.FILL
-                paint.shader = LinearGradient(cx, cy - r, cx, cy + r, intArrayOf(hot, main), null, Shader.TileMode.CLAMP)
-                val star = Path()
-                val pts = 16
-                for (i in 0 until pts) {
-                    val a = Math.toRadians((-90.0 + i * 360.0 / pts + spin * 0.4)).toFloat()
-                    val rr = if (i % 2 == 0) r * 0.72f else r * 0.3f
-                    if (i == 0) star.moveTo(cx + cos(a) * rr, cy + sin(a) * rr) else star.lineTo(cx + cos(a) * rr, cy + sin(a) * rr)
-                }
-                star.close()
-                c.drawPath(star, paint)
-                paint.shader = null
+                UiKit.drawSprite(c, context, if (weekly) R.drawable.ui_medallion_violet else R.drawable.ui_medallion, cx, cy, 2.1f * r, spin * 0.4f)
+                if (chest) UiKit.metalRing(c, cx, cy, r + 9f * dp, 3f * dp)
             }
             postInvalidateOnAnimation()
         }
@@ -250,50 +231,17 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
 
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
-            val tail = 34f * dp
-            // The tails, darker, behind.
-            paint.style = Paint.Style.FILL
-            paint.color = if (weekly) Color.rgb(58, 30, 104) else Color.rgb(110, 40, 22)
-            for (side in 0..1) {
-                val p = Path()
-                if (side == 0) { p.moveTo(0f, h * 0.25f); p.lineTo(tail * 1.4f, h * 0.25f); p.lineTo(tail * 1.4f, h); p.lineTo(0f, h); p.lineTo(tail * 0.5f, h * 0.62f) }
-                else { p.moveTo(w, h * 0.25f); p.lineTo(w - tail * 1.4f, h * 0.25f); p.lineTo(w - tail * 1.4f, h); p.lineTo(w, h); p.lineTo(w - tail * 0.5f, h * 0.62f) }
-                p.close()
-                c.drawPath(p, paint)
-            }
-            // The band.
-            val band = Path()
-            band.moveTo(tail, 0f); band.lineTo(w - tail, 0f); band.lineTo(w - tail, h * 0.78f); band.lineTo(tail, h * 0.78f); band.close()
-            paint.shader = LinearGradient(0f, 0f, 0f, h * 0.78f, if (weekly) intArrayOf(Color.rgb(128, 82, 210), Color.rgb(76, 42, 140))
-                else intArrayOf(Color.rgb(196, 64, 36), Color.rgb(132, 34, 18)), null, Shader.TileMode.CLAMP)
-            c.drawPath(band, paint)
-            paint.shader = null
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 1.6f * dp
-            paint.color = Color.rgb(240, 202, 110)
-            c.drawLine(tail, 3f * dp, w - tail, 3f * dp, paint)
-            c.drawLine(tail, h * 0.78f - 3f * dp, w - tail, h * 0.78f - 3f * dp, paint)
+            // The silk ribbon with its forked tails (tools/ui/kit_sheets.py), crimson or amethyst.
+            UiKit.drawBox(c, context, if (weekly) R.drawable.ui_ribbon_violet else R.drawable.ui_ribbon, 0f, 0f, w, h)
             textPaint.textSize = 19f * dp
             textPaint.color = Color.rgb(255, 240, 200)
             textPaint.setShadowLayer(3f * dp, 0f, 1.2f * dp, Color.BLACK)
-            c.drawText(label, w / 2f, h * 0.39f + textPaint.textSize * 0.36f, textPaint)
+            c.drawText(label, w / 2f, h * 0.37f + textPaint.textSize * 0.36f, textPaint)
         }
     }
 
-    // A small star for rewards without a picture (XP).
-    private class StarMark(c: Context, private val weekly: Boolean) : View(c) {
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c: Canvas) {
-            val cx = width / 2f; val cy = height / 2f; val r = width / 2f
-            paint.color = if (weekly) Color.rgb(200, 170, 255) else Color.rgb(255, 214, 110)
-            val p = Path()
-            for (i in 0 until 10) {
-                val a = Math.toRadians(-90.0 + i * 36.0).toFloat()
-                val rr = if (i % 2 == 0) r else r * 0.45f
-                if (i == 0) p.moveTo(cx + cos(a) * rr, cy + sin(a) * rr) else p.lineTo(cx + cos(a) * rr, cy + sin(a) * rr)
-            }
-            p.close()
-            c.drawPath(p, paint)
-        }
+    // A small star for rewards without a picture (XP): polished gold, or amethyst for the week.
+    private class StarMark(c: Context, weekly: Boolean) : ImageView(c) {
+        init { setImageResource(if (weekly) R.drawable.ui_star_violet else R.drawable.ui_star) }
     }
 }

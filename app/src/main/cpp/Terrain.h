@@ -28,6 +28,9 @@ namespace Terrain {
     // The ground for a story zone. The mesh has to be rebuilt after a change
     // (Mesh::init again, with the GL context current).
     void setWorld(int zone);
+    // The settlement's streets, painted into the ground on the next build: centre lines
+    // and the surface (0 none, 1 mud paths, 2 cobbled streets, 3 paved city streets).
+    void setTownStreets(const std::vector<std::pair<Settlement::Spot, Settlement::Spot>>& streets, int tier);
     const Settlement::ZoneWorld& world();
     // The mesh (and the map) is a square of +-meshHalfExtent() round x = meshCentreX(), z = 0,
     // covering the play area (a rectangle when the zone has westExtra) and its rim.

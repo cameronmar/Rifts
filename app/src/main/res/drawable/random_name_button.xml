@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The creator's random-name button: a pair of dice in the steel-and-gold socket (tools/ui/kit_sheets.py). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/circle_button_spell" />
+    <item android:drawable="@drawable/ui_dice" android:left="7dp" android:top="7dp" android:right="7dp" android:bottom="7dp" />
+</layer-list>

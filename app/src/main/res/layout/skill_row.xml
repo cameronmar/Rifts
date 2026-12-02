@@ -47,10 +47,8 @@
         android:layout_width="34dp"
         android:layout_height="34dp"
         android:padding="0dp"
-        android:background="@drawable/hud_menu_button"
-        android:text="+"
-        android:textSize="16sp"
-        android:textColor="@color/rifts_gold_light"
-        android:textStyle="bold" />
+        android:background="@drawable/plus_button"
+        android:contentDescription="Invest a point"
+        android:text="" />
 
 </LinearLayout>

@@ -455,8 +455,10 @@ public:
                 ++i;
             }
         }
-        for (auto& id : order_) {   // steps added since the save was made (skipIfStarted)
-            Quest& q = quests_[id];
+        // Steps added since the save was made (skipIfStarted): the latest first, as one skipped
+        // step can be what another goes by (p_back_block by p_wolves, p_wolves by p_harvest).
+        for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
+            Quest& q = quests_[*it];
             if (q.status != QuestStatus::NOT_STARTED || q.skipIfStarted.empty() ||
                 getQuestStatus(q.skipIfStarted) == QuestStatus::NOT_STARTED) continue;
             q.status = QuestStatus::COMPLETED;

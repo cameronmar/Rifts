@@ -391,3 +391,18 @@ time,endpoint,task_id,label,status,credits
 2026-11-23 08:09,/v1/text-to-image,01a204e0-9050-76b3-9d1d-69a1b557ba33,concept.png,SUCCEEDED,9
 2026-11-23 08:10,/v1/image-to-3d,01a204e1-59f4-7625-9e91-b4b314565363,model,SUCCEEDED,15
 2026-11-23 08:11,/v1/image-to-3d,01a204e1-6707-75d6-9c48-b2e580894193,model,SUCCEEDED,15
+2026-11-29 18:19,/v1/rigging,01a225f5-6519-73d8-aa81-e061013f9cc9,rig C:\Users,SUCCEEDED,5
+2026-11-29 18:21,/v1/animations,01a225f5-b664-7285-a690-c1bdcf31b794,"anim 96,214,198,200,203,94",SUCCEEDED,18
+2026-11-29 18:23,/v1/animations,01a225f7-a710-7184-b8b7-a1162b64cfa2,"anim 97,102,91,199,202,241",SUCCEEDED,18
+2026-11-29 18:25,/v1/animations,01a225f9-7002-73a2-9901-a9f1f7486d19,"anim 90,93,147,149,384,397",SUCCEEDED,18
+2026-11-29 18:27,/v1/animations,01a225fb-14c1-74ff-9095-a72201ca623d,"anim 125,126,129,130,131,132",SUCCEEDED,18
+2026-11-29 18:28,/v1/animations,01a225fc-6633-7285-86c9-0bd7691141e0,"anim 133,134,135,136,137",SUCCEEDED,15
+2026-11-29 20:17,/v1/text-to-image,01a22661-3757-71b0-801e-ff08a6be22ec,loyalist.png,SUCCEEDED,9
+2026-11-29 20:19,/v1/image-to-3d,01a22662-1107-709b-984a-1a1c96b61cde,loyalist,SUCCEEDED,15
+2026-11-29 20:19,/v1/rigging,01a22663-2e49-7723-815a-d2642e748456,rig 01a22662,SUCCEEDED,5
+2026-11-29 20:23,/v1/image-to-image,01a22666-d6e0-75fc-bea6-fc0909314aeb,icon_sheet.png,SUCCEEDED,9
+2026-12-03 03:23,/v1/image-to-image,01a23753-a6b2-76aa-9acb-053a3b9df38e,sheet_markers.png,SUCCEEDED,9
+2026-12-03 03:23,/v1/image-to-image,01a23753-a3b9-708d-88d8-3f8ea06e51bb,sheet_emblems.png,SUCCEEDED,9
+2026-12-03 03:26,/v1/text-to-image,01a2375d-28e0-7382-a731-4b60e300f607,wall_timber.png,SUCCEEDED,9
+2026-12-03 03:27,/v1/image-to-image,01a2375d-2d8e-71fa-ad5e-4bf7b41711ff,sheet_wide.png,SUCCEEDED,9
+2026-12-03 03:46,/v1/image-to-image,01a2376e-d213-77f4-a669-d285f9383234,sheet_slots.png,SUCCEEDED,9

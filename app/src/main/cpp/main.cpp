@@ -664,6 +664,14 @@ Java_com_example_rifts_MainActivity_getSettlementRows(JNIEnv *env, jobject thiz,
     return toStringArray(env, rows);
 }
 
+// The Collar Room, a room of the Hall (CollarRoomScreen.kt).
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCollarRoom(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getCollarRoom();
+    return toStringArray(env, rows);
+}
+
 JNIEXPORT jstring JNICALL
 Java_com_example_rifts_MainActivity_travelToSettlement(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) {
@@ -1413,6 +1421,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCamZoom(JNIEnv *env, jobject thiz, jfloat z) { Renderer::debugCamZoom_.store(std::clamp((float) z, 0.1f, 1.0f)); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setCameraBob(JNIEnv *env, jobject thiz, jboolean on) { Renderer::cameraBob_.store(on); }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_setCameraView(JNIEnv *env, jobject thiz, jint view) { Renderer::cameraView_.store(std::clamp((int) view, 0, 2)); }
 
 JNIEXPORT void JNICALL
@@ -1506,11 +1517,56 @@ Java_com_example_rifts_MainActivity_useWorldObject(JNIEnv *env, jobject thiz, ji
     reinterpret_cast<Renderer *>(g_pApp->userData)->requestUseObject(id);
 }
 
-// The action button's LOOT on an ash pile (DIALOGUE_AND_STANDING section 11).
+// The loot window (docs/LOOT.md): opened by the action button's LOOT; not during a fight.
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_openLoot(JNIEnv *env, jobject thiz, jint serial) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->openLoot(serial);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_lootRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->lootRows();
+    jclass str = env->FindClass("java/lang/String");
+    jobjectArray a = env->NewObjectArray((jsize) rows.size(), str, nullptr);
+    for (jsize i = 0; i < (jsize) rows.size(); i++) {
+        jstring s = env->NewStringUTF(rows[i].c_str());
+        env->SetObjectArrayElement(a, i, s);
+        env->DeleteLocalRef(s);
+    }
+    return a;
+}
+
 JNIEXPORT void JNICALL
-Java_com_example_rifts_MainActivity_lootAshPile(JNIEnv *env, jobject thiz, jint serial) {
-    if (!g_pApp || !g_pApp->userData) return;
-    reinterpret_cast<Renderer *>(g_pApp->userData)->lootPile(serial);
+Java_com_example_rifts_MainActivity_takeLoot(JNIEnv *env, jobject thiz, jint kind, jint key) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->takeLoot(kind, key);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_closeLoot(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->closeLoot();
+}
+
+// What the HUD may show (HudUnlock), the lesson on now (Tutorial.h) and the ultimate's charge (UltCharge.h).
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_hudUnlocks(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->hudUnlocks() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_tutorialShown(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->tutorialShown() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_ultShown(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->ultShown() : 0;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_magicNote(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->magicNote() : "";
+    return env->NewStringUTF(s.c_str());
 }
 
 // The one action button (Interact.h): "kind|source|id|name".
@@ -1572,3 +1628,53 @@ Java_com_example_rifts_MainActivity_cinematicState(JNIEnv *env, jobject thiz) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugRace(JNIEnv *env, jobject thiz, jint race) { gDebugRace.store(race); }
+
+// --- The title tree (TitleTree.h, TitleTreeView.kt) ---
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getTitleTree(JNIEnv *env, jobject) {
+    auto *r = rendererOrNull();
+    return toStringArray(env, r ? r->getTitleTree() : std::vector<std::string>());
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleAdd(JNIEnv *env, jobject, jstring fam, jint parent, jint slot, jfloat x, jfloat y, jfloat ang) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleAdd(jstr(env, fam), parent, slot, x, y, ang).c_str() : "no|-1|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleTrain(JNIEnv *env, jobject, jint circle, jint slot) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleTrain(circle, slot).c_str() : "no|0|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleUnlearn(JNIEnv *env, jobject, jint circle) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleUnlearn(circle).c_str() : "no|-1|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleWear(JNIEnv *env, jobject, jint circle) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleWear(circle).c_str() : "no|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getNameplate(JNIEnv *env, jobject) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->getNameplate().c_str() : "");
+}
+
+// The settlement's town view (docs/SETTLEMENT.md, "The town view"): from above to build,
+// third person to walk. Turning it on lets go of the stick.
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setTownView(JNIEnv *, jobject, jboolean on) {
+    Renderer::townView_.store(on);
+    if (auto *r = rendererOrNull(); r && on) r->handleMove(0.0f, 0.0f);
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_townViewAvailable(JNIEnv *, jobject) {
+    auto *r = rendererOrNull();
+    return r && r->townViewAvailable();
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_takeTownPick(JNIEnv *, jobject) {
+    auto *r = rendererOrNull();
+    return r ? r->takeTownPick() : -1;
+}

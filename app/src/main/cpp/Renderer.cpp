@@ -12,6 +12,7 @@
 #include <GLES3/gl3.h>
 #include <memory>
 #include <vector>
+#include <array>
 #include <sstream>
 #include <algorithm>
 #include <cstring>
@@ -196,11 +197,11 @@ void Renderer::render() {
     const float realDt = deltaTime;
     if (cutIn_ > 0.0f) { cutIn_ -= realDt; deltaTime *= 0.04f; }   // an ultimate's cut-in (D): the world all but held
     else if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
+    else if (tutorial_.step == Tutorial::PARRY && parryWindowOpen_.load()) deltaTime *= Tutorial::kParrySlow;   // the parry lesson: time to see it
     else if (slowMo_ > 0.0f) { slowMo_ -= realDt; deltaTime *= 0.3f + 0.7f * (1.0f - std::clamp(slowMo_ / 0.2f, 0.0f, 1.0f)); }   // eases back to speed
     hitStopCooldown_ = std::max(0.0f, hitStopCooldown_ - realDt);
     frameDeltaTime_ = deltaTime;
     spellFx_.update(deltaTime);
-    if (int w = wardFxElement_.exchange(-1); w >= 0) spellFx_.ward((Element) w, playerPos_);
     applyCreatorRequests();
 
     if (!player_) {
@@ -452,15 +453,16 @@ void Renderer::render() {
             case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
             case FxEvent::ARROW: spellFx_.arrow(e.pos, e.dir); break;
             case FxEvent::CHAKRAM: spellFx_.chakram(e.pos, e.dir); break;
-            case FxEvent::DUST: activeDust_.push_back({e.pos, e.dir, 1.0f}); break;
-            case FxEvent::ASH: activeDust_.push_back({e.pos, e.dir, 1.4f, true}); break;
+            case FxEvent::DUST: spellFx_.puff(e.pos, e.dir, false); break;
+            case FxEvent::ASH: spellFx_.puff(e.pos, e.dir, true); break;
             case FxEvent::SLAM: spellFx_.groundSlam(e.pos, e.dt); break;
             case FxEvent::SKID: spellFx_.skidDust(e.pos, e.dir); break;
             case FxEvent::DASH: spellFx_.dashTrail(e.pos, e.dir, swipeColor()); break;
             case FxEvent::LOOT_GOLD: case FxEvent::LOOT_STONE:
-                activeLootParticles_.push_back({e.pos, e.dir, 2.0f, e.kind == FxEvent::LOOT_GOLD}); break;
+                activeLootParticles_.push_back({e.pos, e.dir, 2.6f, e.kind == FxEvent::LOOT_GOLD, 500.0f + (float) (rand() % 400)}); break;
         }
     }
+    drawWardShield(deltaTime);
     if (cineKill_ > 0) {
         // The last of them falls in slow motion; a heavy blow's kill gets a shorter beat.
         bool left = currentMonster_ && !isMonsterDying_;
@@ -483,13 +485,16 @@ void Renderer::render() {
 
     if (float fb = smoothStep(fpBlend_); fabsf(fb - fpLens_) > 0.001f) { fpLens_ = fb; shaderNeedsNewProjectionMatrix_ = true; }
     if (bool close = thirdPerson(); close != lensClose_) { lensClose_ = close; shaderNeedsNewProjectionMatrix_ = true; }
+    if (bool town = townViewOn(); town != lensTown_) { lensTown_ = town; shaderNeedsNewProjectionMatrix_ = true; }
     if (shaderNeedsNewProjectionMatrix_) {
         // First person: a wider lens, and the near plane in close so the arms and weapon aren't cut away.
         // The close third-person view: 0.2 m (0.5 sliced open anyone the camera came near - pulled in
         // against a wall, or a foe stepping up to it - and the cut showed as a hole in the model).
         float fb = std::max(0.0f, fpLens_);
         float nearPlane = lensClose_ ? 0.2f - 0.14f * fb : 0.5f - 0.44f * fb;
-        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_, nearPlane, 100.0f);
+        // The town view looks down from up to 90 m: its far plane reaches past the edge of the town.
+        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_,
+                                lensTown_ ? 1.0f : nearPlane, lensTown_ ? 180.0f : 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -588,7 +593,7 @@ void Renderer::render() {
         float side = kShoulderSide;
         for (; side > 0.0f; side -= 0.2125f) {
             Vector3 p = {cameraFocus_.x + right.x * side, cameraFocus_.y + kShoulderHeight, cameraFocus_.z + right.z * side}, q = p;
-            props_.collide(q, 0.2f, p.y);
+            solidsCollide(q, 0.2f, p.y);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) <= 0.01f) break;
         }
         side = std::max(0.0f, side);
@@ -607,7 +612,7 @@ void Renderer::render() {
                 hard = stop; reach = std::min(reach, stop); break;
             }
             q = p;
-            props_.collide(q, 0.25f, p.y);
+            solidsCollide(q, 0.25f, p.y);
             if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.01f) reach = std::min(reach, stop);
         }
         // Backed against a building there is no room behind the player, and pulling in put the camera in
@@ -662,6 +667,31 @@ void Renderer::render() {
             camera_->setTarget({tgt.x + (at.x - tgt.x) * b, tgt.y + (at.y - tgt.y) * b, tgt.z + (at.z - tgt.z) * b});
         }
     }
+    {
+        // The close views' bob (Renderer.h, camBob_): very slight, up and down and side to side.
+        float speed = hypotf(playerVelocity_.x, playerVelocity_.z);
+        bool going = cameraBob_.load() && !creatorMode_ && !worldPaused_.load() && !playerDying_ && cineBars_.load() < 0.5f &&
+                     show_.kind == Showpiece::NONE && (playerAnim_.oneShot.empty() || playerAnim_.layered);
+        float want = going ? std::clamp((speed - 0.3f) / 2.5f, 0.0f, 1.0f) : 0.0f;
+        bobOn_ += (want - bobOn_) * std::min(1.0f, realDt * 5.0f);
+        float fp = smoothStep(fpBlend_), most = 0.02f + (0.012f - 0.02f) * fp;
+        float side = std::clamp((headBob_.x * cy - headBob_.z * sy) * 0.25f, -most * 0.5f, most * 0.5f);
+        Vector3 to = {cy * side * bobOn_, std::clamp(headBob_.y * 0.35f, -most, most) * bobOn_, -sy * side * bobOn_};
+        float k = std::min(1.0f, realDt * 14.0f);
+        camBob_ = {camBob_.x + (to.x - camBob_.x) * k, camBob_.y + (to.y - camBob_.y) * k, camBob_.z + (to.z - camBob_.z) * k};
+        bobPeak_ = std::max(bobPeak_, fabsf(camBob_.y));
+        float b = smoothStep(viewBlend_);
+        if (b > 0.0f && !creatorMode_) {
+            Vector3 tgt = camera_->getTarget();
+            camEye = {camEye.x + camBob_.x * b, camEye.y + camBob_.y * b, camEye.z + camBob_.z * b};
+            camera_->setTarget({tgt.x + camBob_.x * b * 0.7f, tgt.y + camBob_.y * b * 0.7f, tgt.z + camBob_.z * b * 0.7f});
+        }
+        if (debugCamLog_.load() && (bobLogTimer_ -= wallDt) <= 0.0f) {
+            bobLogTimer_ = 1.0f;
+            aout << "BOB: up to " << bobPeak_ * 100.0f << " cm in the last second, on " << bobOn_ << ", speed " << speed << ", first person " << fp << std::endl;
+            bobPeak_ = 0.0f;
+        }
+    }
     if (creatorMode_) {
         // Character creator: a close, level view from the front, the
         // character standing right of centre (the creator's panels are on
@@ -696,6 +726,22 @@ void Renderer::render() {
         Vector3 close = {tgt.x + (ox * c - oz * sn) * 0.5f, tgt.y + (camEye.y - tgt.y) * 0.45f + 0.15f, tgt.z + (ox * sn + oz * c) * 0.5f};
         camEye = {camEye.x + (close.x - camEye.x) * s, camEye.y + (close.y - camEye.y) * s, camEye.z + (close.z - camEye.z) * s};
     }
+    // An ultimate's storm (docs/ULTIMATES.md): the camera draws back and up, the way it's already looking,
+    // to take all of it in. (Not indoors: it would be behind a wall.)
+    stormView_ += ((storm_.on && !indoors() ? 1.0f : 0.0f) - stormView_) * std::min(1.0f, wallDt * 4.5f);
+    if (stormView_ > 0.01f && !creatorMode_) {
+        Vector3 tgt = camera_->getTarget();
+        float dx = tgt.x - camEye.x, dz = tgt.z - camEye.z, d = std::max(0.01f, sqrtf(dx * dx + dz * dz));
+        Vector3 c = storm_.on ? storm_.at : playerPos_;
+        Vector3 mid = {(playerPos_.x + c.x) * 0.5f, groundHeight(c.x, c.z) + 1.6f, (playerPos_.z + c.z) * 0.5f};
+        Vector3 eye = {mid.x - dx / d * 13.5f, mid.y + 7.5f, mid.z - dz / d * 13.5f};
+        eye.y = std::max(eye.y, groundHeight(eye.x, eye.z) + 2.0f);
+        if (camEye.y - mid.y < 11.0f) {   // (the top-down view is already further out)
+            float s = smoothStep(stormView_);
+            camEye = {camEye.x + (eye.x - camEye.x) * s, camEye.y + (eye.y - camEye.y) * s, camEye.z + (eye.z - camEye.z) * s};
+            camera_->setTarget({tgt.x + (mid.x - tgt.x) * s, tgt.y + (mid.y - tgt.y) * s, tgt.z + (mid.z - tgt.z) * s});
+        }
+    }
     if (cutInShot_ > 0.0f && !creatorMode_) {
         // The cut-in (D): in close on the player, easing in fast and back out as the move breaks;
         // the weapon burns.
@@ -707,7 +753,13 @@ void Renderer::render() {
         Vector3 p = playerGroundedPos_;
         // From the side and a little ahead (the foes in front would block a shot from the front), low,
         // the player and whoever stands before them both in profile.
-        Vector3 eye = {p.x + rx * 3.1f * cutSide_ + fx_ * 1.0f, p.y + 1.45f, p.z + rz * 3.1f * cutSide_ + fz * 1.0f};
+        auto shotFrom = [&](float side) { return Vector3{p.x + rx * 3.1f * side + fx_ * 1.0f, p.y + 1.45f, p.z + rz * 3.1f * side + fz * 1.0f}; };
+        const Vector3 chest = {p.x, p.y + 1.45f, p.z};
+        Vector3 eye = shotFrom(cutSide_);
+        float open = clearTo(chest, eye);
+        if (u < 0.1f && open < 0.9f)   // something's in the way as it begins (a tent, a wall): the other side, if that's clearer
+            if (float other = clearTo(chest, shotFrom(-cutSide_)); other > open + 0.1f) { cutSide_ = -cutSide_; eye = shotFrom(cutSide_); open = other; }
+        eye = {chest.x + (eye.x - chest.x) * open, eye.y, chest.z + (eye.z - chest.z) * open};   // and in front of whatever is
         Vector3 at = {p.x + fx_ * 0.5f, p.y + 1.15f, p.z + fz * 0.5f};   // a little low, so the head sits high in the frame
         Vector3 tgt = camera_->getTarget();
         camEye = {camEye.x + (eye.x - camEye.x) * s, camEye.y + (eye.y - camEye.y) * s, camEye.z + (eye.z - camEye.z) * s};
@@ -717,7 +769,21 @@ void Renderer::render() {
             spellFx_.castGlow(Element::LIGHT, 2, bladeNow_.base, p, wallDt);
         }
     }
-    if (!creatorMode_ && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
+    if (townViewOn()) {
+        // The town view (eye of god): high above the town, looking down at 55 degrees,
+        // panned and zoomed by touch (townTouch). It starts over the Hall.
+        if (!townFocusSet_) {
+            townFocus_ = {Town::kCentreX, 0.0f, Town::kCentreZ + 6.0f};
+            townFocusSet_ = true;
+        }
+        Vector3 f = {townFocus_.x, groundHeight(townFocus_.x, townFocus_.z), townFocus_.z};
+        camEye = {f.x, f.y + townZoom_ * 0.82f, f.z + townZoom_ * 0.57f};
+        camera_->setTarget(f);
+        cameraFocus_ = f;
+    } else {
+        townFocusSet_ = false;
+    }
+    if (!creatorMode_ && !townViewOn() && (camShake_ > 0.0f || camPunch_ > 0.0f)) {
         // Jolt: a quick shake (strength squared, so it dies away cleanly) and a
         // punch in toward the player that eases back out.
         static float clock = 0.0f;
@@ -792,16 +858,6 @@ void Renderer::render() {
     }
 
 
-    // Update Dust Particles
-    for (auto& d : activeDust_) {
-        d.pos.x += d.vel.x * deltaTime;
-        d.pos.y += d.vel.y * deltaTime;
-        d.pos.z += d.vel.z * deltaTime;
-        if (d.ash) d.vel.y -= 2.5f * deltaTime;   // fragments fall back; the fine ash drifts on
-        d.life -= deltaTime;
-    }
-    activeDust_.erase(std::remove_if(activeDust_.begin(), activeDust_.end(), [](const DustParticle& d){ return d.life <= 0; }), activeDust_.end());
-
     // Update Loot Particles
     for (auto& lp : activeLootParticles_) {
         lp.pos.x += lp.vel.x * deltaTime;
@@ -809,7 +865,13 @@ void Renderer::render() {
         lp.pos.z += lp.vel.z * deltaTime;
         lp.vel.y -= 9.8f * deltaTime; // Gravity
         float floorY = groundHeight(lp.pos.x, lp.pos.z);
-        if (lp.pos.y < floorY) { lp.pos.y = floorY; lp.vel.x *= 0.5f; lp.vel.z *= 0.5f; lp.vel.y = 0; }
+        if (!lp.down) lp.turn += lp.spin * deltaTime;
+        if (lp.pos.y < floorY) {   // a bounce or two, then it lies there
+            lp.pos.y = floorY;
+            lp.vel.x *= 0.5f; lp.vel.z *= 0.5f;
+            if (lp.vel.y < -1.2f) { lp.vel.y *= -0.38f; spellFx_.glint(lp.pos, lp.isGold); }
+            else { lp.vel = {0, 0, 0}; lp.down = true; }
+        }
         lp.life -= deltaTime;
     }
     activeLootParticles_.erase(std::remove_if(activeLootParticles_.begin(), activeLootParticles_.end(), [](const LootParticle& lp){ return lp.life <= 0; }), activeLootParticles_.end());
@@ -1091,6 +1153,7 @@ void Renderer::render() {
                 Vector3 off = {c * lx + sn * lz, ly, -sn * lx + c * lz};
                 float k = fpHeadSeen_ ? std::min(1.0f, frameDeltaTime_ * 5.0f) : 1.0f;
                 fpHead_ = {fpHead_.x + (off.x - fpHead_.x) * k, fpHead_.y + (off.y - fpHead_.y) * k, fpHead_.z + (off.z - fpHead_.z) * k};
+                headBob_ = fpHeadSeen_ ? Vector3{off.x - fpHead_.x, off.y - fpHead_.y, off.z - fpHead_.z} : Vector3{0, 0, 0};
                 fpHeadSeen_ = true;
             }
             // Off-hand position in the world, for spells cast from it.
@@ -1153,7 +1216,7 @@ void Renderer::render() {
 
         if (!creatorMode_) {
             drawPersistent_ = true;
-            if (inHall_) { drawVeins(viewProjection); drawHallDrops(viewProjection); }   // underground: the hall's ore and loot only
+            if (inHall_) { drawVeins(viewProjection); drawAshPiles(viewProjection); }   // underground: the hall's ore and loot only
             else { drawCamp(viewProjection); drawStory(viewProjection); drawRegalPieces(viewProjection); }
             drawAshPiles(viewProjection);
             drawPersistent_ = false;
@@ -1329,7 +1392,7 @@ void Renderer::render() {
                     drawHeld(*skel, allyJointMatrices_, *longswordModel_, &a.anim, "RightHand", viewProjection, a.pos, rot, scale, tint);
             }
             frameStats_.allyMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - allyStart).count();
-            if (!inHall_) drawTownWorkers(viewProjection);
+            if (!inHall_) { drawTownWorkers(viewProjection); drawTownsfolk(viewProjection); }
 
         }
 
@@ -1366,23 +1429,40 @@ void Renderer::render() {
                 float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow();
                 popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : 0.0f});
             }
+            // The nameplate: the player's name and worn title over their head (TitleTree.h). Not in
+            // first person, the creator, or with no name yet.
+            std::string plate;
+            if (player_ && !creatorMode_ && fpBlend_ < 0.5f && !player_->getName().empty()) {
+                const float* m = viewProjection;
+                Vector3 p = {playerGroundedPos.x, playerGroundedPos.y + 2.6f, playerGroundedPos.z};   // over the head, as the damage numbers sit
+                float cx = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12];
+                float cy = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13];
+                float cw = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
+                if (cw > 0.01f) {
+                    float px = (cx / cw * 0.5f + 0.5f) * width_ * surfaceToWindow();
+                    float py = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow();
+                    auto& tt = player_->titleTree();
+                    std::string worn;
+                    if (tt.worn >= 0 && tt.worn < (int) tt.circles.size())
+                        worn = tt.title(tt.worn, [this](const std::string& n) { return player_->getSkillLevel(n); });
+                    if (!worn.empty()) worn[0] = (char) toupper(worn[0]);
+                    plate = std::to_string((int) px) + "|" + std::to_string((int) py) + "|" + player_->getName() + "|" + worn;
+                }
+            }
             std::lock_guard<std::mutex> lock(popupMutex_);
             popupData_.swap(popups);
+            nameplate_.swap(plate);
         }
         if (state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !unseen(enemyBrain_)) {
             drawLockOnRing(viewProjection, animClock(frameStart));
         }
         drawInteractHighlight(viewProjection, animClock(frameStart));
 
-        // 6. Draw Dust (Exploding Monster)
-        for (const auto& d : activeDust_) {
-            if (d.ash) renderModel(models_[MODEL_DUST], viewProjection, d.pos, {d.life * 200.0f, d.life * 140.0f, 0}, {0.06f, 0.04f, 0.06f}, {0.09f, 0.08f, 0.08f, 1.0f});
-            else renderModel(models_[MODEL_DUST], viewProjection, d.pos, {0,0,0}, {0.05f, 0.05f, 0.05f});
-        }
-
-        // 6b. Draw Loot Pop
+        // 6. What spills from the fallen: coins, and mana crystals
         for (const auto& lp : activeLootParticles_) {
-            renderModel(models_[lp.isGold ? MODEL_LOOT_GOLD : MODEL_LOOT_STONE], viewProjection, lp.pos, {0,0,0}, {0.1f, 0.1f, 0.1f});
+            float s = kPlayerDrawScale / 1.8f * std::min(1.0f, lp.life * 2.5f);   // (gone small, not all at once)
+            if (lp.isGold && coinModel_) renderModel(*coinModel_, viewProjection, {lp.pos.x, lp.pos.y + 0.02f, lp.pos.z}, {lp.down ? 0.0f : lp.turn, lp.turn, 0}, {s * 1.6f, s * 1.6f, s * 1.6f});
+            else if (!lp.isGold && veinModels_[2]) renderModel(*veinModels_[2], viewProjection, lp.pos, {0, lp.turn, lp.down ? 70.0f : 0.0f}, {s * 0.16f, s * 0.16f, s * 0.16f}, {0.75f, 1.05f, 1.5f, 1.0f});
         }
 
         // 7. Level-up light burst and blast wave
@@ -2404,7 +2484,8 @@ void Renderer::drawThreatMarkers(const float* viewProj) {
     glDepthMask(GL_FALSE);
     shader_->activate();
     shader_->setEmissive(1.0f);
-    constexpr float kMarkerRange = 35.0f;
+    // Transfiguration's Beast Sense: a third further.
+    const float kMarkerRange = 35.0f * (player_ && player_->perks().has(UtilityPerks::TRF_BEAST_SENSE) ? 1.33f : 1.0f);
     for (const auto& t : threats_) {
         float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
         float dist = sqrtf(dx * dx + dz * dz);
@@ -2824,15 +2905,44 @@ std::vector<std::string> Renderer::getEquippedSpells() {
     // empty (a tap still says why - Simulation::handleSpell); a cinematic skill
     // (swordplay, not magic) keeps its slot. An empty name is an empty slot.
     auto names = player_->getEquippedSpells();
-    if (storyBoundTo_ && story_.collared()) {
+    if (storyBoundTo_ && story_.magicHeld()) {
         for (auto& n : names) if (!Cinematic::byName(n)) n.clear();
         while (!names.empty() && names.back().empty()) names.pop_back();
     }
     return names;
 }
 
+// What the HUD may show (Tutorial.h): everything outside the story, and in the test modes that start part way through it.
+int Renderer::hudUnlocks() const {
+    if (!storyBoundTo_ || hordeMode_) return HudUnlock::ALL;
+    if (testStage_.load() > 0) {
+        std::lock_guard<std::mutex> lock(debugSkipMutex_);
+        if (!testStart_.skip.empty()) return HudUnlock::ALL;
+    }
+    HudUnlock::Progress p;
+    p.earth = story_.zone() == StoryData::kSiloLine;
+    p.taught = story_.hasFlag("cleared_back_block") || story_.questDone("p_back_block");
+    p.wolvesGiven = story_.questTaken("p_wolves");
+    p.wolvesDone = story_.questDone("p_wolves");
+    p.siloDone = story_.questDone("p_silo_seven");
+    p.raidDone = story_.questDone("a1_raid");
+    p.collarBroken = story_.hasFlag("collar_broken");
+    p.freePlay = story_.hasFlag("free_play");
+    p.step = (Tutorial::Step) (tutorialShown_.load() & 15);
+    p.awake = story_.hasFlag("earth_magic");
+    p.dodge = story_.hasFlag("given_dodge");
+    p.roll = story_.hasFlag("given_roll");
+    return (int) HudUnlock::mask(p);
+}
+
+// Why a spell just set won't cast yet ("": it will).
+std::string Renderer::magicNote() const {
+    if (!storyBoundTo_ || !story_.magicHeld()) return "";
+    return story_.collared() ? "your collar holds your magic until it breaks" : "your magic hasn't woken yet";
+}
+
 std::string Renderer::getQuickSpell() const {
-    if (!player_ || !player_->mageHands() || (storyBoundTo_ && story_.collared())) return "";   // the weapon swings (the collar holds magic)
+    if (!player_ || !player_->mageHands() || (storyBoundTo_ && story_.magicHeld())) return "";   // the weapon swings (the collar holds magic)
     return player_->getQuickSpell();
 }
 
@@ -2844,9 +2954,9 @@ bool Renderer::slotReady(int slot) const {
     if (!player_) return false;
     auto names = player_->getEquippedSpells();
     if (slot < 0 || slot >= (int) names.size() || names[slot].empty()) return false;
-    if (const Cinematic::Def* c = Cinematic::byName(names[slot])) return canShow(c->id) && cineCool_[c->id] <= 0.0f;
+    if (const Cinematic::Def* c = Cinematic::byName(names[slot])) return canShow(c->id) && (c->rank == 4 ? (ultShown_.load() >> 16 & 1) != 0 : cineCool_[c->id] <= 0.0f);
     const Spell* s = player_->findSpellByName(names[slot]);
-    return s && !(storyBoundTo_ && story_.collared()) && player_->canCastSpell(*s);
+    return s && !(storyBoundTo_ && story_.magicHeld()) && player_->canCastSpell(*s);
 }
 
 std::vector<std::string> Renderer::getKnownSpellNames() {
@@ -2957,6 +3067,7 @@ namespace {
                 ss << "Room for " << level * Town::kHousesPerHallLevel << " houses and " << level * Town::kFarmsPerHallLevel
                    << " farms; other buildings up to level " << level;
                 if (level >= 3) ss << "; 2 builds at once";
+                ss << "; the Collar Room has " << level * Town::kCollarPegsPerHallLevel << " pegs";
                 break;
             case BuildingType::HOUSES:        ss << "Room for " << level * Town::kPopulationPerHouseLevel << " more people"; break;
             case BuildingType::FARM:
@@ -2984,7 +3095,7 @@ namespace {
             case BuildingType::HEALER_TENT:   ss << "Free healing in town"; break;
             case BuildingType::WAR_ROOM:      ss << "More missions at once (soon)"; break;
             case BuildingType::TRAINING_YARD: ss << "Bigger squad (soon)"; break;
-            case BuildingType::COLLAR_WALL:   ss << "XP bonus (soon)"; break;
+            case BuildingType::COLLAR_WALL:   ss << "A room of the Hall: +1% XP for each name on the wall, up to " << level * Town::kCollarPegsPerHallLevel << "%"; break;
             case BuildingType::RESEARCH_HALL: ss << "Researchers: " << Research::Lab::open(level, false, authority().config()) << " (a third with the permanent unlock)"; break;
             default: break;
         }
@@ -3083,10 +3194,303 @@ void Renderer::drawTownWorkers(const float* viewProj) {
     }
 }
 
+// ---- The town view and the town's streets and people (docs/SETTLEMENT.md, "The town view") ----
+
+// The eye-of-god view is there on the settlement's ground, out of a fight and the story's scenes.
+bool Renderer::townViewAvailable() {
+    if (!player_ || inHall_ || indoors() || creatorMode_ || story_.zone() != StoryData::kSteppe) return false;
+    if (story_.busy() || story_.inEncounter() || state_ == GameState::COMBAT) return false;
+    if (!player_->getTown().founded()) return false;
+    float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
+    float r = Town::kSanctuaryRadius + 10.0f;
+    return dx * dx + dz * dz < r * r;
+}
+
+bool Renderer::townViewOn() { return townView_.load() && townViewAvailable(); }
+
+// One finger pans the town, two pinch the height, a tap opens the plot under it.
+bool Renderer::townTouch(int action, int id, float x, float y) {
+    if (!townViewOn()) { townPtr_[0] = townPtr_[1] = -1; return false; }
+    auto slotOf = [&](int pid) { return townPtr_[0] == pid ? 0 : townPtr_[1] == pid ? 1 : -1; };
+    if (action == 0) {
+        int s = townPtr_[0] < 0 ? 0 : townPtr_[1] < 0 ? 1 : -1;
+        if (s < 0) return true;
+        townPtr_[s] = id; townPtrX_[s] = x; townPtrY_[s] = y;
+        if (s == 0) { townDownX_ = x; townDownY_ = y; townDragged_ = false; }
+        if (townPtr_[0] >= 0 && townPtr_[1] >= 0) {
+            townPinch0_ = std::max(1.0f, hypotf(townPtrX_[0] - townPtrX_[1], townPtrY_[0] - townPtrY_[1]));
+            townZoom0_ = townZoom_;
+            townDragged_ = true;   // two fingers never make a tap
+        }
+        return true;
+    }
+    if (action == 1) {
+        int s = slotOf(id);
+        if (s < 0) return true;
+        float lx = townPtrX_[s], ly = townPtrY_[s];
+        townPtrX_[s] = x; townPtrY_[s] = y;
+        if (townPtr_[0] >= 0 && townPtr_[1] >= 0) {
+            float d = std::max(1.0f, hypotf(townPtrX_[0] - townPtrX_[1], townPtrY_[0] - townPtrY_[1]));
+            townZoom_ = std::clamp(townZoom0_ * townPinch0_ / d, 25.0f, 90.0f);
+            return true;
+        }
+        if (fabsf(x - townDownX_) + fabsf(y - townDownY_) > 18.0f) townDragged_ = true;
+        if (!townDragged_) return true;
+        // The ground follows the finger: metres a pixel at this height (the 45 degree lens).
+        float winH = std::max(1.0f, height_ * surfaceToWindow());
+        float perPx = 2.0f * townZoom_ * tanf(22.5f * 3.14159f / 180.0f) / winH;
+        townFocus_.x -= (x - lx) * perPx;
+        townFocus_.z -= (y - ly) * perPx * 1.2f;   // foreshortened: the far edge moves further
+        float fx = townFocus_.x - Town::kCentreX, fz = townFocus_.z - Town::kCentreZ;
+        float r = sqrtf(fx * fx + fz * fz), kMax = 90.0f;
+        if (r > kMax) { townFocus_.x = Town::kCentreX + fx * kMax / r; townFocus_.z = Town::kCentreZ + fz * kMax / r; }
+        return true;
+    }
+    if (id < 0) { townPtr_[0] = townPtr_[1] = -1; return true; }
+    int s = slotOf(id);
+    if (s < 0) return true;
+    bool tap = s == 0 && townPtr_[1] < 0 && !townDragged_ && action == 2;
+    townPtr_[s] = -1;
+    if (s == 0 && townPtr_[1] >= 0) {   // the second finger carries on as the pan
+        townPtr_[0] = townPtr_[1]; townPtrX_[0] = townPtrX_[1]; townPtrY_[0] = townPtrY_[1];
+        townPtr_[1] = -1;
+    }
+    if (tap) {
+        int plot = townPlotAt(townDownX_, townDownY_);
+        if (plot >= 0) townPick_.store(plot);
+    }
+    return true;
+}
+
+// The plot under a point on the screen (window pixels): a ray from the eye to the ground.
+int Renderer::townPlotAt(float wx, float wy) {
+    float winW = std::max(1.0f, width_ * surfaceToWindow()), winH = std::max(1.0f, height_ * surfaceToWindow());
+    float nx = 2.0f * wx / winW - 1.0f, ny = 1.0f - 2.0f * wy / winH;
+    Vector3 eye = lastCamEye_, at = cameraFocus_;
+    Vector3 fwd = {at.x - eye.x, at.y - eye.y, at.z - eye.z};
+    float fl = sqrtf(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
+    if (fl < 1e-3f) return -1;
+    fwd = {fwd.x / fl, fwd.y / fl, fwd.z / fl};
+    Vector3 right = {-fwd.z, 0.0f, fwd.x};   // fwd x up
+    float rl = sqrtf(right.x * right.x + right.z * right.z);
+    if (rl < 1e-3f) return -1;
+    right = {right.x / rl, 0.0f, right.z / rl};
+    Vector3 up = {right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x};
+    float t = tanf(22.5f * 3.14159f / 180.0f), aspect = winW / winH;
+    Vector3 dir = {fwd.x + right.x * nx * t * aspect + up.x * ny * t,
+                   fwd.y + right.y * nx * t * aspect + up.y * ny * t,
+                   fwd.z + right.z * nx * t * aspect + up.z * ny * t};
+    if (dir.y > -1e-3f) return -1;
+    float k = (at.y - eye.y) / dir.y;   // to the ground's height under the focus
+    float gx = eye.x + dir.x * k, gz = eye.z + dir.z * k;
+    // The grid cell it lands in, and the building that has that cell.
+    Town::Cell c = {(int) lroundf((gx - Town::kCentreX) / Town::kCell), (int) lroundf((gz - Town::kCentreZ) / Town::kCell)};
+    TownPlot centre = Town::cellAt(c);
+    if (fabsf(gx - centre.x) > Town::kCell * 0.5f || fabsf(gz - centre.z) > Town::kCell * 0.5f) return -1;
+    for (auto h : Town::kHouseCells) if (h.x == c.x && h.z == c.z) return (int) BuildingType::HOUSES;
+    for (auto f : Town::kFieldCells) if (f.x == c.x && f.z == c.z) return (int) BuildingType::FARM;
+    for (int b = 0; b < Town::kBuildingCount; ++b) {
+        if (b == (int) BuildingType::COLLAR_WALL) continue;   // a wing of the Hall: the Hall's cell
+        TownPlot p = Town::plot((BuildingType) b);
+        if (fabsf(p.x - centre.x) < 1.0f && fabsf(p.z - centre.z) < 1.0f) return b;
+    }
+    return -1;
+}
+
+namespace {
+    // The cells with something standing on them: the Hall and every building up, the
+    // cottages' and the barn's plots (not the open fields).
+    std::vector<Town::Cell> builtCells(const Town& town) {
+        std::vector<Town::Cell> cells;
+        auto add = [&](TownPlot p) {
+            Town::Cell c = {(int) lroundf((p.x - Town::kCentreX) / Town::kCell), (int) lroundf((p.z - Town::kCentreZ) / Town::kCell)};
+            for (auto o : cells) if (o.x == c.x && o.z == c.z) return;
+            cells.push_back(c);
+        };
+        for (int b = 0; b < Town::kBuildingCount; ++b) {
+            auto t = (BuildingType) b;
+            if (t == BuildingType::COLLAR_WALL || town.level(t) <= 0) continue;
+            if (t == BuildingType::HOUSES) { for (int n = 0; n < town.level(t); ++n) add(Town::plotOf(t, n)); }
+            else add(Town::plot(t));
+        }
+        return cells;
+    }
+}
+
+// The streets: the grid lines round every built cell, from the Hall's second level a
+// mud path, then cobbles at the third and paved city streets from the fourth.
+// Painted into the ground (Terrain::setTownStreets); the ground is rebuilt when they change.
+void Renderer::syncTownStreets() {
+    std::vector<std::pair<Settlement::Spot, Settlement::Spot>> streets;
+    int tier = 0;
+    if (player_ && story_.zone() == StoryData::kSteppe && player_->getTown().founded()) {
+        const Town& town = player_->getTown();
+        tier = std::clamp(town.level(BuildingType::HALL) - 1, 0, 3);
+        if (tier > 0) {
+            std::vector<std::array<int, 4>> seen;   // edges in half-cells, so they dedupe exactly
+            for (auto c : builtCells(town)) {
+                int x0 = c.x * 2 - 1, x1 = c.x * 2 + 1, z0 = c.z * 2 - 1, z1 = c.z * 2 + 1;
+                std::array<int, 4> edges[4] = {{x0, z0, x1, z0}, {x0, z1, x1, z1}, {x0, z0, x0, z1}, {x1, z0, x1, z1}};
+                for (auto e : edges)
+                    if (std::find(seen.begin(), seen.end(), e) == seen.end()) seen.push_back(e);
+            }
+            const float h = Town::kCell * 0.5f;
+            for (auto e : seen)
+                streets.push_back({{Town::kCentreX + e[0] * h, Town::kCentreZ + e[1] * h},
+                                   {Town::kCentreX + e[2] * h, Town::kCentreZ + e[3] * h}});
+        }
+    }
+    std::string key = std::to_string(tier);
+    for (const auto& s : streets) key += "|" + std::to_string((int) s.first.x) + "," + std::to_string((int) s.first.z) +
+                                         "," + std::to_string((int) s.second.x) + "," + std::to_string((int) s.second.z);
+    if (key == townStreetKey_) return;
+    bool first = townStreetKey_.empty();
+    townStreetKey_ = key;
+    Terrain::setTownStreets(streets, tier);
+    if (!first && story_.zone() == StoryData::kSteppe && terrain_.ready()) {
+        auto t0 = std::chrono::steady_clock::now();
+        terrain_.release();
+        if (!terrain_.init()) aout << "Terrain unavailable, using the flat ground" << std::endl;
+        loadGroundDetail();
+        aout << "Town streets (tier " << tier << ", " << streets.size() << " lengths) painted in "
+             << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
+    }
+}
+
+// The people of the town: walkers going between the built plots by the streets, a
+// crowd at the trader's (more with each level of the Trader's Hut). Their number follows
+// the population. Drawn like the builders (drawTownWorkers): working clothes, a head.
+void Renderer::drawTownsfolk(const float* viewProj) {
+    if (!player_ || indoors() || story_.zone() != StoryData::kSteppe) return;
+    const Town& town = player_->getTown();
+    if (!town.founded()) { townWalkers_.clear(); return; }
+    std::vector<Town::Cell> cells = builtCells(town);
+    if (cells.empty()) return;
+    const float dt = std::min(frameDeltaTime_, 0.1f);
+    townClock_ += dt;
+    constexpr float kWalkSpeed = 1.35f, kWait = 3.0f, kHalf = Town::kCell * 0.5f;
+    const int want = cells.size() > 1 ? std::clamp(town.population() / 3, 2, 12) : 0;
+    // The route from one plot's door to another's: out to the street south of the first,
+    // along it to the second's west street, up that, and in to its door.
+    auto route = [&](Town::Cell a, Town::Cell b) {
+        TownPlot pa = Town::cellAt(a), pb = Town::cellAt(b);
+        float sideX = pb.x - kHalf;
+        std::vector<Vector3> p = {{pa.x, 0, pa.z + 7.0f}, {pa.x, 0, pa.z + kHalf}, {sideX, 0, pa.z + kHalf},
+                                  {sideX, 0, pb.z + kHalf}, {pb.x, 0, pb.z + kHalf}, {pb.x, 0, pb.z + 7.0f}};
+        for (auto& q : p) q.y = groundHeight(q.x, q.z);
+        return p;
+    };
+    auto pick = [&](int from, int salt) {
+        int n = (int) cells.size();
+        int to = (int) (Settlement::detail::hash(from * 131 + salt, 77) % (uint32_t) n);
+        return to == from ? (to + 1) % n : to;
+    };
+    while ((int) townWalkers_.size() > want) townWalkers_.pop_back();
+    while ((int) townWalkers_.size() < want) {
+        TownWalker w;
+        int i = (int) townWalkers_.size();
+        int from = i % (int) cells.size();
+        int to = pick(from, i * 13 + 5);
+        w.path = route(cells[(size_t) from], cells[(size_t) to]);
+        w.at = to;
+        w.leg = (size_t) (i % 4);   // spread along their way, not all at a door
+        w.clip = 0.37f * i;
+        townWalkers_.push_back(w);
+    }
+    for (size_t i = 0; i < townWalkers_.size(); ++i) {
+        TownWalker& w = townWalkers_[i];
+        w.clip += dt;
+        if (w.at >= (int) cells.size()) w.at = 0;   // a plot gone (a load): start again from the first
+        if (w.wait > 0.0f) {
+            w.wait -= dt;
+            if (w.wait <= 0.0f) {
+                int to = pick(w.at, (int) (townClock_ * 7.0f) + (int) i * 31);
+                w.path = route(cells[(size_t) w.at], cells[(size_t) to]);
+                w.at = to; w.leg = 0; w.along = 0.0f;
+            }
+            continue;
+        }
+        float go = kWalkSpeed * dt;
+        while (go > 0.0f && w.leg + 1 < w.path.size()) {
+            const Vector3 &a = w.path[w.leg], &b = w.path[w.leg + 1];
+            float len = hypotf(b.x - a.x, b.z - a.z);
+            if (w.along + go < len) { w.along += go; go = 0.0f; }
+            else { go -= len - w.along; w.along = 0.0f; ++w.leg; }
+        }
+        if (w.leg + 1 >= w.path.size()) w.wait = kWait + (float) (i % 3);
+    }
+    // Where each one stands this frame, and the crowd at the trader's.
+    struct Figure { Vector3 pos; float yaw; bool walking; float clip; int k; };
+    std::vector<Figure> figs;
+    for (size_t i = 0; i < townWalkers_.size(); ++i) {
+        const TownWalker& w = townWalkers_[i];
+        if (w.path.empty()) continue;
+        Figure f{w.path.back(), 180.0f, false, w.clip, (int) i};
+        if (w.wait <= 0.0f && w.leg + 1 < w.path.size()) {
+            const Vector3 &a = w.path[w.leg], &b = w.path[w.leg + 1];
+            float len = std::max(0.01f, hypotf(b.x - a.x, b.z - a.z)), u = w.along / len;
+            // Each keeps to their side of the street (a little right of its line).
+            float side = 0.6f + 0.25f * (float) (i % 3);
+            float rx = (b.z - a.z) / len, rz = -(b.x - a.x) / len;
+            f.pos = {a.x + (b.x - a.x) * u + rx * side, 0.0f, a.z + (b.z - a.z) * u + rz * side};
+            f.pos.y = groundHeight(f.pos.x, f.pos.z);
+            f.yaw = atan2f(b.x - a.x, b.z - a.z) * 57.2957795f;
+            f.walking = true;
+        }
+        figs.push_back(f);
+    }
+    if (int market = std::min(8, 2 * town.level(BuildingType::TRADER_HUT)); market > 0) {
+        TownPlot tr = Town::plot(BuildingType::TRADER_HUT);
+        for (int m = 0; m < market; ++m) {
+            float a = 0.9f * m + 0.3f * sinf(townClock_ * 0.05f + m);
+            Vector3 pos = {tr.x + 6.5f * sinf(a), 0.0f, tr.z + 8.5f + 2.0f * cosf(a)};
+            pos.y = groundHeight(pos.x, pos.z);
+            figs.push_back({pos, atan2f(tr.x - pos.x, tr.z - pos.z) * 57.2957795f, false, townClock_ + 1.3f * m, 40 + m});
+        }
+    }
+    // Draw those near enough: by the player when walking, round the focus in the town view.
+    const bool top = townViewOn();
+    const Vector3 c = top ? cameraFocus_ : playerPos_;
+    const float reach = top ? 90.0f : 50.0f;
+    const Vector4 tint = {1, 1, 1, 1};
+    for (const Figure& f : figs) {
+        float dx = f.pos.x - c.x, dz = f.pos.z - c.z;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        bool female = f.k % 2 == 1;
+        const SkeletalModel* skel = playerSkeletalFor(female);
+        if (!skel) continue;
+        CharacterAnimState st;
+        st.clip = f.walking ? "walk" : "idle";
+        st.time = f.clip;
+        const auto& heads = playerHeads_[female ? 1 : 0];
+        const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) (f.k * 5 + 1) % heads.size()];
+        const bool nearCam = !top && figureNear(f.pos);   // from above: the light pieces always
+        if (head && !head->model) head = nullptr;
+        uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
+        const SkeletalModel* gear[4];
+        int gearN = 0;
+        for (const auto& g : playerGear_)   // everyday clothes: shirt and trousers
+            if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
+                hide |= 1u << g.coverBit;
+            }
+        if (head) gear[gearN++] = head->lod && !nearCam ? head->lod.get() : head->model.get();
+        float bs = playerBodyScale() * (0.94f + 0.03f * (float) (f.k % 4));
+        Vector3 scale = {bs, bs, bs}, rot = {0, f.yaw, 0};
+        const SkeletalModel* lodBody = nearCam ? nullptr : female ? allyBodyFemale_.get() : allyBodyMale_.get();
+        drawSkinned(*skel, st, viewProj, f.pos, rot, scale, tint, nullptr, &workerJointMatrices_, hide, nullptr, nullptr, lodBody);
+        float modelMatrix[16], mvp[16];
+        Utility::buildModelMatrix(modelMatrix, f.pos, rot, scale);
+        Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+        for (int g = 0; g < gearN; ++g)
+            gpuSkinner_.draw(*gear[g], gpuBones_, mvp, skel->normOrigin(), skel->normScale(), tint, 0.0f, 0u, nullptr);
+    }
+}
+
 // The plot in reach. Before the town is founded there is one: the Hall's,
 // where the first stake goes in.
 int Renderer::nearbyTownPlot() {
-    if (!player_ || story_.zone() != StoryData::kSteppe || story_.busy()) return -1;
+    if (!player_ || inHall_ || story_.zone() != StoryData::kSteppe || story_.busy()) return -1;
     const Town& town = player_->getTown();
     if (!town.founded()) {
         if (!settlementUnlocked()) return -1;
@@ -3097,6 +3501,7 @@ int Renderer::nearbyTownPlot() {
     int best = -1;
     float bestDist = kReach * kReach;
     for (int i = 0; i < Town::kBuildingCount; ++i) {
+        if (i == (int) BuildingType::COLLAR_WALL) continue;   // a room of the Hall, reached from the Hall
         TownPlot p = Town::plot((BuildingType) i);
         float dx = playerPos_.x - p.x, dz = playerPos_.z - p.z;
         float d = dx * dx + dz * dz;
@@ -3189,6 +3594,7 @@ std::string Renderer::getSettlementSummary(int plot) {
         ss << "\n\nThe town:";
         for (int i = 0; i < Town::kBuildingCount; ++i) {
             BuildingType type = (BuildingType) i;
+            if (type == BuildingType::COLLAR_WALL) continue;   // a room of the Hall, not a plot
             ss << "\n" << Town::name(type) << ": ";
             if (Town::counted(type)) ss << town.level(type) << " of " << town.allowed(type);
             else if (town.level(type) > 0) ss << "level " << town.level(type);
@@ -3325,6 +3731,11 @@ std::vector<std::string> Renderer::getSettlementRows(int plot) {
             rows.push_back(std::to_string(TOWN_LABOUR) + "|" + std::to_string(job * 2 + 1) + "|" + Town::jobName(job) + "|" + body + "|+ 1|"
                            + (town.canAssign(job, 1) ? "1" : "0") + "|- 1|" + (town.canAssign(job, -1) ? "1" : "0") + "|" + std::to_string(job * 2));
         }
+        // The Collar Room, a room of the Hall (CollarRoomScreen.kt).
+        int names = (int) player_->fates().collarWall.size();
+        int pct = (int) lroundf((town.collarXpMult(names) - 1.0f) * 100.0f);
+        row(TOWN_USE, (int) BuildingType::COLLAR_WALL, "The Collar Room",
+            std::to_string(names) + (names == 1 ? " name" : " names") + " on the wall: +" + std::to_string(pct) + "% XP", "ENTER", true);
     }
     if (level < 1) return rows;
 
@@ -3371,6 +3782,23 @@ std::vector<std::string> Renderer::getSettlementRows(int plot) {
     }
     if (type == BuildingType::HEALER_TENT)
         row(TOWN_USE, plot, "The healer", "Health, mana and stamina back to full.", "REST", inSafePlace());
+    return rows;
+}
+
+// The Collar Room, a room of the Hall (CollarRoomScreen.kt; TownSystem.h's collarXpMult):
+// "S|names|pegs|bonus %|hall level|max bonus %", then "N|name" for each name on the wall,
+// oldest first.
+std::vector<std::string> Renderer::getCollarRoom() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    const Town& town = player_->getTown();
+    const auto& wall = player_->fates().collarWall;
+    int names = (int) wall.size(), pegs = town.collarPegs();
+    int pct = (int) lroundf((town.collarXpMult(names) - 1.0f) * 100.0f);
+    int hall = town.founded() ? town.level(BuildingType::HALL) : 0;
+    rows.push_back("S|" + std::to_string(names) + "|" + std::to_string(pegs) + "|" + std::to_string(pct) + "|" + std::to_string(hall) + "|" +
+                   std::to_string((int) lroundf(Town::kCollarXpPerName * 100.0f * pegs)));
+    for (const auto& n : wall) rows.push_back("N|" + n);
     return rows;
 }
 
@@ -3753,6 +4181,11 @@ std::vector<std::string> Renderer::getTreeInfo(const std::string& treeId) {
     if (treeId == "Water") return buildTreeInfoLines(player_.get(), kWaterTree, TreeKind::ELEMENT);
     if (treeId == "Wind")  return buildTreeInfoLines(player_.get(), kWindTree, TreeKind::ELEMENT);
     if (treeId == "Earth") return buildTreeInfoLines(player_.get(), kEarthTree, TreeKind::ELEMENT);
+    if (const auto* c = HiddenMagic::comboNamed(treeId)) {   // hidden magic: shown once woken
+        auto L = [this](const std::string& n) { return player_->getSkillLevel(n); };
+        if (!HiddenMagic::awake(*c, L)) return {};
+        return buildTreeInfoLines(player_.get(), HiddenMagic::nodes(c->element), TreeKind::ELEMENT);
+    }
     if (treeId == "One-Handed") return buildTreeInfoLines(player_.get(), kOneHandedTree, TreeKind::WEAPON);
     if (treeId == "Two-Handed") return buildTreeInfoLines(player_.get(), kTwoHandedTree, TreeKind::WEAPON);
     if (treeId == "Ranged")     return buildTreeInfoLines(player_.get(), kRangedTree, TreeKind::WEAPON);
@@ -4016,8 +4449,9 @@ namespace {
         SmithPerks::Set perks = SmithPerks::of(s.nodeLevels);
         s.spot = perks.spot(); s.cool = perks.cool(); s.critMult = perks.critMult();
         s.salvage = perks.has[SmithPerks::SALVAGE];
-        s.rangeMult = perks.rangeMult(); s.luckBonus = perks.luckBonus();
-        s.durabilityMult = perks.durabilityMult(); s.goldMult = perks.goldMult();
+        // Enchanting's Fortune and Keen Runes (UtilityPerks.h) on what the smith forges.
+        s.rangeMult = perks.rangeMult() * c.perks().enchantRange(); s.luckBonus = perks.luckBonus();
+        s.durabilityMult = perks.durabilityMult() * c.perks().enchantDurability(); s.goldMult = perks.goldMult();
         s.forgeBonus = c.getTown().forgeChanceBonus();
         s.strength = c.getAttributeValue(Attribute::ATTACK);
         s.dexterity = c.getAttributeValue(Attribute::DEXTERITY);
@@ -4277,6 +4711,7 @@ std::vector<std::string> Renderer::forgeMake(int technique, int blueprint, int m
     if (r.barsBack > 0) player_->addMetal((MetalType) p.metal, r.barsBack);   // Salvage
     r.xp *= player_->getTown().forgeXpMult();
     player_->addSkillExperience("Smithing", r.xp);
+    player_->practise(UtilityPerks::ENCHANTING, r.xp * 0.25f);   // runes go on as it's forged
     player_->boardEvent(Board::Task::FORGE);
     requestAutosave();
     out.push_back("N|" + r.item->getName() + "|" + std::to_string((int) r.item->getRank()) + "|" + (r.flawed ? "1" : "0") + "|" + std::to_string(r.barsBack));
@@ -4379,13 +4814,167 @@ std::vector<std::string> Renderer::getCounterSellRows() {
         auto& s = inv[i]->getStats();
         std::string detail = s.rawDamage > 0.5f ? "Damage " + std::to_string((int) s.rawDamage)
                            : s.defense > 0.5f ? "Defence " + std::to_string((int) s.defense) : "";
-        rows.push_back("0|" + std::to_string(i) + "|" + inv[i]->getName() + "|1|" + std::to_string(Counter::gearSellPrice(*inv[i])) + "|" + gearIcon(*inv[i]) + "|" + detail);
+        rows.push_back("0|" + std::to_string(i) + "|" + inv[i]->getName() + "|1|" + std::to_string(appraised(Counter::gearSellPrice(*inv[i]))) + "|" + gearIcon(*inv[i]) + "|" + detail);
     }
     for (int g : kGoods) {
         int held = goodHeld(*player_, g);
-        if (held > 0) rows.push_back("1|" + std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(held) + "|" + std::to_string(Counter::sellPrice(g)) + "|" + Counter::goodIcon(g) + "|");
+        if (held > 0) rows.push_back("1|" + std::to_string(g) + "|" + Counter::goodName(g) + "|" + std::to_string(held) + "|" + std::to_string(appraised(Counter::sellPrice(g))) + "|" + Counter::goodIcon(g) + "|");
     }
     return rows;
+}
+
+// --- The title tree (TitleTree.h): the skill screen's title circles -----------------
+
+std::vector<std::string> Renderer::getTitleTree() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    using namespace TitleTree;
+    auto L = [this](const std::string& n) { return player_->getSkillLevel(n); };
+    Tree& t = player_->titleTree();
+    auto f1 = [](float v) { return std::to_string((int) roundf(v)); };
+    rows.push_back("S|" + std::to_string(player_->getSkillPoints()) + "|" + std::to_string(t.worn));
+    for (int i = 0; i < (int) t.circles.size(); ++i) {
+        const Circle& c = t.circles[i];
+        const Family* f = family(c.fam);
+        int r = t.rank(i, L);
+        rows.push_back("C|" + std::to_string(i) + "|" + c.fam + "|" + std::to_string(c.parent) + "|" + std::to_string(c.pslot) + "|" +
+                       f1(c.x) + "|" + f1(c.y) + "|" + f1(c.ang) + "|" + t.name(i) + "|" + ranks()[r].name + "|" +
+                       std::to_string(f ? (int) f->cat : 0) + "|" + std::to_string(r) + "|" + (t.hasChild(i) ? "1" : "0") + "|" +
+                       (r + 1 < (int) ranks().size() ? ranks()[r + 1].name : std::string()) + "|" +
+                       std::to_string((int) roundf(ranks()[r].boost * 100.0f)));
+        if (!f) continue;
+        for (int s = 0; s < 3; ++s) {
+            const Track* tr = track(f->tracks[s]);
+            if (!tr) continue;
+            Progress p = progress(*tr, L);
+            int need = r + 1 < (int) ranks().size() ? levelsFor(p, ranks()[r + 1].share) : -1;
+            const SkillTreeData::SkillNode* next = nextNode(*tr, L);
+            // Which family this placeholder's skill belongs to (its category colours it).
+            std::string owner = tr->id.substr(0, tr->id.find('/'));
+            const Family* of = family(owner);
+            rows.push_back("T|" + std::to_string(i) + "|" + std::to_string(s) + "|" + tr->id + "|" + tr->label + "|" + std::to_string(p.have) + "|" +
+                           std::to_string(need) + "|" + (next ? next->name : std::string()) + "|" + std::to_string(of ? (int) of->cat : (int) f->cat) + "|" +
+                           (t.slotTaken(i, s) ? "1" : "0"));
+        }
+    }
+    for (const auto& f : families()) {
+        // Hidden magic's families (HiddenMagic.h) are offered once woken, kept if already grown.
+        if (const auto* hc = HiddenMagic::comboNamed(f.id); hc && !HiddenMagic::awake(*hc, L) && t.find(f.id) < 0) continue;
+        rows.push_back("F|" + f.id + "|" + f.name + "|" + std::to_string((int) f.cat) + "|" + std::to_string(t.find(f.id)));
+    }
+    for (const auto& e : t.earned) rows.push_back("E|" + e);
+    return rows;
+}
+
+// One point into a track through circle `ci` (the node TitleTree::nextNode picks).
+static bool titleSpend(Character& pc, TitleTree::Circle& c, const TitleTree::Track& tr, std::string& why) {
+    auto L = [&pc](const std::string& n) { return pc.getSkillLevel(n); };
+    if (pc.getSkillPoints() <= 0) { why = "No skill points. You earn them as you level up."; return false; }
+    const SkillTreeData::SkillNode* n = TitleTree::nextNode(tr, L);
+    if (!n) { why = tr.label + " is full, or its next skill waits on the one before it."; return false; }
+    int before = pc.getSkillLevel(n->name);
+    pc.investPoint(n->name);
+    if (pc.getSkillLevel(n->name) <= before) { why = "That point wouldn't go in."; return false; }
+    c.spent[n->name]++;
+    why = "+1 " + std::string(n->name);
+    return true;
+}
+
+// A title ranking up: kept as earned, and said.
+static bool titleRose(Character& pc, int i, std::string& msg) {
+    TitleTree::Tree& t = pc.titleTree();
+    auto L = [&pc](const std::string& n) { return pc.getSkillLevel(n); };
+    int r = t.rank(i, L);
+    if (r <= t.circles[i].rankHeld) return false;
+    t.circles[i].rankHeld = r;
+    std::string title = t.title(i, L);
+    t.earned.push_back(title);
+    msg = "Rank up: " + title;
+    return true;
+}
+
+std::string Renderer::titleAdd(const std::string& fam, int parent, int slot, float x, float y, float ang) {
+    if (!player_) return "no|-1|";
+    using namespace TitleTree;
+    Tree& t = player_->titleTree();
+    const Family* f = family(fam);
+    if (!f) return "no|-1|Unknown skill";
+    if (const auto* hc = HiddenMagic::comboNamed(fam))
+        if (!HiddenMagic::awake(*hc, [this](const std::string& n) { return player_->getSkillLevel(n); }))
+            return std::string("no|-1|") + hc->name + " magic is still hidden. It wakes when " + HiddenMagic::treeOf(hc->a) +
+                   " and " + HiddenMagic::treeOf(hc->b) + " are both Journeyman.";
+    if (int at = t.find(fam); at >= 0) return "jump|" + std::to_string(at) + "|" + f->name + " is already on your tree, on this branch.";
+    if (parent >= 0 && t.slotTaken(parent, slot)) return "no|-1|A branch already grows from this placeholder.";
+    if (player_->getSkillPoints() <= 0) return "no|-1|A new title takes a skill point. You earn them as you level up.";
+    int i = t.add(fam, parent, slot, x, y, ang);
+    if (i < 0) return "no|-1|There's no room for that here.";
+    std::string why;
+    const Track* tr = track(f->tracks[0]);
+    if (!tr || !titleSpend(*player_, t.circles[i], *tr, why)) { t.remove(i); return "no|-1|" + why; }
+    auto L = [this](const std::string& n) { return player_->getSkillLevel(n); };
+    t.circles[i].rankHeld = t.rank(i, L);
+    std::string title = t.title(i, L);
+    t.earned.push_back(title);
+    if (t.worn < 0) t.wear(i);   // the first title goes on by itself
+    requestAutosave();
+    aout << "TITLE: new circle " << fam << " (" << title << ")" << std::endl;
+    return "ok|" + std::to_string(i) + "|A new title: " + title;
+}
+
+std::string Renderer::titleTrain(int ci, int slot) {
+    if (!player_) return "no|0|";
+    using namespace TitleTree;
+    Tree& t = player_->titleTree();
+    if (ci < 0 || ci >= (int) t.circles.size() || slot < 0 || slot > 2) return "no|0|";
+    const Family* f = family(t.circles[ci].fam);
+    const Track* tr = f ? track(f->tracks[slot]) : nullptr;
+    if (!tr) return "no|0|";
+    std::string why;
+    if (!titleSpend(*player_, t.circles[ci], *tr, why)) return "no|0|" + why;
+    std::string msg = why;
+    bool rose = titleRose(*player_, ci, msg);
+    for (int k = 0; k < (int) t.circles.size(); ++k) if (k != ci) { std::string other; titleRose(*player_, k, other); }   // shared skills lift others too
+    requestAutosave();
+    return std::string("ok|") + (rose ? "1" : "0") + "|" + msg;
+}
+
+std::string Renderer::titleWear(int ci) {
+    if (!player_) return "no|";
+    TitleTree::Tree& t = player_->titleTree();
+    if (ci == t.worn) ci = -1;   // wearing the worn one takes it off
+    if (!t.wear(ci)) return "no|";
+    player_->refreshPerks();
+    requestAutosave();
+    if (ci < 0) return "ok|You take off your title.";
+    auto L = [this](const std::string& n) { return player_->getSkillLevel(n); };
+    std::string title = t.title(ci, L);
+    float b = TitleTree::ranks()[t.rank(ci, L)].boost;
+    return "ok|You wear the title " + title + (b > 0.0f ? ": its three skills +" + std::to_string((int) roundf(b * 100.0f)) + "%." : ".");
+}
+
+std::string Renderer::titleUnlearn(int ci) {
+    if (!player_) return "no|-1|";
+    TitleTree::Tree& t = player_->titleTree();
+    if (ci < 0 || ci >= (int) t.circles.size()) return "no|-1|";
+    if (t.hasChild(ci)) return "no|-1|Unlearn the titles grown from this one first.";
+    int parent = t.circles[ci].parent;
+    std::string name = t.name(ci);
+    auto spent = t.remove(ci);
+    int back = 0, stuck = 0;
+    for (const auto& [node, k] : spent)
+        for (int n = 0; n < k; ++n) (player_->refundSkillPoint(node) ? back : stuck)++;
+    bool paid = back > 0 && player_->paySkillPoint();
+    requestAutosave();
+    std::string msg = "Unlearnt " + name + ": " + std::to_string(back - (paid ? 1 : 0)) + " of " + std::to_string(back + stuck) + " points back";
+    if (paid) msg += " (1 is the cost)";
+    if (stuck) msg += ". " + std::to_string(stuck) + " stay: later skills stand on them";
+    aout << "TITLE: " << msg << std::endl;
+    return "ok|" + std::to_string(parent) + "|" + msg + ".";
+}
+
+// What the counter pays for something worth `gold`, after Appraisal's Fair Price and Bargainer.
+int Renderer::appraised(int gold) const {
+    return player_ ? std::max(1, (int) (gold * player_->perks().sellMult())) : gold;
 }
 
 int Renderer::counterSell(int kind, int id, int count) {
@@ -4394,17 +4983,18 @@ int Renderer::counterSell(int kind, int id, int count) {
     if (kind == 0) {
         auto item = player_->takeFromInventory(id);
         if (!item) return 0;
-        gold = Counter::gearSellPrice(*item);
+        gold = appraised(Counter::gearSellPrice(*item));
         aout << "COUNTER: sold " << item->getName() << " for " << gold << std::endl;
     } else {
         if (!Counter::isGood(id)) return 0;
         count = std::min(count, goodHeld(*player_, id));
         if (count <= 0) return 0;
         goodAdd(*player_, id, -count);
-        gold = Counter::sellPrice(id) * count;
+        gold = appraised(Counter::sellPrice(id)) * count;
         aout << "COUNTER: sold " << count << " " << Counter::goodName(id) << " for " << gold << std::endl;
     }
     player_->addGold(gold, "counter sale");
+    player_->practise(UtilityPerks::APPRAISAL, 2.0f);
     requestAutosave();
     return gold;
 }
@@ -4545,6 +5135,26 @@ std::string Renderer::getRankUpSmith() {
            + "|" + smithTierName(s) + "|" + Materials::getProperties((MetalType) std::clamp(s.rank, 0, (int) MetalType::MITHRIL)).name;
 }
 
+// The skill-web node of a utility skill's rank, for the perk rows.
+static const char* utilityNodeName(UtilityPerks::Skill s, int rank) {
+    using namespace SkillTreeData;
+    if (rank < 0 || rank > 5) return nullptr;
+    switch (s) {
+        case UtilityPerks::MINING:          return kMiningTree[rank].name;
+        case UtilityPerks::APPRAISAL:       return kAppraisalTree[rank].name;
+        case UtilityPerks::ATHLETICISM:     return kAthleticismTree[rank].name;
+        case UtilityPerks::CARTOGRAPHER:    return kCartographerTree[rank].name;
+        case UtilityPerks::SNEAK:           return kSneakTree[rank].name;
+        case UtilityPerks::LOCKPICKING:     return kLockpickingTree[rank].name;
+        case UtilityPerks::SUPPORT:         return kSupportTree[rank].name;
+        case UtilityPerks::SUMMONING:       return kSummoningTree[rank].name;
+        case UtilityPerks::ENCHANTING:      return kEnchantingTree[rank].name;
+        case UtilityPerks::ALTERATION:      return kAlterationTree[rank].name;
+        case UtilityPerks::TRANSFIGURATION: return kTransfigurationTree[rank].name;
+        default:                            return nullptr;
+    }
+}
+
 std::vector<std::string> Renderer::getSmithPerks() {
     std::vector<std::string> rows;
     if (!player_) return rows;
@@ -4577,6 +5187,11 @@ std::vector<std::string> Renderer::getSmithPerks() {
     for (const auto& m : Character::miningPerks())
         rows.push_back(std::string(SkillTreeData::kMiningTree[m.rank].name) + "|" + std::to_string(m.level) + "|" + m.name + "|" + m.about + "|"
                        + (player_->miningPerk(m.rank, m.level) ? "1" : "0"));
+    // Every other utility skill's (UtilityPerks.h), on its rank's card.
+    for (const auto& d : UtilityPerks::all()) {
+        const char* node = utilityNodeName(d.skill, d.rank);
+        if (node) rows.push_back(std::string(node) + "|" + std::to_string(d.level) + "|" + d.name + "|" + d.about + "|" + (player_->perkHeld(d) ? "1" : "0"));
+    }
     return rows;
 }
 
@@ -4771,10 +5386,33 @@ void Renderer::refreshNav(float deltaTime) {
         float dx = x - playerPos_.x, dz = z - playerPos_.z;
         if (dx * dx + dz * dz < bestD) { bestD = dx * dx + dz * dz; bestX = x; bestZ = z; }
     };
-    if (currentMonster_ && !isMonsterDying_ && !unseen(enemyBrain_)) enemy(enemyPos_.x, enemyPos_.z);
+    // Cartographer's War Charts: enemies show before they're seen.
+    bool charts = player_->perks().has(UtilityPerks::MAP_CAMPS);
+    if (currentMonster_ && !isMonsterDying_ && (charts || !unseen(enemyBrain_))) enemy(enemyPos_.x, enemyPos_.z);
     {
         std::lock_guard<std::mutex> lock(squadMutex_);
-        for (const auto& sq : squadMonsters_) if (!sq.falling() && !unseen(sq.brain)) enemy(sq.pos.x, sq.pos.z);
+        for (const auto& sq : squadMonsters_) if (!sq.falling() && (charts || !unseen(sq.brain))) enemy(sq.pos.x, sq.pos.z);
+    }
+    // Ore veins (Mining's Prospector, Cartographer's Seam Charts), the nearest unworked one named
+    // (Mining's Vein Sense); chests and caches (Cartographer's Secret Ways). Drawn as named places.
+    {
+        const auto& pk = player_->perks();
+        if (pk.has(UtilityPerks::MINE_PROSPECTOR) || pk.has(UtilityPerks::MAP_VEINS) || pk.has(UtilityPerks::MINE_VEIN_SENSE)) {
+            const auto& vs = StoryData::veins(veinsZone_);
+            int nearest = -1; float nd = 1e9f;
+            for (int i = 0; i < (int) vs.size() && i < (int) veins_.size(); ++i) {
+                if (veins_[i].hits <= 0) continue;
+                float dx = vs[i].x - playerPos_.x, dz = vs[i].z - playerPos_.z;
+                if (dx * dx + dz * dz < nd) { nd = dx * dx + dz * dz; nearest = i; }
+                if (pk.has(UtilityPerks::MINE_PROSPECTOR) || pk.has(UtilityPerks::MAP_VEINS))
+                    m.push_back("L|" + f(vs[i].x) + "|" + f(vs[i].z) + "|" + std::string(oreName(vs[i].kind)) + " seam");
+            }
+            if (nearest >= 0 && pk.has(UtilityPerks::MINE_VEIN_SENSE))
+                m.push_back("L|" + f(vs[nearest].x) + "|" + f(vs[nearest].z) + "|Nearest seam");
+        }
+        if (pk.has(UtilityPerks::MAP_SECRETS))
+            for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1))
+                if ((o.gold || o.stones || o.components) && !objectUsed(o)) m.push_back("L|" + f(o.x) + "|" + f(o.z) + "|" + o.name);
     }
     const auto& w = Terrain::world();
     m.push_back("C|" + f(Camp::x()) + "|" + f(Camp::z()));
@@ -5423,7 +6061,7 @@ namespace {
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
              // The one-handed sword's own moves (tools/warden/sw_styles.py).
-             {"sw_cut", "sw_cut"}, {"sw_back", "sw_back"}, {"sw_lunge", "sw_lunge"}, {"sw_heavy", "sw_heavy"},
+             {"sw_cut", "sw_cut", true}, {"sw_back", "sw_back", true}, {"sw_lunge", "sw_lunge", true}, {"sw_heavy", "sw_heavy", true},
              {"2h1", "GS_Cleave", true},
              {"2h2", "GS_Sweep", true},
              {"2h3", "GS_Spin", true},
@@ -5439,20 +6077,20 @@ namespace {
              {"cast2", "Mage_Cast2_Left"},
              {"cast3", "Mage_Cast3_Left"},
              // Each element's own casts (tools/warden/mag_styles.py).
-             {"mag_fire_jab", "mag_fire_jab"}, {"mag_fire_hook", "mag_fire_hook"}, {"mag_fire_drive", "mag_fire_drive"},
-             {"mag_fire_lash", "mag_fire_lash"}, {"mag_fire_rise", "mag_fire_rise"}, {"mag_fire_sweep", "mag_fire_sweep"},
-             {"mag_fire_cataclysm", "mag_fire_cataclysm"},
-             {"mag_fire_cross", "mag_fire_cross"}, {"mag_fire_twin", "mag_fire_twin"}, {"mag_fire_rise2", "mag_fire_rise2"},
-             {"mag_fire_sweep2", "mag_fire_sweep2"}, {"mag_fire_cataclysm2", "mag_fire_cataclysm2"},
-             {"mag_water_a", "mag_water_a"}, {"mag_water_b", "mag_water_b"}, {"mag_water_c", "mag_water_c"}, {"mag_water_wide", "mag_water_wide"}, {"mag_water_ult", "mag_water_ult"},
-             {"mag_water_b2", "mag_water_b2"}, {"mag_water_c2", "mag_water_c2"}, {"mag_water_wide2", "mag_water_wide2"}, {"mag_water_ult2", "mag_water_ult2"},
-             {"mag_wind_a", "mag_wind_a"}, {"mag_wind_b", "mag_wind_b"}, {"mag_wind_c", "mag_wind_c"}, {"mag_wind_wide", "mag_wind_wide"}, {"mag_wind_ult", "mag_wind_ult"},
-             {"mag_wind_b2", "mag_wind_b2"}, {"mag_wind_c2", "mag_wind_c2"}, {"mag_wind_wide2", "mag_wind_wide2"}, {"mag_wind_ult2", "mag_wind_ult2"},
-             {"mag_earth_a", "mag_earth_a"}, {"mag_earth_b", "mag_earth_b"}, {"mag_earth_c", "mag_earth_c"}, {"mag_earth_wide", "mag_earth_wide"}, {"mag_earth_ult", "mag_earth_ult"},
-             {"mag_earth_b2", "mag_earth_b2"}, {"mag_earth_c2", "mag_earth_c2"}, {"mag_earth_wide2", "mag_earth_wide2"}, {"mag_earth_ult2", "mag_earth_ult2"},
+             {"mag_fire_jab", "mag_fire_jab", true}, {"mag_fire_hook", "mag_fire_hook", true}, {"mag_fire_drive", "mag_fire_drive", true},
+             {"mag_fire_lash", "mag_fire_lash", true}, {"mag_fire_rise", "mag_fire_rise", true}, {"mag_fire_sweep", "mag_fire_sweep", true},
+             {"mag_fire_cataclysm", "mag_fire_cataclysm", true},
+             {"mag_fire_cross", "mag_fire_cross", true}, {"mag_fire_twin", "mag_fire_twin", true}, {"mag_fire_rise2", "mag_fire_rise2", true},
+             {"mag_fire_sweep2", "mag_fire_sweep2", true}, {"mag_fire_cataclysm2", "mag_fire_cataclysm2", true},
+             {"mag_water_a", "mag_water_a", true}, {"mag_water_b", "mag_water_b", true}, {"mag_water_c", "mag_water_c", true}, {"mag_water_wide", "mag_water_wide", true}, {"mag_water_ult", "mag_water_ult", true},
+             {"mag_water_b2", "mag_water_b2", true}, {"mag_water_c2", "mag_water_c2", true}, {"mag_water_wide2", "mag_water_wide2", true}, {"mag_water_ult2", "mag_water_ult2", true},
+             {"mag_wind_a", "mag_wind_a", true}, {"mag_wind_b", "mag_wind_b", true}, {"mag_wind_c", "mag_wind_c", true}, {"mag_wind_wide", "mag_wind_wide", true}, {"mag_wind_ult", "mag_wind_ult", true},
+             {"mag_wind_b2", "mag_wind_b2", true}, {"mag_wind_c2", "mag_wind_c2", true}, {"mag_wind_wide2", "mag_wind_wide2", true}, {"mag_wind_ult2", "mag_wind_ult2", true},
+             {"mag_earth_a", "mag_earth_a", true}, {"mag_earth_b", "mag_earth_b", true}, {"mag_earth_c", "mag_earth_c", true}, {"mag_earth_wide", "mag_earth_wide", true}, {"mag_earth_ult", "mag_earth_ult", true},
+             {"mag_earth_b2", "mag_earth_b2", true}, {"mag_earth_c2", "mag_earth_c2", true}, {"mag_earth_wide2", "mag_earth_wide2", true}, {"mag_earth_ult2", "mag_earth_ult2", true},
              // Any spell with a staff in hand: the caster's staff's clips, as casts and not its blows.
-             {"mag_staff_bolt", "stf_cast_bolt"}, {"mag_staff_push", "stf_cast_push"},
-             {"mag_staff_ground", "stf_cast_ground"}, {"mag_staff_channel", "stf_cast_channel"},
+             {"mag_staff_bolt", "stf_cast_bolt", true}, {"mag_staff_push", "stf_cast_push", true},
+             {"mag_staff_ground", "stf_cast_ground", true}, {"mag_staff_channel", "stf_cast_channel", true},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"},
@@ -5801,6 +6439,11 @@ void Renderer::createModels() {
         aout << "CONFIG: game_config.json " << (ok ? "loaded" : "DIDN'T PARSE, defaults used") << ", roster cap "
              << localAuthority().config().rosterCap << ", craft cap " << localAuthority().config().craftDailyCap << std::endl;
     }
+    if (AAsset* names = AAssetManager_open(assetManager, "config/titles.json", AASSET_MODE_BUFFER)) {   // the title tree's names
+        bool ok = TitleTree::loadNames(std::string((const char*) AAsset_getBuffer(names), AAsset_getLength(names)));
+        AAsset_close(names);
+        aout << "CONFIG: titles.json " << (ok ? "loaded" : "DIDN'T PARSE, defaults used") << std::endl;
+    }
     if (AAsset* cards = AAssetManager_open(assetManager, "enemies.json", AASSET_MODE_BUFFER)) {
         EnemyCards::load(std::string((const char*) AAsset_getBuffer(cards), AAsset_getLength(cards)));
         AAsset_close(cards);
@@ -6033,7 +6676,13 @@ void Renderer::createModels() {
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
-    // Wolves (the prologue's first fight): four-legged, rigged and keyed by tools/races/wolf_rig.py, in metres,
+    // The Collective's loyalists (the opening fight), the same way, with a steel baton.
+    loyalistSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "loyalist.glb"), "", {}, 90, 90, 95, orcClips);
+    if (loyalistSkeletalModel_) loyalistSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "loyalist_sockets.json"));
+    coinModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "coin.glb"), 232, 184, 78, false);
+    pouchModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pouch.glb"), 122, 82, 50, false);
+    batonModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "baton.glb"), 48, 50, 55, false);
+    // Wolves (the prologue's second fight): four-legged, rigged and keyed by tools/races/wolf_rig.py, in metres,
     // their clips under the engine's own names. They bite: the blow lands where the head moves fastest.
     wolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "wolf.glb"), "", {}, 120, 120, 125,
             {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"attack", "attack"}, {"attack2", "attack2"},
@@ -6062,7 +6711,7 @@ void Renderer::createModels() {
         {&lizardSkeletalModel_, "lizardman.glb"}, {&trollSkeletalModel_, "frost_troll.glb"},
         {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
         {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
-        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}};
+        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}, {&loyalistSkeletalModel_, "loyalist.glb"}};
     // (The wolf has no LOD: it is light already, about 9k triangles.)
     for (const auto& [model, file] : lods)
         if (*model)
@@ -6146,6 +6795,8 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
                 cls >= MonsterClass::CAPTAIN ? 1.25f : 1.1f};
     if (race == MonsterRace::WOLF && wolfSkeletalModel_)
         return {wolfSkeletalModel_.get(), nullptr, cls >= MonsterClass::ELITE ? 1.15f : 1.0f, 0.75f};
+    if (race == MonsterRace::HUMAN && loyalistSkeletalModel_)
+        return {loyalistSkeletalModel_.get(), batonModel_.get(), kOrcDrawScale * 1.82f / 2.1f, 1.0f};
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
         return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
@@ -6192,6 +6843,7 @@ Vector4 Renderer::enemyRaceTint(MonsterRace race) const {
         case MonsterRace::BOG_LIZARD: return bogLizardSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.5f, 0.7f, 0.4f, 1.0f};
         case MonsterRace::BOUDA:      return boudaSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.85f, 0.7f, 0.45f, 1.0f};
         case MonsterRace::KOBOLD:     return koboldSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.8f, 0.65f, 0.5f, 1.0f};
+        case MonsterRace::HUMAN:      return {1.0f, 1.0f, 1.0f, 1.0f};
         case MonsterRace::WEREWOLF:   return werewolfSkeletalModel_ ? Vector4{1.0f, 1.0f, 1.0f, 1.0f} : Vector4{0.6f, 0.6f, 0.65f, 1.0f};
         case MonsterRace::WOLF:       return {1.0f, 1.0f, 1.0f, 1.0f};
         case MonsterRace::BEAST_MEN:  return {0.8f, 0.65f, 0.5f, 1.0f};
@@ -6215,6 +6867,12 @@ bool Renderer::campNpcShown(const Camp::Npc& n) const {
 }
 
 void Renderer::updateCamp(float deltaTime) {
+    if (inHall_) {   // underground: no camp, town or people, though their places share the hall's coordinates
+        playerInCamp_.store(false);
+        playerInTown_.store(false);
+        campNearbyNpc_.store(-1);
+        return;
+    }
     float dx = playerPos_.x - Camp::x(), dz = playerPos_.z - Camp::z();
     bool inCamp = dx * dx + dz * dz < Camp::kRadius * Camp::kRadius;
     if (!inCamp && playerInCamp_.load()) std::fill(std::begin(campSpoke_), std::end(campSpoke_), false);
@@ -6377,7 +7035,7 @@ void Renderer::drawCamp(const float* viewProj) {
                 if (gone) continue;
                 float dx = playerPos_.x - f.x, dz = playerPos_.z - f.z;
                 if (dx * dx + dz * dz > kFigureDrawDistance * kFigureDrawDistance) continue;
-                float s = kPlayerDrawScale * (f.female ? 1.70f / 1.80f : 1.0f);
+                float s = kPlayerDrawScale * (f.female ? 1.70f / 1.80f : 1.0f) * f.scale;
                 Vector3 pos = {f.x, groundHeight(f.x, f.z) + f.lift, f.z};
                 float yaw = f.yaw * 57.2957795f;
                 for (const Model& m : figureModels(st, pos, f.female, f.head, f.gear, 20 + (int) i)) renderModel(m, viewProj, pos, {0, yaw, 0}, {s, s, s}, plain);
@@ -6790,7 +7448,8 @@ void Renderer::updateStory(float deltaTime) {
     // The First Beating: you can't fall in a fight that ends with you on your back.
     const Encounter* storyEnc = story_.bound() && !hordeMode_ && !dungeon_.inside && story_.inEncounter()
         ? StoryData::encounter(story_.zone(), story_.encounterId()) : nullptr;
-    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer : 0.0f);
+    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer
+                                         : tutorial_.learning() ? Tutorial::kHealthFloor : 0.0f);
     // A placed fight whose opening lines are a cutscene (docs/CUTSCENES.md) has its first wave on the field
     // while they're read, so the shots can show it. (The world holds still till the lines are done.)
     if (story_.bound() && !hordeMode_ && !rankTrialActive_ && !dungeon_.inside && story_.paused() && storyEnc &&
@@ -6799,6 +7458,7 @@ void Renderer::updateStory(float deltaTime) {
         EncounterWave wave;
         int index = 0;
         if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
+        gateTimer_ = 0.0f;   // and whoever's there for it (Settlement::Figure::shownFrom): the clock is stopped while it's read
     }
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
@@ -6808,7 +7468,8 @@ void Renderer::updateStory(float deltaTime) {
     if (story_.inEncounter()) {
         if (const Encounter* e = StoryData::encounter(story_.zone(), story_.encounterId()); e && e->placed) {
             float dx = playerPos_.x - e->atX, dz = playerPos_.z - e->atZ;
-            if (dx * dx + dz * dz > 30.0f * 30.0f) {
+            const float leash = tutorial_.on() ? 50.0f : 30.0f;   // (a few practice rolls shouldn't end the lesson)
+            if (dx * dx + dz * dz > leash * leash) {
                 story_.abandonEncounter();
                 currentMonster_.reset();
                 { std::lock_guard<std::mutex> lock(squadMutex_); squadMonsters_.clear(); }
@@ -7078,6 +7739,8 @@ void Renderer::syncWorld() {
     if (zone != worldZone_) {
         worldZone_ = zone;
         Terrain::setWorld(zone);
+        townStreetKey_.clear();
+        syncTownStreets();   // painted into this build, not a second one after it
         const auto& w = Terrain::world();
         Camp::moveTo(w.hub.x, w.hub.z);
         auto t0 = std::chrono::steady_clock::now();
@@ -7091,9 +7754,11 @@ void Renderer::syncWorld() {
         placeFigures_.clear();
         placeFiguresGone_.clear();
         gateTimer_ = 0.0f;
+        townWalkers_.clear();
         aout << "World for zone " << zone << " built in "
              << std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
     }
+    syncTownStreets();
     // The collar broken: the element chosen wakes (once; the flag remembers).
     if (storyBoundTo_ && !story_.hasFlag("awakened")) {
         static const struct { const char* flag; Element e; } kAff[] = {
@@ -7108,6 +7773,18 @@ void Renderer::syncWorld() {
                 aout << "STORY: magic awakened to " << a.flag << std::endl;
                 break;
             }
+    }
+    // The collar broken: the element's ultimate comes with it (docs/ULTIMATES.md). Each time a save loads,
+    // as it's the story's to give and not the save's to keep.
+    if (storyBoundTo_ && story_.hasFlag("collar_broken") && story_.hasFlag("awakened"))
+        for (const auto& a : {std::make_pair("affinity_fire", Element::FIRE), std::make_pair("affinity_water", Element::WATER),
+                              std::make_pair("affinity_earth", Element::EARTH), std::make_pair("affinity_wind", Element::WIND)})
+            if (story_.hasFlag(a.first)) { player_->giveUltimate(a.second); break; }
+    // It woke on Earth (the opening fight), and the collar that has held it since is broken: it's back.
+    if (storyBoundTo_ && story_.hasFlag("earth_magic") && story_.hasFlag("collar_broken") && !story_.hasFlag("magic_back")) {
+        story_.setFlag("magic_back");
+        hudFlash_.store(3);
+        hudFlashTimer_.store(4.0f);
     }
     // The story's time of day (Lighting.h): the prologue is midnight on the
     // silo line; Act 1 wakes under a bruise-coloured dusk, the raids come at
@@ -7139,8 +7816,10 @@ void Renderer::syncWorld() {
         placeFiguresGone_.clear();
         for (const auto& place : Terrain::world().places)
             for (const auto& f : place.people)
-                placeFiguresGone_.push_back(!f.goneAfter.empty() &&
-                                            (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : story_.questDone(f.goneAfter)));
+                placeFiguresGone_.push_back((!f.goneAfter.empty() &&
+                                             (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : story_.questDone(f.goneAfter))) ||
+                                            (f.shownFrom[0] && story_.encounterId() != f.shownFrom &&
+                                             !story_.hasFlag(std::string("cleared_") + f.shownFrom)));
     }
 }
 
@@ -7396,7 +8075,7 @@ void Renderer::drawRiftTear(Vector3 camEye) {
 
 void Renderer::shadowPass(Vector3 camEye) {
     auto t0 = std::chrono::steady_clock::now();
-    if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1) || !settingShadows_.load()) {
+    if (!shadow_.ready() || (!creatorMode_ && !terrain_.ready()) || (debugGfxOff_.load() & 1) || !settingShadows_.load() || townViewOn()) {
         shadow_.clear();
         gpuSkinner_.clearShadows();
         Lighting::gFrame.shadowOn = 0.0f;
@@ -7696,32 +8375,41 @@ void Renderer::drawDungeonHall(const float* viewProj) {
     shader_->setEmissive(0.0f);
 }
 
-// Ash piles (the soul rule, DIALOGUE_AND_STANDING §11): a low heap of ash and black fragments
-// where a soulless creature fell, a faint ember in it while there's something to take.
+// What the fallen leave: a low heap of ash where a soulless creature fell (DIALOGUE_AND_STANDING §11), a
+// leather pouch from anyone else, with its coins and a mana crystal on show. It glints once the fight is
+// over and it can be opened.
 void Renderer::drawAshPiles(const float* viewProj) {
-    const Model* m = veinModels_[0].get();
-    if (!m) return;
+    const Model* heap = veinModels_[0].get();
+    const Model* gem = veinModels_[2].get();
+    const float unit = kPlayerDrawScale / 1.8f;
+    const bool open = !battle_.load();
+    std::lock_guard<std::mutex> lock(lootMutex_);
     for (const auto& p : ashPiles_) {
-        if (!p.burst) continue;
-        float left = kAshPileLife - (p.t - p.delay);
-        float shrink = std::clamp(left / 6.0f, 0.0f, 1.0f);   // the last seconds: blown thin
+        if (!p.burst || p.hall != inHall_) continue;
+        float shrink = p.hall ? 1.0f : std::clamp((kAshPileLife - p.waited) / 6.0f, 0.0f, 1.0f);   // the last seconds: blown thin
         float grow = std::clamp((p.t - p.delay) / 0.35f, 0.0f, 1.0f);
-        float s = kPlayerDrawScale * 0.42f / 1.8f * grow;
-        renderModel(*m, viewProj, {p.pos.x, p.pos.y - 0.05f, p.pos.z}, {0, (float) (p.serial * 47 % 360), 0},
-                    {s * 1.4f, s * 0.32f * shrink, s * 1.4f}, {0.11f, 0.10f, 0.10f, 1.0f});
-        spellFx_.castGlow(Element::FIRE, 0, {p.pos.x, p.pos.y + 0.12f, p.pos.z}, {p.pos.x, p.pos.y, p.pos.z}, frameDeltaTime_ * 0.25f);
-    }
-}
-
-// Loot on a hall's floor: a small mana crystal turning slowly, glowing gold, until it's walked over.
-void Renderer::drawHallDrops(const float* viewProj) {
-    const Model* m = veinModels_[2].get();
-    if (!m) return;
-    float s = kPlayerDrawScale * 0.35f / 1.8f;
-    for (const auto& d : hallDrops_) {
-        float bob = 0.15f + 0.08f * sinf(d.t * 3.0f);
-        renderModel(*m, viewProj, {d.pos.x, d.pos.y + bob, d.pos.z}, {0, d.t * 90.0f, 0}, {s, s, s}, {1.4f, 1.15f, 0.6f, 1.0f});
-        spellFx_.castGlow(Element::LIGHT, 0, {d.pos.x, d.pos.y + 0.5f, d.pos.z}, {d.pos.x, d.pos.y, d.pos.z}, frameDeltaTime_);
+        float yaw = (float) (p.serial * 47 % 360);
+        float top = p.pos.y;
+        if (p.ash && heap) {
+            float s = unit * 0.42f * grow;
+            renderModel(*heap, viewProj, {p.pos.x, p.pos.y - 0.05f, p.pos.z}, {0, yaw, 0}, {s * 1.4f, s * 0.32f * shrink, s * 1.4f}, {0.11f, 0.10f, 0.10f, 1.0f});
+            top += 0.10f;
+        } else if (pouchModel_) {
+            float s = unit * 1.5f * grow * shrink;
+            renderModel(*pouchModel_, viewProj, p.pos, {0, yaw, 0}, {s, s, s});
+            top += 0.04f;
+        }
+        for (int k = 0; k < 3 && p.loot.gold > 0 && coinModel_; k++) {
+            float a = (yaw + 130.0f * k) * 0.0174533f, r = 0.26f + 0.05f * k;
+            renderModel(*coinModel_, viewProj, {p.pos.x + sinf(a) * r, p.pos.y + 0.03f, p.pos.z + cosf(a) * r}, {12.0f * k, yaw + 70.0f * k, 8.0f},
+                        {unit * 1.6f * grow, unit * 1.6f * grow, unit * 1.6f * grow});
+        }
+        if (p.loot.stoneCount > 0 && gem) {
+            float s = unit * 0.2f * grow * shrink;
+            float bob = open ? 0.05f * sinf(p.t * 2.5f) : 0.0f;
+            renderModel(*gem, viewProj, {p.pos.x, top + 0.02f + (open ? 0.14f + bob : 0.0f), p.pos.z}, {0, open ? p.t * 70.0f : yaw, 0}, {s, s, s}, {0.8f, 1.1f, 1.5f, 1.0f});
+        }
+        if (open) spellFx_.castGlow(p.loot.gear.empty() ? Element::WATER : Element::LIGHT, 0, {p.pos.x, top + 0.2f, p.pos.z}, {p.pos.x, p.pos.y, p.pos.z}, frameDeltaTime_ * 0.35f);
     }
 }
 
@@ -7770,6 +8458,7 @@ bool Renderer::fpBigMove() const {
 // The close view's look drag: the first finger down on the open screen turns the camera
 // (each later one is ignored until it lifts); one that never moves is a tap.
 void Renderer::lookDown(int id, float x, float y) {
+    if (townTouch(0, id, x, y)) return;
     if (!thirdPerson()) { handleTap(x, y); return; }
     if (orbitPointer_ >= 0) return;
     orbitPointer_ = id;
@@ -7778,6 +8467,7 @@ void Renderer::lookDown(int id, float x, float y) {
 }
 
 void Renderer::lookMove(int id, float x, float y) {
+    if (townTouch(1, id, x, y)) return;
     if (id != orbitPointer_) return;
     if (fabsf(x - orbitDownX_) + fabsf(y - orbitDownY_) > 14.0f) orbitDragged_ = true;
     if (orbitDragged_) {
@@ -7788,6 +8478,7 @@ void Renderer::lookMove(int id, float x, float y) {
 }
 
 void Renderer::lookUp(int id, bool cancel) {
+    if (townTouch(cancel ? 3 : 2, id, 0, 0)) return;
     if (orbitPointer_ < 0 || (id != orbitPointer_ && id >= 0)) return;
     if (!orbitDragged_ && !cancel) handleTap(orbitDownX_, orbitDownY_);
     orbitPointer_ = -1;
@@ -7964,7 +8655,10 @@ void Renderer::updateSoundWorld(float deltaTime) {
     loopLevels_ = L;
 }
 
-void Renderer::solidsCollide(Vector3& pos, float radius, float below) const { props_.collide(pos, radius, below); }
+void Renderer::solidsCollide(Vector3& pos, float radius, float below) const {
+    if (inHall_) return;   // the trees and buildings of the land above share the hall's coordinates
+    props_.collide(pos, radius, below);
+}
 
 bool Renderer::hasEnemyRig(MonsterRace race) const {
     switch (race) {
@@ -8283,6 +8977,32 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd.rfind("crowd ", 0) == 0) { debugCrowd_.store(std::stof(cmd.substr(6))); return "Crowd level " + cmd.substr(6) + " (-1 = counted)"; }
     if (cmd.rfind("superscale ", 0) == 0) { debugSuperScale_.store(std::stof(cmd.substr(11))); return "Supersampling " + cmd.substr(11) + " (0 = by quality)"; }
     if (cmd == "freemove off" || cmd == "freemove on") { freeMove_ = cmd == "freemove on"; return std::string("Free movement in fights ") + (freeMove_ ? "on" : "off"); }
+    if (cmd == "ult") { debugFillUlt(); return "The ultimate is charged"; }
+    if ((cmd.rfind("ward ", 0) == 0 || cmd.rfind("wardup ", 0) == 0) && player_) {
+        // "ward fire": that element's ward on the first spell button, to cast. "wardup lava": any
+        // element's shield straight up, hidden magic included (docs/CINEMATIC.md section N).
+        std::string name = cmd.substr(cmd.find(' ') + 1);
+        static const std::pair<const char*, Element> kNames[] = {
+                {"fire", Element::FIRE}, {"water", Element::WATER}, {"wind", Element::WIND}, {"earth", Element::EARTH},
+                {"lightning", Element::LIGHTNING}, {"ice", Element::ICE}, {"plant", Element::PLANT}, {"blast", Element::BLAST},
+                {"lava", Element::LAVA}, {"sand", Element::SAND}, {"light", Element::LIGHT}, {"none", Element::NONE}};
+        Element el = Element::NONE; bool found = false;
+        for (const auto& [n, e] : kNames) if (name == n) { el = e; found = true; }
+        if (!found) return "No such element: " + name;
+        if (cmd[4] == 'u') { raiseWard(el); return "Ward up: " + name; }
+        const auto& tree = el == Element::WATER ? SkillTreeData::kWaterTree : el == Element::WIND ? SkillTreeData::kWindTree
+                         : el == Element::EARTH ? SkillTreeData::kEarthTree : SkillTreeData::kFireTree;
+        for (const auto& node : tree)
+            if (node.branch == SkillTreeData::Branch::DEFENSIVE && node.tier == 0) {
+                player_->syncTreeSpells();
+                player_->setSpellSlot(0, node.name);
+                player_->restoreAll();
+                aout << "WARD: " << node.name << " on the first button" << std::endl;
+                return std::string(node.name) + " on the first button";
+            }
+        return "No ward found";
+    }
+    if (cmd == "wardhit" && player_) { player_->noteWardHit(); return "The ward takes a blow"; }
     if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
         player_->debugMasterSmith(60);
         std::vector<std::string> names;
@@ -8936,14 +9656,39 @@ std::vector<std::string> Renderer::useObject(int index) {
         return {"@close"};
     }
     if (objectUsed(o)) return {o.name, o.usedText.empty() ? "Nothing more here." : o.usedText, "Close"};
+    // A lock (Lock picking): open to the skill's tier, a try one past it (a failure jams it till tomorrow).
+    const int lock = Interactables::lockOf(o);
+    const auto& pk = player_->perks();
+    if (lock > 0) {
+        const std::string jam = flag + ":jam";
+        int tier = pk.lockTier();
+        static const char* kRanks[] = {"Novice", "Apprentice", "Journeyman", "Master", "Grand Master", "Legendary"};
+        if (story_.hasFlag(jam)) return {o.name, "The lock's jammed. It'll take fresh eyes tomorrow.", "Close"};
+        if (lock > tier + 1)
+            return {o.name, std::string("A ") + Interactables::lockName(lock) + " lock. It needs a " + kRanks[std::min(5, lock - 1)] + " Locksmith.", "Close"};
+        if (lock == tier + 1 && rand() % 100 >= Interactables::kLockTryChance) {
+            story_.setFlag(jam);
+            player_->practise(UtilityPerks::LOCKPICKING, 4.0f * (float) lock);
+            playSfx(SFX_BLIP);
+            requestAutosave();
+            return {o.name, std::string("The ") + Interactables::lockName(lock) + " lock fights you, and the pick jams it. Tomorrow, maybe.", "Close"};
+        }
+        player_->practise(UtilityPerks::LOCKPICKING, 10.0f * (float) lock);
+    }
     playSfxAt(sfxFor(), {o.x, 0.0f, o.z});
     std::string line = o.text;
+    if (lock > 0) line = std::string("You pick the ") + Interactables::lockName(lock) + " lock. " + line;
     if (o.gold || o.stones || o.components) {
         DropResult d{};
         d.gold = o.gold + (o.respawn == R::DAILY ? rand() % (o.gold + 1) : 0);
         d.stoneRank = ManaStoneRank::COMMON;
         d.stoneCount = o.stones;
         d.componentCount = o.components;
+        if (lock > 0) {   // Deep Pockets, Light Fingers, Cracksman
+            d.gold = (int) (d.gold * pk.chestMult() + 0.5f);
+            if (pk.has(UtilityPerks::LCK_LIGHT_FINGERS)) d.stoneCount += 1;
+            if (pk.has(UtilityPerks::LCK_CRACKSMAN)) d.componentCount *= 2;
+        }
         player_->addLoot(d);
         std::string got = d.gold ? "+" + std::to_string(d.gold) + " gold" : "";
         if (d.stoneCount) got += (got.empty() ? "" : ", ") + std::string("a mana stone");
@@ -9007,12 +9752,12 @@ void Renderer::updateInteract(float deltaTime) {
         using Interact::Kind;
         using Interact::Source;
         // People (the same numbering as campNearbyNpc: camp first, then the story's).
-        for (int i = 0; i < Camp::kNpcCount; i++) {
+        for (int i = 0; i < Camp::kNpcCount && !inHall_; i++) {
             const auto& n = Camp::kNpcs[i];
             if (!campNpcShown(n)) continue;
             interactCands_.push_back({Kind::TALK, Source::NPC, i, Camp::x() + n.x, Camp::z() + n.z, Camp::kTalkRange, false, n.name});
         }
-        for (int k = 0; k < (int) storyNpcs_.size(); k++) {
+        for (int k = 0; k < (int) storyNpcs_.size() && !inHall_; k++) {
             if (!story_.npcPresent(k)) continue;
             Vector3 at = storyNpcPos(k);
             interactCands_.push_back({Kind::TALK, Source::NPC, StoryDirector::kNpcBase + k, at.x, at.z, Camp::kTalkRange, false, story_.npcName(k)});
@@ -9032,8 +9777,12 @@ void Renderer::updateInteract(float deltaTime) {
             }
         }
         // Ash piles: what a soulless creature carried (DIALOGUE_AND_STANDING §11).
-        for (const auto& p : ashPiles_)
-            if (p.burst) interactCands_.push_back({Kind::LOOT, Source::PILE, p.serial, p.pos.x, p.pos.z, 1.8f, false, "Ash"});
+        // (Only once the fight is over, however far off the last of them is.)
+        if (!battle_.load()) {
+            std::lock_guard<std::mutex> lock(lootMutex_);
+            for (const auto& p : ashPiles_)
+                if (p.burst && p.hall == inHall_) interactCands_.push_back({Kind::LOOT, Source::PILE, p.serial, p.pos.x, p.pos.z, 2.0f, false, p.ash ? "Ash" : "Pouch"});
+        }
         // The settlement plot you stand on (an area: only when nothing nearer is in reach).
         int plot = nearbyTownPlot();
         if (plot >= 0) interactCands_.push_back({Kind::BUILD, Source::PLOT, plot, playerPos_.x, playerPos_.z, 1.0f, true, nearbyTownPlotLabel()});
@@ -9087,4 +9836,34 @@ void Renderer::drawInteractHighlight(const float* viewProj, float timeSeconds) {
     shader_->setTintColor(1.0f, 0.93f, 0.7f, 0.85f * a);
     shader_->drawModel(*effectSphere_);
     glDepthMask(GL_TRUE);
+}
+
+void Renderer::drawWardShield(float dt) {
+    if (!player_) return;
+    float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
+    Vector3 face = {sinf(yaw), 0.0f, cosf(yaw)};
+    float ground = playerGroundedPos_.y;
+    Vector3 centre = {playerGroundedPos_.x + face.x * 0.78f, ground + 1.18f, playerGroundedPos_.z + face.z * 0.78f};
+    if (int w = wardFxElement_.exchange(-1); w >= 0) {   // just raised: it forms where the circle stood
+        wardAge_ = 0.0f;
+        wardShow_ = std::max(wardShow_, 0.6f);
+        spellFx_.wardRaise((Element) w, centre, face, ground);
+        if (gCineOn.load()) { camShake_ = std::max(camShake_, 0.35f); camPunch_ = std::max(camPunch_, 0.3f); }
+    }
+    if (!player_->isWardActive()) { wardShow_ = 0.0f; player_->takeWardHits(); return; }
+    Element element = player_->getCurrentWard();
+    wardAge_ = std::min(wardAge_ + dt, 99.0f);
+    // It stands while a fight is on, and for a moment after it's raised; scenes, the creator and
+    // the town view put it away. In first person it's fainter, so it doesn't hide the fight.
+    bool fight = state_ == GameState::COMBAT || battle_.load();
+    float want = (fight || wardAge_ < 2.5f) && !creatorMode_ && !story_.paused() && !townView_.load() ? 1.0f : 0.0f;
+    if (firstPersonPicked()) want *= 0.45f;
+    wardShow_ += (want - wardShow_) * std::min(1.0f, dt * (want > wardShow_ ? 6.0f : 2.5f));
+    if (int hits = player_->takeWardHits(); hits > 0 && wardShow_ > 0.05f) {
+        wardFlare_ = 1.0f;
+        spellFx_.wardHit(element, centre, face);
+        if (gCineOn.load()) camShake_ = std::max(camShake_, 0.3f);
+    }
+    wardFlare_ = std::max(0.0f, wardFlare_ - dt * 2.5f);
+    spellFx_.wardShield(element, centre, face, ground, wardShow_, std::clamp(wardAge_ / 0.6f, 0.0f, 1.0f), wardFlare_, dt);
 }

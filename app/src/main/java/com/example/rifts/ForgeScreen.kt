@@ -405,9 +405,11 @@ class ForgeScreen(
             }
         }
         pickerFoot.addView(text("How many:", 12f, R.color.rifts_text))
-        pickerFoot.addView(button("−", R.drawable.pause_row_button) { stones = (stones - 1).coerceAtLeast(0); pickStones() }, LinearLayout.LayoutParams(px(46), px(38)).apply { leftMargin = px(10) })
+        pickerFoot.addView(button("", R.drawable.pause_row_button) { stones = (stones - 1).coerceAtLeast(0); pickStones() }
+            .apply { background = UiKit.sign(ctx, false, R.drawable.pause_row_button); contentDescription = "One stone fewer" }, LinearLayout.LayoutParams(px(46), px(38)).apply { leftMargin = px(10) })
         pickerFoot.addView(text("$stones", 15f, R.color.rifts_gold_light).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(50), -2))
-        pickerFoot.addView(button("+", R.drawable.pause_row_button) { stones = (stones + 1).coerceAtMost(maxStones); pickStones() }, LinearLayout.LayoutParams(px(46), px(38)))
+        pickerFoot.addView(button("", R.drawable.pause_row_button) { stones = (stones + 1).coerceAtMost(maxStones); pickStones() }
+            .apply { background = UiKit.sign(ctx, true, R.drawable.pause_row_button); contentDescription = "One stone more" }, LinearLayout.LayoutParams(px(46), px(38)))
     }
 
     private fun pickProps() {

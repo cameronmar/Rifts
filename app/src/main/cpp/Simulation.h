@@ -29,6 +29,8 @@
 #include "Character.h"
 #include "Camp.h"
 #include "StoryDirector.h"
+#include "Tutorial.h"
+#include "UltCharge.h"
 #include "WorldSystem.h"
 #include "DungeonStages.h"
 #include "RiftRuns.h"
@@ -258,6 +260,15 @@ public:
         bool heavy = false;
         float dt = 0.0f;
     };
+    // The loot window (UI thread): opened on a pile, then "kind|key|count|name" for what's in reach. Empty
+    // once it's all taken, a fight starts, or you've walked off.
+    bool openLoot(int serial);
+    std::vector<std::string> lootRows();
+    void takeLoot(int kind, int key);                          // kind -1: all of it
+    void closeLoot();
+    int ultShown() const { return ultShown_.load(); }
+    void debugFillUlt() { debugUltFull_.store(true); }
+    std::atomic<bool> debugUltFull_{false};
     std::atomic<int> wardFxElement_{-1};   // a ward was raised (UI thread) - its burst plays next frame
     std::vector<FxEvent> takeFx() { std::vector<FxEvent> o; o.swap(fx_); return o; }
 
@@ -392,19 +403,30 @@ protected:
     // In a dungeon's hall (DungeonHall.h): the stage is fought underground, room by room.
     bool inHall_ = false;
     bool indoors() const { return inSilo_ || inHall_; }
-    // What the dead drop in a hall, lying where they fell until it's walked over (or the stage clears).
-    struct HallDrop { Vector3 pos; DropResult loot; float t = 0.0f; };
-    std::vector<HallDrop> hallDrops_;
     void enterHall();
-    void updateHallDrops(float deltaTime);
     void collectHallDrops();
     // The soul rule (docs/story/DIALOGUE_AND_STANDING.md §11): a soulless creature crumbles into a
     // pile of ash and black fragments holding whatever it carried. The action button loots it; it
     // lasts two minutes or until looted, then blows away. `delay`: the death clip plays first.
-    struct AshPile { Vector3 pos; DropResult loot; float t = 0.0f, delay = 1.0f; int serial = 0; bool burst = false; };
+    // Anything else leaves a pouch. Neither can be touched until the fight is over: then the action button
+    // opens the loot window (docs/LOOT.md), on everything lying within kLootGather. What lies in a
+    // dungeon's hall (`hall`) is gathered up when the stage clears.
+    struct AshPile { Vector3 pos; DropResult loot; float t = 0.0f, delay = 1.0f; int serial = 0; bool burst = false;
+                     bool ash = true, hall = false; float waited = 0.0f; };
+    static constexpr float kLootGather = 5.0f, kLootReach = 6.5f;
+    std::mutex lootMutex_;               // ashPiles_: the render thread's, and the loot window's (UI thread)
+    Vector3 lootAt_{0, 0, 0};            // where the window was opened
+    bool lootOpen_ = false;
+    // A fight is on: someone is left, a story fight has waves to come, or it ended a moment ago (so the
+    // attack button, still being tapped, isn't LOOT the instant the last one falls).
+    std::atomic<bool> battle_{false};
+    float lootCalm_ = 99.0f;             // seconds since the last of it
+    static constexpr float kLootCalm = 1.2f;
+    bool battleOn();
+    // How far along the way from `from` to `to` (0..1) is clear of anything solid: a close shot's camera.
+    float clearTo(const Vector3& from, const Vector3& to);
     std::vector<AshPile> ashPiles_;
     int ashSerial_ = 0;
-    std::atomic<int> lootRequest_{-1};   // a pile's serial, from the UI thread (Renderer::lootPile)
     static constexpr float kAshPileLife = 120.0f;
     static constexpr int kAshPileCap = 40;
     void updateAshPiles(float deltaTime);
@@ -524,6 +546,8 @@ protected:
         bool fledOnce = false;
         bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
         float guardDown = 0.0f;      // a shield bearer's shield knocked aside: seconds left
+        float slow = 0.0f, root = 0.0f, blind = 0.0f;   // hidden magic (HiddenMagic.h): ice, plant, sand; seconds left
+        float hexPace() const { return root > 0.0f ? 0.0f : slow > 0.0f ? 0.5f : 1.0f; }
         float shootCool = 2.0f;      // an archer: seconds before it may draw again
         bool loosed = true;          // an archer: this draw's arrow has flown
         float lastHp = -1.0f, hurtTimer = 0.0f;
@@ -790,6 +814,37 @@ protected:
     // (handleAttack(), UI thread) parries that swing - one press per swing,
     // a press outside it is an ordinary attack.
     std::atomic<bool> parryWindowOpen_{false};
+    // The ultimates' charge (UltCharge.h) and the element ultimates' storms (docs/ULTIMATES.md).
+    UltCharge ult_;
+    std::atomic<bool> ultSpend_{false};                        // an ultimate spell was queued (UI thread)
+    std::atomic<int> ultShown_{0};                             // per mille | streak << 10 | ready << 16
+    static constexpr float kUltRadius = 11.0f;
+    struct UltStorm {
+        bool on = false, finished = false;
+        Element element = Element::NONE;
+        Vector3 at{0, 0, 0};
+        float t = 0.0f;
+        int beat = 0;
+        Spell spell{};
+        std::string skill;
+        float scale = 1.0f;
+        std::vector<const Monster*> struck;                   // by the wave going out
+        struct Rock { Vector3 from, to; float t = 0.0f, life = 0.6f; };
+        std::vector<Rock> rocks;
+    } storm_;
+    void beginUltimate(const std::string& name);              // the cut-in, and nothing can stop it
+    void startUltStorm();
+    void stepUltStorm(float dt);
+    void stormHit(const Vector3& at, float from, float to, float share, int reel, bool once = false);
+    void moveFoes(const Vector3& at, float r, float in, float round, float dt);
+    void ultFinale();
+
+    // The first fight's lessons (Tutorial.h): what's being taught, for the HUD ("step|hits|done|praise|managed").
+    Tutorial tutorial_;
+    bool tutorialWakeSaid_ = false;
+    Tutorial::Step tutorialLogged_ = Tutorial::OFF;
+    std::atomic<int> tutorialShown_{0};
+    void updateTutorial(float dt);
     bool rankTrialActive_ = false;
     int trialScore_ = 0;
     int trialTarget_ = 0;
@@ -857,6 +912,21 @@ protected:
     };
     std::vector<Ally> allies_;
     void spawnAllies(int soldiers, int mages);
+    // Utility perks in a fight (UtilityPerks.h): Sneak's ambush, the Drinker Rune, Summoning's shades.
+    float ambush(bool unseen);
+    void drinkLife(float dealt);
+    void updateShades(float deltaTime);
+    bool shadeFight_ = false, shadesOut_ = false;
+    bool allyBlow_ = false;
+    // Hidden magic's signature effects (HiddenMagic.h): what a spell of it does to an enemy it
+    // hits (reel may be raised: Blast knocks back), and what plays out after (lava, a chain).
+    void hiddenEffect(Element el, EnemyBrain& b, const Vector3& pos, const Monster* m, float dealt, int& reel);
+    void updateHiddenMagic(float deltaTime);
+    struct LavaPool { Vector3 pos; float life, dps, tick; };
+    std::vector<LavaPool> lavaPools_;
+    struct Chain { Vector3 from; const Monster* skip; float damage; };
+    std::vector<Chain> chains_;      // an ally's blow is landing (processHit/hurtSquadMember): the player's perks stay out
+    int explorerZone_ = -1000;   // Cartographer's Born Explorer: the zone already drawn
     void updateAllies(float deltaTime);
     int alliesDown(bool mages) const { int n = 0; for (const auto& a : allies_) if (a.down() && a.mage == mages) n++; return n; }
     // The plan's horde for a roster (waves x hordePerFighter x roster), no pull over kMaxLivePull.
@@ -969,16 +1039,12 @@ protected:
     virtual bool closeView() const { return false; }
     // A spell striking one foe, its damage worked out against that foe (reel: the reaction, -1 none).
     void spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel);
-    // The mage's staff's ultimate bursts out round the caster; true if it struck the engaged enemy.
-    bool staffNova();
-    static constexpr float kStaffNovaRadius = 8.0f;
     bool creatorMage() const { return creatorMode_ && creatorHeld_ == WeaponType::TWO_HANDED && heldKind() == WeaponKind::MAGE_STAFF; }
     bool mageStaff() const;
     bool staffMuted() const;
     // The spell a tap casts: the quick attack's, or with a mage's staff and none set, bulletSpell().
     const Spell* tapSpell() const;
     inline static std::atomic<bool> debugNoMana_{false};   // debug: the mana held at nothing (it comes back too fast to test without)
-    float calm_ = 0.0f;   // seconds with no foe near: the battle's over (Character::resetBattle)
     int stfStyle() const;
     bool stfArmed() const;
     float castCharge_ = 1.0f;       // a held cast's charge (fst_foc_cast_charged, stf_cast_channel)
@@ -1074,10 +1140,14 @@ protected:
         float scale = 1.0f;   // the cast combo's share
         bool plain = false;   // thrown with the shared casts (this rig lacks the element's own)
         int hands = 0;        // CastHands (SimShared.h) as the cast began
+        Element wardMove = Element::NONE;   // a ward: the element whose move raises it (wardCastFor)
     };
     // Pays for an attack spell and queues its cast; false if it can't go (one already waits, no mana,
     // or an ultimate with nobody to aim at).
     bool queueCast(const Spell& spell);
+    // Pays for a ward and queues its cast (docs/CINEMATIC.md section N); raiseWard puts it up.
+    bool queueWard(const Spell& spell);
+    void raiseWard(Element element);
     // Someone to aim a spell at: the engaged enemy, alive and within lock-on range.
     bool spellTarget() const;
     // A tap of the attack button as the quick attack's spell; false: the weapon swings instead.

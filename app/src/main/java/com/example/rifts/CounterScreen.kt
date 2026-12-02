@@ -209,8 +209,10 @@ class CounterScreen(
         want.addView(text(if (wantKind < 0) "Nothing chosen yet" else if (wantKind == 0) "$wantCount $wantName" else wantName, 13f, R.color.rifts_gold_light),
             LinearLayout.LayoutParams(0, -2, 1f))
         if (wantKind == 0) {
-            want.addView(button("−", R.drawable.creator_box) { if (wantCount > 1) wantCount--; refresh() }.apply { textSize = 16f }, LinearLayout.LayoutParams(px(46), px(38)))
-            want.addView(button("+", R.drawable.creator_box) { wantCount++; refresh() }.apply { textSize = 16f }, LinearLayout.LayoutParams(px(46), px(38)).apply { leftMargin = px(4) })
+            want.addView(button("", R.drawable.creator_box) { if (wantCount > 1) wantCount--; refresh() }.apply {
+                background = UiKit.sign(ctx, false); contentDescription = "One fewer" }, LinearLayout.LayoutParams(px(46), px(38)))
+            want.addView(button("", R.drawable.creator_box) { wantCount++; refresh() }.apply {
+                background = UiKit.sign(ctx, true); contentDescription = "One more" }, LinearLayout.LayoutParams(px(46), px(38)).apply { leftMargin = px(4) })
         }
         want.addView(button(if (wantKind < 0) "CHOOSE" else "CHANGE", R.drawable.pause_row_button) { choosingWant = true; refresh(); scroll.scrollTo(0, 0) },
             LinearLayout.LayoutParams(px(90), px(38)).apply { leftMargin = px(6) })
@@ -244,7 +246,11 @@ class CounterScreen(
             row.addView(text("$put", 16f, if (put > 0) R.color.rifts_gold_light else R.color.rifts_text_dim).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(40), -2))
             fun step(label: String, by: Int, w: Int) = button(label, R.drawable.creator_box) {
                 offer[id] = ((offer[id] ?: 0) + by).coerceIn(0, held); note = ""; refresh()
-            }.apply { textSize = if (label.length == 1) 16f else 11f }.also { row.addView(it, LinearLayout.LayoutParams(px(w), px(38)).apply { leftMargin = px(4) }) }
+            }.apply {
+                // One up or down: the gold sign, not a typed one ("+5" keeps its words).
+                if (label.length == 1) { text = ""; background = UiKit.sign(ctx, by > 0, R.drawable.creator_box); contentDescription = if (by > 0) "One more" else "One fewer" }
+                else textSize = 11f
+            }.also { row.addView(it, LinearLayout.LayoutParams(px(w), px(38)).apply { leftMargin = px(4) }) }
             step("−", -1, 42); step("+", 1, 42); step("+5", 5, 46)
             list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(5) })
         }

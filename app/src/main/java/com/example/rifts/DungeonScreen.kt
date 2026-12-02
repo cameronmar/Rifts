@@ -14,6 +14,7 @@ import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -252,8 +253,8 @@ class DungeonScreen(
         addView(text(d.name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         addView(text(d.where, 10f, R.color.rifts_text))
         val total = d.stars.sumOf { s -> s.sumOf { it.digitToIntOrNull() ?: 0 } }
-        addView(text(if (d.open) "★ $total / 60   ·   Normal ${d.best[0]}/10" + (if (d.best[0] >= 10) "   ·   Hard ${d.best[1]}/10" else "")
-            else "Opens at level ${d.unlock}", 11f, R.color.rifts_gold_light))
+        addView(text(if (d.open) "$total / 60   ·   Normal ${d.best[0]}/10" + (if (d.best[0] >= 10) "   ·   Hard ${d.best[1]}/10" else "")
+            else "Opens at level ${d.unlock}", 11f, R.color.rifts_gold_light).also { if (d.open) UiKit.lead(it, R.drawable.ui_star, 13) })
     }
 
     private fun tab(s: String, on: Boolean, enabled: Boolean, click: () -> Unit) = TextView(ctx).apply {
@@ -278,7 +279,6 @@ class DungeonScreen(
             val cx = width / 2f
             val r = minOf(width / 2f, height * 0.32f) - 4f * dp
             val cy = r + 6f * dp + r * 0.5f   // room above for the crown
-            val rim = if (hard) Color.rgb(230, 90, 70) else Color.rgb(236, 196, 104)
             // The steel-and-gold socket ring (lit when chosen), not a painted circle and outline.
             val ring = context.getDrawable(if (chosen) R.drawable.ui_badge_lit else R.drawable.ui_socket_ring)!!
             val rr = (r * 1.18f).toInt()
@@ -292,20 +292,9 @@ class DungeonScreen(
                 t.setShadowLayer(2f * dp, 0f, 1.5f * dp, Color.BLACK)
                 c.drawText("$n", cx, cy + t.textSize * 0.35f, t)
                 t.shader = null; t.clearShadowLayer()
-            } else padlock(c, cx, cy, r * 0.55f)
-            // A crown over the captain's and the boss's stages.
-            if (big) {
-                p.style = Paint.Style.FILL
-                val top0 = cy - r - 1f * dp
-                p.shader = LinearGradient(cx, top0 - r * 0.5f, cx, top0, if (open) intArrayOf(Color.rgb(255, 236, 160), rim, Color.rgb(120, 80, 20))
-                    else intArrayOf(Color.rgb(130, 124, 112), Color.rgb(70, 66, 58), Color.rgb(40, 38, 34)), null, Shader.TileMode.CLAMP)
-                val w = r * 0.9f; val top = top0; val h = r * 0.42f
-                val crown = Path()
-                crown.moveTo(cx - w / 2, top); crown.lineTo(cx - w / 2, top - h); crown.lineTo(cx - w / 4, top - h * 0.5f)
-                crown.lineTo(cx, top - h * 1.15f); crown.lineTo(cx + w / 4, top - h * 0.5f); crown.lineTo(cx + w / 2, top - h); crown.lineTo(cx + w / 2, top); crown.close()
-                c.drawPath(crown, p)
-                p.shader = null
-            }
+            } else UiKit.drawSprite(c, context, R.drawable.act_locked, cx, cy, r * 1.25f)   // the steel padlock
+            // A gold crown over the captain's and the boss's stages (greyed while shut).
+            if (big) UiKit.drawSprite(c, context, R.drawable.ui_crown, cx, cy - r - r * 0.22f, r * 1.05f, 0f, if (open) null else shut)
             // The three stars.
             val sr = minOf(7.5f * dp, width / 9f)
             for (i in 0..2) {
@@ -314,35 +303,10 @@ class DungeonScreen(
                 star(c, sx, sy, sr, i < stars)
             }
         }
-        private fun star(c: Canvas, x: Float, y: Float, r: Float, lit: Boolean) {
-            val path = Path()
-            for (i in 0 until 10) {
-                val a = Math.toRadians(-90.0 + i * 36.0).toFloat()
-                val rr = if (i % 2 == 0) r else r * 0.45f
-                if (i == 0) path.moveTo(x + cos(a) * rr, y + sin(a) * rr) else path.lineTo(x + cos(a) * rr, y + sin(a) * rr)
-            }
-            path.close()
-            p.style = Paint.Style.FILL
-            // Gold lit from above, or dark iron: shaded, not flat.
-            p.shader = LinearGradient(x, y - r, x, y + r, if (lit) Color.rgb(255, 240, 170) else Color.rgb(80, 72, 60),
-                if (lit) Color.rgb(200, 128, 30) else Color.rgb(28, 24, 20), Shader.TileMode.CLAMP)
-            c.drawPath(path, p)
-            p.shader = null
-        }
-
-        // A small iron padlock with a gold shackle, shaded like metal.
-        private fun padlock(c: Canvas, x: Float, y: Float, s: Float) {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = s * 0.26f
-            p.shader = LinearGradient(x - s, y - s, x + s, y, Color.rgb(250, 220, 140), Color.rgb(140, 96, 30), Shader.TileMode.CLAMP)
-            c.drawArc(x - s * 0.55f, y - s * 1.15f, x + s * 0.55f, y - s * 0.05f, 180f, 180f, false, p)
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(x, y - s * 0.3f, x, y + s, Color.rgb(130, 128, 132), Color.rgb(36, 36, 42), Shader.TileMode.CLAMP)
-            c.drawRoundRect(x - s * 0.8f, y - s * 0.4f, x + s * 0.8f, y + s, s * 0.18f, s * 0.18f, p)
-            p.shader = null
-            p.color = Color.rgb(12, 12, 14)
-            c.drawCircle(x, y + s * 0.22f, s * 0.15f, p)
-        }
+        // A star won (polished gold) or still to win (dark steel).
+        private fun star(c: Canvas, x: Float, y: Float, r: Float, lit: Boolean) =
+            UiKit.drawSprite(c, context, if (lit) R.drawable.ui_star else R.drawable.ui_star_empty, x, y, r * 2.3f)
+        private val shut = UiKit.tint(Color.rgb(140, 134, 124), 170)
     }
 
     // --- After a stage: the result card over the HUD -------------------------
@@ -482,27 +446,9 @@ class DungeonScreen(
     fun hideResult() { result.visibility = View.GONE }
     fun resultShowing() = result.visibility == View.VISIBLE
 
-    private class BigStar(c: Context, val lit: Boolean) : View(c) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c: Canvas) {
-            val x = width / 2f; val y = height / 2f; val r = width / 2f - 2f
-            val path = Path()
-            for (i in 0 until 10) {
-                val a = Math.toRadians(-90.0 + i * 36.0).toFloat()
-                val rr = if (i % 2 == 0) r else r * 0.45f
-                if (i == 0) path.moveTo(x + cos(a) * rr, y + sin(a) * rr) else path.lineTo(x + cos(a) * rr, y + sin(a) * rr)
-            }
-            path.close()
-            p.style = Paint.Style.FILL
-            p.shader = if (lit) LinearGradient(x, y - r, x, y + r, Color.rgb(255, 240, 170), Color.rgb(222, 150, 40), Shader.TileMode.CLAMP) else null
-            p.color = Color.argb(200, 40, 34, 28)
-            c.drawPath(path, p)
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 2f * resources.displayMetrics.density
-            p.color = if (lit) Color.rgb(255, 236, 170) else Color.argb(200, 120, 100, 70)
-            c.drawPath(path, p)
-        }
+    // The result card's stars: polished gold for each won, dark steel for the rest.
+    private class BigStar(c: Context, val lit: Boolean) : ImageView(c) {
+        init { setImageResource(if (lit) R.drawable.ui_star else R.drawable.ui_star_empty) }
     }
 
     private fun button(s: String, click: () -> Unit) = Button(ctx).apply {

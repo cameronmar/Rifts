@@ -594,6 +594,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
                 std::stable_sort(clip.events.begin(), clip.events.end(),
                                  [](const auto& a, const auto& b) { return a.second < b.second; });
             }
+            clip.polished = ex.IsObject() && ex.Has("polished");
             if (ex.IsObject() && ex.Has("guard") && ex.Get("guard").IsString()) clip.guard = ex.Get("guard").Get<std::string>();
         }
         // Root motion: the skeleton root (joints_[0]) carries the clip's
@@ -632,6 +633,11 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
          << jointCount << " joints, " << result->clips_.size() << " clips)" << std::endl;
 
     return result;
+}
+
+bool SkeletalModel::clipPolished(const std::string &clipName) const {
+    auto it = clips_.find(clipName);
+    return it != clips_.end() && it->second.polished;
 }
 
 float SkeletalModel::clipDuration(const std::string &clipName) const {
@@ -822,12 +828,12 @@ void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeco
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
-    auto findClip = [this](const std::string &name) -> const AnimationClip * {
+    auto clipOf = [this](const std::string &name) -> const AnimationClip * {
         auto it = clips_.find(name);
         return it != clips_.end() ? &it->second : nullptr;
     };
-    const AnimationClip *clip = findClip(clipName);
-    const AnimationClip *fromClip = (fadeWeight > 0.0f && !fadeClip.empty()) ? findClip(fadeClip) : nullptr;
+    const AnimationClip *clip = clipOf(clipName);
+    const AnimationClip *fromClip = (fadeWeight > 0.0f && !fadeClip.empty()) ? clipOf(fadeClip) : nullptr;
 
     // Joint k's local TRS in `c` at `time` (looping), or its bind pose.
     auto samplePose = [this](const AnimationClip *c, size_t k, float time, Vector3 &t, Quaternion &r, Vector3 &s) {

@@ -69,6 +69,7 @@ inline B say(const std::string& who, const std::string& line) { B b; b.speaker =
 inline B tell(const std::string& line) { return say("", line); }
 inline B sayIf(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.ifFlag = flag; return b; }
 inline B sayUnless(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.unlessFlag = flag; return b; }
+inline B unlessSet(const std::string& flag, B b) { b.unlessFlag = flag; return b; }
 inline B ask(const std::string& who, const std::string& line, std::vector<StoryChoice> choices) { B b = say(who, line); b.choices = std::move(choices); return b; }
 // A line that starts a cutscene shot (CamShot): framed on `anchor`, the eye moving e0 -> e1 and the
 // look a0 -> a1 over `secs`.
@@ -212,7 +213,20 @@ public:
             e.enter = std::move(enter); e.cleared = std::move(cleared); e.placed = true; e.atX = x; e.atZ = z;
             return e;
         };
-        // --- The first fight (Cameron, 22 Nov: "the first mission should be a normal fight of some kind,
+        // --- The opening (Cameron, 29 Nov: "loyalists were chasing the family and you step in to stop
+        // them"): the lessons' fight (Tutorial.h), one loyalist to learn on and then two more. The family
+        // is the one off the back block that Hale has just been talking about. All DRAFT.
+        z[kSiloLine].encounters.push_back(at("back_block", "The Back Block",
+            { {R::HUMAN, C::FOOT_SOLDIER, "Collective Loyalist", 1}, {R::HUMAN, C::FOOT_SOLDIER, "Collective Loyalist", 2} }, 0.0f, 14.0f,
+            { cam(tell("A man and a woman come running off the stubble, each with a child by the hand. They get behind you and stop, because the children can't run any more."), "world", {-11.0f, 2.0f, 20.5f}, {-5.8f, 1.2f, 17.0f}, {-10.0f, 1.8f, 19.8f}, {-5.8f, 1.2f, 17.0f}, 7.0f),
+              cam(say("The Father", "They're from the collective. They've come for our son."), "The Father", {1.0f, 1.6f, 1.5f}, {0, 1.5f, 0}, {0.85f, 1.58f, 1.25f}, {0, 1.5f, 0}, 6.0f),
+              cam(say("Collective Loyalist", "The boy's due at intake. He belongs to the collective. Stand aside, levy."), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 7.0f),
+              cam(say("You", "Not on this side of the line."), "player", {0.5f, 1.65f, 1.7f}, {0, 1.5f, 0}, {0.4f, 1.6f, 1.4f}, {0, 1.5f, 0}, 5.0f) },
+            { cam(tell("Out past the boundary an engine starts. It drives off with its lights out."), "world", {-4, 3, 6}, {30, 2, 40}, {-3, 3.2f, 7}, {32, 2, 42}, 6.0f),
+              cam(say("The Boy", "Your hands were glowing. How did you do that?"), "The Boy", {0.8f, 1.35f, 1.4f}, {0, 1.2f, 0}, {0.7f, 1.3f, 1.2f}, {0, 1.2f, 0}, 6.0f),
+              say("You", "I don't know. I've never done it before."),
+              cam(say("The Mother", "Thank you. Both hands, whatever they are. Thank you."), "The Mother", {0.8f, 1.55f, 1.5f}, {0, 1.45f, 0}, {0.7f, 1.5f, 1.25f}, {0, 1.45f, 0}, 6.0f) }));
+        // --- The second fight (Cameron, 22 Nov: "the first mission should be a normal fight of some kind,
         // some wolves or something"): wolves at the Petersens' ewes, on the boundary fence by the paddock. ---
         z[kSiloLine].encounters.push_back(at("boundary", "The Boundary Fence",
             { {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2}, {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2},
@@ -362,6 +376,18 @@ public:
         return z;
     }
 
+    // The first fight's third lesson: the magic wakes, and the player says which element it answers to
+    // (the collar's scene doesn't ask again). DRAFT.
+    static std::vector<StoryBeat> magicWakes() {
+        using namespace story;
+        return { tell("His next blow jars your arm to the shoulder. Underneath the pain, your palms are warm."),
+                 ask("", "The warmth answers to one element. Which?", {
+                    pick("Fire", ChoiceTone::NONE, { "affinity_fire", "earth_magic" }, { tell("It pours and bursts.") }),
+                    pick("Water", ChoiceTone::NONE, { "affinity_water", "earth_magic" }, { tell("It flows, freezes and anchors.") }),
+                    pick("Earth", ChoiceTone::NONE, { "affinity_earth", "earth_magic" }, { tell("It rises and holds.") }),
+                    pick("Wind", ChoiceTone::NONE, { "affinity_wind", "earth_magic" }, { tell("It gusts and flings.") }) }) };
+    }
+
     static const std::vector<Quest>& quests() {
         using namespace story;
         using R = MonsterRace;
@@ -370,8 +396,20 @@ public:
             const int P = kSiloLine, A = kSteppe;
 
             // --- Prologue ---------------------------------------------------------------
-            // The first mission: a plain fight before the night goes wrong (DRAFT, Cameron 22 Nov).
-            Quest wolves = quest(P, "p_wolves", "The Boundary Fence", QuestType::MAIN, "Sgt. Rewi", "",
+            // The opening: the lessons' fight, straight after the arrival lines (DRAFT, Cameron 29 Nov).
+            Quest block = scene(P, "p_back_block", "The Back Block", "", { clear("back_block", "Protect the family") });
+            block.offer = {
+                cam(tell("Past the Petersens' boundary, the cottage light goes out. Three torches come on in the paddock and start to run."), "world", {-14, 3, 10}, {45, 2, 48}, {-12, 3, 12}, {40, 2, 44}, 7.0f),
+                say("Pvt. Hale", "Sarge, the family's out on the stubble. Someone's chasing them."),
+                say("Sgt. Rewi", "Farmer, you're nearest. Get to them. Hale and I'll hold the post in case there's more.") };
+            block.complete = {
+                say("Sgt. Rewi", "I'll get them inside and give them something hot. Good work, Farmer.") };
+            block.rewardXP = 40;
+            block.skipIfStarted = "p_wolves";   // saves made before the opening was added are past it
+            v.push_back(block);
+
+            // A plain fight before the night goes wrong (DRAFT, Cameron 22 Nov).
+            Quest wolves = quest(P, "p_wolves", "The Boundary Fence", QuestType::MAIN, "Sgt. Rewi", "p_back_block",
                 { clear("boundary", "Drive the wolves off the Petersens' ewes") }, 40, 5);
             wolves.offer = {
                 say("Sgt. Rewi", "Hear that? Not the header. The Petersens' dogs are going spare."),        // DRAFT
@@ -457,8 +495,10 @@ public:
                 say("Ennis Marlow", "Don't pull at it. Twenty years. You stop noticing. Mostly. Ennis Marlow. Frostharbour, once."),
                 say("You", "What is it?"),
                 say("Ennis Marlow", "A promise. Theirs, not yours. Cast without leave and it bites."),
-                say("You", "I can't cast."),
-                say("Ennis Marlow", "Not yet."),
+                sayUnless("earth_magic", "You", "I can't cast."),
+                sayUnless("earth_magic", "Ennis Marlow", "Not yet."),
+                sayIf("earth_magic", "You", "I only started last night."),                                   // DRAFT (the opening fight)
+                sayIf("earth_magic", "Ennis Marlow", "Then you'll know what it's taking."),              // DRAFT
                 tell("Your hands are warm. The rune at your throat hums, and the warmth drains out of your palms like water down a plughole."),
                 say("Ennis Marlow", "That. That's it biting."),
                 tell("Mary is watching your hands. She doesn't look surprised."),
@@ -608,11 +648,12 @@ public:
                 sound(tell("You close your eyes and pull. The rune at your throat hums, then whines."), "collar_hum"),        // DRAFT
                 tell("Past empty, the world goes grey at the edges. You keep pulling."),                 // DRAFT
                 sound(tell("The collar cracks like ice on a trough, and the warmth in your hands doesn't drain this time."), "collar_crack"), // DRAFT
-                ask("", "Something under your skin wakes all the way. It answers to one element.", {
+                sayIf("earth_magic", "", "Everything the collar has taken since the cage comes back at once."),   // DRAFT (chosen in the opening fight)
+                unlessSet("earth_magic", ask("", "Something under your skin wakes all the way. It answers to one element.", {
                     pick("Fire", ChoiceTone::NONE, { "affinity_fire" }, { tell("It pours and bursts.") }),
                     pick("Water", ChoiceTone::NONE, { "affinity_water" }, { tell("It flows, freezes and anchors.") }),
                     pick("Earth", ChoiceTone::NONE, { "affinity_earth" }, { tell("It rises and holds.") }),
-                    pick("Wind", ChoiceTone::NONE, { "affinity_wind" }, { tell("It gusts and flings.") }) }),
+                    pick("Wind", ChoiceTone::NONE, { "affinity_wind" }, { tell("It gusts and flings.") }) })),
                 say("Ennis Marlow", "The first. You're the first.") }; // DRAFT
             v.push_back(breakIt);
 

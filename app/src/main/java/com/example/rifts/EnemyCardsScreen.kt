@@ -36,10 +36,10 @@ class EnemyCardsScreen(
         }
         val top = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(text("ENEMY CARDS", 18f, R.color.rifts_gold), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(button("-", 44) { step(-1) })
+        top.addView(button("", 44) { step(-1) }.apply { background = UiKit.sign(ctx, false, R.drawable.pause_row_button); contentDescription = "Level down" })
         top.addView(levelText, LinearLayout.LayoutParams(px(84), -2).apply { leftMargin = px(4); rightMargin = px(4) })
         levelText.gravity = Gravity.CENTER
-        top.addView(button("+", 44) { step(1) })
+        top.addView(button("", 44) { step(1) }.apply { background = UiKit.sign(ctx, true, R.drawable.pause_row_button); contentDescription = "Level up" })
         top.addView(button("CLOSE", 90) { close() }, LinearLayout.LayoutParams(px(90), px(40)).apply { leftMargin = px(16) })
         page.addView(top)
         val tabs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }

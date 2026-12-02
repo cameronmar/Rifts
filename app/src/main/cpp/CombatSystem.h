@@ -31,14 +31,22 @@ public:
         float resistance = defender.getResistance(spell.element);
         multiplier *= (1.0f - resistance);
 
+        // The counter cycle against the enemy's own element
+        float counter = MagicSystem::counterMult(spell.element, defender.getAttackElement());
+        multiplier *= counter;
+
         float finalDamage = baseDamage * multiplier * attacker.getMagicDamageMult();   // light armour
+        // Hidden magic (HiddenMagic.h) hits a little harder than its parents.
+        if (HiddenMagic::isHidden(spell.element)) finalDamage *= HiddenMagic::kComboPower;
+        // A title's rank: the element's offence hits harder (TitleTree.h).
+        finalDamage *= 1.0f + attacker.titleBoost(MagicSystem::getElementName(spell.element) + "/0");
 
         // 4. Special Ultimate Bonuses
         if (spell.tier == SpellTier::ULTIMATE) {
             if (spell.element == Element::FIRE) finalDamage += 100.0f; // Explosion
         }
 
-        return { finalDamage, "" };
+        return { finalDamage, counter > 1.0f ? "Counter: strong" : counter < 1.0f ? "Counter: weak" : "" };
     }
 
     static DamageResult calculateMonsterAttack(Monster& attacker, Character& defender) {
@@ -48,7 +56,10 @@ public:
         // ward matchup can outright negate the hit.
         if (defender.isWardActive()) {
             float negation = MagicSystem::getWardNegation(defender.getCurrentWard(), attacker.getAttackElement());
+            // A title's rank: the element's wards hold more (TitleTree.h).
+            negation = std::min(1.0f, negation * (1.0f + defender.titleBoost(MagicSystem::getElementName(defender.getCurrentWard()) + "/1")));
             if (negation > 0.0f) {
+                defender.noteWardHit();
                 baseDmg *= (1.0f - negation);
                 if (baseDmg <= 0.01f) return { 0, "WARDED!" };
             }

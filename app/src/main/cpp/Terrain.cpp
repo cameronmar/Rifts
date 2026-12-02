@@ -342,6 +342,10 @@ namespace {
     std::vector<int32_t> gMap;
     float gMapHalf = 0.0f, gMapCentreX = 0.0f;
     int gMapVersion = 0;
+    // The settlement's streets (Terrain::setTownStreets) and their surface.
+    std::vector<std::pair<Settlement::Spot, Settlement::Spot>> gStreets;
+    int gStreetTier = 0;
+    float gStreetBox[4] = {0, 0, 0, 0};   // min x, max x, min z, max z (+ the width)
 }
 
 namespace Terrain {
@@ -353,6 +357,16 @@ namespace Terrain {
         return true;
     }
     void setWorld(int zone) { gWorld = &Settlement::forZone(zone); }
+    void setTownStreets(const std::vector<std::pair<Settlement::Spot, Settlement::Spot>>& streets, int tier) {
+        gStreets = streets;
+        gStreetTier = streets.empty() ? 0 : tier;
+        gStreetBox[0] = gStreetBox[2] = 1e9f; gStreetBox[1] = gStreetBox[3] = -1e9f;
+        for (const auto& s : streets)
+            for (const auto& p : {s.first, s.second}) {
+                gStreetBox[0] = std::min(gStreetBox[0], p.x - 4.0f); gStreetBox[1] = std::max(gStreetBox[1], p.x + 4.0f);
+                gStreetBox[2] = std::min(gStreetBox[2], p.z - 4.0f); gStreetBox[3] = std::max(gStreetBox[3], p.z + 4.0f);
+            }
+    }
     const Settlement::ZoneWorld& world() { return ::world(); }
     float meshHalfExtent() { return ::world().playHalfExtent + ::world().westExtra * 0.5f + 24.0f; }
     float meshCentreX() { return -::world().westExtra * 0.5f; }
@@ -552,6 +566,42 @@ namespace Terrain {
                     float wear = trample(x, z);
                     Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
                     g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
+                    // The settlement's streets (setTownStreets), by how far the town has come:
+                    // 1 mud paths, 2 cobbled streets, 3 paved city streets with kerbs.
+                    if (gStreetTier > 0 && x > gStreetBox[0] && x < gStreetBox[1] && z > gStreetBox[2] && z < gStreetBox[3]) {
+                        float d = 1e9f;
+                        for (const auto& s : gStreets) d = std::min(d, distToSegment(x, z, s.first, s.second));
+                        static const float kHalf[4] = {0.0f, 1.3f, 2.0f, 2.6f};
+                        float half = kHalf[std::min(gStreetTier, 3)] + (gStreetTier == 1 ? 0.35f * d1 : 0.0f);
+                        float on = 1.0f - sstep(half - 0.35f, half + 0.15f, d);
+                        if (on > 0.0f) {
+                            Rgb street;
+                            if (gStreetTier == 1) {
+                                // Mud: dark and wet, puddled, rutted along its line.
+                                street = lerp(mud, Rgb{0.24f, 0.21f, 0.14f}, sstep(-0.1f, 0.6f, d2));
+                                street = lerp(street, water, 0.25f * sstep(0.55f, 0.75f, d1 + d2 * 0.3f));
+                            } else if (gStreetTier == 2) {
+                                // Cobbles: rounded stones 0.45 m across, each its own shade, dark joints between.
+                                float cx = x / 0.45f, cz = z / 0.45f + 0.5f * floorf(x / 0.45f);
+                                float fx = cx - floorf(cx), fz = cz - floorf(cz);
+                                float joint = sstep(0.36f, 0.5f, std::max(fabsf(fx - 0.5f), fabsf(fz - 0.5f)));
+                                float shade = (hash((int) floorf(cx), (int) floorf(cz), 91) & 0xff) / 255.0f;
+                                street = lerp(Rgb{0.47f, 0.44f, 0.40f}, Rgb{0.36f, 0.34f, 0.31f}, shade);
+                                street = lerp(street, Rgb{0.22f, 0.20f, 0.17f}, joint * 0.8f);
+                            } else {
+                                // City street: pale flagstones 1.2 by 0.8 m in courses, a dark kerb at each edge.
+                                float cx = x / 1.2f + 0.5f * floorf(z / 0.8f), cz = z / 0.8f;
+                                float fx = cx - floorf(cx), fz = cz - floorf(cz);
+                                float joint = std::max(sstep(0.45f, 0.5f, fabsf(fx - 0.5f)), sstep(0.44f, 0.5f, fabsf(fz - 0.5f)));
+                                float shade = (hash((int) floorf(cx), (int) floorf(cz), 93) & 0xff) / 255.0f;
+                                street = lerp(Rgb{0.66f, 0.63f, 0.58f}, Rgb{0.56f, 0.54f, 0.50f}, shade);
+                                street = lerp(street, Rgb{0.33f, 0.31f, 0.28f}, joint * 0.7f);
+                                float kerb = sstep(half - 0.6f, half - 0.35f, d) * (1.0f - sstep(half - 0.1f, half + 0.1f, d));
+                                street = lerp(street, Rgb{0.30f, 0.29f, 0.28f}, kerb);
+                            }
+                            g = lerp(g, street, on);
+                        }
+                    }
                     // The standing lamps' pools (ZoneWorld::lamps), painted into the ground:
                     // free to draw, where blended quads cost the phone 5 fps (GAMEPLAY_UPGRADE_1 step 4).
                     for (const auto& lp : ::world().lamps) {

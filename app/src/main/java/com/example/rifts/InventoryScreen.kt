@@ -2,10 +2,13 @@ package com.example.rifts
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.Gravity
 import android.view.View
@@ -181,7 +184,8 @@ class InventoryScreen(
             val at = dollAt[slot]
             val size = if (at[2] > 0.5f) big else small
             val g = items.firstOrNull { it.worn && it.slot == slot }
-            val tile = tile(g?.let { icon(it.name) }, g?.rank ?: -1, g != null && picked == g, if (g == null) slotShort[slot] else "")
+            val tile = tile(g?.let { icon(it.name) } ?: slotPicture(slot), g?.rank ?: -1, g != null && picked == g, "", dim = g == null)
+            if (g == null) tile.contentDescription = "Empty: ${slotShort[slot]}"
             tile.setOnClickListener { picked = g ?: Gear(true, -1, slot, "", -1, 0, 3, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0, 0, emptyList()); pickedSpell = null; buildDoll(); buildGrid(); buildCard() }
             val lp = FrameLayout.LayoutParams(size, size)
             lp.leftMargin = (at[0] * w - size / 2f).roundToInt().coerceIn(0, w - size)
@@ -190,12 +194,23 @@ class InventoryScreen(
         }
     }
 
-    // A faint figure behind the slots.
+    // An empty doll slot shows what goes there, dimmed (assets/ui/icons, and tools/ui/kit_sheets.py's slot_*).
+    private val slotPictures = HashMap<Int, Bitmap?>()
+    private fun slotPicture(slot: Int): Bitmap? = slotPictures.getOrPut(slot) {
+        val asset = when (slot) { 0 -> "helm"; 6 -> "cuirass"; 7, 8 -> "bracers"; 9 -> "shield"; 10 -> "sword"; 18, 19, 20, 21 -> "greaves"; 22, 23 -> "boots"; else -> null }
+        val res = when (slot) { 1 -> R.drawable.slot_neck; 2, 3 -> R.drawable.slot_ear; 4, 5 -> R.drawable.slot_shoulder
+            in 11..16 -> R.drawable.slot_ring; 17 -> R.drawable.slot_belt; 24 -> R.drawable.slot_cloak; else -> 0 }
+        if (asset != null) try { ctx.assets.open("ui/icons/$asset.png").use { BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
+        else if (res != 0) UiKit.sprite(ctx, res) else null
+    }
+
+    // A faint figure behind the slots: a plate of gold pressed into the panel, lit from above.
     private class Silhouette(c: Context) : View(c) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(18, 227, 184, 92) }
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(canvas: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             val cx = w / 2
+            p.shader = LinearGradient(0f, 0f, 0f, h, Color.argb(34, 240, 205, 120), Color.argb(10, 150, 110, 40), Shader.TileMode.CLAMP)
             canvas.drawCircle(cx, h * 0.08f, h * 0.06f, p)
             val body = Path().apply {
                 moveTo(cx - w * 0.17f, h * 0.17f); lineTo(cx + w * 0.17f, h * 0.17f)
@@ -206,6 +221,9 @@ class InventoryScreen(
                 lineTo(cx - w * 0.32f, h * 0.48f); close()
             }
             canvas.drawPath(body, p)
+            // Its pressed edge: a fine raised rim of gold, faint.
+            body.addCircle(cx, h * 0.08f, h * 0.06f, Path.Direction.CW)
+            UiKit.metalPath(canvas, body, 1.6f * resources.displayMetrics.density, UiKit.Metal.GOLD, 60)
         }
     }
 
@@ -239,7 +257,8 @@ class InventoryScreen(
         if (filter == "SPELLS") {
             val on = equippedSpells() ?: emptyArray()
             for (s in knownSpells() ?: emptyArray()) {
-                val t = tile(spellIcon(s), if (s in on) 2 else 0, pickedSpell == s, if (spellIcon(s) == null) s.take(4) else "")
+                val t = tile(spellIcon(s) ?: UiKit.sprite(ctx, R.drawable.act_magic), if (s in on) 2 else 0, pickedSpell == s, "")
+                t.contentDescription = s
                 t.setOnClickListener { pickedSpell = s; picked = null; buildGrid(); buildCard() }
                 add(t)
             }
@@ -256,17 +275,27 @@ class InventoryScreen(
     }
 
     // An icon square framed in its rank's colour.
-    private fun tile(bmp: Bitmap?, rank: Int, selected: Boolean, label: String): View = FrameLayout(ctx).apply {
+    private fun tile(bmp: Bitmap?, rank: Int, selected: Boolean, label: String, dim: Boolean = false): View = FrameLayout(ctx).apply {
         setBackgroundResource(if (selected) R.drawable.slot_selected else if (rank >= 0) R.drawable.slot_filled else R.drawable.slot_empty)
         isClickable = true
-        if (bmp != null) addView(ImageView(ctx).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER },
+        if (bmp != null) addView(ImageView(ctx).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER; if (dim) alpha = 0.28f },
             FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(4), px(4), px(4), px(4)) })
         else if (label.isNotEmpty()) addView(TextView(ctx).apply {
             text = label; textSize = 7f; gravity = Gravity.CENTER; isSingleLine = true; includeFontPadding = false
             setTextColor(Color.argb(140, 0xED, 0xE6, 0xD6))
         }, FrameLayout.LayoutParams(-1, -1))
-        if (rank > 0) addView(View(ctx).apply { setBackgroundColor(rankColours[rank.coerceIn(0, 6)]) },
-            FrameLayout.LayoutParams(-1, px(3), Gravity.BOTTOM).apply { setMargins(px(5), 0, px(5), px(4)) })
+        if (rank > 0) addView(RankStrip(ctx, rankColours[rank.coerceIn(0, 6)]),
+            FrameLayout.LayoutParams(-1, px(6), Gravity.BOTTOM).apply { setMargins(px(5), 0, px(5), px(3)) })
+    }
+
+    // The rank's colour along a tile's foot: enamel laid in a short gold bar.
+    private class RankStrip(c: Context, private val colour: Int) : View(c) {
+        override fun onDraw(canvas: Canvas) {
+            val h = height.toFloat(); val w = h * 0.55f
+            val p = Path().apply { moveTo(w, h / 2f); lineTo(width - w, h / 2f) }
+            UiKit.metalPath(canvas, p, w * 1.6f)
+            UiKit.enamel(canvas, p, colour, w * 0.8f, 255)
+        }
     }
 
     // --- The card ------------------------------------------------------------------
