@@ -1957,7 +1957,9 @@ class MainActivity : GameActivity() {
         testStart(mode.skip, mode.quest, mode.place, mode.x, mode.z)
         // A character made the way the creator makes one, with its defaults, all in one frame.
         creatorBegin()
-        creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
+        // Debuggable builds: `am start ... --ei test_gender 1` makes the test character female.
+        val gender = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getIntExtra("test_gender", 0) else 0
+        creatorUpdate(1, 0, gender, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
         creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
         val h = mapUpdateHandler
         val began = android.os.SystemClock.uptimeMillis()
