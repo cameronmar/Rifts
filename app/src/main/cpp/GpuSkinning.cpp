@@ -66,6 +66,11 @@ uniform sampler2D uTexture;
 uniform sampler2D uNormalMap;
 // 0 = no normal map; 1 = as authored.
 uniform float uNormalStrength;
+// The material map (glTF metallicRoughness, tools/warden/add_orm.py): occlusion in red (when uOrmAO is 1),
+// roughness in green, metal in blue. uOrm 0 = none: metal is guessed from the colour (the older look).
+uniform sampler2D uOrmMap;
+uniform float uOrm;
+uniform float uOrmAO;
 uniform vec4 uTintColor;
 uniform float uEmissive;
 // Camera's forward direction in world space, for the rim light.
@@ -146,6 +151,19 @@ void main() {
         }
         n = normalize(t * m.x + b * m.y + n * m.z);
     }
+    // The material: from the map when the model has one, else bright, unsaturated texels (steel, mail,
+    // buckles) count as metal and everything else as matt.
+    float ao = 1.0;
+    float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+    float metal = smoothstep(0.22, 0.5, lum) * (1.0 - smoothstep(0.06, 0.2, sat)) * (1.0 - skin);
+    float smoothness = 0.0;
+    if (uOrm > 0.5) {
+        vec3 o = texture(uOrmMap, fragUV, lodBias + 0.5).rgb;
+        ao = mix(1.0, o.r, uOrmAO);
+        metal = o.b * (1.0 - skin);
+        smoothness = 1.0 - o.g;
+    }
     // Soft light - same as the static shader in Renderer.cpp. Skin wraps
     // further round (light carried under it), so a face's shaded side
     // falls off gently instead of splitting at the nose.
@@ -156,15 +174,32 @@ void main() {
     // lifts the silhouette off the background and rounds the shading.
     float facing = clamp(dot(n, -uViewDir), 0.0, 1.0);
     float rim = pow(1.0 - facing, 3.0) * 0.32;
-    vec3 lighting = ambientOf(n) + uSunCol * wrap * shade + uSkyAmb * 1.4 * rim + pointsAt(n);
-    // The sun's highlight. No metal/roughness maps: bright, unsaturated texels
-    // (steel, mail, buckles) shine; cloth, leather, hair and skin barely.
-    float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-    float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-    float metal = smoothstep(0.22, 0.5, lum) * (1.0 - smoothstep(0.06, 0.2, sat)) * (1.0 - skin);
+    // Occlusion darkens the sky's light fully, the sun's and the fires' a little (creases and
+    // the gaps between plates stay dark in full light too).
+    vec3 lighting = ambientOf(n) * ao + (uSunCol * wrap * shade + pointsAt(n)) * mix(1.0, ao, 0.4) + uSkyAmb * 1.4 * rim * ao;
     vec3 hs = normalize(uSunDir - uViewDir);
     float nh = max(dot(n, hs), 0.0);
-    vec3 spec = uSunCol * (pow(nh, mix(14.0, 48.0, metal)) * mix(0.05, 0.55, metal) * shade * (1.0 - uHero));
+    vec3 spec;
+    // The map's gloss (2 to 512; capped there - finer highlights shimmer at a figure's size).
+    float gloss = exp2(smoothness * 8.0 + 1.0);
+    vec3 f0 = mix(vec3(0.04), c.rgb, metal);
+    if (uOrm > 0.5) {
+        // A highlight as sharp and as strong as the surface is smooth, tinted by metal; metal's own colour
+        // goes into its reflection, not its diffuse. The reflection is of the sky and ground (their
+        // ambient colours, blurred toward the plain ambient as the surface roughens), stronger at grazing
+        // angles: steel reads as steel in the shade too, not only where the sun catches it.
+        float norm = min((gloss + 2.0) * 0.125, 8.0);
+        spec = uSunCol * f0 * (pow(nh, gloss) * norm * shade * wrap) * (1.0 - uHero);
+        vec3 r = reflect(uViewDir, n);
+        vec3 sharpEnv = mix(uGroundAmb * 0.8, uSkyAmb * 1.7, smoothstep(-0.25, 0.45, r.y));
+        vec3 env = mix(ambientOf(n), sharpEnv, smoothness * smoothness);
+        float fres = pow(1.0 - facing, 5.0) * smoothness * smoothness;
+        spec += env * (f0 + (1.0 - f0) * fres) * ao * mix(0.6, 1.4, metal);
+        c.rgb *= 1.0 - metal * 0.8;
+    } else {
+        // Without a map: bright, unsaturated texels shine; cloth, leather, hair and skin barely.
+        spec = uSunCol * (pow(nh, mix(14.0, 48.0, metal)) * mix(0.05, 0.55, metal) * shade * (1.0 - uHero));
+    }
     if (uHero > 0.0) {
         // Portrait light: a warm key with a short wrap, so brows, nose and
         // chin throw shade; the shade warms (light scattering under skin)
@@ -184,13 +219,18 @@ void main() {
         float fill = clamp(dot(n, uFillDir) * 0.5 + 0.5, 0.0, 1.0);
         fill *= fill;
         vec3 heroAmbient = mix(vec3(0.17, 0.15, 0.15), vec3(0.28, 0.31, 0.38), n.y * 0.5 + 0.5);
-        vec3 heroLight = heroAmbient + vec3(0.82, 0.76, 0.69) * key + scatter
-                       + vec3(0.24, 0.28, 0.38) * fill + vec3(0.70, 0.76, 0.86) * rim * 0.5;
+        vec3 heroLight = (heroAmbient + vec3(0.24, 0.28, 0.38) * fill + vec3(0.70, 0.76, 0.86) * rim * 0.5) * ao
+                       + vec3(0.82, 0.76, 0.69) * key * mix(1.0, ao, 0.4) + scatter;
         vec3 h = normalize(uKeyDir - uViewDir);
         float ndh = max(dot(n, h), 0.0);
-        float gloss = mix(mix(10.0, 26.0, skin), 120.0, eye);
-        float shine = mix(mix(0.035, 0.16, skin), 0.9, eye);
-        spec = vec3(0.95, 0.90, 0.85) * pow(ndh, gloss) * shine * key * uHero;
+        if (uOrm > 0.5) {
+            // The map's gloss under the key (the reflection worked out above stays).
+            spec = spec * uHero + vec3(0.95, 0.90, 0.85) * f0 * (pow(ndh, gloss) * min((gloss + 2.0) * 0.125, 8.0) * key * uHero);
+        } else {
+            float hg = mix(mix(10.0, 26.0, skin), 120.0, eye);
+            float shine = mix(mix(0.035, 0.16, skin), 0.9, eye);
+            spec = vec3(0.95, 0.90, 0.85) * pow(ndh, hg) * shine * key * uHero;
+        }
         // Soft knee above 0.9 so pale cloth facing the key keeps its folds
         // and occlusion instead of clipping to flat white.
         vec3 over = max(heroLight - 0.9, vec3(0.0));
@@ -300,6 +340,8 @@ bool GpuSkinner::init() {
     uKeyDir_ = glGetUniformLocation(p, "uKeyDir");
     uFillDir_ = glGetUniformLocation(p, "uFillDir");
     uNormalStrength_ = glGetUniformLocation(p, "uNormalStrength");
+    uOrm_ = glGetUniformLocation(p, "uOrm");
+    uOrmAO_ = glGetUniformLocation(p, "uOrmAO");
     uRecolor_ = glGetUniformLocation(p, "uRecolor");
     uRegionColors_[0] = glGetUniformLocation(p, "uSkinColor");
     uRegionColors_[1] = glGetUniformLocation(p, "uHairColor");
@@ -308,6 +350,7 @@ bool GpuSkinner::init() {
     glUniform1i(glGetUniformLocation(p, "uTexture"), 0);
     glUniform1i(glGetUniformLocation(p, "uNormalMap"), 1);
     glUniform1i(glGetUniformLocation(p, "uRegionMap"), 2);
+    glUniform1i(glGetUniformLocation(p, "uOrmMap"), 3);
     aout << "GpuSkinner ready" << std::endl;
     return true;
 }
@@ -558,6 +601,13 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
         glUniform3f(uFillDir_, fillDir_.x, fillDir_.y, fillDir_.z);
     }
     glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
+    const bool orm = skel.ormTexture() && ormOn_;
+    glUniform1f(uOrm_, orm ? 1.0f : 0.0f);
+    glUniform1f(uOrmAO_, orm && skel.ormHasOcclusion() ? 1.0f : 0.0f);
+    if (orm) {
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, skel.ormTexture()->getTextureID());
+    }
     bool repaint = recolor && recolor->regionMap;
     glUniform1f(uRecolor_, repaint ? 1.0f : 0.0f);
     if (repaint) {

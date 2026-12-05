@@ -5,6 +5,9 @@ Usage (MESHY_API_KEY in env):
   python meshy.py balance
   python meshy.py image <out.png> --prompt "..." [--ref a.png ...] [--aspect 3:4]
   python meshy.py model <out_dir> --image img.png [--polys 15000] [--pose a-pose|t-pose|none] [--texture-prompt "..."]
+      [--detail]   high-detail models (2026-12-04): Meshy's newest model with its Ultra geometry pass, remeshed to
+                   --polys (up to 300000), 4K PBR textures, and the full mesh before remeshing (pre_remeshed.glb,
+                   to bake detail from). About 35 credits instead of 15.
   python meshy.py rig <out_dir> --task <image-to-3d task id | model.glb> [--height 1.8]
   python meshy.py anim <out.glb> --rig <rig task id> --actions 0,30,15
 """
@@ -108,6 +111,7 @@ def main():
     ap.add_argument("--polys", type=int, default=15000); ap.add_argument("--pose", default="a-pose")
     ap.add_argument("--texture-prompt"); ap.add_argument("--task"); ap.add_argument("--rig")
     ap.add_argument("--height", type=float, default=1.8); ap.add_argument("--actions")
+    ap.add_argument("--detail", action="store_true")
     a = ap.parse_args()
 
     if a.cmd == "balance":
@@ -119,12 +123,19 @@ def main():
         body = {"image_url": data_uri(a.image, 2048), "model_type": "smart-topology", "target_polycount": a.polys,
                 "should_texture": True, "enable_pbr": True, "texture_resolution": "2k",
                 "multi_view_thumbnails": True}
+        if a.detail:
+            body = {"image_url": data_uri(a.image, 2048), "ai_model": "latest", "geometry_resolution": "2k",
+                    "should_remesh": True, "topology": "triangle", "target_polycount": a.polys,
+                    "save_pre_remeshed_model": True, "should_texture": True, "enable_pbr": True,
+                    "texture_resolution": "4k", "multi_view_thumbnails": True}
         if a.pose != "none": body["pose_mode"] = a.pose     # a-pose / t-pose for characters; none for objects
         if a.texture_prompt: body["texture_prompt"] = a.texture_prompt
         tid = call("POST", "/v1/image-to-3d", body)["result"]
         t = wait("/v1/image-to-3d", tid, os.path.basename(a.out.rstrip("/\\")))
         if t["status"] == "SUCCEEDED":
             fetch(t["model_urls"]["glb"], os.path.join(a.out, "model.glb"))
+            if t["model_urls"].get("pre_remeshed_glb"):
+                fetch(t["model_urls"]["pre_remeshed_glb"], os.path.join(a.out, "pre_remeshed.glb"))
             for k, u in (t.get("texture_urls") or [{}])[0].items():
                 fetch(u, os.path.join(a.out, "tex_%s.png" % k))
             for k, u in (t.get("thumbnail_urls") or {}).items():

@@ -251,8 +251,24 @@ void Renderer::render() {
         if (!skip.empty() && storyBoundTo_) story_.debugSkipTo(skip);
         std::string equip;
         { std::lock_guard<std::mutex> lock(debugSkipMutex_); equip.swap(debugEquip_); }
+        if (equip == "templar set" && player_) {   // --es equip "templar set": the whole Templar set, worn
+            static const struct { const char* name; Slot slot; } kSet[] = {
+                {"Templar Tabard", Slot::CLOAK}, {"Templar Breastplate", Slot::TORSO},
+                {"Templar Gauntlet (Left)", Slot::FOREARM_L}, {"Templar Gauntlet (Right)", Slot::FOREARM_R},
+                {"Templar Greaves", Slot::LEG_L}, {"Templar Sabatons", Slot::FOOT_R}};
+            for (const auto& p : kSet) {
+                auto item = SmithingSystem::createGear(p.name, p.slot, MetalType::STEEL, 0, ManaStoneRank::COMMON, WeaponType::NONE);
+                item->setArmorClass(ArmorClass::HEAVY);
+                player_->addItemToInventory(item, "debug");
+                const auto& inv = player_->getInventory();
+                int idx = -1;
+                for (int i = 0; i < (int) inv.size(); i++) if (inv[i] == item) idx = i;
+                aout << "DEBUG: " << (idx >= 0 && equipInventoryItem(idx) ? "equipped " : "COULD NOT equip ") << p.name << std::endl;
+            }
+            equip.clear();
+        }
         if (!equip.empty() && player_) {
-            auto has = [&] { for (const auto& it : player_->getInventory()) if (it && it->getName() == equip) return true; return false; };
+            auto has =[&] { for (const auto& it : player_->getInventory()) if (it && it->getName() == equip) return true; return false; };
             if (!has()) player_->grantWeaponSamples();   // new characters only carry their kit's weapon
             const auto& inv = player_->getInventory();
             for (int i = 0; i < (int) inv.size(); i++)
@@ -802,6 +818,7 @@ void Renderer::render() {
         Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
         if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
+        gpuSkinner_.setMaterialMaps(!(debugGfxOff_.load() & 2048));   // debug gfx 2048: no material maps (A/B)
         if (creatorMode_ && len > 1e-4f) {
             // The creator's portrait light rides with the camera: a key from
             // its upper left and a fill from its right, so the face keeps its
@@ -2208,9 +2225,15 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
             }
         }
     }
-    for (const auto& g : playerGear_) {
-        if (!g.model || wornPiece(g.slot) != &g) continue;
-        if (g.slot == Slot::HEAD && fpHideHead()) continue;   // first person: the eye is inside the helm
+    const int gearDbg = debugGfxOff_.load();   // debug gfx 4096: armour drawn with its distance version; 8192: not drawn
+    for (const auto& g0 : playerGear_) {
+        if (!g0.model || wornPiece(g0.slot) != &g0) continue;
+        if (g0.slot == Slot::HEAD && fpHideHead()) continue;   // first person: the eye is inside the helm
+        if (gearDbg & 8192) continue;
+        const GearPiece* gp = &g0;
+        GearPiece gl;
+        if ((gearDbg & 4096) && g0.lod && !g0.cloth) { gl = g0; gl.model = g0.lod; gp = &gl; }
+        const GearPiece& g = *gp;
         if (g.cloth && g.cloth->ready()) {
             // Posed by the body, then the cloak sim swings it (CPU path).
             g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
@@ -5713,9 +5736,10 @@ void Renderer::applyCreatorRequests() {
 
 std::shared_ptr<SkeletalModel> Renderer::loadLod(AAssetManager* assetManager, const std::string& path,
                                                  const SkeletalModel& full) {
-    // <name>_lod.glb ships without images: it wears the full model's.
+    // <name>_lod.glb ships without images and wears the full model's - unless it was baked with UVs of
+    // its own (tools/warden/bake_down.py) and carries its own images.
     auto lod = SkeletalModel::load(assetManager, path.substr(0, path.size() - 4) + "_lod.glb", "", {});
-    if (lod) lod->shareTextures(full);
+    if (lod && !lod->hasOwnTexture()) lod->shareTextures(full);
     return lod;
 }
 

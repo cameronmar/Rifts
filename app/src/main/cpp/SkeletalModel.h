@@ -216,7 +216,14 @@ public:
     const std::shared_ptr<TextureAsset> &normalTexture() const { return normalTexture_; }
     // For meshes shipped without images (refitted gear, tools/warden/refit_gear.py):
     // draw with another model's textures. Call before the first draw.
-    void shareTextures(const SkeletalModel &other) { texture_ = other.texture_; normalTexture_ = other.normalTexture_; }
+    // Occlusion (red, if ormHasOcclusion), roughness (green), metal (blue), or null: the shader then
+    // guesses metal from the colour, as before.
+    const std::shared_ptr<TextureAsset> &ormTexture() const { return ormTexture_; }
+    bool ormHasOcclusion() const { return ormHasOcclusion_; }
+    void shareTextures(const SkeletalModel &other) {
+        texture_ = other.texture_; normalTexture_ = other.normalTexture_;
+        ormTexture_ = other.ormTexture_; ormHasOcclusion_ = other.ormHasOcclusion_;
+    }
     // False when the file had no image of its own (texture() is then a plain fallback colour).
     bool hasOwnTexture() const { return ownTexture_; }
 
@@ -279,6 +286,8 @@ private:
     std::shared_ptr<const std::vector<Index>> indices_; // shared by every per-frame Model
     std::shared_ptr<TextureAsset> texture_;
     std::shared_ptr<TextureAsset> normalTexture_;
+    std::shared_ptr<TextureAsset> ormTexture_;
+    bool ormHasOcclusion_ = false;
     bool ownTexture_ = false;
 
     std::vector<Joint> joints_;                 // joints_[0] is the skeleton root (Hips)

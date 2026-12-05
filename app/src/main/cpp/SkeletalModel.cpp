@@ -263,10 +263,17 @@ namespace {
         return tex;
     }
 
-    std::shared_ptr<TextureAsset> loadMaterialTexture(const tinygltf::Model &model, int materialIndex, bool normal) {
+    // Which of a material's images: its colour, its normal map, or its occlusion/roughness/metal map
+    // (glTF metallicRoughnessTexture: roughness in green, metal in blue; occlusion in red when the
+    // material's occlusionTexture is the same image - tools/warden/add_orm.py packs them so).
+    enum class MapKind { Color, Normal, Orm };
+
+    std::shared_ptr<TextureAsset> loadMaterialTexture(const tinygltf::Model &model, int materialIndex, MapKind kind) {
         if (materialIndex < 0 || materialIndex >= (int) model.materials.size()) return nullptr;
         const tinygltf::Material &mat = model.materials[materialIndex];
-        int texIndex = normal ? mat.normalTexture.index : mat.pbrMetallicRoughness.baseColorTexture.index;
+        int texIndex = kind == MapKind::Normal ? mat.normalTexture.index
+                     : kind == MapKind::Orm ? mat.pbrMetallicRoughness.metallicRoughnessTexture.index
+                     : mat.pbrMetallicRoughness.baseColorTexture.index;
         if (texIndex < 0 || texIndex >= (int) model.textures.size()) return nullptr;
         int imgIndex = model.textures[texIndex].source;
         if (imgIndex < 0 || imgIndex >= (int) model.images.size()) return nullptr;
@@ -452,8 +459,14 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 
     result->indices_ = std::make_shared<const std::vector<Index>>(indices.begin(), indices.end());
 
-    result->texture_ = loadMaterialTexture(model, prim.material, false);
-    result->normalTexture_ = loadMaterialTexture(model, prim.material, true);
+    result->texture_ = loadMaterialTexture(model, prim.material, MapKind::Color);
+    result->normalTexture_ = loadMaterialTexture(model, prim.material, MapKind::Normal);
+    result->ormTexture_ = loadMaterialTexture(model, prim.material, MapKind::Orm);
+    if (result->ormTexture_ && prim.material >= 0 && prim.material < (int) model.materials.size()) {
+        const tinygltf::Material &mat = model.materials[prim.material];
+        result->ormHasOcclusion_ = mat.occlusionTexture.index >= 0
+                && mat.occlusionTexture.index == mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
+    }
     result->ownTexture_ = result->texture_ != nullptr;
     if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);
 
