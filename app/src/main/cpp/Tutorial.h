@@ -18,6 +18,7 @@ struct Tutorial {
     float t = 0.0f;                                 // seconds in this lesson
     float praise = 0.0f;                            // seconds left of "well done", before the next lesson's timer runs
     bool managed = true;                            // the last lesson was done, not moved on from
+    bool skipped = false;                           // "skip the lessons" (the creator): only the magic's waking
 
     static constexpr int kHits = 3;
     static constexpr float kPraise = 1.1f;
@@ -35,7 +36,13 @@ struct Tutorial {
         }
     }
 
-    void begin() { *this = Tutorial(); step = ATTACK; }
+    // skip: the player chose to skip the lessons - the fight is a plain one, but the magic still
+    // wakes in it (the element is chosen there), so it starts at WAKE (or is over, if it's awake).
+    void begin(bool skip = false, bool awake = false) {
+        *this = Tutorial();
+        skipped = skip;
+        step = !skip ? ATTACK : awake ? FINISH : WAKE;
+    }
     void end() { *this = Tutorial(); }
     bool on() const { return step != OFF; }
     bool learning() const { return step > OFF && step < FINISH; }
@@ -44,6 +51,7 @@ struct Tutorial {
         managed = didIt;
         step = (Step) (step + 1);
         if (step == WAKE && magicAwake) step = MAGIC;   // a second try: it has already woken
+        if (skipped && step > WAKE) step = FINISH;      // no lessons after the waking
         t = 0.0f;
         praise = step == WAKE ? 0.0f : kPraise;
     }

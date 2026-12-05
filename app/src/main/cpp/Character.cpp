@@ -349,16 +349,16 @@ void Character::initSkillTrees() {
     addTree(kEnchantingTree); addTree(kAlterationTree);
 }
 
-void Character::dispatchMission(int missionIndex) {
+bool Character::dispatchMission(int missionIndex) {
     auto missions = ManagementSystem::getAvailableMissions();
-    if (missionIndex >= 0 && missionIndex < missions.size()) {
-        auto m = missions[missionIndex];
-        if ((int)currentRank_ >= m.requiredRank) {
-            long long now = authority().nowSeconds();
-            activeMissions_.push_back({m, now + (long long)m.durationHours * 3600});
-            aout << "MANAGEMENT: Dispatched squad to " << m.name << std::endl;
-        }
-    }
+    if (missionIndex < 0 || missionIndex >= (int) missions.size()) return false;
+    const auto& m = missions[missionIndex];
+    if ((int) currentRank_ < m.requiredRank || (int) activeMissions_.size() >= missionSlots()) return false;
+    for (const auto& am : activeMissions_) if (am.mission.name == m.name) return false;   // that one is already out
+    long long now = authority().nowSeconds();
+    activeMissions_.push_back({m, now + (long long) m.durationHours * 3600});
+    aout << "MANAGEMENT: Dispatched squad to " << m.name << " (" << activeMissions_.size() << "/" << missionSlots() << " out)" << std::endl;
+    return true;
 }
 
 void Character::updateMissions(float deltaTime) {

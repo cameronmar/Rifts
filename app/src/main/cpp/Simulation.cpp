@@ -5530,7 +5530,7 @@ namespace {
 void Simulation::spawnAllies(int soldiers, int mages) {
     allies_.clear();
     shadesOut_ = false;
-    int cap = std::max(0, authority().config().rosterCap - 1);
+    int cap = std::max(0, authority().config().rosterCap - 1 + (player_ ? player_->rosterBonus() : 0));   // + the Training Yard
     soldiers = std::clamp(soldiers, 0, cap);
     mages = std::clamp(mages, 0, cap - soldiers);
     int level = player_ ? player_->getLevel() : 1;
@@ -6056,7 +6056,7 @@ void Simulation::updateTutorial(float dt) {
     } else if (!story_.busy()) {
         const bool awake = story_.hasFlag("awakened");
         if (!tutorial_.on() && story_.waveIndex() == 1 && currentMonster_ && !isMonsterDying_) {
-            tutorial_.begin();
+            tutorial_.begin(story_.hasFlag("skip_lessons"), awake);
             tutorialWakeSaid_ = false;
         }
         tutorial_.update(dt, awake);

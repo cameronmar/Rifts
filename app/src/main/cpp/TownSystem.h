@@ -161,6 +161,12 @@ public:
         return v;
     }
 
+    // The War Room: one squad mission out at a time, one more for each level.
+    // The Training Yard: each level lets one more fighter into a battle's roster
+    // (GameConfig::rosterCap + level; the horde scales with the roster).
+    static int missionSlots(int warRoomLevel) { return 1 + std::clamp(warRoomLevel, 0, kMaxLevel); }
+    static int rosterBonus(int yardLevel) { return std::clamp(yardLevel, 0, kMaxLevel); }
+
     static bool counted(BuildingType t) { return t == BuildingType::HOUSES || t == BuildingType::FARM; }
     static int maxLevelOf(BuildingType t) { return counted(t) ? kMaxCounted : kMaxLevel; }
 

@@ -28,7 +28,7 @@ class CharacterCreator(
                           armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
     private val closeUp: (Boolean) -> Unit,
-    private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray) -> Unit,
+    private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray, skipLessons: Boolean) -> Unit,
     private val back: () -> Unit,
 ) {
     private class Choice(val title: String, val desc: String)
@@ -177,11 +177,20 @@ class CharacterCreator(
         root.findViewById<Button>(R.id.creator_random_name).setOnClickListener { nameField.setText(randomNames.random()) }
         root.findViewById<Button>(R.id.creator_back).setOnClickListener { hideKeyboard(nameField); back() }
         root.findViewById<Button>(R.id.creator_begin).setOnClickListener { onBegin() }
+        root.findViewById<Button>(R.id.creator_lessons).setOnClickListener { skipLessons = !skipLessons; showLessons() }
         setupDrag(root.findViewById(R.id.creator_drag_area))
+    }
+
+    // The first fight's lessons (Tutorial.h): on for a new player; skipping leaves only the magic's waking.
+    private var skipLessons = false
+    private fun showLessons() {
+        root.findViewById<Button>(R.id.creator_lessons).text = if (skipLessons) "Lessons: skip (I know how to fight)" else "Lessons: on"
     }
 
     // Fresh choices each time the screen opens.
     fun open() {
+        skipLessons = false
+        showLessons()
         faceFocus = false
         order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
         attributes.fill(0)
@@ -204,7 +213,7 @@ class CharacterCreator(
         hideKeyboard(nameField)
         val picked = skillList.indices.filter { skills[it] > 0 }
         begin(name, origin, attributes.copyOf(),
-              picked.map { skillList[it].name }.toTypedArray(), IntArray(picked.size) { skills[picked[it]] })
+              picked.map { skillList[it].name }.toTypedArray(), IntArray(picked.size) { skills[picked[it]] }, skipLessons)
     }
 
     @SuppressLint("ClickableViewAccessibility")

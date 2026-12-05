@@ -46,6 +46,12 @@ public:
     static std::shared_ptr<TextureAsset>
     createFromEncodedBytes(const unsigned char* data, size_t length);
 
+    // Where createFromEncodedBytes looks for a ready-made ASTC copy of an image
+    // (assets/texc/<fnv64>_<length>.rtx, made by tools/textures/make_texcache.py).
+    // Set once the GL context exists; null = always decode the JPEG/PNG.
+    static void setAssetManager(AAssetManager* mgr);
+    static int compressedLoaded();   // how many textures came from the ASTC cache (for the log)
+
     ~TextureAsset();
 
     /*!

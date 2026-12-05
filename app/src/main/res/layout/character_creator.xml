@@ -149,6 +149,17 @@
             android:textSize="11sp" />
 
         <Button
+            android:id="@+id/creator_lessons"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/pause_row_button"
+            android:text="Lessons: on"
+            android:textAllCaps="false"
+            android:textColor="@color/rifts_text_dim"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/creator_begin"
             android:layout_width="match_parent"
             android:layout_height="46dp"

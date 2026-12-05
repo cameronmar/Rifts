@@ -1811,7 +1811,8 @@ class MainActivity : GameActivity() {
             },
             rotate = { creatorRotate(it) },
             closeUp = { creatorCloseUp(it) },
-            begin = { name, origin, attributes, skillNames, skillLevels ->
+            begin = { name, origin, attributes, skillNames, skillLevels, skipLessons ->
+                creatorSkipLessons(skipLessons)
                 creatorFinish(name, origin, attributes, skillNames, skillLevels)
                 // Device tests: `am start ... --es debug_spawn x,z` starts the new
                 // character there (debuggable builds only).
@@ -2692,6 +2693,7 @@ class MainActivity : GameActivity() {
     private external fun slotReady(slot: Int): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun creatorBegin()
+    private external fun creatorSkipLessons(skip: Boolean)
     private external fun creatorCancel()
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
                                        face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float,

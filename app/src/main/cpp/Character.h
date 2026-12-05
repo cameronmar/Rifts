@@ -74,6 +74,7 @@ struct CreationChoices {
     StartingKit kit = StartingKit::ONE_HANDED;
     int attributes[6] = {};   // creation points spent, by Attribute
     std::vector<std::pair<std::string, int>> skills;   // creation skill points, by skill
+    bool skipLessons = false;   // the creator's "Lessons: skip" - the first fight teaches nothing (Tutorial.h)
 };
 
 class Character {
@@ -273,6 +274,8 @@ public:
     // TownSystem.h; these pay for things out of the character's own gold,
     // bars and components.
     const Town& getTown() const { return town_; }
+    int missionSlots() const { return Town::missionSlots(town_.founded() ? town_.level(BuildingType::WAR_ROOM) : 0); }
+    int rosterBonus() const { return Town::rosterBonus(town_.founded() ? town_.level(BuildingType::TRAINING_YARD) : 0); }
     int getComponentCount() const { return componentCount_; }
     bool foundSettlement();
     std::string whyCannotBuild(BuildingType type) const; // "" = can build now
@@ -293,7 +296,7 @@ public:
 
     // --- NPC Squad & Missions ---
     void addSquadMember(NPCUnit npc) { squad_.push_back(npc); }
-    void dispatchMission(int missionIndex);
+    bool dispatchMission(int missionIndex);   // false: no free War Room slot, rank too low, or already out
     void updateMissions(float deltaTime);
 
     // --- Spells & Skills ---

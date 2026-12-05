@@ -1310,6 +1310,11 @@ Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jst
 
 extern "C" {
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorSkipLessons(JNIEnv *env, jobject thiz, jboolean skip) {
+    Renderer::setSkipLessons(skip);
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTeleport(JNIEnv *env, jobject thiz, jfloat x, jfloat z) {
     Renderer::debugTeleport(x, z);
 }

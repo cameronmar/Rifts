@@ -240,6 +240,14 @@ void Renderer::render() {
         storyBoundTo_ = player_.get();
         storyNpcsZone_ = -1;
     }
+    if (storyBoundTo_ && skipLessonsFor_ == storyBoundTo_) {
+        // Skipped lessons: dodge and roll are given at once; the magic still wakes in the first fight.
+        story_.setFlag("skip_lessons");
+        story_.setFlag("given_dodge");
+        story_.setFlag("given_roll");
+        skipLessonsFor_ = nullptr;
+        aout << "TUTORIAL: lessons skipped (creator)" << std::endl;
+    }
     if (storyBoundTo_) {
         int dz = debugZonePending_.exchange(-1);
         if (dz >= 0) story_.debugEnter(dz);
@@ -3116,8 +3124,8 @@ namespace {
             case BuildingType::TRADER_HUT:    ss << "The market in town. Food sells at +" << level * 10 << "%"; break;
             case BuildingType::STOREHOUSE:    ss << "Holds " << level * (int)Town::kFoodCapPerStoreLevel << " more food. Stash (soon)"; break;
             case BuildingType::HEALER_TENT:   ss << "Free healing in town"; break;
-            case BuildingType::WAR_ROOM:      ss << "More missions at once (soon)"; break;
-            case BuildingType::TRAINING_YARD: ss << "Bigger squad (soon)"; break;
+            case BuildingType::WAR_ROOM:      ss << Town::missionSlots(level) << " squad missions out at once"; break;
+            case BuildingType::TRAINING_YARD: ss << "+" << Town::rosterBonus(level) << (level == 1 ? " fighter" : " fighters") << " in a battle's roster"; break;
             case BuildingType::COLLAR_WALL:   ss << "A room of the Hall: +1% XP for each name on the wall, up to " << level * Town::kCollarPegsPerHallLevel << "%"; break;
             case BuildingType::RESEARCH_HALL: ss << "Researchers: " << Research::Lab::open(level, false, authority().config()) << " (a third with the permanent unlock)"; break;
             default: break;
@@ -3914,18 +3922,19 @@ std::string Renderer::getMinesInfoText() {
 std::string Renderer::getMissionsInfoText() {
     if (!player_) return "";
     std::stringstream ss;
-    ss << "--- ACTIVE MISSIONS ---\n";
-    if (player_->getActiveMissions().empty()) {
-        ss << "None dispatched.\n\n--- AVAILABLE ---\n";
-        for (const auto& m : ManagementSystem::getAvailableMissions()) {
-            ss << m.name << ": " << m.durationHours << "hr, " << (int)(m.successChance * 100) << "% success\n";
-        }
-        ss << "\n[TAP TO DISPATCH FIRST AVAILABLE MISSION]";
-    } else {
-        for (const auto& am : player_->getActiveMissions()) {
-            ss << am.mission.name << ": in progress\n";
-        }
+    const auto& active = player_->getActiveMissions();
+    const int slots = player_->missionSlots();
+    ss << "--- ACTIVE MISSIONS (" << active.size() << "/" << slots << ") ---\n";
+    if (active.empty()) ss << "None dispatched.\n";
+    for (const auto& am : active) ss << am.mission.name << ": in progress\n";
+    ss << "\n--- AVAILABLE ---\n";
+    for (const auto& m : ManagementSystem::getAvailableMissions()) {
+        bool out = false;
+        for (const auto& am : active) out = out || am.mission.name == m.name;
+        if (!out) ss << m.name << ": " << m.durationHours << "hr, " << (int)(m.successChance * 100) << "% success\n";
     }
+    if ((int) active.size() >= slots) ss << "\nEvery squad is out. Each War Room level sends one more at once.";
+    else ss << "\n[TAP TO DISPATCH THE NEXT MISSION]";
     return ss.str();
 }
 
@@ -3934,7 +3943,9 @@ void Renderer::hireIronMiner() {
 }
 
 void Renderer::dispatchFirstMission() {
-    if (player_) player_->dispatchMission(0);
+    if (!player_) return;
+    for (int i = 0; i < (int) ManagementSystem::getAvailableMissions().size(); i++)
+        if (player_->dispatchMission(i)) return;
 }
 
 int Renderer::getPlayerGold() {
@@ -5717,6 +5728,7 @@ void Renderer::applyCreatorRequests() {
     }
     if (req.finish && player_) {
         CreationChoices c = req.choices;
+        c.skipLessons = skipLessonsNext_.exchange(false);
         // The kit is already in hand from the preview.
         c.kit = (StartingKit)creatorKit_;
         Appearance look = player_->getAppearance();
@@ -5730,6 +5742,7 @@ void Renderer::applyCreatorRequests() {
         aout << "CREATOR: " << player_->getName() << ", " << player_->getOrderName() << ", "
              << Character::getOriginName(player_->getOrigin()) << std::endl;
         if (testStage_.load() == 1) testFor_ = player_.get();   // a test run's character: set up as its story binds
+        skipLessonsFor_ = c.skipLessons ? player_.get() : nullptr;
         enterStage(1);
     }
 }
@@ -5983,6 +5996,7 @@ void Renderer::onSurfaceCreated() {
     swapInterval_ = 0;   // a new surface: the frame-rate setting goes on again
     surface_ = surface;
     context_ = context;
+    TextureAsset::setAssetManager(app_->activity->assetManager);   // ASTC copies of model images (assets/texc)
 
     // make width and height invalid so it gets updated the first frame in @a updateRenderArea()
     width_ = -1;
@@ -9317,7 +9331,7 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
             if (va.ok && va.battle >= 0) {
                 int stage = std::clamp(1 + (int) (va.battleStrength / 45.0f), 1, 9);
                 Force from = sys.playerFree(c);
-                int room = std::max(0, c.rosterCap - 1);
+                int room = std::max(0, c.rosterCap - 1 + player_->rosterBonus());   // the Training Yard adds to it
                 int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
                 requestTerritoryBattle(va.battle, false, 0, stage, va.boost, s, m);
                 o.message = va.message + (va.boost > 0 ? " (Against All Odds)" : "");
@@ -9358,7 +9372,7 @@ std::string Renderer::territoryAction(int i, const std::string& action, int a, i
         float strength = o.battle == 2 ? r.broker.effective(c) : (float) all()[i].baseGarrison;
         int stage = std::clamp(1 + (int) (strength / 45.0f), 1, 9);
         Force from = o.battle == 2 ? r.player : player_->territory().playerFree(c);
-        int room = std::max(0, c.rosterCap - 1);
+        int room = std::max(0, c.rosterCap - 1 + player_->rosterBonus());   // the Training Yard adds to it
         int m = std::min(from.mages, std::max(from.mages > 0 ? 1 : 0, room / 3)), s = std::min(from.soldiers, room - m);   // up to a third mages
         requestTerritoryBattle(i, o.battle == 2, 0, stage, 0.0f, s, m);
     }

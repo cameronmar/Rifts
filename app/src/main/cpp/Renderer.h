@@ -137,6 +137,9 @@ public:
     inline static std::atomic<float> debugTeleportX_{0}, debugTeleportZ_{0};
     inline static std::atomic<bool> debugTeleportPending_{false};
     static void debugZone(int zone) { debugZonePending_.store(zone); }
+    // The creator's lessons choice, read when its Begin is applied (CreationChoices::skipLessons).
+    static void setSkipLessons(bool skip) { skipLessonsNext_.store(skip); }
+    inline static std::atomic<bool> skipLessonsNext_{false};
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
@@ -266,6 +269,7 @@ public:
     inline static std::atomic<int> testStage_{0};
     void applyTestStart();
     const Character* testFor_ = nullptr;   // the character the test start waits for (made after testStart)
+    const Character* skipLessonsFor_ = nullptr;   // a new character who chose to skip the lessons, till its story binds
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
