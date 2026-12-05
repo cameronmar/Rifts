@@ -1009,6 +1009,7 @@ private:
     // Lizardmen (they carry the lizardman's bone blade).
     std::shared_ptr<SkeletalModel> trollSkeletalModel_;
     std::shared_ptr<Model> trollWeaponModel_;
+    std::shared_ptr<Model> boudaWeaponModel_;   // bouda_club.glb (2026-12-06)
     std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
     std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
     std::shared_ptr<SkeletalModel> koboldSkeletalModel_;

@@ -6709,8 +6709,11 @@ void Renderer::createModels() {
     sythaelWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "sythael_blade.glb"), 60, 55, 70, false);
     orcWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "orc_cleaver.glb"), 120, 110, 100, false);
     // The Bouda (People & Races): hyena slavers who keep the Horde's camps,
-    // club and chains built in, on the orc's clips (tools/races/build_regal.sh).
+    // on the orc's clips. The detailed model (2026-12-06) has no club built in: it holds bouda_club.glb
+    // through its grip socket, like the troll.
     boudaSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "bouda.glb"), "", {}, 150, 120, 80, orcClips);
+    if (boudaSkeletalModel_) boudaSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "bouda_sockets.json"));
+    boudaWeaponModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "bouda_club.glb"), 200, 190, 180, false);
     // Kobolds (dog-headed engine crews) and werewolves (the Horde's core), the same way.
     koboldSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "kobold.glb"), "", {}, 150, 120, 80, orcClips);
     werewolfSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "werewolf.glb"), "", {}, 110, 110, 110, orcClips);
@@ -6836,7 +6839,7 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (race == MonsterRace::HUMAN && loyalistSkeletalModel_)
         return {loyalistSkeletalModel_.get(), batonModel_.get(), kOrcDrawScale * 1.82f / 2.1f, 1.0f};
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
-        return {boudaSkeletalModel_.get(), nullptr, kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
+        return {boudaSkeletalModel_.get(), boudaWeaponModel_.get(), kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
         return {bogLizardSkeletalModel_.get(), lizardWeaponModel_.get(), 1.0f, 0.82f};
     if (cls >= MonsterClass::CAPTAIN && captainSkeletalModel_)
