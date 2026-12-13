@@ -16,6 +16,11 @@
 #include <EGL/egl.h>
 #include <map>
 #include <tuple>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <thread>
 
 namespace {
 
@@ -285,7 +290,7 @@ namespace {
         return sharedTexture(buf.data.data() + bv.byteOffset, bv.byteLength);
     }
 
-    bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
+    bool parseGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
         AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
         if (!asset) {
             aout << "SkeletalModel: failed to open asset " << assetPath << std::endl;
@@ -310,6 +315,41 @@ namespace {
         if (!ok) aout << "SkeletalModel: failed to parse " << assetPath << ": " << err << std::endl;
         return ok;
     }
+
+    // Models parsed ahead on worker threads (SkeletalModel::prefetch): queued, being parsed, or parsed and
+    // waiting to be taken. At most kAhead wait at once, so the parsed copies never pile up in memory.
+    struct Prefetch {
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::string> queue;
+        std::set<std::string> parsing;
+        std::map<std::string, std::unique_ptr<tinygltf::Model>> ready;
+        bool closed = false;
+        AAssetManager *assets = nullptr;
+    };
+    constexpr size_t kAhead = 12;
+    Prefetch &prefetched() { static Prefetch p; return p; }
+
+    bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
+        Prefetch &p = prefetched();
+        {
+            std::unique_lock<std::mutex> lock(p.m);
+            auto q = std::find(p.queue.begin(), p.queue.end(), assetPath);
+            if (q != p.queue.end()) p.queue.erase(q);   // not reached yet: parse it here, now
+            else {
+                p.cv.wait(lock, [&] { return !p.parsing.count(assetPath); });
+                auto it = p.ready.find(assetPath);
+                if (it != p.ready.end()) {
+                    outModel = std::move(*it->second);
+                    p.ready.erase(it);
+                    p.cv.notify_all();   // room for a worker to parse the next
+                    return true;
+                }
+            }
+        }
+        return parseGlb(assetManager, assetPath, outModel);
+    }
+
 
     // Extracts animations[animationIndex] of `model` into an AnimationClip,
     // keyed by node index via nodeToJoint (shared across every clip file for
@@ -981,4 +1021,46 @@ Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const 
     }
 
     return Model(std::move(outVertices), indices_, texture_);
+}
+
+void SkeletalModel::prefetch(AAssetManager *assetManager, const std::vector<std::string> &paths, int threads) {
+    Prefetch &p = prefetched();
+    {
+        std::lock_guard<std::mutex> lock(p.m);
+        if (p.assets || p.closed) return;   // once, as the app opens
+        p.assets = assetManager;
+        p.queue.assign(paths.begin(), paths.end());
+    }
+    for (int t = 0; t < threads; t++) std::thread([&p] {
+        for (;;) {
+            std::string path;
+            {
+                std::unique_lock<std::mutex> lock(p.m);
+                p.cv.wait(lock, [&] { return p.closed || p.queue.empty() || p.ready.size() + p.parsing.size() < kAhead; });
+                if (p.closed || p.queue.empty()) return;
+                path = p.queue.front();
+                p.queue.pop_front();
+                p.parsing.insert(path);
+            }
+            auto model = std::make_unique<tinygltf::Model>();
+            bool ok = parseGlb(p.assets, path, *model);
+            {
+                std::lock_guard<std::mutex> lock(p.m);
+                p.parsing.erase(path);
+                if (ok && !p.closed) p.ready[path] = std::move(model);
+            }
+            p.cv.notify_all();
+        }
+    }).detach();
+}
+
+void SkeletalModel::endPrefetch() {
+    Prefetch &p = prefetched();
+    std::lock_guard<std::mutex> lock(p.m);
+    p.closed = true;
+    for (const auto &q : p.queue) aout << "SkeletalModel: prefetch never reached " << q << std::endl;
+    for (const auto &r : p.ready) aout << "SkeletalModel: prefetched but never loaded " << r.first << std::endl;
+    p.queue.clear();
+    p.ready.clear();
+    p.cv.notify_all();
 }

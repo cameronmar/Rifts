@@ -155,6 +155,12 @@ public:
     // embeddedClips pull further clips out of the mesh file by glTF
     // animation name (pass an empty meshClipName to skip the animations[0]
     // clip when every clip is named this way).
+    // Start parsing these model files on `threads` worker threads as the app opens (MainActivity), before
+    // the engine asks for them: load() then takes the parsed file instead of parsing it on the GL thread.
+    // Only the parse is ahead (no GL); a file load() wants before a worker reaches it is parsed there.
+    // endPrefetch(), once the engine is up, drops whatever was never asked for.
+    static void prefetch(AAssetManager *assetManager, const std::vector<std::string> &paths, int threads);
+    static void endPrefetch();
     static std::shared_ptr<SkeletalModel> load(
             AAssetManager *assetManager,
             const std::string &meshAssetPath,

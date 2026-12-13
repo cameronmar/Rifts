@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include "Renderer.h"
+#include "SkeletalModel.h"
+#include <android/asset_manager_jni.h>
 #include "AndroidOut.h"
 #include <cmath>
 
@@ -251,6 +253,36 @@ Java_com_example_rifts_MainActivity_takeSfx(JNIEnv *env, jobject thiz) {
 JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_pollAutosave(JNIEnv *env, jobject thiz) {
     return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->pollAutosave() ? JNI_TRUE : JNI_FALSE;
+}
+
+// As the app opens (MainActivity.onCreate, before there's a surface): the biggest model files start
+// parsing on worker threads, so the engine's load (about 2 s of parsing on the GL thread) overlaps
+// the menus being built. In the order the engine loads them; the player bodies are most of it.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_prefetchModels(JNIEnv *env, jobject thiz, jobject assets) {
+    static jobject keep = env->NewGlobalRef(assets);   // the native manager lives as long as this
+    AAssetManager *am = AAssetManager_fromJava(env, keep);
+    if (!am) return;
+    SkeletalModel::prefetch(am, {
+            "models/game/warden.glb",
+            "models/game/warden_f.glb",
+            "models/game/orc_footsoldier.glb",
+            "models/game/orc_captain.glb",
+            "models/game/sythael.glb",
+            "models/game/werewolf.glb",
+            "models/game/fallen.glb",
+            "models/game/bouda.glb",
+            "models/game/kobold.glb",
+            "models/game/bog_lizard.glb",
+            "models/game/frost_troll.glb",
+            "models/game/lizardman.glb",
+            "models/game/loyalist.glb",
+            "models/game/wolf.glb",
+            "models/game/templar_legs.glb",
+            "models/game/templar_torso.glb",
+            "models/game/templar_forearm_r.glb",
+            "models/game/templar_forearm_l.glb",
+            "models/game/templar_boots.glb"}, 3);
 }
 
 // True once the engine (the Renderer) exists: calls before then are dropped.
@@ -1200,6 +1232,7 @@ void handle_cmd(android_app *pApp, int32_t cmd) {
                 reinterpret_cast<Renderer *>(pApp->userData)->onSurfaceCreated();
             } else {
                 pApp->userData = new Renderer(pApp);
+                SkeletalModel::endPrefetch();   // anything parsed ahead and never asked for goes
             }
             break;
         case APP_CMD_TERM_WINDOW:

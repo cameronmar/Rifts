@@ -42,6 +42,14 @@
 
 #include "SimShared.h"
 
+// The staff's own spell casts (14 Dec 2026) are cast from the staff in the right hand, the left hand
+// free to gesture (as in mag_staff_bolt): it isn't held to the pole.
+static bool staffOneHand(const std::string &clip) {
+    for (const char *n : {"sweep", "rise", "circle", "cut", "spin", "flurry", "thrust", "leap"})
+        if (clip == std::string("stf_cast_") + n || clip == std::string("mag_staff_") + n) return true;
+    return false;
+}
+
 Renderer::Renderer(android_app *pApp) :
         app_(pApp),
         display_(EGL_NO_DISPLAY),
@@ -1822,7 +1830,7 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (h == 1 && (clip == "gs_walk" || clip == "gs_run" || clip == "spr_walk" || clip == "spr_run" || clip == "spr_idle_relaxed" ||
                            clip == "ls_walk" || clip == "ls_run" || clip == "ls_idle_relaxed" ||
                            clip == "stf_walk" || clip == "stf_run" || clip == "stf_idle_relaxed" || clip == "stf_cast_idle" ||
-                           clip == "stf_cast_bolt" || clip == "mag_staff_bolt" || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
+                           clip == "stf_cast_bolt" || clip == "mag_staff_bolt" || staffOneHand(clip) || clip == "ax_walk" || clip == "ax_run" || clip == "ax_idle_relaxed" ||
                            clip == "mh_walk" || clip == "mh_run" || clip == "mh_idle_relaxed" || clip.rfind("ax_throw", 0) == 0 ||
                            clip == "kat_idle_relaxed" || clip == "kat_run" || clip == "kat_iai_chiburi")) on = 0.0f;
             if (katArmed() && gsSheathed_ && clip != "kat_iai_ready" && clip != "kat_iai_noto") on = 0.0f;   // sheathed: the hands free
@@ -6133,7 +6141,7 @@ namespace {
              {"mag_earth_bolt", "mag_earth_bolt", true}, {"mag_earth_bolt2", "mag_earth_bolt2", true}, {"mag_earth_wave", "mag_earth_wave", true}, {"mag_earth_wave2", "mag_earth_wave2", true},
              // Any spell with a staff in hand: the caster's staff's clips, as casts and not its blows.
              {"mag_staff_bolt", "stf_cast_bolt", true}, {"mag_staff_push", "stf_cast_push", true},
-             {"mag_staff_ground", "stf_cast_ground", true}, {"mag_staff_channel", "stf_cast_channel", true},
+             {"mag_staff_ground", "stf_cast_ground", true}, {"mag_staff_channel", "stf_cast_channel", true}, {"mag_staff_sweep", "stf_cast_sweep", true}, {"mag_staff_rise", "stf_cast_rise", true}, {"mag_staff_circle", "stf_cast_circle", true}, {"mag_staff_cut", "stf_cast_cut", true}, {"mag_staff_spin", "stf_cast_spin", true}, {"mag_staff_flurry", "stf_cast_flurry", true}, {"mag_staff_thrust", "stf_cast_thrust", true}, {"mag_staff_leap", "stf_cast_leap", true},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
              {"death", "dying_backwards"},

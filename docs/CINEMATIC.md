@@ -372,7 +372,10 @@ of the chakram the same; both mended 29 Nov (`docs/MODEL_CHECK.md`).
   Quake Fist slams the ground on one knee, Tectonic Slam leaps into a crouching slam (2.5 m forward). The earth
   ward is raised with the Quake Fist slam now. In `SpellFx::projectile`, Water Jet is a long stream, Tidal Slash a
   crescent of water, Rockslide a tumble of low stones, Quake Fist a churning heap of rock. Fire, the ultimates and
-  the staff's casts are unchanged (the staff's per-spell casts are next). Seen on the phone: `movecheck` 88, 0 wrong.
+  the staff's first spell and ultimates are unchanged. From a mage's staff (same day) the second to fourth spells
+  have their own moves too, 8 new `stf_cast_` clips (cast as `mag_staff_`, the left hand free): Flame Lash and Tidal
+  Slash sweep, Cinderstorm heaves up, Pyroclasm and Maelstrom circle, Tsunami Surge is the channel, Wind Blade a
+  turning cut, Cyclone Burst a spin, Tempest Fury a flurry, Rockslide a thrust, Quake Fist the slam, Tectonic Slam a leap. Seen on the phone: `movecheck` 88, 0 wrong.
 - **Models:** `docs/MODEL_CHECK.md`.
 - Debug: live `kits` (each creator weapon, saved and loaded), `movecheck` (each spell's and starting-sword move's
   moment is inside its clip's blow), `waterspells`, `windspells`, `earthspells`; `--ez creator true`

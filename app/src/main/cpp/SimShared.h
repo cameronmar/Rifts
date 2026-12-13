@@ -647,6 +647,16 @@ namespace {
     constexpr CastStep kStaffGround[] = {{"mag_staff_ground", 0.57f, 1.01f, 1.01f, 1.0f, 1.06f, 3}};
     constexpr CastStep kStaffChannel[] = {{"mag_staff_channel", 1.37f, 1.66f, 1.66f, 1.0f, 1.55f, 3}};
     constexpr CastStep kStaffUltimate[] = {{"mag_staff_channel", 1.37f, -1.0f, 1.66f, 1.0f, 1.00f, 3}};
+    // Each element's second to fourth spells their own move from the staff (14 Dec 2026), the motions of
+    // the empty hands' (the first spell's combo and the ultimate stay the staff's own). Times from moves.py.
+    constexpr CastStep kStaffSweep[] = {{"mag_staff_sweep", 0.40f, 0.76f, 0.76f, 1.0f, 0.76f, 3}};
+    constexpr CastStep kStaffRise[] = {{"mag_staff_rise", 0.61f, 1.01f, 1.01f, 1.0f, 1.01f, 3}};
+    constexpr CastStep kStaffCircle[] = {{"mag_staff_circle", 0.88f, 1.29f, 1.29f, 1.0f, 1.29f, 3}};
+    constexpr CastStep kStaffCut[] = {{"mag_staff_cut", 0.58f, 0.87f, 0.87f, 1.0f, 0.87f, 3}};
+    constexpr CastStep kStaffSpin[] = {{"mag_staff_spin", 0.78f, 1.16f, 1.16f, 1.0f, 1.16f, 3}};
+    constexpr CastStep kStaffFlurry[] = {{"mag_staff_flurry", 1.50f, 1.76f, 1.76f, 1.0f, 1.76f, 3}};
+    constexpr CastStep kStaffThrust[] = {{"mag_staff_thrust", 0.88f, 1.26f, 1.26f, 1.0f, 1.26f, 3}};
+    constexpr CastStep kStaffLeap[] = {{"mag_staff_leap", 1.45f, 1.90f, 1.90f, 1.0f, 1.90f, 3}};
 
     // Each spell its own move (14 Dec 2026; one combo per element from 29 Nov, kCastCombo before that):
     // the first spell a combo of three (water: jet, jet, push; wind: three cutting sweeps; earth: a pitch,
@@ -730,6 +740,18 @@ namespace {
     // The casts a spell is thrown with: the staff's, its element's own, or the shared three.
     struct CastSet { const CastStep* steps; int count; };
     CastSet castSetFor(Element element, int tier, int hands) {
+        if (hands == CAST_STAFF) {
+            // second (BOLT), third (SPIKES/SPEARS), fourth (WAVE/NOVA) spells: the element's own motions
+            const CastStep* own[4][3] = {
+                    {kStaffSweep, kStaffRise, kStaffCircle},      // fire: Flame Lash, Cinderstorm, Pyroclasm
+                    {kStaffSweep, kStaffCircle, kStaffChannel},   // water: Tidal Slash, Maelstrom, Tsunami Surge
+                    {kStaffCut, kStaffSpin, kStaffFlurry},        // wind: Wind Blade, Cyclone Burst, Tempest Fury
+                    {kStaffThrust, kStaffGround, kStaffLeap}};    // earth: Rockslide, Quake Fist, Tectonic Slam
+            int e = element == Element::FIRE ? 0 : element == Element::WATER ? 1 : element == Element::WIND ? 2 : element == Element::EARTH ? 3 : -1;
+            SpellTier t = (SpellTier) tier;
+            int slot = t == SpellTier::BOLT ? 0 : (t == SpellTier::SPIKES || t == SpellTier::SPEARS) ? 1 : (t == SpellTier::WAVE || t == SpellTier::NOVA) ? 2 : -1;
+            if (e >= 0 && slot >= 0) return {own[e][slot], 1};
+        }
         if (hands == CAST_STAFF) switch ((SpellTier) tier) {
             case SpellTier::BULLET: return {kStaffSpark, 3};
             case SpellTier::BOLT: return {kStaffPush, 1};

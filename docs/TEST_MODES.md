@@ -69,5 +69,8 @@ Each test was started from a fresh launch with saving off. The save, scores and 
 | Legendaries | Echoing Edge equipped, waves under way |
 | The Collar-Smith | At the den, with "Talk to Haska" up |
 
-Not seen on the phone yet: Dungeons, Legendary drop, Mining, Headquarters, Territory, Research, Band battle, Cinematic skills, Weapons and
-styles, The camp raid, First person, and most of the story chapters.
+14 Dec 2026: every test started on the phone from a fresh launch (a script tapping each START in turn): all 43 start.
+"Dead" STARTs were taps while the world still loaded (about 10 s after launch then, about 6.7 s now): START used to say
+"try again" in a small line and do nothing; now it waits and starts by itself. The fifth group (World) sat below the screen's
+edge; the group cards are shorter so all five show. (A script reading the screen with uiautomator can't read Headquarters:
+the holo table never goes idle.)

@@ -126,13 +126,19 @@ class ForgeAnvilView(context: Context) : View(context) {
                       val hammer: Bitmap, val hammerAt: PointF, val tongs: Bitmap, val tongsAt: PointF,
                       val l: JSONObject, val w: Int, val h: Int)
     companion object {
-        private var art: Art? = null
-        private var tried = false
+        @Volatile private var art: Art? = null
+        @Volatile private var done = false
+        // Started on a worker thread as the app opens (MainActivity), so the decode and the cut-outs' crop
+        // (about a second on the phone) are off the start-up path; the forge waits for it if opened sooner.
+        fun preload(c: Context) { val app = c.applicationContext; Thread({ load(app) }, "forge-art").start() }
         // Loaded once and kept: the forge is opened again and again.
         private fun load(c: Context): Art? {
-            if (tried) return art
-            tried = true
-            art = try {
+            if (done) return art
+            synchronized(this) { if (!done) { art = read(c); done = true } }
+            return art
+        }
+        private fun read(c: Context): Art? {
+            return try {
                 val am = c.assets
                 fun bmp(n: String) = am.open("ui/forge/$n").use { BitmapFactory.decodeStream(it) }
                 val l = JSONObject(am.open("ui/forge/layout.json").bufferedReader().use { it.readText() })
@@ -141,7 +147,6 @@ class ForgeAnvilView(context: Context) : View(context) {
                 val (tg, tgAt) = cropped(bmp("tongs.png"))
                 Art(bmp("smithy.jpg"), bmp("barlight.jpg"), bmp("hearth.jpg"), hm, hmAt, tg, tgAt, l, size.getInt(0), size.getInt(1))
             } catch (e: Exception) { null }
-            return art
         }
         // The cut-outs are rendered full-frame: keep only their opaque part
         // (and where it sat in the frame).
@@ -158,7 +163,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             return Pair(out, PointF(x0 / w.toFloat(), y0 / h.toFloat()))
         }
     }
-    private val a: Art? = load(context)
+    private val a: Art? get() = load(context)
     private val INTRO = 0.8f     // the tongs bring it out
     private val FLARE = 0.25f    // the spot flares up this long, then cools over `cool`
     private val GUARD = 0.12f    // a tap sooner than this is held to then (it can't be a reaction yet)
@@ -209,7 +214,7 @@ class ForgeAnvilView(context: Context) : View(context) {
         typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.cinzel)
     }
     // Forge scale on the bar: a fine mottled grey, multiplied over the heat.
-    private val scale: Bitmap = Bitmap.createBitmap(256, 64, Bitmap.Config.ARGB_8888).also { b ->
+    private val scale: Bitmap by lazy { Bitmap.createBitmap(256, 64, Bitmap.Config.ARGB_8888).also { b ->
         val r = Random(5)
         val base = FloatArray(256 * 64) { 0f }
         repeat(5) { o ->
@@ -229,10 +234,10 @@ class ForgeAnvilView(context: Context) : View(context) {
             val c = (v * 255).toInt(); Color.rgb(c, c, c)
         }
         b.setPixels(px, 0, 256, 0, 0, 256, 64)
-    }
-    private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    } }
+    private val scalePaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = BitmapShader(scale, Shader.TileMode.REPEAT, Shader.TileMode.MIRROR); blendMode = BlendMode.MULTIPLY
-    }
+    } }
 
     // Without the smith's settings: a plain, fixed-feel anvil.
     fun start(title: String, strikes: Int, spot: Float, cool: Float, done: (FloatArray) -> Unit) =

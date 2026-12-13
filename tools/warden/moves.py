@@ -49,6 +49,7 @@ SLAM = 'Lib_Charged_Ground_Slam'           # one arm up, down onto the ground on
 FISTS2 = 'Lib_Punch_Forward_with_Both_Fists'
 BOX, STRAIGHTS = 'Lib_Punch_Combo', 'Lib_Punch_Combo_1'      # body shots and an uppercut; left, right, left, right
 KUNGFU, FLIP, SPINSTEP = 'Lib_Kung_Fu_Punch', 'Lib_360_Power_Spin_Jump', 'Lib_Quick_Step_and_Spin_Dodge'
+LEAP = 'Lib_Jumping_Punch'                 # a leap forward, down into a crouching punch at the ground
 
 MOVES = []
 def move(name, src, blows, rate=None, mirror=False, two=False, window=0.085, tip=None, after=0.30, guard=None, base=None):
@@ -118,6 +119,18 @@ move('stf_cast_bolt', [(POINT, 0.40, 1.50)], [0.80], rate=1.25, **MS)
 move('stf_cast_ground', [(SLAM, 1.00, 2.75)], [1.66], rate=1.15, after=0.50, **MS)
 move('stf_cast_channel', [(BURST, 0.10, 2.50)], [1.74], rate=1.20, after=0.35, **MS)
 move('stf_cast_push', [(TURN, 0.35, 1.75)], [1.17], rate=1.15, guard='stf_cast_idle', **MS)
+# Each spell its own move from the staff too (Cameron, 14 Dec 2026), the same motions as the empty hands':
+# a sweep (Flame Lash, Tidal Slash), a heave up (Cinderstorm), a circle (the fire wave, Maelstrom), a turning
+# cut (Wind Blade), a spin (Cyclone Burst), a flurry (Tempest Fury), a thrust (Rockslide), a leap (Tectonic Slam).
+SB = dict(base='stf_cast_bolt', guard='stf_cast_idle', **MS)
+move('stf_cast_sweep', [(WHIRL, 0.10, 1.20)], [0.52], rate=1.05, after=0.38, **SB)
+move('stf_cast_rise', [(HEAVE, 0.25, 1.80)], [0.86], rate=1.00, after=0.40, **SB)
+move('stf_cast_circle', [(CIRCLE, 0.45, 2.35)], [1.42], rate=1.10, after=0.45, **SB)
+move('stf_cast_cut', [(LEFTCUT, 0.45, 1.90)], [1.15], rate=1.20, after=0.35, **SB)
+move('stf_cast_spin', [(AXESPIN, 0.15, 1.75)], [0.97], rate=1.05, after=0.40, **SB)
+move('stf_cast_flurry', [(TRI, 0.35, 2.80)], [2.23], rate=1.25, after=0.32, **SB)
+move('stf_cast_thrust', [(PALM, 1.00, 3.00)], [1.92], rate=1.05, after=0.40, **SB)
+move('stf_cast_leap', [(LEAP, 0.20, 2.25)], [1.65], rate=1.00, after=0.45, **SB)
 
 # --- Fists. ---
 move('fst_cae_jab', [(STRAIGHTS, 0.28, 0.88)], [0.54])
@@ -183,7 +196,7 @@ spell('wind_ult2', [(FLIP, 0.30, 2.75)], 1.90, 1.05, after=0.45)
 # forward, the quake fist brought down on the ground, the tectonic slam leapt into.
 THROW_PITCH, THROW_OVER = 'Lib_baseball_pitching', 'Lib_Over_Shoulder_Throw'
 THROW_PICK, THROW_PULL = 'Lib_Female_Crouch_Pick_Throw_Forward', 'Lib_Crouch_Pull_and_Throw'
-SHOVE, LEAP = 'Lib_Crouch_and_Push_Forward', 'Lib_Jumping_Punch'
+SHOVE = 'Lib_Crouch_and_Push_Forward'
 spell('earth_a', [(THROW_PITCH, 1.05, 2.30)], 1.60, 1.30, mirror=True, after=0.25)
 spell('earth_b', [(THROW_OVER, 2.95, 3.95)], 3.47, 1.25, mirror=True, after=0.25)
 spell('earth_b2', [(THROW_OVER, 2.95, 3.95)], 3.47, 1.25, after=0.25)

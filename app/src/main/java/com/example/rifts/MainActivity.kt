@@ -142,6 +142,8 @@ class MainActivity : GameActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefetchModels(assets)   // the engine's biggest models start parsing now, on worker threads
+        val t0 = android.os.SystemClock.uptimeMillis(); fun mark(w: String) = android.util.Log.i("RIFTS", "BOOT: " + w + " " + (android.os.SystemClock.uptimeMillis() - t0) + " ms")
         // The account (shards, titles, forge level, the authority's log) is the
         // install's, not a slot's: loaded before any character.
         loadAccountData(SaveSlots.account(this))
@@ -264,6 +266,7 @@ class MainActivity : GameActivity() {
         sfx = Sfx(this)
         music = Music(this)
         applySound()
+        ForgeAnvilView.preload(this)   // the anvil's pictures, off the start-up path
         forgeScreen = ForgeScreen(this,
             sound = { sfx.play(it) },
             options = { forgeOptions() },
@@ -391,6 +394,7 @@ class MainActivity : GameActivity() {
         
         // Start in Start Screen state
         switchUI(UIState.START_SCREEN)
+        mark("menus built")   // logcat RIFTS BOOT: the main thread's share of the start-up
     }
 
     // Leaving the menus with points spent but not committed: keep or undo.
@@ -1949,7 +1953,20 @@ class MainActivity : GameActivity() {
 
     private fun startTestMode(mode: TestMode) {
         val screen = testScreen ?: return
-        if (!isEngineReady()) { screen.idle("Still loading. Try again in a moment."); return }
+        if (!isEngineReady()) {
+            // Tapped while the world still loads (about ten seconds after launch): wait, then start by
+            // itself. It used to say "try again" in a small line and do nothing - START looked dead.
+            screen.setBusy("Loading the world... ${mode.name} starts by itself when it's ready.")
+            val asked = android.os.SystemClock.uptimeMillis()
+            mapUpdateHandler.post(object : Runnable {
+                override fun run() {
+                    if (isEngineReady()) { startTestMode(mode); return }
+                    if (android.os.SystemClock.uptimeMillis() - asked > 60000) { screen.idle("The world didn't load (see logcat)."); return }
+                    mapUpdateHandler.postDelayed(this, 150)
+                }
+            })
+            return
+        }
         testRun = true   // saveGame writes nothing from here on, until the app is restarted
         Scores.off = true   // nor the leaderboards
         screen.setBusy("Setting up ${mode.name}...")
@@ -2717,6 +2734,7 @@ class MainActivity : GameActivity() {
     private external fun getSaveSummary(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
+    private external fun prefetchModels(assets: android.content.res.AssetManager)
     private external fun getAccountData(): String
     private external fun loadAccountData(data: String)
     private external fun debugLive(cmd: String): String
