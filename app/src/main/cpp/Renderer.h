@@ -392,13 +392,22 @@ public:
     // build in; walking it stays third person. Drag pans, two fingers zoom, a tap on a plot
     // opens its building. Lighter to draw: no shadows.
     inline static std::atomic<bool> townView_{false};
+    inline static std::atomic<int> townTurns_{0};   // quarter turns asked for (the ROTATE button), taken by the next frame
     bool townViewAvailable();                    // on the settlement's ground, founded, no fight or scene
     bool townViewOn();                           // asked for, and available
     int takeTownPick() { return townPick_.exchange(-1); }   // a plot tapped in the town view (-1: none)
 private:
     Vector3 townFocus_{0, 0, 0};
     bool townFocusSet_ = false;
-    float townZoom_ = 75.0f;                     // metres from the focus to the eye (Cameron 12-14: 58 was too close)
+    // The town view is Caesar III's: a flat (orthographic) view down the diagonal from far off, turned
+    // in quarter turns. townZoom_ is the metres from the middle of the screen to its top edge
+    // (Cameron 12-14: the 75 m perspective eye was still too close in).
+    float townZoom_ = 30.0f;
+    float townYaw_ = 0.0f, townYawTo_ = 0.0f;   // the view's compass turn (degrees), easing to the asked one
+    float lensTownZoom_ = 0.0f;                  // the zoom the projection was last built for
+    static constexpr float kTownPitch = 30.0f, kTownEyeDist = 220.0f;
+    struct TownAxes { Vector3 fwd, right, up; };
+    TownAxes townAxes() const;
     std::atomic<int> townPick_{-1};
     int townPtr_[2] = {-1, -1};
     float townPtrX_[2] = {0, 0}, townPtrY_[2] = {0, 0};

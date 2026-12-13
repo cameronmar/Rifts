@@ -682,10 +682,11 @@ class MainActivity : GameActivity() {
     }
 
     // The town view (docs/SETTLEMENT.md, "The town view"): the settlement from above to
-    // build in, Clash of Clans style. TOWN VIEW goes up, WALK comes back down to third
+    // build in, Caesar III style (flat, on the diagonal, ROTATE turns it). TOWN VIEW goes up, WALK comes back down to third
     // person. In the view the stick is hidden (drag pans, pinch zooms) and a tapped plot
     // opens its building, the same screen the plot button opens on foot.
     private var townViewButton: Button? = null
+    private var townTurnButton: Button? = null
     private var townViewOn = false
 
     private fun syncTownView() {
@@ -699,11 +700,28 @@ class MainActivity : GameActivity() {
             b.setPadding(dp(14), dp(4), dp(14), dp(4))
             b.minHeight = 0; b.minimumHeight = dp(36)
             b.setOnClickListener { setTownViewShown(!townViewOn) }
-            hud.addView(b, RelativeLayout.LayoutParams(-2, -2).apply {
+            // ROTATE beside it while up: a quarter turn, Caesar III's corner-on view from the next side.
+            val turn = Button(this).also { t ->
+                t.text = "ROTATE"
+                t.textSize = 13f
+                t.setTextColor(0xFFF3E6C4.toInt())
+                t.setBackgroundResource(R.drawable.tab_inactive)
+                t.setPadding(dp(14), dp(4), dp(14), dp(4))
+                t.minHeight = 0; t.minimumHeight = dp(36)
+                t.visibility = View.GONE
+                t.setOnClickListener { if (::sfx.isInitialized) sfx.play("blip"); turnTownView(1) }
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(b)
+                addView(turn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            }
+            hud.addView(row, RelativeLayout.LayoutParams(-2, -2).apply {
                 addRule(RelativeLayout.CENTER_HORIZONTAL); addRule(RelativeLayout.ALIGN_PARENT_TOP)
                 topMargin = dp(8)
             })
             townViewButton = b
+            townTurnButton = turn
         }
         val can = currentUIState == UIState.HUD && !isMapFullscreen && townViewAvailable()
         // Asked for from a menu while away: on once the trip has brought you onto the town's ground.
@@ -712,6 +730,7 @@ class MainActivity : GameActivity() {
         if (!townViewAvailable() && townViewOn) setTownViewShown(false)   // a fight, a scene, or walked off the ground
         if (townViewOn) hideFightControls(true)   // (other code shows them again as unlocks and spells change)
         btn.visibility = if (can || (townViewOn && currentUIState == UIState.HUD)) View.VISIBLE else View.GONE
+        townTurnButton?.visibility = if (townViewOn && currentUIState == UIState.HUD) View.VISIBLE else View.GONE
         if (townViewOn) {
             val plot = takeTownPick()
             if (plot >= 0 && currentUIState == UIState.HUD) {
@@ -731,7 +750,7 @@ class MainActivity : GameActivity() {
         if (::hudView.isInitialized) hudView.findViewById<View>(R.id.joystick_outer)?.visibility = if (on) View.INVISIBLE else View.VISIBLE
         if (on != was) {
             hideFightControls(on)
-            if (on) UiKit.toast(this, "Town view: tap a plot to build or upgrade. Drag to look round, pinch to zoom. WALK to go back down.", false)
+            if (on) UiKit.toast(this, "Town view: tap a plot to build or upgrade. Drag to look round, pinch to zoom, ROTATE to see it from another side. WALK to go back down.", false)
         }
     }
 
@@ -2928,6 +2947,7 @@ class MainActivity : GameActivity() {
     private external fun settlementAction(action: Int, arg: Int): Boolean
     private external fun nearbyTownPlot(): Int
     private external fun setTownView(on: Boolean)
+    private external fun turnTownView(quarters: Int)
     private external fun townViewAvailable(): Boolean
     private external fun takeTownPick(): Int
     private external fun getMissionsInfoText(): String

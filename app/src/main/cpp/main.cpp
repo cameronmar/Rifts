@@ -1706,6 +1706,10 @@ Java_com_example_rifts_MainActivity_setTownView(JNIEnv *, jobject, jboolean on) 
     Renderer::townView_.store(on);
     if (auto *r = rendererOrNull(); r && on) r->handleMove(0.0f, 0.0f);
 }
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_turnTownView(JNIEnv *, jobject, jint quarters) {
+    Renderer::townTurns_.fetch_add(quarters);
+}
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_townViewAvailable(JNIEnv *, jobject) {
     auto *r = rendererOrNull();

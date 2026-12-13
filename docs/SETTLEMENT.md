@@ -275,6 +275,16 @@ step aside up there and come back on WALK; it runs at 30 fps (shadows were alrea
 menu's **TOWN VIEW** and the HQ's **SETTLEMENT** go straight up, taking you to the town first if you're away. Debug:
 live `townview` says why the button is or isn't offered.
 
+**14 Dec 2026, Caesar III view.** Cameron still found the build view too close and asked for Caesar III. The view is
+now flat (orthographic) and looks down the diagonal at 30 degrees from a corner, so the 24 m plots read as diamonds
+and the whole built-up town fits on one screen. The eye sits 220 m off; the zoom is the metres from the middle of the
+screen to its top edge (starts at 30, pinch 10 to 55). **ROTATE**, next to WALK, turns the view a quarter at a time
+(eased over about a third of a second). Drag pans with the finger at any turn (up to 110 m from the Hall), and a tap
+still opens the plot under it (the pick casts straight down the view, with a second step for the slope). While up:
+scenery draws out to the screen's corners (props' range scales with the zoom), the cutaway that hides trees between
+the camera and the player is off, the wheat draws out to 60 m, and the fog starts past the eye's 220 m. Code:
+`Camera::setOrthographic`, `Renderer::townAxes`, `kTownPitch`/`kTownEyeDist` in Renderer.h, JNI `turnTownView`.
+
 Not yet: talking to the townsfolk, building placement by drag, and night lamps on the city streets.
 
 ## The Collar Room (built 1 Dec 2026)

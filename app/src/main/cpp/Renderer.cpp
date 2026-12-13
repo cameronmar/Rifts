@@ -518,6 +518,7 @@ void Renderer::render() {
     if (float fb = smoothStep(fpBlend_); fabsf(fb - fpLens_) > 0.001f) { fpLens_ = fb; shaderNeedsNewProjectionMatrix_ = true; }
     if (bool close = thirdPerson(); close != lensClose_) { lensClose_ = close; shaderNeedsNewProjectionMatrix_ = true; }
     if (bool town = townViewOn(); town != lensTown_) { lensTown_ = town; shaderNeedsNewProjectionMatrix_ = true; }
+    if (lensTown_ && fabsf(townZoom_ - lensTownZoom_) > 0.01f) shaderNeedsNewProjectionMatrix_ = true;
     if (shaderNeedsNewProjectionMatrix_) {
         // First person: a wider lens, and the near plane in close so the arms and weapon aren't cut away.
         // The close third-person view: 0.2 m (0.5 sliced open anyone the camera came near - pulled in
@@ -525,8 +526,11 @@ void Renderer::render() {
         float fb = std::max(0.0f, fpLens_);
         float nearPlane = lensClose_ ? 0.2f - 0.14f * fb : 0.5f - 0.44f * fb;
         // The town view looks down from up to 90 m: its far plane reaches past the edge of the town.
-        camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_,
-                                lensTown_ ? 1.0f : nearPlane, lensTown_ ? 230.0f : 100.0f);
+        if (lensTown_) {   // flat, Caesar III style: townZoom_ metres to the top edge, the eye kTownEyeDist off
+            camera_->setOrthographic(townZoom_ * float(width_) / height_, townZoom_, 20.0f, kTownEyeDist + 260.0f);
+            lensTownZoom_ = townZoom_;
+        } else
+            camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_, nearPlane, 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -802,14 +806,20 @@ void Renderer::render() {
         }
     }
     if (townViewOn()) {
-        // The town view (eye of god): high above the town, looking down at 55 degrees,
-        // panned and zoomed by touch (townTouch). It starts over the Hall.
+        // The town view (Caesar III): a flat view down the diagonal, 30 degrees down, from far
+        // off; panned and zoomed by touch (townTouch), turned a quarter at a time (ROTATE).
+        // It starts over the Hall with the whole town in view.
         if (!townFocusSet_) {
-            townFocus_ = {Town::kCentreX, 0.0f, Town::kCentreZ + 6.0f};
+            townFocus_ = {Town::kCentreX, 0.0f, Town::kCentreZ};
             townFocusSet_ = true;
+            townTurns_.store(0);
         }
+        if (int turns = townTurns_.exchange(0)) townYawTo_ += 90.0f * (float) turns;
+        townYaw_ += (townYawTo_ - townYaw_) * std::min(1.0f, wallDt * 9.0f);
+        if (fabsf(townYawTo_ - townYaw_) < 0.05f) townYaw_ = townYawTo_;
         Vector3 f = {townFocus_.x, groundHeight(townFocus_.x, townFocus_.z), townFocus_.z};
-        camEye = {f.x, f.y + townZoom_ * 0.82f, f.z + townZoom_ * 0.57f};
+        TownAxes ax = townAxes();
+        camEye = {f.x - ax.fwd.x * kTownEyeDist, f.y - ax.fwd.y * kTownEyeDist, f.z - ax.fwd.z * kTownEyeDist};
         camera_->setTarget(f);
         cameraFocus_ = f;
     } else {
@@ -944,10 +954,10 @@ void Renderer::render() {
             Lighting::gLook.fog[1] *= 1.0f - 0.30f * crowd_;
         }
         if (townViewOn()) {
-            // From above the eye hangs 25-90 m over the town: fog measured from the eye greyed the whole town
+            // From above the eye hangs 220 m off the town: fog measured from the eye greyed the whole town
             // blue. It starts past the town instead, so only the land beyond fades.
-            Lighting::gLook.fog[0] += townZoom_;
-            Lighting::gLook.fog[1] += townZoom_ * 1.5f;
+            Lighting::gLook.fog[0] += kTownEyeDist + townZoom_;
+            Lighting::gLook.fog[1] += kTownEyeDist + townZoom_ * 3.0f;
         }
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
@@ -991,11 +1001,15 @@ void Renderer::render() {
             Terrain::fineDetail = quality() >= 1 ? 1.0f : 0.0f;   // the ground's fine grain up close (not on Low)
             Terrain::fineRange = 18.0f - 11.0f * crowd_;               // 18 m; ~7 m (the fight's ring) in a crowd
             props_.rangeScale = 1.0f - 0.38f * crowd_;               // small props 42 -> 26 m, buildings 75 -> 46 m
+            props_.noCutaway = townViewOn();
+            if (townViewOn())   // the town view: out to the screen's corners (its width, and the foreshortened depth)
+                props_.rangeScale = std::max(1.0f, townZoom_ * float(width_) / height_ * 1.15f / 42.0f);
             { static const float kBias[4] = {0.0f, -0.35f, -0.6f, -0.6f}; props_.mipBias = kBias[std::clamp(quality(), 0, 3)]; }
             if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
                 float wr = kWheatRange[std::clamp(quality(), 0, 3)] * (1.0f - 0.55f * crowd_);   // (a crowd: less far)
+                if (townViewOn() && wr > 0.0f) wr = std::max(wr, 60.0f);
                 if (!indoors() && wheatReady_ && wr > 0.0f && !(debugGfxOff_.load() & 128))
                     wheat_.draw(viewProjection, cameraFocus_.x, cameraFocus_.z, animClock(frameStart), wr);
             }
@@ -3279,18 +3293,22 @@ bool Renderer::townTouch(int action, int id, float x, float y) {
         townPtrX_[s] = x; townPtrY_[s] = y;
         if (townPtr_[0] >= 0 && townPtr_[1] >= 0) {
             float d = std::max(1.0f, hypotf(townPtrX_[0] - townPtrX_[1], townPtrY_[0] - townPtrY_[1]));
-            townZoom_ = std::clamp(townZoom0_ * townPinch0_ / d, 25.0f, 110.0f);
+            townZoom_ = std::clamp(townZoom0_ * townPinch0_ / d, 10.0f, 55.0f);
             return true;
         }
         if (fabsf(x - townDownX_) + fabsf(y - townDownY_) > 18.0f) townDragged_ = true;
         if (!townDragged_) return true;
-        // The ground follows the finger: metres a pixel at this height (the 45 degree lens).
+        // The ground follows the finger. Flat view: every pixel is the same metres across; up the
+        // screen the ground is foreshortened by the 30 degree tilt (1 / sin 30 = twice as far).
         float winH = std::max(1.0f, height_ * surfaceToWindow());
-        float perPx = 2.0f * townZoom_ * tanf(22.5f * 3.14159f / 180.0f) / winH;
-        townFocus_.x -= (x - lx) * perPx;
-        townFocus_.z -= (y - ly) * perPx * 1.2f;   // foreshortened: the far edge moves further
+        float perPx = 2.0f * townZoom_ / winH;
+        TownAxes ax = townAxes();
+        float hl = std::max(1e-3f, sqrtf(ax.fwd.x * ax.fwd.x + ax.fwd.z * ax.fwd.z));
+        float depth = perPx / sinf(kTownPitch * 3.14159f / 180.0f);
+        townFocus_.x += -(x - lx) * perPx * ax.right.x + (y - ly) * depth * ax.fwd.x / hl;
+        townFocus_.z += -(x - lx) * perPx * ax.right.z + (y - ly) * depth * ax.fwd.z / hl;
         float fx = townFocus_.x - Town::kCentreX, fz = townFocus_.z - Town::kCentreZ;
-        float r = sqrtf(fx * fx + fz * fz), kMax = 90.0f;
+        float r = sqrtf(fx * fx + fz * fz), kMax = 110.0f;
         if (r > kMax) { townFocus_.x = Town::kCentreX + fx * kMax / r; townFocus_.z = Town::kCentreZ + fz * kMax / r; }
         return true;
     }
@@ -3310,27 +3328,34 @@ bool Renderer::townTouch(int action, int id, float x, float y) {
     return true;
 }
 
-// The plot under a point on the screen (window pixels): a ray from the eye to the ground.
+// The view's axes: forward down the diagonal at kTownPitch, right along the ground, up on the screen.
+Renderer::TownAxes Renderer::townAxes() const {
+    float yaw = (45.0f + townYaw_) * 3.14159265f / 180.0f, p = kTownPitch * 3.14159265f / 180.0f;
+    // Yaw 0 looks from the south-east (+x +z) to the north-west, Caesar's corner-on view.
+    Vector3 fwd = {-sinf(yaw) * cosf(p), -sinf(p), -cosf(yaw) * cosf(p)};
+    Vector3 right = {cosf(yaw), 0.0f, -sinf(yaw)};   // fwd x up, along the ground
+    Vector3 up = {right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x};
+    return {fwd, right, up};
+}
+
+// The plot under a point on the screen (window pixels). The view is flat: every pixel's ray
+// runs the same way, from its own spot on the screen's plane.
 int Renderer::townPlotAt(float wx, float wy) {
     float winW = std::max(1.0f, width_ * surfaceToWindow()), winH = std::max(1.0f, height_ * surfaceToWindow());
     float nx = 2.0f * wx / winW - 1.0f, ny = 1.0f - 2.0f * wy / winH;
     Vector3 eye = lastCamEye_, at = cameraFocus_;
-    Vector3 fwd = {at.x - eye.x, at.y - eye.y, at.z - eye.z};
-    float fl = sqrtf(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
-    if (fl < 1e-3f) return -1;
-    fwd = {fwd.x / fl, fwd.y / fl, fwd.z / fl};
-    Vector3 right = {-fwd.z, 0.0f, fwd.x};   // fwd x up
-    float rl = sqrtf(right.x * right.x + right.z * right.z);
-    if (rl < 1e-3f) return -1;
-    right = {right.x / rl, 0.0f, right.z / rl};
-    Vector3 up = {right.y * fwd.z - right.z * fwd.y, right.z * fwd.x - right.x * fwd.z, right.x * fwd.y - right.y * fwd.x};
-    float t = tanf(22.5f * 3.14159f / 180.0f), aspect = winW / winH;
-    Vector3 dir = {fwd.x + right.x * nx * t * aspect + up.x * ny * t,
-                   fwd.y + right.y * nx * t * aspect + up.y * ny * t,
-                   fwd.z + right.z * nx * t * aspect + up.z * ny * t};
+    TownAxes ax = townAxes();
+    float hh = townZoom_, hw = townZoom_ * winW / winH;
+    Vector3 o = {eye.x + ax.right.x * nx * hw + ax.up.x * ny * hh,
+                 eye.y + ax.right.y * nx * hw + ax.up.y * ny * hh,
+                 eye.z + ax.right.z * nx * hw + ax.up.z * ny * hh};
+    Vector3 dir = ax.fwd;
     if (dir.y > -1e-3f) return -1;
-    float k = (at.y - eye.y) / dir.y;   // to the ground's height under the focus
-    float gx = eye.x + dir.x * k, gz = eye.z + dir.z * k;
+    // To the ground's height under the focus, then once more at the height there (a slope).
+    float k = (at.y - o.y) / dir.y;
+    float gx = o.x + dir.x * k, gz = o.z + dir.z * k;
+    k = (groundHeight(gx, gz) - o.y) / dir.y;
+    gx = o.x + dir.x * k; gz = o.z + dir.z * k;
     // The grid cell it lands in, and the building that has that cell.
     Town::Cell c = {(int) lroundf((gx - Town::kCentreX) / Town::kCell), (int) lroundf((gz - Town::kCentreZ) / Town::kCell)};
     TownPlot centre = Town::cellAt(c);

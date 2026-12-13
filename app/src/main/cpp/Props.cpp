@@ -396,7 +396,7 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
             if (dx * dx + dz * dz > range * range) continue;
             // Cutaway: tall props near the ground line from the focus back
             // towards the camera would cover the player.
-            if (kind.height > 2.0f) {
+            if (kind.height > 2.0f && !noCutaway) {
                 float t = sl2 > 1e-4f ? (dx * sx + dz * sz) / sl2 : 0.0f;
                 if (t > -0.15f && t < 1.2f) {
                     float px = dx - sx * t, pz = dz - sz * t;
