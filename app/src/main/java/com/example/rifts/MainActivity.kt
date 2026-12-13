@@ -706,7 +706,11 @@ class MainActivity : GameActivity() {
             townViewButton = b
         }
         val can = currentUIState == UIState.HUD && !isMapFullscreen && townViewAvailable()
+        // Asked for from a menu while away: on once the trip has brought you onto the town's ground.
+        if (townViewPending && can) { townViewPending = false; setTownViewShown(true) }
+        else if (townViewPending && android.os.SystemClock.uptimeMillis() > townViewPendingUntil) townViewPending = false
         if (!townViewAvailable() && townViewOn) setTownViewShown(false)   // a fight, a scene, or walked off the ground
+        if (townViewOn) hideFightControls(true)   // (other code shows them again as unlocks and spells change)
         btn.visibility = if (can || (townViewOn && currentUIState == UIState.HUD)) View.VISIBLE else View.GONE
         if (townViewOn) {
             val plot = takeTownPick()
@@ -720,17 +724,45 @@ class MainActivity : GameActivity() {
     }
 
     private fun setTownViewShown(on: Boolean) {
+        val was = townViewOn
         townViewOn = on
         setTownView(on)
         townViewButton?.text = if (on) "WALK" else "TOWN VIEW"
         if (::hudView.isInitialized) hudView.findViewById<View>(R.id.joystick_outer)?.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (on != was) {
+            hideFightControls(on)
+            if (on) UiKit.toast(this, "Town view: tap a plot to build or upgrade. Drag to look round, pinch to zoom. WALK to go back down.", false)
+        }
     }
 
-    // The HQ's SETTLEMENT button: off to the settlement's ground.
-    private fun goToSettlement() {
+    // From above, the town is a building screen, not a fight: the fighting controls (spells, attack and BUILD,
+    // dodge, roll, ultimates, target, quest row) step aside, and come back as they were on WALK.
+    private val hiddenForTown = HashMap<Int, Int>()
+    private val fightControls = intArrayOf(R.id.btn_main_attack, R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4,
+        R.id.btn_dodge, R.id.btn_roll, R.id.btn_ult_1, R.id.btn_ult_2, R.id.btn_switch_target, R.id.quest_row)
+    private fun hideFightControls(hide: Boolean) {
+        if (!::hudView.isInitialized) return
+        for (id in fightControls) {
+            val v = hudView.findViewById<View>(id) ?: continue
+            if (hide) {
+                if (v.visibility != View.GONE || !hiddenForTown.containsKey(id)) { if (!hiddenForTown.containsKey(id)) hiddenForTown[id] = v.visibility; v.visibility = View.GONE }
+            } else hiddenForTown[id]?.let { v.visibility = it }
+        }
+        if (::ultMeter.isInitialized) ultMeter.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        if (!hide) hiddenForTown.clear()
+    }
+
+    // TOWN VIEW from a menu (the lion's, the HQ's SETTLEMENT): straight up if you're on the town's ground,
+    // otherwise off there first (the same trip as SETTLEMENT), and up once you've arrived.
+    private var townViewPending = false
+    private var townViewPendingUntil = 0L
+    private fun openTownView() {
+        if (townViewAvailable()) { switchUI(UIState.HUD); setTownViewShown(true); return }
         val why = travelToSettlement()
-        if (why.isEmpty()) switchUI(UIState.HUD)
-        else UiKit.toast(this, why, true)
+        if (why.isNotEmpty()) { UiKit.toast(this, why, true); return }
+        switchUI(UIState.HUD)
+        townViewPending = true
+        townViewPendingUntil = android.os.SystemClock.uptimeMillis() + 15000
     }
 
     // The HUD's plot button: the work to do at the plot the player stands by.
@@ -2161,7 +2193,7 @@ class MainActivity : GameActivity() {
             HoloTable.DockItem("skills", "Skills", R.drawable.lion_icon_skills) { switchUI(UIState.HUD); click(R.id.btn_open_skills)() },
             HoloTable.DockItem("forge", "Forge", R.drawable.lion_icon_forge, { has(HudUnlock.FORGE) }) { switchUI(UIState.HUD); click(R.id.btn_open_forge)() },
             HoloTable.DockItem("quests", "Quests", R.drawable.lion_icon_quests) { openJournal(UIState.FORTRESS_HQ) },
-            HoloTable.DockItem("settlement", "Settlement", R.drawable.lion_icon_hq, { has(HudUnlock.SETTLEMENT) }) { goToSettlement() },
+            HoloTable.DockItem("settlement", "Settlement", R.drawable.lion_icon_hq, { has(HudUnlock.SETTLEMENT) }) { openTownView() },
             HoloTable.DockItem("portal", "Portal", R.drawable.lion_icon_portal, { btnPortal.visibility == View.VISIBLE }) { switchUI(UIState.HUD); click(R.id.btn_portal)() },
             HoloTable.DockItem("pause", "Game Menu", R.drawable.lion_icon_menu) { switchUI(UIState.HUD); click(R.id.btn_open_pause)() },
             HoloTable.DockItem("debug", "Debug", R.drawable.lion_icon_menu, {
@@ -2174,6 +2206,7 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("forge", "FORGE", "Smelt, forge, trade", click(R.id.btn_open_forge)),
             LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
             LionMenu.Entry("hq", "HEADQUARTERS", "War table, research", { switchUI(UIState.FORTRESS_HQ) }),
+            LionMenu.Entry("town", "TOWN VIEW", "Build and upgrade from above", { openTownView() }) { has(HudUnlock.SETTLEMENT) },
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
             LionMenu.Entry("debug", "DEBUG", "Live systems test panel", { showLiveDebug() }) {
@@ -2436,7 +2469,8 @@ class MainActivity : GameActivity() {
                             showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i)
                             val filled = equipped.getOrNull(i)?.isNotEmpty() == true
                             // An empty button shows only once you can fill it.
-                            it.visibility = if (filled || (if (i >= 4) unlocked and HudUnlock.ULTIMATE != 0
+                            it.visibility = if (townViewOn) View.GONE   // the town view keeps the fight controls aside
+                                else if (filled || (if (i >= 4) unlocked and HudUnlock.ULTIMATE != 0
                                 else unlocked and HudUnlock.MAGIC != 0 && unlocked and HudUnlock.MENU != 0)) View.VISIBLE else View.INVISIBLE
                             if (i >= 4) {
                                 val ready = filled && slotReady(i)

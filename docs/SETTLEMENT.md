@@ -267,6 +267,14 @@ Cameron, 30 Nov: building happens from above, like Clash of Clans or Age of Empi
 
 Code: `Renderer::townViewOn/townTouch/townPlotAt/syncTownStreets/drawTownsfolk` and `Terrain::setTownStreets`. JNI: `setTownView`, `townViewAvailable` and `takeTownPick`. Kotlin: `MainActivity.syncTownView` (polled every 300 ms).
 
+**14 Dec 2026 pass.** The TOWN VIEW button had never shown: its check treated `GameState::COMBAT` as a fight, but the
+game is in that state whenever you're out in a zone, the town included. It now hides only while an enemy is engaged.
+Also: the view starts higher (75 m, was 58; pinch from 25 to 110 m, far plane 230 m); the fog starts past the town
+instead of greying it blue; the fighting controls (spells, attack/BUILD, dodge, roll, ultimates, target, quest row)
+step aside up there and come back on WALK; it runs at 30 fps (shadows were already off). From the menus: the lion
+menu's **TOWN VIEW** and the HQ's **SETTLEMENT** go straight up, taking you to the town first if you're away. Debug:
+live `townview` says why the button is or isn't offered.
+
 Not yet: talking to the townsfolk, building placement by drag, and night lamps on the city streets.
 
 ## The Collar Room (built 1 Dec 2026)

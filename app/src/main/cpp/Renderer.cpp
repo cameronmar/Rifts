@@ -526,7 +526,7 @@ void Renderer::render() {
         float nearPlane = lensClose_ ? 0.2f - 0.14f * fb : 0.5f - 0.44f * fb;
         // The town view looks down from up to 90 m: its far plane reaches past the edge of the town.
         camera_->setPerspective((45.0f + 12.0f * fb) * (3.14159f / 180.0f), float(width_) / height_,
-                                lensTown_ ? 1.0f : nearPlane, lensTown_ ? 180.0f : 100.0f);
+                                lensTown_ ? 1.0f : nearPlane, lensTown_ ? 230.0f : 100.0f);
         shaderNeedsNewProjectionMatrix_ = false;
     }
 
@@ -942,6 +942,12 @@ void Renderer::render() {
             // The fog comes in with it, so the scenery's nearer edge fades rather than ends.
             Lighting::gLook.fog[0] *= 1.0f - 0.35f * crowd_;
             Lighting::gLook.fog[1] *= 1.0f - 0.30f * crowd_;
+        }
+        if (townViewOn()) {
+            // From above the eye hangs 25-90 m over the town: fog measured from the eye greyed the whole town
+            // blue. It starts past the town instead, so only the land beyond fades.
+            Lighting::gLook.fog[0] += townZoom_;
+            Lighting::gLook.fog[1] += townZoom_ * 1.5f;
         }
         if (creatorMode_) {
             Lighting::gLook.sunDir[0] = creatorKey_.x; Lighting::gLook.sunDir[1] = creatorKey_.y; Lighting::gLook.sunDir[2] = creatorKey_.z;
@@ -1506,7 +1512,8 @@ void Renderer::render() {
 
     shadowPass(camEye);
     trimMeshCache();
-    if (int want = settingSwapInterval_.load(); want != swapInterval_) {
+    // The town view is a building screen: 30 fps is plenty, and the phone runs cooler for it.
+    if (int want = townViewOn() ? 2 : settingSwapInterval_.load(); want != swapInterval_) {
         eglSwapInterval(display_, want);
         swapInterval_ = want;
     }
@@ -3238,7 +3245,9 @@ void Renderer::drawTownWorkers(const float* viewProj) {
 // The eye-of-god view is there on the settlement's ground, out of a fight and the story's scenes.
 bool Renderer::townViewAvailable() {
     if (!player_ || inHall_ || indoors() || creatorMode_ || story_.zone() != StoryData::kSteppe) return false;
-    if (story_.busy() || story_.inEncounter() || state_ == GameState::COMBAT) return false;
+    // A fight is an enemy engaged: state_ is COMBAT whenever you're out in a zone, the town too, so it hid the
+    // TOWN VIEW button everywhere (found 14 Dec 2026).
+    if (story_.busy() || story_.inEncounter() || currentMonster_ || isMonsterDying_) return false;
     if (!player_->getTown().founded()) return false;
     float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
     float r = Town::kSanctuaryRadius + 10.0f;
@@ -3270,7 +3279,7 @@ bool Renderer::townTouch(int action, int id, float x, float y) {
         townPtrX_[s] = x; townPtrY_[s] = y;
         if (townPtr_[0] >= 0 && townPtr_[1] >= 0) {
             float d = std::max(1.0f, hypotf(townPtrX_[0] - townPtrX_[1], townPtrY_[0] - townPtrY_[1]));
-            townZoom_ = std::clamp(townZoom0_ * townPinch0_ / d, 25.0f, 90.0f);
+            townZoom_ = std::clamp(townZoom0_ * townPinch0_ / d, 25.0f, 110.0f);
             return true;
         }
         if (fabsf(x - townDownX_) + fabsf(y - townDownY_) > 18.0f) townDragged_ = true;
@@ -8960,6 +8969,25 @@ std::string Renderer::debugLive(const std::string& cmd) {
             all += o + "\n";
         }
         return all;
+    }
+    if (cmd == "townview") {   // why the TOWN VIEW button is or isn't offered
+        std::string o;
+        if (!player_) o += "no player; ";
+        else {
+            if (inHall_) o += "in the Hall; ";
+            if (indoors()) o += "indoors; ";
+            if (creatorMode_) o += "creator; ";
+            if (story_.zone() != StoryData::kSteppe) o += "zone " + std::to_string(story_.zone()) + "; ";
+            if (story_.busy()) o += "story busy; ";
+            if (story_.inEncounter()) o += "in an encounter; ";
+            if (currentMonster_ || isMonsterDying_) o += "an enemy engaged; ";
+            if (!player_->getTown().founded()) o += "no town; ";
+            float dx = playerPos_.x - Town::kCentreX, dz = playerPos_.z - Town::kCentreZ;
+            o += "from the Hall " + std::to_string((int) sqrtf(dx * dx + dz * dz)) + " m (" + std::to_string((int) (Town::kSanctuaryRadius + 10.0f)) + " allowed)";
+        }
+        o = (townViewAvailable() ? "OFFERED: " : "NOT OFFERED: ") + o;
+        aout << "TOWNVIEW: " << o << std::endl;
+        return o;
     }
     if (cmd == "movecheck") {   // each spell and starting-sword move: its clip there, its moment inside the clip's blow
         const SkeletalModel* skel = currentPlayerSkeletal();

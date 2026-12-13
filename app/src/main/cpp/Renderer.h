@@ -398,7 +398,7 @@ public:
 private:
     Vector3 townFocus_{0, 0, 0};
     bool townFocusSet_ = false;
-    float townZoom_ = 58.0f;                     // metres from the focus to the eye
+    float townZoom_ = 75.0f;                     // metres from the focus to the eye (Cameron 12-14: 58 was too close)
     std::atomic<int> townPick_{-1};
     int townPtr_[2] = {-1, -1};
     float townPtrX_[2] = {0, 0}, townPtrY_[2] = {0, 0};
