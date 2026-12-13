@@ -6126,6 +6126,11 @@ namespace {
              {"mag_wind_b2", "mag_wind_b2", true}, {"mag_wind_c2", "mag_wind_c2", true}, {"mag_wind_wide2", "mag_wind_wide2", true}, {"mag_wind_ult2", "mag_wind_ult2", true},
              {"mag_earth_a", "mag_earth_a", true}, {"mag_earth_b", "mag_earth_b", true}, {"mag_earth_c", "mag_earth_c", true}, {"mag_earth_wide", "mag_earth_wide", true}, {"mag_earth_ult", "mag_earth_ult", true},
              {"mag_earth_b2", "mag_earth_b2", true}, {"mag_earth_c2", "mag_earth_c2", true}, {"mag_earth_wide2", "mag_earth_wide2", true}, {"mag_earth_ult2", "mag_earth_ult2", true},
+             // Each spell its own move (Cameron, 14 Dec): the second spell (bolt) and the fourth (wave) no longer
+             // borrow the first's last cast and the third's (tools/warden/moves.py).
+             {"mag_water_bolt", "mag_water_bolt", true}, {"mag_water_bolt2", "mag_water_bolt2", true}, {"mag_water_wave", "mag_water_wave", true}, {"mag_water_wave2", "mag_water_wave2", true},
+             {"mag_wind_bolt", "mag_wind_bolt", true}, {"mag_wind_bolt2", "mag_wind_bolt2", true}, {"mag_wind_wave", "mag_wind_wave", true}, {"mag_wind_wave2", "mag_wind_wave2", true},
+             {"mag_earth_bolt", "mag_earth_bolt", true}, {"mag_earth_bolt2", "mag_earth_bolt2", true}, {"mag_earth_wave", "mag_earth_wave", true}, {"mag_earth_wave2", "mag_earth_wave2", true},
              // Any spell with a staff in hand: the caster's staff's clips, as casts and not its blows.
              {"mag_staff_bolt", "stf_cast_bolt", true}, {"mag_staff_push", "stf_cast_push", true},
              {"mag_staff_ground", "stf_cast_ground", true}, {"mag_staff_channel", "stf_cast_channel", true},

@@ -51,12 +51,13 @@ BOX, STRAIGHTS = 'Lib_Punch_Combo', 'Lib_Punch_Combo_1'      # body shots and an
 KUNGFU, FLIP, SPINSTEP = 'Lib_Kung_Fu_Punch', 'Lib_360_Power_Spin_Jump', 'Lib_Quick_Step_and_Spin_Dodge'
 
 MOVES = []
-def move(name, src, blows, rate=None, mirror=False, two=False, window=0.085, tip=None, after=0.30, guard=None):
+def move(name, src, blows, rate=None, mirror=False, two=False, window=0.085, tip=None, after=0.30, guard=None, base=None):
     """src: [(performance, from, to)] in its own seconds; blows: when they land, in the LAST stretch's (or
     `(stretch, time)`). rate None: as fast as the old move's cancel point asks, 0.8 to 1.5. after: how long
     after the last blow the move can be cancelled (performed seconds). tip: the weapon's reach along its axis.
-    guard: the clip whose first pose it ends in, where the old move's last pose isn't a guard."""
-    MOVES.append(dict(name=name, src=src, blows=blows, rate=rate, mirror=mirror, two=two, window=window, tip=tip, after=after, guard=guard))
+    guard: the clip whose first pose it ends in, where the old move's last pose isn't a guard.
+    base: for a NEW move (no clip of its name on the body yet), the old clip it takes its markers and guard from."""
+    MOVES.append(dict(name=name, src=src, blows=blows, rate=rate, mirror=mirror, two=two, window=window, tip=tip, after=after, guard=guard, base=base))
 
 # --- The starting sword: a fencer's three cuts on passing steps; the held blow leaps. ---
 SW = dict(tip=0.82)
@@ -129,8 +130,8 @@ move('fst_foc_palm_strike', [(PALM, 1.30, 2.75)], [1.92], after=0.35)
 # Spells. The left hand casts (the right holds the weapon), so a right-handed performance is mirrored; with
 # empty hands the second of the first spell's three is the right's, and the bigger ones are both hands'.
 # ---------------------------------------------------------------------------
-def spell(name, src, blow, rate, mirror=False, after=0.28, window=0.07):
-    move('mag_' + name, src, [blow], rate=rate, mirror=mirror, after=after, window=window)
+def spell(name, src, blow, rate, mirror=False, after=0.28, window=0.07, base=None):
+    move('mag_' + name, src, [blow], rate=rate, mirror=mirror, after=after, window=window, base=base and 'mag_' + base)
 
 # Fire attacks: it steps in and strikes.
 spell('fire_jab', [(POINT, 0.42, 1.35)], 0.80, 1.35, mirror=True)
@@ -145,34 +146,55 @@ spell('fire_sweep', [(CIRCLE, 0.45, 2.35)], 1.42, 1.10, mirror=True, after=0.45)
 spell('fire_sweep2', [(WHEEL, 0.30, 2.15)], 1.25, 1.00, after=0.50)
 spell('fire_cataclysm', [(SLAM, 0.55, 2.85)], 1.66, 1.00, mirror=True, after=0.60)
 spell('fire_cataclysm2', [(KUNGFU, 0.90, 4.95)], 4.25, 1.45, after=0.50)
-# Water gives way, gathers and pours.
-spell('water_a', [(SCOOP, 0.25, 1.40)], 0.70, 1.20, mirror=True)
-spell('water_b', [(CIRCLE, 0.70, 2.10)], 1.42, 1.40, mirror=True)
-spell('water_b2', [(CIRCLE, 0.70, 2.10)], 1.42, 1.40)
+
+# Water: a jet from the pointing hand, a sweeping slash, the maelstrom stirred in a circle, the surge
+# gathered low and heaved up. (Each spell its own move: Cameron, 14 Dec 2026.)
+spell('water_a', [(POINT, 0.42, 1.35)], 0.80, 1.35, mirror=True)
+spell('water_b', [(POINT, 0.42, 1.40)], 0.80, 1.25, mirror=True)
+spell('water_b2', [(POINT, 0.42, 1.40)], 0.80, 1.25)
 spell('water_c', [(PUSH2, 0.20, 1.70)], 0.94, 1.10, after=0.35)
 spell('water_c2', [(PUSH2, 0.20, 1.70)], 0.94, 1.10, after=0.35)
-spell('water_wide', [(HEAVE, 0.15, 1.85)], 0.86, 0.90, mirror=True, after=0.45)
-spell('water_wide2', [(BURST, 0.75, 2.55)], 1.76, 1.00, after=0.40)
+spell('water_bolt', [(WHIRL, 0.10, 1.20)], 0.52, 1.05, mirror=True, after=0.38, base='water_c')
+spell('water_bolt2', [(WHIRL, 0.10, 1.20)], 0.52, 1.05, after=0.38, base='water_c2')
+spell('water_wide', [(CIRCLE, 0.45, 2.35)], 1.42, 1.10, mirror=True, after=0.45)
+spell('water_wide2', [(CIRCLE, 0.45, 2.35)], 1.42, 1.10, after=0.45)
+spell('water_wave', [(BURST, 0.75, 2.55)], 1.76, 1.00, after=0.40, base='water_wide')
+spell('water_wave2', [(BURST, 0.75, 2.55)], 1.76, 1.00, after=0.40, base='water_wide2')
 spell('water_ult', [(WHEEL, 0.15, 2.40)], 1.25, 0.80, mirror=True, after=0.60)
 spell('water_ult2', [(WHEEL, 0.15, 2.40)], 1.25, 0.80, after=0.60)
-# Wind never stops turning: a whirl, a spinning step, a flip.
-spell('wind_a', [(WHIRL, 0.10, 1.00)], 0.52, 1.25, mirror=True, after=0.22)
-spell('wind_b', [(WHIRL, 0.85, 1.80)], 1.26, 1.25, after=0.22)
-spell('wind_b2', [(WHIRL, 0.85, 1.80)], 1.26, 1.25, mirror=True, after=0.22)
-spell('wind_c', [(SPINSTEP, 0.18, 0.95), (POINT, 0.50, 1.50)], 0.80, 1.35, mirror=True)
-spell('wind_c2', [(SPINSTEP, 0.18, 0.95), (FISTS2, 1.05, 2.15)], 1.40, 1.35, after=0.35)
-spell('wind_wide', [(WHIRL, 0.10, 1.90)], 1.26, 1.00, after=0.32)
-spell('wind_wide2', [(WHIRL, 0.10, 1.90)], 1.26, 1.00, after=0.32)
+
+# Wind: the gusts are three cutting sweeps of the hand, the blade one wide turning cut, the cyclone a
+# whirl off one leg, the fury a flurry of strikes.
+spell('wind_a', [(TRI, 0.40, 1.22)], 0.75, 1.30, mirror=True, after=0.22)
+spell('wind_b', [(TRI, 1.05, 2.00)], 1.52, 1.30, mirror=True, after=0.22)
+spell('wind_b2', [(TRI, 1.05, 2.00)], 1.52, 1.30, after=0.22)
+spell('wind_c', [(TRI, 1.85, 2.70)], 2.23, 1.25, mirror=True, after=0.30)
+spell('wind_c2', [(TRI, 1.85, 2.70)], 2.23, 1.25, after=0.30)
+spell('wind_bolt', [(LEFTCUT, 0.45, 1.90)], 1.15, 1.20, mirror=True, after=0.35, base='wind_c')
+spell('wind_bolt2', [(LEFTCUT, 0.45, 1.90)], 1.15, 1.20, after=0.35, base='wind_c2')
+spell('wind_wide', [(AXESPIN, 0.15, 1.75)], 0.97, 1.05, mirror=True, after=0.40)
+spell('wind_wide2', [(AXESPIN, 0.15, 1.75)], 0.97, 1.05, after=0.40)
+spell('wind_wave', [(STRAIGHTS, 0.28, 1.60)], 1.02, 1.15, mirror=True, after=0.32, base='wind_wide')
+spell('wind_wave2', [(STRAIGHTS, 0.28, 1.60)], 1.02, 1.15, after=0.32, base='wind_wide2')
 spell('wind_ult', [(FLIP, 0.30, 2.75)], 1.90, 1.05, after=0.45)
 spell('wind_ult2', [(FLIP, 0.30, 2.75)], 1.90, 1.05, after=0.45)
-# Earth is heaved and slammed.
-spell('earth_a', [(SLAM, 1.20, 2.40)], 1.66, 1.10, mirror=True, after=0.30)
-spell('earth_b', [(BOX, 0.75, 1.95)], 1.25, 1.00, mirror=True, after=0.32)
-spell('earth_b2', [(BOX, 0.75, 1.95)], 1.25, 1.00, after=0.32)
-spell('earth_c', [(PALM, 1.00, 3.00)], 1.92, 1.05, mirror=True, after=0.40)
-spell('earth_c2', [(FISTS2, 0.40, 2.30)], 1.40, 1.05, after=0.40)
-spell('earth_wide', [(BURST, 0.35, 2.55)], 1.76, 1.00, after=0.40)
-spell('earth_wide2', [(BURST, 0.35, 2.55)], 1.76, 1.00, after=0.40)
+
+# Earth: stones thrown (a pitch, an over-arm hurl, one scooped off the ground), the rockslide shoved
+# forward, the quake fist brought down on the ground, the tectonic slam leapt into.
+THROW_PITCH, THROW_OVER = 'Lib_baseball_pitching', 'Lib_Over_Shoulder_Throw'
+THROW_PICK, THROW_PULL = 'Lib_Female_Crouch_Pick_Throw_Forward', 'Lib_Crouch_Pull_and_Throw'
+SHOVE, LEAP = 'Lib_Crouch_and_Push_Forward', 'Lib_Jumping_Punch'
+spell('earth_a', [(THROW_PITCH, 1.05, 2.30)], 1.60, 1.30, mirror=True, after=0.25)
+spell('earth_b', [(THROW_OVER, 2.95, 3.95)], 3.47, 1.25, mirror=True, after=0.25)
+spell('earth_b2', [(THROW_OVER, 2.95, 3.95)], 3.47, 1.25, after=0.25)
+spell('earth_c', [(THROW_PICK, 1.15, 3.05)], 2.38, 1.25, mirror=True, after=0.35)
+spell('earth_c2', [(THROW_PULL, 2.45, 4.10)], 3.48, 1.20, after=0.35)
+spell('earth_bolt', [(PALM, 1.00, 3.00)], 1.92, 1.05, mirror=True, after=0.40, base='earth_c')
+spell('earth_bolt2', [(SHOVE, 0.90, 2.60)], 1.55, 1.30, after=0.40, base='earth_c2')
+spell('earth_wide', [(SLAM, 1.00, 2.75)], 1.66, 1.05, mirror=True, after=0.45)
+spell('earth_wide2', [(SLAM, 1.00, 2.75)], 1.66, 1.05, after=0.45)
+spell('earth_wave', [(LEAP, 0.20, 2.25)], 1.65, 1.00, mirror=True, after=0.45, base='earth_wide')
+spell('earth_wave2', [(LEAP, 0.20, 2.25)], 1.65, 1.00, after=0.45, base='earth_wide2')
 spell('earth_ult', [(WC1, 1.30, 3.25)], 2.47, 0.85, after=0.55)
 spell('earth_ult2', [(WC1, 1.30, 3.25)], 2.47, 0.85, after=0.55)
 
@@ -319,7 +341,7 @@ def build(rig, perf, m, old_extras, old_len, grip, sock):
     end_hips = rig.pos('Hips').copy()
     foot0 = {s: rig.W[rig.index[s + 'Foot']].copy() for s in SIDES}
     poses = steady(rig, times, poses)
-    idle = {i: [v[0].copy(), v[1].copy(), v[2]] for i, v in (rig.local(m['guard'], 0.0) if m['guard'] else rig.local(m['name'], old_len)).items()}      # (the old move's last pose: its style's guard)
+    idle = {i: [v[0].copy(), v[1].copy(), v[2]] for i, v in (rig.local(m['guard'], 0.0) if m['guard'] else rig.local(m['base'] or m['name'], old_len)).items()}      # (the old move's last pose: its style's guard)
     rig.set_local(idle)
     shift = (end_hips - rig.pos('Hips')) * [1, 0, 1]
     idle[hips][0] = idle[hips][0] + np.linalg.inv(rig.W[rig.parent[hips]][:3, :3]) @ shift
@@ -516,18 +538,19 @@ def main():
     print('%-24s %5s %5s %13s %6s | %12s | %5s %5s %5s %5s' % ('move', 'len', 'rate', 'blows', 'cancel', 'travel f,r', 'pull', 'short', 'wrist', 'clear'))
     for m in MOVES:
         if only and not m['name'].startswith(only): continue
-        if m['name'] not in rig.anims: print('no old', m['name']); continue
-        old = rig.anims[m['name']]
-        old_len = rig.channels(m['name'])[1]
+        was = m['base'] if m['base'] and m['name'] not in rig.anims else m['name']   # a new move reads its base's
+        if was not in rig.anims: print('no old', m['name']); continue
+        old = rig.anims[was]
+        old_len = rig.channels(was)[1]
         extras = copy.deepcopy(old.get('extras', {}))
         grip = None
         if m['two']:
             # How the old move held it as its first blow landed.
             o = [e['t'] for e in extras['events'] if e['name'] in ('hit_open', 'hit_close')]
-            rig.set_local(rig.local(m['name'], sum(sorted(o)[:2]) / 2))
+            rig.set_local(rig.local(was, sum(sorted(o)[:2]) / 2))
             grip = np.linalg.inv(rig.W[rig.index['RightHand']]) @ rig.W[rig.index['LeftHand']]
         times, out, ex, info = build(rig, perf, m, extras, old_len, grip, sock)
-        results.append((m['name'], times, out, ex))
+        results.append((m['name'], times, out, ex, was))
         table[m['name']] = dict(blows=[round(b, 3) for b in info['blows']], cancel=round(info['cancel'], 3), length=round(info['length'], 3),
                                 old_cancel=next((e['t'] for e in extras['events'][::-1] if e['name'] == 'cancel_open'), None),
                                 travel=[round(x, 2) for x in info['travel']])
@@ -535,12 +558,13 @@ def main():
             m['name'], info['length'], info['rate'], ' '.join('%.2f' % b for b in info['blows']), info['cancel'], *info['travel'],
             info['pulled'] * 100, info['short'] * 100, info['bend'], info['clear'],
             ('  SHORT' if info['short'] > 0.02 else '') + ('  (was %.2f m underground)' % info['low'] if info['low'] < -0.05 else '')), flush=True)
-    for name, times, out, ex in results:
-        c = P.Clip(rig, name)
+    for name, times, out, ex, was in results:
+        c = P.Clip(rig, was)
         c.animated = [j for j in rig.order if j in rig.joints]
         c.moved = [rig.index['Hips']]
-        P.put(g, rig, c, times, out, ex, name, True)
-    g.json['animations'] = [x for x in g.json['animations'] if x['name'] in had]
+        P.put(g, rig, c, times, out, ex, name, name in had)
+    built = {r[0] for r in results}
+    g.json['animations'] = [x for x in g.json['animations'] if x['name'] in had or x['name'] in built]
     G.compact(g)
     g.save(a.out)
     if a.table: json.dump(table, open(a.table, 'w'), indent=1)

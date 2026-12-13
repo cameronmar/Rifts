@@ -364,6 +364,15 @@ of the chakram the same; both mended 29 Nov (`docs/MODEL_CHECK.md`).
   gives way and pours forward; wind whips the whole body round, on light feet; earth is low, heaves and stomps.
   Nine clips each: the left hand's, and the right's or both for empty hands. Same damage a second as the old combo.
   Spells from a mage's staff use the staff's clips, which had the same foot, turn and wrist fixes.
+- **Each spell its own move (14 Dec 2026).** Cameron: the moves didn't match the spells. Built in `moves.py` from
+  library performances (new sources `library_src/throws.glb`, `pushes.glb`); 12 new clips (`_bolt`, `_wave` and
+  their empty-handed `2`s), 51 `mag_` clips a body. Water Jet points, Tidal Slash sweeps, Maelstrom circles, Tsunami
+  Surge crouches and heaves up; Gust Slash is three cutting sweeps, Wind Blade a turning cut, Cyclone Burst a spin,
+  Tempest Fury a flurry; Stone Fling pitches, hurls over-arm, then scoops a stone and throws it; Rockslide shoves,
+  Quake Fist slams the ground on one knee, Tectonic Slam leaps into a crouching slam (2.5 m forward). The earth
+  ward is raised with the Quake Fist slam now. In `SpellFx::projectile`, Water Jet is a long stream, Tidal Slash a
+  crescent of water, Rockslide a tumble of low stones, Quake Fist a churning heap of rock. Fire, the ultimates and
+  the staff's casts are unchanged (the staff's per-spell casts are next). Seen on the phone: `movecheck` 88, 0 wrong.
 - **Models:** `docs/MODEL_CHECK.md`.
 - Debug: live `kits` (each creator weapon, saved and loaded), `movecheck` (each spell's and starting-sword move's
   moment is inside its clip's blow), `waterspells`, `windspells`, `earthspells`; `--ez creator true`

@@ -648,58 +648,66 @@ namespace {
     constexpr CastStep kStaffChannel[] = {{"mag_staff_channel", 1.37f, 1.66f, 1.66f, 1.0f, 1.55f, 3}};
     constexpr CastStep kStaffUltimate[] = {{"mag_staff_channel", 1.37f, -1.0f, 1.66f, 1.0f, 1.00f, 3}};
 
-    // Water pours, wind whips round and earth stomps (29 Nov 2026; they shared kCastCombo before). Five
-    // moves each: the first spell's combo of three (the second spell is the combo's last), one for the
-    // third and fourth spells, one for the ultimate. Armed, the left hand's; empty-handed, the second
-    // is the right's and the rest both hands'. As with fire, a blow's share follows its time to the
-    // next cast (the old combo: 3.8 over 4.0 s standing, 3.5 s moving), so the damage a second holds.
+    // Each spell its own move (14 Dec 2026; one combo per element from 29 Nov, kCastCombo before that):
+    // the first spell a combo of three (water: jet, jet, push; wind: three cutting sweeps; earth: a pitch,
+    // an over-arm hurl, a stone scooped up and thrown), then the second (Tidal Slash a sweep, Wind Blade a
+    // turning cut, Rockslide a shove), third (Maelstrom circled, Cyclone a spin, Quake Fist a slam), fourth
+    // (Tsunami heaved up from a crouch, Tempest a flurry, Tectonic Slam leapt into) and the ultimate. Times
+    // from moves.py. Armed, the left hand's; empty-handed, the hand the move uses. A combo blow's share
+    // follows its time to the next cast, so the damage a second holds.
     constexpr CastStep kWaterFirst[] = {
-            {"mag_water_a", 0.38f, 0.61f, 0.61f, 1.0f, 0.67f, 0},
-            {"mag_water_b", 0.51f, 0.71f, 0.71f, 1.0f, 0.80f, 0},
+            {"mag_water_a", 0.28f, 0.49f, 0.49f, 1.0f, 0.55f, 0},
+            {"mag_water_b", 0.30f, 0.53f, 0.53f, 1.0f, 0.62f, 0},
             {"mag_water_c", 0.67f, -1.0f, 0.99f, 1.0f, 1.03f, 0},
     };
-    constexpr CastStep kWaterSecond[] = {{"mag_water_c", 0.67f, 0.99f, 0.99f, 1.0f, 0.99f, 0}};
-    constexpr CastStep kWaterWide[] = {{"mag_water_wide", 0.79f, 1.29f, 1.29f, 1.0f, 1.26f, 0}};
+    constexpr CastStep kWaterSecond[] = {{"mag_water_bolt", 0.40f, 0.76f, 0.76f, 1.0f, 0.76f, 0}};
+    constexpr CastStep kWaterWide[] = {{"mag_water_wide", 0.88f, 1.29f, 1.29f, 1.0f, 1.29f, 0}};
+    constexpr CastStep kWaterWave[] = {{"mag_water_wave", 1.01f, 1.41f, 1.41f, 1.0f, 1.41f, 0}};
     constexpr CastStep kWaterUlt[] = {{"mag_water_ult", 1.38f, -1.0f, 2.12f, 1.0f, 1.00f, 0}};
     constexpr CastStep kBareWaterFirst[] = {
-            {"mag_water_a", 0.38f, 0.61f, 0.61f, 1.0f, 0.67f, 0},
-            {"mag_water_b2", 0.51f, 0.71f, 0.71f, 1.0f, 0.80f, 1},
+            {"mag_water_a", 0.28f, 0.49f, 0.49f, 1.0f, 0.55f, 0},
+            {"mag_water_b2", 0.30f, 0.53f, 0.53f, 1.0f, 0.62f, 1},
             {"mag_water_c2", 0.67f, -1.0f, 0.99f, 1.0f, 1.03f, 2},
     };
-    constexpr CastStep kBareWaterSecond[] = {{"mag_water_c2", 0.67f, 0.99f, 0.99f, 1.0f, 0.99f, 2}};
-    constexpr CastStep kBareWaterWide[] = {{"mag_water_wide2", 1.01f, 1.41f, 1.41f, 1.0f, 1.38f, 2}};
+    constexpr CastStep kBareWaterSecond[] = {{"mag_water_bolt2", 0.40f, 0.76f, 0.76f, 1.0f, 0.76f, 1}};
+    constexpr CastStep kBareWaterWide[] = {{"mag_water_wide2", 0.88f, 1.29f, 1.29f, 1.0f, 1.29f, 1}};
+    constexpr CastStep kBareWaterWave[] = {{"mag_water_wave2", 1.01f, 1.41f, 1.41f, 1.0f, 1.41f, 2}};
     constexpr CastStep kBareWaterUlt[] = {{"mag_water_ult2", 1.38f, -1.0f, 2.12f, 1.0f, 1.00f, 2}};
     constexpr CastStep kWindFirst[] = {
-            {"mag_wind_a", 0.34f, 0.51f, 0.51f, 1.0f, 0.58f, 0},
-            {"mag_wind_b", 0.33f, 0.50f, 0.50f, 1.0f, 0.56f, 0},
-            {"mag_wind_c", 0.64f, -1.0f, 0.85f, 1.0f, 0.87f, 0},
+            {"mag_wind_a", 0.27f, 0.44f, 0.44f, 1.0f, 0.50f, 0},
+            {"mag_wind_b", 0.36f, 0.53f, 0.53f, 1.0f, 0.62f, 0},
+            {"mag_wind_c", 0.30f, -1.0f, 0.54f, 1.0f, 0.58f, 0},
     };
-    constexpr CastStep kWindSecond[] = {{"mag_wind_c", 0.64f, 0.85f, 0.85f, 1.0f, 0.85f, 0}};
-    constexpr CastStep kWindWide[] = {{"mag_wind_wide", 1.16f, 1.48f, 1.48f, 1.0f, 1.43f, 0}};
+    constexpr CastStep kWindSecond[] = {{"mag_wind_bolt", 0.58f, 0.87f, 0.87f, 1.0f, 0.87f, 0}};
+    constexpr CastStep kWindWide[] = {{"mag_wind_wide", 0.78f, 1.16f, 1.16f, 1.0f, 1.16f, 0}};
+    constexpr CastStep kWindWave[] = {{"mag_wind_wave", 0.64f, 0.92f, 0.92f, 1.0f, 0.92f, 0}};
     constexpr CastStep kWindUlt[] = {{"mag_wind_ult", 1.52f, -1.0f, 1.95f, 1.0f, 1.00f, 0}};
     constexpr CastStep kBareWindFirst[] = {
-            {"mag_wind_a", 0.34f, 0.51f, 0.51f, 1.0f, 0.58f, 0},
-            {"mag_wind_b2", 0.33f, 0.50f, 0.50f, 1.0f, 0.56f, 1},
-            {"mag_wind_c2", 0.68f, -1.0f, 0.94f, 1.0f, 0.96f, 2},
+            {"mag_wind_a", 0.27f, 0.44f, 0.44f, 1.0f, 0.50f, 0},
+            {"mag_wind_b2", 0.36f, 0.53f, 0.53f, 1.0f, 0.62f, 1},
+            {"mag_wind_c2", 0.30f, -1.0f, 0.54f, 1.0f, 0.58f, 1},
     };
-    constexpr CastStep kBareWindSecond[] = {{"mag_wind_c2", 0.68f, 0.94f, 0.94f, 1.0f, 0.94f, 2}};
-    constexpr CastStep kBareWindWide[] = {{"mag_wind_wide2", 1.16f, 1.48f, 1.48f, 1.0f, 1.43f, 2}};
+    constexpr CastStep kBareWindSecond[] = {{"mag_wind_bolt2", 0.58f, 0.87f, 0.87f, 1.0f, 0.87f, 1}};
+    constexpr CastStep kBareWindWide[] = {{"mag_wind_wide2", 0.78f, 1.16f, 1.16f, 1.0f, 1.16f, 1}};
+    constexpr CastStep kBareWindWave[] = {{"mag_wind_wave2", 0.64f, 0.92f, 0.92f, 1.0f, 0.92f, 2}};
     constexpr CastStep kBareWindUlt[] = {{"mag_wind_ult2", 1.52f, -1.0f, 1.95f, 1.0f, 1.00f, 2}};
     constexpr CastStep kEarthFirst[] = {
-            {"mag_earth_a", 0.42f, 0.69f, 0.69f, 1.0f, 0.75f, 0},
-            {"mag_earth_b", 0.50f, 0.82f, 0.82f, 1.0f, 0.92f, 0},
-            {"mag_earth_c", 0.88f, -1.0f, 1.26f, 1.0f, 1.39f, 0},
+            {"mag_earth_a", 0.42f, 0.62f, 0.62f, 1.0f, 0.68f, 0},
+            {"mag_earth_b", 0.42f, 0.62f, 0.62f, 1.0f, 0.71f, 0},
+            {"mag_earth_c", 0.98f, -1.0f, 1.26f, 1.0f, 1.30f, 0},
     };
-    constexpr CastStep kEarthSecond[] = {{"mag_earth_c", 0.88f, 1.26f, 1.26f, 1.0f, 1.26f, 0}};
-    constexpr CastStep kEarthWide[] = {{"mag_earth_wide", 1.41f, 1.81f, 1.81f, 1.0f, 1.76f, 0}};
+    constexpr CastStep kEarthSecond[] = {{"mag_earth_bolt", 0.88f, 1.26f, 1.26f, 1.0f, 1.26f, 0}};
+    constexpr CastStep kEarthWide[] = {{"mag_earth_wide", 0.63f, 1.06f, 1.06f, 1.0f, 1.06f, 0}};
+    constexpr CastStep kEarthWave[] = {{"mag_earth_wave", 1.45f, 1.90f, 1.90f, 1.0f, 1.90f, 0}};
     constexpr CastStep kEarthUlt[] = {{"mag_earth_ult", 1.38f, -1.0f, 2.02f, 1.0f, 1.00f, 0}};
     constexpr CastStep kBareEarthFirst[] = {
-            {"mag_earth_a", 0.42f, 0.69f, 0.69f, 1.0f, 0.75f, 0},
-            {"mag_earth_b2", 0.50f, 0.82f, 0.82f, 1.0f, 0.92f, 1},
-            {"mag_earth_c2", 0.95f, -1.0f, 1.33f, 1.0f, 1.48f, 2},
+            {"mag_earth_a", 0.42f, 0.62f, 0.62f, 1.0f, 0.68f, 0},
+            {"mag_earth_b2", 0.42f, 0.62f, 0.62f, 1.0f, 0.71f, 1},
+            {"mag_earth_c2", 0.86f, -1.0f, 1.15f, 1.0f, 1.19f, 1},
     };
-    constexpr CastStep kBareEarthSecond[] = {{"mag_earth_c2", 0.95f, 1.33f, 1.33f, 1.0f, 1.33f, 2}};
-    constexpr CastStep kBareEarthWide[] = {{"mag_earth_wide2", 1.41f, 1.81f, 1.81f, 1.0f, 1.76f, 2}};
+    constexpr CastStep kBareEarthSecond[] = {{"mag_earth_bolt2", 0.50f, 0.81f, 0.81f, 1.0f, 0.81f, 2}};
+    constexpr CastStep kBareEarthWide[] = {{"mag_earth_wide2", 0.63f, 1.06f, 1.06f, 1.0f, 1.06f, 1}};
+    constexpr CastStep kBareEarthWave[] = {{"mag_earth_wave2", 1.45f, 1.90f, 1.90f, 1.0f, 1.90f, 1}};
     constexpr CastStep kBareEarthUlt[] = {{"mag_earth_ult2", 1.38f, -1.0f, 2.02f, 1.0f, 1.00f, 2}};
 
     // Wards (docs/CINEMATIC.md section N): raised with the element's own forward finisher, and the
@@ -710,10 +718,10 @@ namespace {
     constexpr CastStep kWardFireBare[] = {{"mag_fire_twin", 0.60f, -1.0f, 0.87f, 1.0f, 1.0f, 2}};
     constexpr CastStep kWardWater[] = {{"mag_water_c", 0.67f, -1.0f, 0.99f, 1.0f, 1.0f, 0}};
     constexpr CastStep kWardWaterBare[] = {{"mag_water_c2", 0.67f, -1.0f, 0.99f, 1.0f, 1.0f, 2}};
-    constexpr CastStep kWardWind[] = {{"mag_wind_c", 0.64f, -1.0f, 0.85f, 1.0f, 1.0f, 0}};
-    constexpr CastStep kWardWindBare[] = {{"mag_wind_c2", 0.68f, -1.0f, 0.94f, 1.0f, 1.0f, 2}};
-    constexpr CastStep kWardEarth[] = {{"mag_earth_c", 0.88f, -1.0f, 1.26f, 1.0f, 1.0f, 0}};
-    constexpr CastStep kWardEarthBare[] = {{"mag_earth_c2", 0.95f, -1.0f, 1.33f, 1.0f, 1.0f, 2}};
+    constexpr CastStep kWardWind[] = {{"mag_wind_c", 0.30f, -1.0f, 0.54f, 1.0f, 1.0f, 0}};
+    constexpr CastStep kWardWindBare[] = {{"mag_wind_c2", 0.30f, -1.0f, 0.54f, 1.0f, 1.0f, 1}};
+    constexpr CastStep kWardEarth[] = {{"mag_earth_wide", 0.63f, -1.0f, 1.06f, 1.0f, 1.0f, 0}};
+    constexpr CastStep kWardEarthBare[] = {{"mag_earth_wide2", 0.63f, -1.0f, 1.06f, 1.0f, 1.0f, 1}};
     constexpr CastStep kWardStaff[] = {{"mag_staff_push", 0.71f, -1.0f, 0.97f, 1.0f, 1.0f, 3}};
     constexpr CastStep kWardPlain[] = {{"cast", 0.62f, -1.0f, 0.85f, 1.0f, 1.0f}};
 
@@ -745,21 +753,23 @@ namespace {
             default: break;
         }
         const bool bare = hands == CAST_BARE;
-        auto of = [&](const CastStep* first, const CastStep* second, const CastStep* wide, const CastStep* ult) -> CastSet {
+        // Each spell its own move (Cameron, 14 Dec 2026: the moves didn't match the spells' names).
+        auto of = [&](const CastStep* first, const CastStep* second, const CastStep* wide, const CastStep* wave, const CastStep* ult) -> CastSet {
             switch ((SpellTier) tier) {
                 case SpellTier::BULLET: return {first, 3};
                 case SpellTier::BOLT: return {second, 1};
-                case SpellTier::SPIKES: case SpellTier::SPEARS: case SpellTier::WAVE: case SpellTier::NOVA: return {wide, 1};
+                case SpellTier::SPIKES: case SpellTier::SPEARS: return {wide, 1};
+                case SpellTier::WAVE: case SpellTier::NOVA: return {wave, 1};
                 case SpellTier::ULTIMATE: return {ult, 1};
                 default: return {kCastCombo, 3};
             }
         };
-        if (element == Element::WATER) return bare ? of(kBareWaterFirst, kBareWaterSecond, kBareWaterWide, kBareWaterUlt)
-                                        : of(kWaterFirst, kWaterSecond, kWaterWide, kWaterUlt);
-        if (element == Element::WIND) return bare ? of(kBareWindFirst, kBareWindSecond, kBareWindWide, kBareWindUlt)
-                                       : of(kWindFirst, kWindSecond, kWindWide, kWindUlt);
-        if (element == Element::EARTH) return bare ? of(kBareEarthFirst, kBareEarthSecond, kBareEarthWide, kBareEarthUlt)
-                                        : of(kEarthFirst, kEarthSecond, kEarthWide, kEarthUlt);
+        if (element == Element::WATER) return bare ? of(kBareWaterFirst, kBareWaterSecond, kBareWaterWide, kBareWaterWave, kBareWaterUlt)
+                                        : of(kWaterFirst, kWaterSecond, kWaterWide, kWaterWave, kWaterUlt);
+        if (element == Element::WIND) return bare ? of(kBareWindFirst, kBareWindSecond, kBareWindWide, kBareWindWave, kBareWindUlt)
+                                       : of(kWindFirst, kWindSecond, kWindWide, kWindWave, kWindUlt);
+        if (element == Element::EARTH) return bare ? of(kBareEarthFirst, kBareEarthSecond, kBareEarthWide, kBareEarthWave, kBareEarthUlt)
+                                        : of(kEarthFirst, kEarthSecond, kEarthWide, kEarthWave, kEarthUlt);
         return {kCastCombo, 3};
     }
     // The cast a ward of `element` (one of the four, or anything else for the plain one) is raised with.

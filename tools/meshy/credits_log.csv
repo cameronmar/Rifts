@@ -440,3 +440,6 @@ time,endpoint,task_id,label,status,credits
 2026-12-05 23:22,/v1/rigging,01a245ef-dd5a-70c5-b7a8-9153638952fd,rig 01a245e8,SUCCEEDED,5
 2026-12-06 06:34,/v1/image-to-image,01a2477b-b63d-7402-842a-a4ce98ee01bc,club.png,SUCCEEDED,9
 2026-12-06 06:34,/v1/image-to-3d,01a2477c-2ed8-76be-85c9-ffe92f117e8c,model,SUCCEEDED,15
+2026-12-14 06:28,/v1/rigging,01a270a9-4ac0-7505-8c0b-405644f61e87,rig C:/Dev/F,SUCCEEDED,5
+2026-12-14 06:30,/v1/animations,01a270a9-dbcd-7221-b0c8-f6b31a4de8d7,"anim 398,239,421,393,280",SUCCEEDED,15
+2026-12-14 06:32,/v1/animations,01a270ac-1d15-75f5-a211-d02d018c6e76,"anim 262,259,457,219",SUCCEEDED,12

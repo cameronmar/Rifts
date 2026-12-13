@@ -197,6 +197,43 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
     auto at = [&](float sx, float uy, float fwd) {
         return Vector3{pos.x + side.x * sx + dir.x * fwd, pos.y + uy + dir.y * fwd, pos.z + side.z * sx + dir.z * fwd};
     };
+    // Shapes that follow a spell's name rather than its tier (Cameron, 14 Dec 2026: the moves and
+    // the looks didn't match the spells). Water Jet streams, Tidal Slash is a crescent of water,
+    // Rockslide a tumble of stones low along the line, Quake Fist a churning heap of rock.
+    if (element == Element::WATER && tier == BULLET) {
+        Palette pal = palette(element);
+        Particle jet; jet.pos = at(0, 0, -0.5f * s); jet.life = 0.001f; jet.cell = STREAK; jet.vel = dir;
+        jet.stretch = 1.6f * s; jet.size0 = jet.size1 = 0.13f * s; jet.additive = false;
+        jet.color0 = jet.color1 = withAlpha(pal.mid, 0.8f); add(jet);
+        body(element, 0.8f * s, pos, dir, dt, 1.2f);
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::WATER && tier == BOLT) {
+        Palette pal = palette(element);
+        Particle c; c.pos = pos; c.life = 0.001f; c.cell = CRESCENT; c.rot = atan2f(dir.z, dir.x); c.additive = false;
+        c.size0 = c.size1 = 1.05f * s; c.color0 = c.color1 = withAlpha(pal.mid, 0.85f); add(c);
+        c.additive = true; c.size0 = c.size1 = 0.75f * s; c.color0 = c.color1 = withAlpha(pal.core, 0.6f); add(c);
+        for (int k = -1; k <= 1; k += 2) body(element, 0.45f * s, at(k * 0.45f * s, 0, -0.15f * s), dir, dt, 0.5f);
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::EARTH && tier == BOLT) {
+        for (int k = 0; k < 4; k++) {
+            float wob = sinf(clock_ * 7.0f + k * 1.7f) * 0.08f;
+            body(element, 0.62f * s, at((k - 1.5f) * 0.3f * s, -0.35f + wob, -0.25f * (k % 2) * s), dir, dt, 0.6f);
+        }
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::EARTH && (tier == SPIKES || tier == SPEARS)) {
+        for (int k = 0; k < 5; k++) {
+            float a = clock_ * 4.0f + k * 1.2566f;
+            body(element, (0.5f + 0.1f * (k % 3)) * s, at(cosf(a) * 0.35f * s, -0.2f + 0.18f * fabsf(sinf(a)), sinf(a) * 0.2f * s), dir, dt, 0.7f);
+        }
+        aura(element, tier, s, pos, dt);
+        return;
+    }
     switch (tier) {
         case SPIKES:
             // Three smaller bolts spiralling round the flight line.
