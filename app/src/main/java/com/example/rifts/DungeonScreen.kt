@@ -63,6 +63,7 @@ class DungeonScreen(
     private val tabs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val ladder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val info = text("", 12f, R.color.rifts_gold_light)
+    private val salvage = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }   // rift only: salvage and fusing
     private val board = text("", 11f, R.color.rifts_text)   // this stage's best scores on this phone
     private val startBtn = button("START") { go() }
     private val trialBtn = button("RANK TRIAL") { sound("coin"); trial() }
@@ -95,6 +96,7 @@ class DungeonScreen(
         right.addView(about, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         right.addView(tabs, LinearLayout.LayoutParams(-1, px(36)).apply { topMargin = px(6) })
         right.addView(ladder, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
+        right.addView(salvage, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) })
         right.addView(board, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
@@ -148,7 +150,7 @@ class DungeonScreen(
         tabs.addView(View(ctx), LinearLayout.LayoutParams(px(18), 1))
         tabs.addView(tab("SOLO", !band, true) { band = false; refresh() })
         tabs.addView(tab("BAND OF 4", band, true) { band = true; refresh() })
-        ladder.removeAllViews()
+        ladder.removeAllViews(); salvage.removeAllViews()
         for (row in 0..1) {
             val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             for (k in 1..5) {
@@ -167,6 +169,7 @@ class DungeonScreen(
         val par = 35 * pulls + 45
         val boss = when { stage == 10 -> "the dungeon's boss"; stage >= 5 -> "a captain"; else -> "an elite" }
         val top = Scores.top(ctx, d.index, tier, stage)
+        board.visibility = View.VISIBLE
         board.text = if (top.isEmpty()) "Best scores: none yet. Score = speed against par, less the damage you take."
             else "Best scores:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
         info.text = if (!d.open) "Opens at level ${d.unlock}"
@@ -181,8 +184,7 @@ class DungeonScreen(
         riftLevel = riftLevel.coerceIn(1, maxOf(1, r.level))
         val lv = riftLevels.firstOrNull { it.level == riftLevel }
         name.text = "Rift Runs"
-        about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time). " +
-            "A new tear, with new currents, after every run."
+        about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time)."
         tabs.removeAllViews()
         tabs.addView(signTab(false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
         tabs.addView(tab("LEVEL $riftLevel", true, r.open) {})
@@ -191,20 +193,22 @@ class DungeonScreen(
         ladder.removeAllViews()
         if (!r.open) ladder.addView(text(r.why, 13f, R.color.rifts_gold_light))
         else if (lv != null) {
-            ladder.addView(text("CURRENTS", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
+            ladder.addView(text("CURRENTS  ·  NEW AFTER EVERY RUN", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
             for (t in lv.texts) ladder.addView(text("•  $t", 12f, R.color.rifts_text), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(1) })
             ladder.addView(text("At the end: the ${lv.lord}, in ${lv.hall}.", 12f, R.color.rifts_gold_light),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
         }
-        if (r.open) {   // salvage, and fusing it into mana stones
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(text("Salvage ${r.salvage}  ·  best ${if (r.best > 0) "${r.best}" else "none"}",
-                12f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+        salvage.removeAllViews()
+        if (r.open) {   // salvage, and fusing it into mana stones: its own line under the currents, so they can't squeeze it
+            val row = salvage
+            val here = Scores.top(ctx, 99, 0, riftLevel).firstOrNull()
+            row.addView(text("Salvage ${r.salvage}\nBest here: " + (here?.let { "${"%,d".format(it.score)} (${it.secs / 60}:${"%02d".format(it.secs % 60)})" } ?: "none yet"),
+                11f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(tab("FUSE ${r.fuseU}: UNCOMMON", false, r.salvage >= r.fuseU) { if (r.salvage >= r.fuseU) { sound("coin"); riftNote = fuse(1); refresh() } })
             row.addView(tab("FUSE ${r.fuseR}: RARE", false, r.salvage >= r.fuseR) { if (r.salvage >= r.fuseR) { sound("coin"); riftNote = fuse(2); refresh() } })
-            ladder.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
-            ladder.addView(row, LinearLayout.LayoutParams(-1, px(32)))
+            for (i in 1 until row.childCount) row.getChildAt(i).layoutParams = LinearLayout.LayoutParams(-2, px(32)).apply { leftMargin = px(6) }
         }
+        board.visibility = if (r.open) View.GONE else View.VISIBLE   // open: the best score sits in the salvage line
         val top = Scores.top(ctx, 99, 0, riftLevel)
         board.text = if (top.isEmpty()) "Best on this level: none yet."
             else "Best on this level:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")

@@ -850,7 +850,9 @@ class ForgeAnvilView(context: Context) : View(context) {
             // The heart: a bright steel pin. The blow: a gold pin with its colour inlaid, joined by a fine wire.
             if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp)
                 UiKit.metalLine(c, heartX, ty - 8 * dp, hitX, ty - 8 * dp, 1.8f * dp, UiKit.Metal.STEEL, al * 3 / 4)
-            UiKit.metalLine(c, heartX, ty - 16 * dp, heartX, ty, 4f * dp, UiKit.Metal.STEEL, al)
+            val heart = Path().apply { moveTo(heartX, ty - 16 * dp); lineTo(heartX, ty) }
+            UiKit.metalPath(c, heart, 4f * dp, UiKit.Metal.STEEL, al)
+            UiKit.enamel(c, heart, Color.rgb(255, 250, 230), 1.8f * dp, al)   // white-hot, so it reads against the dark forge
             if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp) {
                 val pin = Path().apply { moveTo(hitX, ty - 16 * dp); lineTo(hitX, ty) }
                 UiKit.metalPath(c, pin, 4f * dp, UiKit.Metal.GOLD, al)

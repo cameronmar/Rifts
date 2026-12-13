@@ -222,8 +222,8 @@ class ForgeScreen(
     // Two lines at most: with a forge above level 1, what it adds takes the second and the smith's title makes room.
     private fun headerText(s: List<String>): String {
         val forge = s.getOrNull(6) ?: ""
-        return if (forge.isEmpty()) "${s[2]} smith  ·  Smithing ${s[1]}  ·  Luck ${s[3]}  ·  ${s[4]} gold"
-            else "Smithing ${s[1]}  ·  Luck ${s[3]}  ·  ${s[4]} gold\n$forge"
+        return if (forge.isEmpty()) "${s[2]} smith  ·  Smithing ${s[1]}  ·  Luck ${s[3]}  ·  ${s[4]}\u00A0gold"
+            else "Smithing ${s[1]}  ·  Luck ${s[3]}  ·  ${s[4]}\u00A0gold\n$forge"
     }
 
     private fun previewRows() =

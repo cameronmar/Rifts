@@ -68,7 +68,7 @@ class TitleTreeView @JvmOverloads constructor(context: Context, attrs: Attribute
 
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = Color.rgb(237, 230, 214) }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = Color.rgb(237, 230, 214); typeface = resources.getFont(R.font.cinzel) }
     private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER; color = Color.rgb(244, 221, 160); typeface = resources.getFont(R.font.cinzel)
     }

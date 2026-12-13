@@ -61,6 +61,13 @@ from character creation to the Pens. Tick an item only after it has been checked
         the build bar's ember glows with a spark; the rift level steps with the kit's gold − and +; the skill web's
         slot numbers are struck into their studs, and the ultimate buttons read U1 and U2 on steel (they showed
         "5" and "6").
+      - Phone pass, 14 Dec (test modes, saves unchanged): rift steppers work; the rift panel's salvage row was crushed
+        to a sliver (now its own line, best score folded into it); forge Luck pocket and slot studs look right; the
+        forge's heart pin was too dark (now inlaid white-hot, not re-seen); the HQ panel's text scrolled with no sign
+        (fade + gold scroll bar); the skill web's heading sat under the header bar; its Magic/Utility/Weapons labels
+        were in the system font; empty ultimate buttons said "ULT" until the first slot update; "gold" split from its
+        number in the forge header. Not seen yet: the build bar's ember, U1/U2 on the web.
+      - Open question: the toast at the top covers a menu's panel heading (HQ, dungeons) while it shows.
 
 ## 4. Done on the PC (29 Nov 2026)
 
