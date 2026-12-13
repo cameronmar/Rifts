@@ -323,8 +323,18 @@ class BuildingScreen(
             UiKit.bar(c, context, w, h, x / w, if (working) Color.rgb(227, 160, 70) else Color.rgb(110, 105, 100))
             if (working) {
                 val pulse = 0.5f + 0.5f * kotlin.math.sin(System.nanoTime() / 2.2e8).toFloat()
-                p.color = Color.argb((150 + 100 * pulse).toInt(), 255, 236, 170)
-                c.drawCircle(x - r, r, r * (0.75f + 0.25f * pulse), p)
+                val ex = x - r; val er = r * (0.75f + 0.25f * pulse)
+                p.shader = android.graphics.RadialGradient(ex, r, er * 2.2f,
+                    intArrayOf(Color.argb((90 + 60 * pulse).toInt(), 255, 140, 40), Color.argb(0, 255, 90, 20)), null, android.graphics.Shader.TileMode.CLAMP)
+                c.drawCircle(ex, r, er * 2.2f, p)
+                p.shader = android.graphics.RadialGradient(ex - er * 0.2f, r - er * 0.25f, er,
+                    intArrayOf(Color.rgb(255, 252, 230), Color.rgb(255, 200, 90), Color.rgb(200, 80, 20)), floatArrayOf(0f, 0.45f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP)
+                c.drawCircle(ex, r, er, p)
+                p.shader = null
+                val t = (System.nanoTime() / 1e9 % 0.9).toFloat() / 0.9f   // a spark lifting off, every 0.9 s
+                p.color = Color.argb((220 * (1f - t)).toInt(), 255, 210, 120)
+                c.drawCircle(ex + er * 0.6f * t, r - h * 0.9f * t, maxOf(1f, dp * 1.2f * (1f - t)), p)
                 postInvalidateOnAnimation()
             }
         }

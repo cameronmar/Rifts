@@ -476,8 +476,12 @@ class ForgeScreen(
             val w = width.toFloat(); val h = height.toFloat(); val r = h / 2
             val inner = w * 0.86f   // the range; past it, Luck's overflow
             UiKit.bar(canvas, context, w, h, 0f, 0)   // the track (Luck's overflow is its last seventh)
-            p.color = Color.argb(70, 227, 184, 92)
-            canvas.drawRect(inner, h * 0.2f, w - h * 0.2f, h * 0.8f, p)
+            p.shader = android.graphics.LinearGradient(0f, h * 0.2f, 0f, h * 0.8f,
+                intArrayOf(Color.argb(40, 120, 90, 30), Color.argb(110, 227, 184, 92), Color.argb(60, 90, 60, 20)), null,
+                android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(inner, h * 0.2f, w - h * 0.2f, h * 0.8f, h * 0.2f, h * 0.2f, p)
+            p.shader = null
+            UiKit.metalLine(canvas, inner, h * 0.12f, inner, h * 0.88f, maxOf(1.5f, h * 0.16f), UiKit.Metal.GOLD, 220)
             if (at >= 0f) {
                 val x = if (over) inner + (w - inner) * 0.6f else inner * at.coerceIn(0f, 1f)
                 UiKit.bar(canvas, context, w, h, x.coerceAtLeast(h) / w, if (over) Color.rgb(255, 236, 150) else Color.rgb(227, 184, 92), track = false)

@@ -184,9 +184,9 @@ class DungeonScreen(
         about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time). " +
             "A new tear, with new currents, after every run."
         tabs.removeAllViews()
-        tabs.addView(tab("  −  ", false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(signTab(false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
         tabs.addView(tab("LEVEL $riftLevel", true, r.open) {})
-        tabs.addView(tab("  +  ", false, r.open && riftLevel < r.level) { if (riftLevel < r.level) { riftLevel++; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(signTab(true, r.open && riftLevel < r.level) { if (riftLevel < r.level) { riftLevel++; riftNote = ""; sound("coin"); refresh() } })
         tabs.addView(tab("HIGHEST ${r.level}", false, r.open && riftLevel < r.level) { riftLevel = r.level; riftNote = ""; sound("coin"); refresh() })
         ladder.removeAllViews()
         if (!r.open) ladder.addView(text(r.why, 13f, R.color.rifts_gold_light))
@@ -266,6 +266,15 @@ class DungeonScreen(
         kitBackground(context.getDrawable(if (on) R.drawable.tab_active else R.drawable.tab_inactive)!!)
         setOnClickListener { click() }
         layoutParams = LinearLayout.LayoutParams(-2, px(30)).apply { rightMargin = px(6) }
+    }
+
+    // A level stepper on the tab strip: the gold minus or plus on a tab.
+    private fun signTab(plus: Boolean, enabled: Boolean, click: () -> Unit) = View(ctx).apply {
+        background = UiKit.sign(ctx, plus, R.drawable.tab_inactive, 14)
+        contentDescription = if (plus) "Next level" else "Previous level"
+        alpha = if (enabled) 1f else 0.4f
+        setOnClickListener { click() }
+        layoutParams = LinearLayout.LayoutParams(px(40), px(30)).apply { rightMargin = px(6) }
     }
 
     // A stage on the ladder: a disc with its number and three stars under it;

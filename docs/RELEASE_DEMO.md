@@ -56,8 +56,11 @@ from character creation to the Pens. Tick an item only after it has been checked
         shop rows; the inventory doll's empty slots, rank bars and figure; journal marks; the reward banner's
         medallion, ribbon and star; dungeon stars, crowns and padlocks; rank-up pips; the forge's strips and
         blow marks; research bars; the Collar Room wall; the territory map; the steppers on most screens.
-      - Still flat (small): the forge's after-blow tick lines, Luck's overflow shading, the build bar's ember,
-        the dungeon rift level's typed − and +, and the skill card's slot numbers (1-4, U1, U2).
+      - The last five flat bits (13 Dec, compiled, not yet seen on the phone): the forge's after-blow marks are
+        steel and gold pins with the blow's colour inlaid; Luck's overflow is a lit pocket behind a gold divider;
+        the build bar's ember glows with a spark; the rift level steps with the kit's gold − and +; the skill web's
+        slot numbers are struck into their studs, and the ultimate buttons read U1 and U2 on steel (they showed
+        "5" and "6").
 
 ## 4. Done on the PC (29 Nov 2026)
 

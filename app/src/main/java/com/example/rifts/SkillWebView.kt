@@ -226,11 +226,17 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         if (n.slot >= 0) {
             val bx = x + r * 0.72f
             val by = y - r * 0.72f
-            // Which button it's on: a number struck on a gold stud.
-            UiKit.drawSprite(canvas, context, R.drawable.ui_stud_gold, bx, by, 25f * s)
+            // Which button it's on, struck into a gold stud: a light edge under the cut, the dark cut over it
+            // (a spell slot 1-4; the two ultimate buttons U1, U2 on a steel stud).
+            val ult = n.slot >= 4
+            UiKit.drawSprite(canvas, context, if (ult) R.drawable.ui_stud_steel else R.drawable.ui_stud_gold, bx, by, (if (ult) 29f else 25f) * s)
+            val label = if (ult) "U${n.slot - 3}" else "${n.slot + 1}"
+            text.textSize = (if (ult) 9.5f else 12f) * s
+            val base = by + text.textSize * 0.36f
+            text.color = if (ult) Color.argb(170, 230, 236, 245) else Color.argb(170, 255, 240, 190)
+            canvas.drawText(label, bx, base + 0.9f * s, text)
             text.color = Color.parseColor("#1B1B24")
-            text.textSize = 12f * s
-            canvas.drawText("${n.slot + 1}", bx, by + 4.5f * s, text)
+            canvas.drawText(label, bx, base, text)
         }
     }
 

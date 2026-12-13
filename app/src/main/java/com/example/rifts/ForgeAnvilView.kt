@@ -846,16 +846,15 @@ class ForgeAnvilView(context: Context) : View(context) {
         if (phase == Phase.HIT && phaseT < RECOVER && !heartX.isNaN()) {
             val a = (1f - phaseT / RECOVER).coerceIn(0f, 1f)
             val ty = barY - barHalf - barDepth - 6 * dp
-            stroke.strokeWidth = 3f * dp
-            stroke.color = Color.argb((230 * a).toInt(), 255, 250, 230)
-            c.drawLine(heartX, ty - 16 * dp, heartX, ty, stroke)
+            val al = (255 * a).toInt()
+            // The heart: a bright steel pin. The blow: a gold pin with its colour inlaid, joined by a fine wire.
+            if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp)
+                UiKit.metalLine(c, heartX, ty - 8 * dp, hitX, ty - 8 * dp, 1.8f * dp, UiKit.Metal.STEEL, al * 3 / 4)
+            UiKit.metalLine(c, heartX, ty - 16 * dp, heartX, ty, 4f * dp, UiKit.Metal.STEEL, al)
             if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp) {
-                stroke.strokeWidth = 1.6f * dp
-                stroke.color = Color.argb((150 * a).toInt(), 255, 250, 230)
-                c.drawLine(heartX, ty - 8 * dp, hitX, ty - 8 * dp, stroke)
-                stroke.strokeWidth = 3f * dp
-                stroke.color = if (hitAcc >= 0.5f) Color.argb((230 * a).toInt(), 240, 160, 60) else Color.argb((230 * a).toInt(), 220, 90, 70)
-                c.drawLine(hitX, ty - 16 * dp, hitX, ty, stroke)
+                val pin = Path().apply { moveTo(hitX, ty - 16 * dp); lineTo(hitX, ty) }
+                UiKit.metalPath(c, pin, 4f * dp, UiKit.Metal.GOLD, al)
+                UiKit.enamel(c, pin, if (hitAcc >= 0.5f) Color.rgb(240, 160, 60) else Color.rgb(220, 90, 70), 1.6f * dp, (230 * a).toInt())
             }
         }
         // Embers rising from the hearth.
