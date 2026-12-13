@@ -65,11 +65,12 @@ class CharacterCreator(
         Choice("Acolyte", "Served at a sanctuary.\nSupport magic +3, Defense +1, Intelligence +1."),
     )
     private val kits = listOf(
-        Choice("Sword", "One-handed blade in the right hand, spells from the left."),
-        Choice("Greatsword", "Two-handed: slow, heavy, wide swings."),
-        Choice("Longbow", "Shoot from range; spells still from the off hand."),
-        Choice("Unarmed", "Fists, kicks and spells. Travel light: +2 attribute points."),
-        Choice("Mage's staff", "Only for casting: tap to cast, hold to charge. Until your magic wakes, you fight with your fists."),
+        // One line each where it can be, so all five fit the panel without scrolling (the staff was off the bottom).
+        Choice("Sword", "One hand; spells from the other."),
+        Choice("Greatsword", "Two hands: slow, heavy, wide swings."),
+        Choice("Longbow", "Shoot from range; spells from the off hand."),
+        Choice("Unarmed", "Fists, kicks and spells. +2 attribute points."),
+        Choice("Mage's staff", "Casting only: tap to cast, hold to charge. Fists until your magic wakes."),
     )
     private val attributeNames = listOf("Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
     private val attributeHints = listOf(

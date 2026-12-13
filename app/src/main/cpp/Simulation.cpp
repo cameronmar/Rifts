@@ -1912,7 +1912,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     currentMonster_->takeDamage(damage);
     drinkLife(hpBefore - currentMonster_->getHealth());
     if (player_ && !allyBlow_ && player_->unarmed()) player_->practise(UtilityPerks::TRANSFIGURATION, 0.5f);
-    tutorial_.landed(story_.hasFlag("awakened"));
+    if (!allyBlow_) tutorial_.landed(story_.hasFlag("awakened"));   // the lessons count the player's own blows only
     monsterHitTimer_ = kHitFlashDuration;
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
@@ -4205,6 +4205,14 @@ void Simulation::updateShades(float deltaTime) {
     if (!player_) return;
     const auto& p = player_->perks();
     bool fight = player_->inFight();
+    // The prologue's lesson fight is the player's alone (Cameron, 14 Dec: a helper made the lessons harder to do):
+    // no shade stands in, and one already out goes.
+    const bool lessons = storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block";
+    if (lessons) {
+        if (shadesOut_) { allies_.clear(); shadesOut_ = false; }
+        shadeFight_ = fight;
+        return;
+    }
     if (fight && !shadeFight_) {
         shadeFight_ = true;
         int want = p.shades();
