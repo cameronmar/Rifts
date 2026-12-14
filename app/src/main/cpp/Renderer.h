@@ -745,7 +745,15 @@ private:
     // Within this of the camera's eye, people are drawn with the full pieces (beyond it the
     // low-detail ones); the full pose is let go past kFigureFullDrop.
     // (5 m until 29 Nov: the close camera puts people 5-9 m off big on screen, and the LODs' pinholes showed.)
-    static constexpr float kFigureFullNear = 9.0f, kFigureFullDrop = 13.0f;
+    // The PC (14 Dec 2026) draws the full pieces much further out: its big screen showed the low-detail pieces'
+    // pinholes and seams from the usual camera, 15-25 m off, and its GPU has room. Enemies follow the same rule.
+    // RIFTS_LODNEAR=<metres> overrides it on the PC (for A/B looks and timings).
+#ifdef RIFTS_PC
+    static constexpr float kFigureFullNearDefault = 32.0f;
+#else
+    static constexpr float kFigureFullNearDefault = 9.0f;
+#endif
+    static inline float kFigureFullNear = kFigureFullNearDefault, kFigureFullDrop = kFigureFullNearDefault + 4.0f;
     bool figureNear(Vector3 p) const {
         float dx = p.x - lastCamEye_.x, dy = p.y + 1.2f - lastCamEye_.y, dz = p.z - lastCamEye_.z;
         return dx * dx + dy * dy + dz * dz < kFigureFullNear * kFigureFullNear;

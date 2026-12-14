@@ -62,6 +62,12 @@ Renderer::Renderer(android_app *pApp) :
         shaderNeedsNewProjectionMatrix_(true),
         camera_(std::make_unique<Camera>()),
         env_(nullptr) {
+#ifdef RIFTS_PC
+    if (const char* e = getenv("RIFTS_LODNEAR")) {   // A/B: the distance the full pieces are drawn within
+        kFigureFullNear = std::max(1.0f, (float) atof(e));
+        kFigureFullDrop = kFigureFullNear + 4.0f;
+    }
+#endif
     onSurfaceCreated();
 }
 
@@ -2110,7 +2116,7 @@ Model Renderer::skinFor(const SkeletalModel& skel, const CharacterAnimState& st,
     auto start = std::chrono::steady_clock::now();
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = poseTimeOf(&skel, st);
-    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    float fadeWeight = fadeWeightOf(st);
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     float stanceWeight = pose ? 1.0f : st.stanceWeight;
     Model skinned = [&]() {
@@ -2136,7 +2142,7 @@ void Renderer::drawSkinned(const SkeletalModel& skel, const CharacterAnimState& 
     }
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = poseTimeOf(&skel, st);
-    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    float fadeWeight = fadeWeightOf(st);
     const PoseOverlay* stance = pose ? pose : st.stance.empty() ? nullptr : skel.stance(st.stance);
     skel.poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, gpuBones_, jointOrigins, jointMatrices,
                           stance, pose ? 1.0f : st.stanceWeight);
@@ -3571,7 +3577,11 @@ void Renderer::drawTownsfolk(const float* viewProj) {
         st.time = f.clip;
         const auto& heads = playerHeads_[female ? 1 : 0];
         const HeadPreset* head = heads.empty() ? nullptr : &heads[(size_t) (f.k * 5 + 1) % heads.size()];
+#ifdef RIFTS_PC
+        const bool nearCam = figureNear(f.pos);   // the PC's screen shows the light pieces' seams even from above
+#else
         const bool nearCam = !top && figureNear(f.pos);   // from above: the light pieces always
+#endif
         if (head && !head->model) head = nullptr;
         uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
         const SkeletalModel* gear[4];
@@ -6213,7 +6223,7 @@ namespace {
              {"combo3", "Thrust_Slash", true},
              {"heavy", "Basic_Jump", true},
              // The one-handed sword's own moves (tools/warden/sw_styles.py).
-             {"sw_cut", "sw_cut", true}, {"sw_back", "sw_back", true}, {"sw_lunge", "sw_lunge", true}, {"sw_heavy", "sw_heavy", true},
+             {"sw_cut", "sw_cut", true}, {"sw_back", "sw_back", true}, {"sw_lunge", "sw_lunge", true}, {"sw_heavy", "sw_heavy", true}, {"sw_slice", "sw_slice", true},
              {"2h1", "GS_Cleave", true},
              {"2h2", "GS_Sweep", true},
              {"2h3", "GS_Spin", true},
@@ -6881,7 +6891,7 @@ void Renderer::createModels() {
 // Beyond a few metres from the eye an enemy is drawn (and casts its shadow)
 // with its low-detail body; close up (the near camera) it keeps the full one.
 const SkeletalModel* Renderer::enemyLod(const SkeletalModel& full, Vector3 pos) const {
-    constexpr float kEnemyLodNear = 9.0f;
+    const float kEnemyLodNear = kFigureFullNear;   // 9 m on the phone, further on the PC (Renderer.h)
     auto it = enemyLods_.find(&full);
     if (it == enemyLods_.end()) return nullptr;
     float dx = pos.x - lastCamEye_.x, dy = pos.y - lastCamEye_.y, dz = pos.z - lastCamEye_.z;

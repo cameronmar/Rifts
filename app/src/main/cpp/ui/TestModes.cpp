@@ -94,8 +94,8 @@ std::vector<TestGroup> testGroups() {
         m = mode("Magic: staff, collared", "Still collared, with a mage's staff and no magic yet: it stays on your back and you fight with your fists. Then waves.");
         m.skip = "a1_break"; m.hint = "The staff is on your back. Click to punch.";
         m.then = [](Shell&) { Renderer::debugEquip("Mage Staff"); Renderer::debugGauntlet(); }; t.modes.push_back(m);
-        m = mode("Sword: the starting blade", "The one-handed sword with no shield: click for cut, backhand and lunge, hold for the heavy. Then waves.");
-        m.hint = "Click three times for the combo, hold for the heavy.";
+        m = mode("Sword: the starting blade", "The one-handed sword with no shield: click for cut, backhand, lunge and the flat slice through the middle, hold for the heavy. Then waves.");
+        m.hint = "Click four times for the combo, hold for the heavy.";
         m.then = [](Shell&) { Renderer::debugEquip("Warden's Blade"); Renderer::debugGauntlet(); }; t.modes.push_back(m);
         m = mode("Out of the dark", "Waves in the close third-person view: they come out of the dark off to one side. First person does the same.");
         m.hint = "Watch to either side. They come out of the dark."; m.then = [](Shell&) { Renderer::cameraView_.store(1); Renderer::debugGauntlet(); }; t.modes.push_back(m);

@@ -124,6 +124,8 @@ namespace {
 
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
+    constexpr float kSwingCrossfadeSeconds = 0.10f;   // into a weapon's or a spell's move: sharper than a step's blend
+    constexpr float kPolishedSharpen = 0.55f;          // cineWarp's held breath and whip on the performed moves (0 = off)
     // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
     constexpr float kStanceBlendSeconds = 0.2f;
     // The creator's weapon draw: seconds from away to its stance, and the
@@ -165,8 +167,9 @@ namespace {
     constexpr AttackMove kOneHandedMoves[] = {
         {"sw_cut", 0.50f, 0.73f, 0.73f, 0.67f},    // forehand, down across
         {"sw_back", 0.42f, 0.66f, 0.66f, 0.60f},    // backhand, up and out
-        {"sw_lunge", 0.49f, -1.0f, 0.84f, 0.77f},   // the long thrust (finisher)
+        {"sw_lunge", 0.49f, 0.84f, 0.84f, 0.77f},   // the long thrust
         {"sw_heavy", 0.72f, -1.0f, 1.13f, 1.05f},    // coiled, raised, brought down
+        {"sw_slice", 0.40f, -1.0f, 0.71f, 0.75f},    // the fourth tap: flat through the middle, bending into it (finisher)
     };
     // Two-handed (greatswords, axes): slower, heavier blows, both hands on the
     // grip - each move starts where the last ended (tools/warden/gs_clips.py).
@@ -561,9 +564,10 @@ namespace {
         }
     }
     bool isGsSet(int set) { return set >= MONTANTE_SET; }
-    int movesIn(int set) { return isGsSet(set) ? 5 : 4; }
+    int movesIn(int set) { return isGsSet(set) || set == ONE_HANDED_SET ? 5 : 4; }
     constexpr int kComboLength = 3;
-    int comboLengthOf(int set) { return set == ZW_LONG_SET ? 2 : kComboLength; }
+    // The starting sword's combo is four taps: its fourth (the flat slice) sits after the held move, at [4].
+    int comboLengthOf(int set) { return set == ZW_LONG_SET ? 2 : set == ONE_HANDED_SET ? 4 : kComboLength; }
     constexpr int kExtraMove = 4;
     // Montante: how long the button is held before the figure-eight starts,
     // and what each pass of it costs.
@@ -589,6 +593,9 @@ namespace {
     constexpr float kComboGrace = 0.5f;
     constexpr float kNotoVulnerable = 1.5f;   // blows taken while the katana goes back in its saya
     constexpr int kHeavyMove = 3;
+    // The move a combo goes on to, and whether a move is one of a combo's taps (not the held one or a counter).
+    inline int comboNext(int set, int move) { return set == ONE_HANDED_SET && move + 1 == kHeavyMove ? kExtraMove : move + 1; }
+    inline bool isComboTap(int set, int move) { return move >= 0 && (move < kHeavyMove || (set == ONE_HANDED_SET && move == kExtraMove)); }
     constexpr float kBowRange = 26.0f;
     constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
     constexpr float kLockOnStickiness = 1.5f;  // another enemy must be this much nearer to steal the lock

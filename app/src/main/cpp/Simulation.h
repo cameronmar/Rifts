@@ -333,6 +333,7 @@ protected:
         std::string fadeClip;
         float fadeTime = 0.0f;
         float fadeRemaining = 0.0f;
+        float fadeLen = 0.18f;   // this fade's whole length (kAnimCrossfadeSeconds; a swing's is shorter)
         // Weapon stance laid over the locomotion clips (a SkeletalModel
         // stance name, empty = none) and how much of it shows - see easeStance().
         std::string stance;
@@ -389,6 +390,12 @@ protected:
     // render()).
     void updatePlayerMovement(float deltaTime);
     void triggerOneShot(CharacterAnimState& st, const SkeletalModel* skel, const std::string& clipName);
+    // How much of the pose being faded away from still shows: eased, so a blend neither jumps in nor stops dead.
+    static float fadeWeightOf(const CharacterAnimState& st) {
+        if (st.fadeRemaining <= 0.0f || st.fadeLen <= 0.0f) return 0.0f;
+        float u = std::min(1.0f, st.fadeRemaining / st.fadeLen);
+        return u * u * (3.0f - 2.0f * u);
+    }
 
     StoryDirector story_;
     const Character* storyBoundTo_ = nullptr;

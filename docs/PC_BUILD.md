@@ -69,6 +69,14 @@ halves the CPU's draw time against ANGLE. MSAA costs this GPU a great deal, so t
 (Settings: 2x, 4x). Unpaced, Horde runs 91 fps at 720p. The biggest costs left (gfx bits): the scenery
 props (one draw each), the Regal Beasts, water, normal maps.
 
+## Whole models (15 Dec)
+
+People and enemies are drawn with their full pieces within 32 m of the camera on the PC (the phone keeps 9 m,
+`kFigureFullNear` in Renderer.h), and from the overhead camera too. The low-detail (`_lod`) pieces showed
+holes and seams on a big screen: at 1080p a camp NPC's shirt had black holes through it from the usual camera.
+Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B.
+The build runs two compile jobs (`NINJA_ARGS="-j 8"` for more): Ninja's default ran clang-cl out of memory.
+
 ## Not yet
 
 - Sound (the phone's Music.kt / Sfx.kt): nothing plays on the PC.

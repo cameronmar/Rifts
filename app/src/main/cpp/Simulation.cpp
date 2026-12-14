@@ -2254,7 +2254,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             startMove(0, skel, bowClip);
         } else if (!attacking) {
             bool continueCombo = !heavy && comboGraceTimer_ > 0.0f && lastMove_ >= 0 && lastMove_ < len - 1;
-            startMove(heavy ? kHeavyMove : (continueCombo ? lastMove_ + 1 : 0), skel);
+            startMove(heavy ? kHeavyMove : (continueCombo ? comboNext(set, lastMove_) : 0), skel);
         } else if (heavy && isGsSet(currentMoveset_) && currentMoveset_ != MONTANTE_SET) {
             // A grip or guard change out of a swing: now if it's finished, else when it is.
             if (gsCancel_) startMove(kHeavyMove, skel); else gsHeavyQueued_ = true;
@@ -2466,7 +2466,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             startMove(kHeavyMove, skel);
         } else if (comboQueued_ && strikeDone_ && gsCancel_ && currentMove_ < comboLengthOf(currentMoveset_) - 1) {
             if (currentMoveset_ == LS_LICH_SET) chain_ = std::min(3, chain_ + 1);
-            startMove(currentMove_ + 1, skel);
+            startMove(comboNext(currentMoveset_, currentMove_), skel);
             if (currentMoveset_ == LS_LICH_SET && chain_ > 0) {
                 strikeDamage_ *= 1.0f + kChainBonus * chain_;
                 aout << "COMBAT: chained x" << chain_ << std::endl;
@@ -2490,7 +2490,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             strikeDone_ = true;
         }
         if (comboQueued_ && strikeDone_ && move.chainAt >= 0.0f && playerAnim_.oneShotTime >= move.chainAt) {
-            startMove(currentMove_ + 1, skel);
+            startMove(comboNext(currentMoveset_, currentMove_), skel);
         } else if (stick > 0.0f && playerAnim_.oneShotTime >= move.cancelAt) {
             beginCrossfade(playerAnim_); // swing is done - let the player move off
             playerAnim_.oneShot.clear();
@@ -2545,7 +2545,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         if (strikeDone_ || current.empty()) stepLeft_ = 0.0f;
     }
     // Pushing the stick mid-swing takes a combo cut onto the move (the legs run under it).
-    if (freeMove_ && currentMove_ >= 0 && currentMove_ < kHeavyMove && !playerAnim_.layered && stick > 0.3f &&
+    if (freeMove_ && isComboTap(currentMoveset_, currentMove_) && !playerAnim_.layered && stick > 0.3f &&
         !current.empty() && isAttackClip(current) && show_.kind == Showpiece::NONE && !gsCycling_ &&
         movesOf(currentMoveset_)[currentMove_].damageMul > 0.0f && skel &&
         playerAnim_.oneShotTime < 0.8f * skel->clipDuration(current)) {
@@ -3903,6 +3903,7 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     const char* clipName = clipOverride ? clipOverride : m.clip;
     if (!skel || !skel->hasClip(clipName)) return;
     triggerOneShot(playerAnim_, skel, clipName);
+    if (cineClip(clipName)) playerAnim_.fadeRemaining = playerAnim_.fadeLen = kSwingCrossfadeSeconds;   // a swing goes at once
     gsReset();
     gsHeavyQueued_ = false;
     // A grip or guard change isn't a swing.
@@ -3932,7 +3933,7 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     // Free movement: every combo cut of every weapon does, root motion or not (the legs run
     // under it instead); the held moves and the showpieces stay whole-body.
     playerAnim_.layered = freeMove_
-        ? swing && move < kHeavyMove && !clipOverride && lastStick_ > 0.25f
+        ? swing && isComboTap(currentMoveset_, move) && !clipOverride && lastStick_ > 0.25f
         : swing && (move == 0 || move == 1) && lastStick_ > 0.25f && weaponWeight(clipName) <= 1 &&
           cineClip(clipName) && !skel->hasRootMotion(clipName);
     if (!playerAnim_.layered) playerVelocity_ = {0, 0, 0};
@@ -3949,7 +3950,7 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     castCharge_ = 1.0f;
     if (currentMoveset_ == SS_WALL_SET && alliesNear(playerPos_, 3.0f) > 0) strikeDamage_ *= 1.15f;
     if (!swing) { aout << "COMBAT: " << clipName << std::endl; return; }
-    if (!clipOverride) startShowpiece(move == kHeavyMove, move > 0 && move < kHeavyMove, skel);   // cinematic combat C
+    if (!clipOverride) startShowpiece(move == kHeavyMove, move > 0 && isComboTap(currentMoveset_, move), skel);   // cinematic combat C
     if (show_.kind != Showpiece::NONE) playerAnim_.layered = false;   // a showpiece takes the whole body
     // A cut whose target is just out of reach (and ahead) steps in to it.
     else if (freeMove_ && currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead() && currentMoveset_ != BOW_SET) {
@@ -4277,7 +4278,8 @@ int Simulation::blowTier(const Monster& m, float size, bool blocked) const {
     const std::string& clip = playerAnim_.oneShot;
     int weight = weaponWeight(clip);
     bool blunt = currentMoveset_ >= MH_MACE_SET && currentMoveset_ <= MH_GREAT_SET;
-    bool finisher = currentMove_ > 0 && currentMove_ < kHeavyMove && currentMove_ == comboLengthOf(currentMoveset_) - 1;
+    bool finisher = (currentMove_ > 0 && currentMove_ < kHeavyMove && currentMove_ == comboLengthOf(currentMoveset_) - 1) ||
+                    (currentMove_ == kExtraMove && currentMoveset_ == ONE_HANDED_SET);
     bool special = currentMove_ >= kHeavyMove;   // the held move or the extra one: at least a stagger
     int tier = strikeHeavy_ ? 2 : (finisher || special || blunt || weight == 2) ? 1 : 0;
     if (strikeHeavy_ && weight == 2) tier = 3;   // a heavy weapon's heavy blow throws it
@@ -6416,7 +6418,7 @@ void Simulation::beginCrossfade(CharacterAnimState& st) {
     st.fadeClip = st.oneShot.empty() ? st.clip : st.oneShot;
     st.fadeTime = st.oneShot.empty() ? st.time : st.oneShotTime;
     if (st.cine && !st.oneShot.empty()) st.fadeTime = cineWarp(st.cineSkel, st.oneShot, st.oneShotTime);
-    st.fadeRemaining = kAnimCrossfadeSeconds;
+    st.fadeRemaining = st.fadeLen = kAnimCrossfadeSeconds;
 }
 
 // --- Cinematic timing (docs/CINEMATIC.md) ---------------------------------
@@ -6472,7 +6474,11 @@ float monoCurve(const float* xs, const float* ys, int n, float x) {
 
 float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, float t) {
     if (!gCineOn.load() || !skel || !cineClip(clip)) return t;
-    if (skel->clipPolished(clip)) return t;   // its timing is laid out already, quickest as the blow lands
+    // A performed (polished) clip has its timing laid out already, quickest as the blow lands: it gets the same
+    // shape at a little over half the strength (Cameron, 14 Dec 2026: "sharper and more natural"), a breath held
+    // before the snap and the blade whipped through, the blow's own moments unchanged.
+    float strength = skel->clipPolished(clip) ? kPolishedSharpen : 1.0f;
+    if (strength <= 0.0f) return t;
     float open = -1.0f, close = -1.0f;
     for (const auto& e : skel->clipEvents(clip)) {
         if (e.first == "hit_open" && open < 0.0f) open = e.second;
@@ -6487,7 +6493,7 @@ float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, f
         // Weight: a dagger barely loads; a greatsword or hammer coils and holds longer.
         static const float X[] = {0.0f, 0.45f, 0.85f, 1.0f};
         static const float Ys[3][4] = {{0.0f, 0.55f, 0.80f, 1.0f}, {0.0f, 0.62f, 0.74f, 1.0f}, {0.0f, 0.66f, 0.71f, 1.0f}};
-        float k = std::clamp((open - 0.12f) / 0.25f, 0.0f, 1.0f), u = t / open;
+        float k = std::clamp((open - 0.12f) / 0.25f, 0.0f, 1.0f) * strength, u = t / open;
         return open * (u + (monoCurve(X, Ys[weight], 4, u) - u) * k);
     }
     if (t <= close) return t;
@@ -6496,7 +6502,7 @@ float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, f
     static const float X[] = {0.0f, 0.22f, 1.0f};
     static const float Yf[3][3] = {{0.0f, 0.62f, 1.0f}, {0.0f, 0.55f, 1.0f}, {0.0f, 0.44f, 1.0f}};
     const float* Y = Yf[weight];
-    float rest = dur - close, k = std::clamp((rest - 0.15f) / 0.3f, 0.0f, 1.0f), u = (t - close) / rest;
+    float rest = dur - close, k = std::clamp((rest - 0.15f) / 0.3f, 0.0f, 1.0f) * strength, u = (t - close) / rest;
     return close + rest * (u + (monoCurve(X, Y, 3, u) - u) * k);
 }
 
@@ -6566,7 +6572,7 @@ void Simulation::traceBlade(float deltaTime) {
     const CharacterAnimState& st = playerAnim_;
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = poseTimeOf(skel, st);
-    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    float fadeWeight = fadeWeightOf(st);
     static thread_local std::vector<float> skin, joints;
     skel->poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skin, nullptr, &joints);
     float m[16];
@@ -6619,7 +6625,7 @@ void Simulation::traceBladeLeft(float deltaTime) {
     const CharacterAnimState& st = playerAnim_;
     const std::string& clip = st.oneShot.empty() ? st.clip : st.oneShot;
     float time = poseTimeOf(skel, st);
-    float fadeWeight = st.fadeRemaining > 0.0f ? st.fadeRemaining / kAnimCrossfadeSeconds : 0.0f;
+    float fadeWeight = fadeWeightOf(st);
     static thread_local std::vector<float> skin, joints;
     skel->poseSkinMatrices(clip, time, st.fadeClip, st.fadeTime, fadeWeight, skin, nullptr, &joints);
     float m[16];

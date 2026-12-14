@@ -52,13 +52,15 @@ KUNGFU, FLIP, SPINSTEP = 'Lib_Kung_Fu_Punch', 'Lib_360_Power_Spin_Jump', 'Lib_Qu
 LEAP = 'Lib_Jumping_Punch'                 # a leap forward, down into a crouching punch at the ground
 
 MOVES = []
-def move(name, src, blows, rate=None, mirror=False, two=False, window=0.085, tip=None, after=0.30, guard=None, base=None):
+def move(name, src, blows, rate=None, mirror=False, two=False, window=0.085, tip=None, after=0.30, guard=None, base=None, bend=None):
     """src: [(performance, from, to)] in its own seconds; blows: when they land, in the LAST stretch's (or
     `(stretch, time)`). rate None: as fast as the old move's cancel point asks, 0.8 to 1.5. after: how long
     after the last blow the move can be cancelled (performed seconds). tip: the weapon's reach along its axis.
     guard: the clip whose first pose it ends in, where the old move's last pose isn't a guard.
-    base: for a NEW move (no clip of its name on the body yet), the old clip it takes its markers and guard from."""
-    MOVES.append(dict(name=name, src=src, blows=blows, rate=rate, mirror=mirror, two=two, window=window, tip=tip, after=after, guard=guard, base=base))
+    base: for a NEW move (no clip of its name on the body yet), the old clip it takes its markers and guard from.
+    bend: (trunk degrees, knee dip m, sword arm degrees) laid over the performance round the blow: the body bows
+    forward, sinks on its knees and the arm comes down, so a high cut lands lower."""
+    MOVES.append(dict(name=name, src=src, blows=blows, rate=rate, mirror=mirror, two=two, window=window, tip=tip, after=after, guard=guard, base=base, bend=bend))
 
 # --- The starting sword: a fencer's three cuts on passing steps; the held blow leaps. ---
 SW = dict(tip=0.82)
@@ -66,6 +68,8 @@ move('sw_cut', [(WC2, 0.50, 1.62)], [1.15], rate=1.30, **SW)
 move('sw_back', [(WC2, 1.48, 2.55)], [2.00], rate=1.25, **SW)
 move('sw_lunge', [(WC2, 2.45, 3.75)], [3.04], rate=1.20, after=0.42, **SW)
 move('sw_heavy', [(WC1, 1.66, 3.20)], [2.45], rate=1.10, after=0.45, **SW)
+# The fourth tap (Cameron, 14 Dec 2026): after the lunge, a flat cut through the middle, bending a little into it.
+move('sw_slice', [(TURN, 0.72, 1.75)], [1.18], rate=1.15, after=0.36, base='sw_cut', bend=(8.0, 0.05, 0.0), **SW)
 
 # --- Greatsword. Montante: big circling diagonals that flow on; zweihander: all the weight, a deep lunge, a
 #     wheel; spadone: a measured passing cut and a turn. ---
@@ -298,6 +302,46 @@ def steady(rig, times, poses, limit=40.0):
     return f.poses(rig)
 
 
+def bow(rig, times, poses, blow, body_len, trunk, dip, arm):
+    """Bends the body into a blow: the trunk bows forward (most in the lower back, the head kept up a little), the
+    hips sink by `dip` on bent knees with the feet where they were, and the right arm comes down by `arm` degrees.
+    In over the 0.35 s before the blow, out by the end of the performance."""
+    out = []
+    for t, L in zip(times, poses):
+        if t >= body_len: out.append(L); continue
+        k = smooth(min(1.0, max(0.0, (t - (blow - 0.35)) / 0.35))) * (1.0 - smooth(min(1.0, max(0.0, (t - blow - 0.10) / max(0.1, body_len - blow - 0.10)))))
+        L = {j: [v[0].copy(), v[1].copy(), v[2]] for j, v in L.items()}
+        rig.set_local(L)
+        if k < 1e-3: out.append(L); continue
+        feet = {s: rig.W[rig.index[s + 'Foot']].copy() for s in SIDES}
+        side = G.unit(rig.pos('RightUpLeg') - rig.pos('LeftUpLeg'))
+        side = G.unit(side - (side @ UP) * UP)
+        toes = sum(rig.pos(s + 'ToeBase') - rig.pos(s + 'Foot') for s in SIDES) * [1, 0, 1]
+        fwd = G.unit(np.cross(side, UP))
+        if fwd @ toes < 0: fwd = -fwd
+        def bowed(name, deg):
+            # the turn about the body's side axis that takes the joint's top forward (back for a negative one)
+            for sgn in (1.0, -1.0):
+                R = G.axis_angle(side, sgn * math.radians(abs(deg)))
+                if (R @ UP) @ fwd > 0: return R if deg >= 0 else R.T
+        h = rig.index['Hips']
+        L[h][0] = L[h][0] + np.linalg.inv(rig.W[rig.parent[h]][:3, :3]) @ (-UP * dip * k)
+        rig.solve()
+        for name, part in (('Spine', 0.45), ('Spine01', 0.35), ('Spine02', 0.20)):
+            rig.turn(name, bowed(name, trunk * part * k))
+        rig.turn('Head', bowed('Head', -trunk * 0.35 * k))
+        # the sword arm down: about the axis across the arm's line and up, so it sinks whichever way it points
+        sh = rig.pos('RightArm'); hand = rig.pos('RightHand')
+        ax = np.cross(hand - sh, UP)
+        if np.linalg.norm(ax) > 1e-3: rig.turn('RightArm', G.axis_angle(G.unit(ax), -math.radians(arm * k)))
+        for s in SIDES:
+            knee = rig.pos(s + 'Leg').copy()
+            mid = (rig.pos(s + 'UpLeg') + feet[s][:3, 3]) / 2
+            G.solve_leg(rig, s, feet[s], mid + G.unit(fwd + (knee - mid) * 4) * 0.6)
+        out.append({j: [v[0].copy(), v[1].copy(), v[2]] for j, v in rig.L.items()})
+    return out
+
+
 def build(rig, perf, m, old_extras, old_len, grip, sock):
     hips = rig.index['Hips']
     inv_parent = None
@@ -349,6 +393,7 @@ def build(rig, perf, m, old_extras, old_len, grip, sock):
     poses = []
     for t in times:
         poses.append(performed(read(min(t, body_len)) * rate if t < body_len else perf_len))
+    if m['bend']: poses = bow(rig, times, poses, new_blow[0], body_len, *m['bend'])
     # Into the guard (the idle, for what has none): the trunk and arms ease over, the feet step home one after the other.
     rig.set_local(poses[-1])
     end_hips = rig.pos('Hips').copy()

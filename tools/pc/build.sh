@@ -2,8 +2,11 @@
 # Builds the PC version (pc/) into build-pc/: rifts_pc.exe and the DLLs beside it.
 #   tools/pc/build.sh          release build (optimised, as the phone's)
 # Needs Visual Studio 2022 (its clang-cl, CMake, Ninja) and tools/pc/fetch_deps.sh run once.
+# NINJA_ARGS="-j 8" for a faster build when memory allows. If the game is open, rename its exe aside first.
 # Run the game: build-pc/rifts_pc.exe  (it finds app/src/main/assets above itself)
 set -e
+# Two compile jobs unless told otherwise: with ~0.5 GB free, Ninja's default crashed clang-cl out of memory.
+export NINJA_ARGS="${NINJA_ARGS:--j 2}"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 DEPS="$ROOT/third_party/pc"
 [ -d "$DEPS/SDL3" ] || sh "$ROOT/tools/pc/fetch_deps.sh"

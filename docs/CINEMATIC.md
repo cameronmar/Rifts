@@ -527,3 +527,21 @@ ring at the feet; nothing showed while it was up.
 - **Debug:** `live 'ward fire'` (water, wind, earth) puts that ward on the first spell button; `live 'wardup lava'`
   raises any element's shield at once, hidden magic included; `live wardhit` makes it take a blow.
 - **Cost:** about 60 to 200 particles while it's up (fire and wind the most), well inside the 1,500 cap.
+
+## O. The sword's fourth cut, and sharper swings (15 Dec 2026)
+
+Cameron, 14 Dec: "add a 4th animation move after the moves end for the sword where he slices the middle whilst
+bending slightly, make the animations of fighting with objects more sharper and natural".
+
+- **`sw_slice`**: the starting sword's combo is four taps (cut, backhand, lunge, slice). Built by `moves.py`
+  from `Charged_Slash` 0.72-1.75 s (a flat sweep at waist height, leaning into it), with the new `bend=` option
+  (`bow()`: trunk bowed 8 degrees, hips sunk 5 cm on bent knees, feet kept) over the blow. Blow 0.40 s, cancel
+  0.71, 1.40 s long, 0.75 damage. It sits at index [4] of `kOneHandedMoves` (after the held move), so
+  `comboNext` / `isComboTap` in SimShared.h take the lunge on to it; the lunge chains at 0.84 now and the slice is
+  the finisher. Both bodies got only the new clip (the other 420 are byte-identical). PC: `movecheck` 89, 0 wrong;
+  the four land 0.7-0.85 s apart.
+- **Sharper, every weapon and spell move**: `cineWarp` (the held breath before a blow and the whip through it) now
+  also shapes the performed (polished) clips, at `kPolishedSharpen` 0.55 of its strength (0 turns it off). Only
+  the drawn pose's time is moved: the blow, the cancel and damage happen when they did. A swing blends in over
+  0.10 s instead of 0.18 (`kSwingCrossfadeSeconds`), and every crossfade is eased (`fadeWeightOf`) instead of linear.
+- **Not phone-tested**; the APK was not rebuilt (no memory free at the time).
