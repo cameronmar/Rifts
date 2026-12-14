@@ -74,6 +74,8 @@ namespace {
     constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
     constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
+    constexpr float kChanceAim = 40.0f;          // a waiting enemy facing the player within this many degrees, in reach, swings
+    constexpr float kHordeClearRadius = 4.0f;    // the Gauntlet starts where nothing solid is this near (Simulation::startHordeMode)
     constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
     // Bodies on the ground (radius, world units).
     constexpr float kPlayerBodyRadius = 0.45f;

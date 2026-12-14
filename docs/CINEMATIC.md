@@ -573,3 +573,11 @@ bending slightly, make the animations of fighting with objects more sharper and 
   fist (at least 0.32 m clear of the body), and the engine turns the sword half a turn in the fist (`guardGrip_`,
   0.16 s, `buildHeldModel`'s flip) so the end of the handle sits at the thumb and the blade runs down. Let go, it
   turns back.
+- **The sword's walk and run** (15 Dec, `tools/warden/sw_walk.py`, clips `sw_walk` / `sw_run` on both bodies): the
+  stock walk and run with the blade carried out from the right hip, point forward and away from the leg (the
+  stock walk dragged it down along the shin), the trunk leaning forward (11 degrees walking, 10 more on the run's
+  own) with the neck turning 60% of it back so he looks ahead. The hand holds the pose at 0.85, so some arm swing
+  stays. The engine plays them while the plain sword is in hand (`movesetInHand() == ONE_HANDED_SET`).
+  `gs_styles.py` gained `lean_head` for this.
+- **Guard higher:** `guard_pose.py` `CHEST_UP` 0.30 -> 0.42: the wrists cross before the mouth and nose, the
+  forearms covering the face.

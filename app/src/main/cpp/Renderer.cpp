@@ -1836,8 +1836,8 @@ void Renderer::updatePlayerHands(float deltaTime) {
     bool fists = clip.rfind("fist", 0) == 0 || (creatorMode_ && creatorArmed_ && creatorHeld_ == WeaponType::NONE);
     bool bowShot = clip.rfind("bow", 0) == 0;
     // How loosely curled a free hand is: at rest, walking, running.
-    float loose = clip == "run" || clip == "roll" || clip == "dodge" || clip == "hit" ? 1.0f
-                : clip == "walk" ? 0.4f : action.empty() ? 0.0f : 0.6f;
+    float loose = clip == "run" || clip == "sw_run" || clip == "roll" || clip == "dodge" || clip == "hit" ? 1.0f
+                : clip == "walk" || clip == "sw_walk" ? 0.4f : action.empty() ? 0.0f : 0.6f;
     // The creator's draw: the drawing hand opens as it reaches, then closes on the weapon.
     float reachOpen = 0.0f, reachClose = 0.0f;
     if (creatorMode_ && creatorDraw_ > 0.0f && creatorDraw_ < kDrawGrab) {
@@ -6231,6 +6231,7 @@ namespace {
              {"heavy", "Basic_Jump", true},
              // The one-handed sword's own moves (tools/warden/sw_styles.py).
              {"sw_cut", "sw_cut", true}, {"sw_back", "sw_back", true}, {"sw_lunge", "sw_lunge", true}, {"sw_heavy", "sw_heavy", true}, {"sw_slice", "sw_slice", true},
+             {"sw_walk", "sw_walk"}, {"sw_run", "sw_run"},   // its walk and run (tools/warden/sw_walk.py)
              {"2h1", "GS_Cleave", true},
              {"2h2", "GS_Sweep", true},
              {"2h3", "GS_Spin", true},

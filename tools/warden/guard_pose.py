@@ -21,7 +21,7 @@ IN, LEN = 0.18, 0.60
 UP = np.array([0.0, 1.0, 0.0])
 SIDES = ('Left', 'Right')
 # The pose, in metres along the body's own axes (side: to its right; fwd: the way it faces).
-CHEST_UP, CHEST_FWD = 0.30, 0.30       # where the wrists cross: chin high, before the face (from Spine02)
+CHEST_UP, CHEST_FWD = 0.42, 0.30       # where the wrists cross: before the mouth and nose, covering the face (from Spine02; 0.30, the chin, until Cameron asked 15 Dec)
 CROSS = 0.06                           # each wrist past the middle, to the other side
 DIP, BOW = 0.06, 10.0                  # knees bent a little, the trunk bowed into the guard (degrees)
 HEAD = 14.0                            # the chin tucked (degrees)

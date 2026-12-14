@@ -39,6 +39,12 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
   - A heavy blow winding up: wary enemies in front step back.
   - A swing's recovery, or stamina under 12%: an opening. Nearby enemies come in at once, ignoring the turn limit.
     Opportunists always do; the others do 30% of the time.
+- **The chance** (15 Dec 2026). An enemy waiting its turn swings as soon as the player is within its reach and
+  within `kChanceAim` (40 degrees) of where it faces: no turn limit, no urge to run down, only the `kSwingGap`
+  between two enemies' swings. Not archers, and not one backing off after its own swing.
+- **The Gauntlet's ground.** Horde mode used to start at the world's origin, inside a yurt the camera hides while
+  you stand in it; the enemies, who can't walk through it, circled it. It now starts on the nearest spot with
+  nothing solid within `kHordeClearRadius` (4 m). In the sword test the enemies' hits went from 4 in 28 s to 20 in 19 s.
 - **Lunge.** It starts the swing from up to 2.2 m beyond reach and closes the gap during the wind-up.
 - **Feint.** The swing stops just before it lands, inside the parry window. A parry pressed into a feint is spent,
   and the real blow comes straight after.

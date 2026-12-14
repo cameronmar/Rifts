@@ -1004,6 +1004,15 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     break;
                 }
             }
+            if (!foe && brain.move == Move::Hold && dist <= reach && aim < kChanceAim && !e.monster.archer()) {
+                // The chance (15 Dec): the player has come within its reach in front of it. It
+                // doesn't wait for its turn: it swings (once the last enemy's swing is kSwingGap old).
+                brain.move = Move::Engage;
+                brain.punish = false;
+                brain.lunge = false;
+                ++attackers_;
+                aout << "AI: takes its chance" << std::endl;
+            }
             bool inReach = dist <= reach || (brain.lunge && !foe && dist <= reach + 2.2f && aim < 30.0f);
             if (brain.move == Move::Engage && inReach && (swingGap_ <= 0.0f || brain.punish)) {
                 brain.feint = !brain.punish && !foe && aiRand() < feintChance(brain.temper);
@@ -2706,8 +2715,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     updateGreatsword(skel, deltaTime, stick, stickDir, canMove);
     bool gsOut = styled() && !gsSheathed_;
     playerAnim_.idleClip = gsOut ? gsClip("idle") : "idle";
-    playerAnim_.walkClip = gsOut ? gsClip("walk") : "walk";
-    playerAnim_.runClip = gsOut ? gsClip("run") : "run";
+    // The starting sword's own walk and run (tools/warden/sw_walk.py): the blade carried out from the hip, the
+    // trunk leaning into the way he goes.
+    bool swLoco = !gsOut && skel && movesetInHand() == ONE_HANDED_SET && skel->hasClip("sw_walk");
+    playerAnim_.walkClip = gsOut ? gsClip("walk") : swLoco ? "sw_walk" : "walk";
+    playerAnim_.runClip = gsOut ? gsClip("run") : swLoco ? "sw_run" : "run";
     advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
     // Footsteps: two a locomotion cycle, by the ground underfoot (the walk and
     // run clips plant a foot near the start and the middle of their loop).
@@ -6257,6 +6269,18 @@ void Simulation::startHordeMode() {
     story_.abandonEncounter();
     currentWave_ = 1;
     playerPos_ = {0, 0, 0};
+    // The origin is inside a yurt (hidden by the camera's cut while you stand in it): the enemies, who
+    // can't walk through it, circled it instead of reaching you (15 Dec). Fight on the nearest open ground.
+    for (float r = 0.0f; r <= 24.0f; r += 3.0f) {
+        bool found = false;
+        for (int k = 0; k < (r > 0.0f ? 12 : 1) && !found; ++k) {
+            float a = 0.5236f * (float) k;
+            Vector3 p{sinf(a) * r, 0.0f, cosf(a) * r}, q = p;
+            solidsCollide(q, kHordeClearRadius);
+            if (q.x == p.x && q.z == p.z) { playerPos_ = p; found = true; }
+        }
+        if (found) break;
+    }
     playerGroundedYInitialized_ = false; // snap cleanly instead of easing in from the old position's height
     spawnMonster();
     aout << "--- THE GAUNTLET HAS BEGUN (Horde Mode) ---" << std::endl;

@@ -1010,6 +1010,7 @@ def build(rig, spec, sock, sock_l):
             sgn = 1 if (R @ UP) @ FWD > 0 else -1
             for name, share in (('Spine', 0.4), ('Spine01', 0.35), ('Spine02', 0.25)):
                 rig.turn(name, axis_angle(RIGHT, sgn * lean * share))
+            if spec.get('lean_head'): rig.turn('neck', axis_angle(RIGHT, -sgn * lean * spec['lean_head']))   # the eyes kept up
         if twist:
             R = axis_angle(UP, 0.3 if spec.get('signed') else twist)
             sgn = 1 if (R @ RIGHT) @ FWD < 0 else -1    # + : right shoulder back
