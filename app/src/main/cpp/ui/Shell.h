@@ -177,6 +177,8 @@ private:
     struct Spark { float x, y, vx, vy, life, size; };
     std::vector<Spark> sparks_;
     Texture glowTex_, rayTex_;
+    const Texture& glowTexture();
+    int draftShown_ = 0; double draftAt_ = -1;   // points spent but not committed (polled twice a second)
     void drawBanner(float W, float H);
     // TutorialView.kt (Lesson.cpp): the lesson panel, the tips as controls are given, the beat on what to use.
     struct Tip { std::string title, line, icon; };

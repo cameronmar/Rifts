@@ -47,9 +47,8 @@ void Shell::addBanner(const std::string& row) {
     if (banners_.size() == 1) bannerAt_ = time;   // nothing showing: this one starts now
 }
 
-void Shell::drawBanner(float W, float H) {
-    if (banners_.empty()) return;
-    // The light's two pictures: a soft round glow, and a ray (a thin wedge from its apex, fading outward).
+// A soft round glow (colour with alpha 0, so it adds): the banner's light, the pending-points glow.
+const Texture& Shell::glowTexture() {
     if (!glowTex_.ok()) {
         const int n = 64;
         std::vector<uint8_t> px((size_t) n * n * 4, 0);
@@ -58,9 +57,18 @@ void Shell::drawBanner(float W, float H) {
                 float d = std::hypot(x + 0.5f - n / 2.0f, y + 0.5f - n / 2.0f) / (n / 2.0f);
                 float v = std::clamp(1.0f - d, 0.0f, 1.0f); v = v * v;
                 uint8_t* p = &px[((size_t) y * n + x) * 4];
-                p[0] = p[1] = p[2] = (uint8_t) (255 * v);   // alpha stays 0: it adds
+                p[0] = p[1] = p[2] = (uint8_t) (255 * v);
             }
         glowTex_ = ui.makeTexture(px, n, n);
+    }
+    return glowTex_;
+}
+
+void Shell::drawBanner(float W, float H) {
+    if (banners_.empty()) return;
+    glowTexture();
+    // The ray: a thin wedge from its apex, fading outward.
+    if (!rayTex_.ok()) {
         const int L = 128, Wd = 16;
         std::vector<uint8_t> rp((size_t) L * Wd * 4, 0);
         for (int y = 0; y < Wd; y++)

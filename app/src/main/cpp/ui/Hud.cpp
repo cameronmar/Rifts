@@ -325,17 +325,27 @@ void Shell::drawHud() {
     }
 
     // ---------------------------------------------------------------- menu: the quick keys (rows, right-aligned)
+    // K glows gold while points are spent but not committed (the phone's PendingGlow on SKL).
+    if (!items.empty() && time - draftAt_ > 0.5) { draftShown_ = r.draftPoints(); draftAt_ = time; }
     for (size_t i = 0; i < items.size(); i++) {
         int row = (int) i / perRow, colI = (int) i % perRow;
         int inRow = std::min(perRow, (int) items.size() - row * perRow);
         float x0 = bx.menu.right() - inRow * mw - (inRow - 1) * mgap;
         Rect rr{x0 + colI * (mw + mgap), bx.menu.y + row * mrowH, mw, mw};
-        if (ui.iconButton(rr, items[i].icon, nullptr)) {
+        bool glow = items[i].what == 2 && draftShown_ > 0;
+        if (glow) {   // a warm light behind it, breathing
+            float k = 0.75f + 0.25f * std::sin((float) time * 3.2f);
+            ui.c.image(glowTexture(), Rect::centered(rr.cx(), rr.cy(), mw * 2.6f, mw * 2.6f), Color::hex(0xFFFFC860).alpha(k));
+        }
+        bool hit = ui.iconButton(rr, items[i].icon, nullptr);
+        if (glow)   // and a little of it over the face, as the phone layers it over the button's art
+            ui.c.image(glowTexture(), Rect::centered(rr.cx(), rr.cy(), mw * 1.3f, mw * 1.3f), Color::hex(0xFFFFD890).alpha(0.45f * (0.75f + 0.25f * std::sin((float) time * 3.2f))));
+        if (hit) {
             static const Key keys[4] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL};
             key(keys[items[i].what]);
             return;
         }
-        if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);
+        if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, glow ? Color::hex(0xFFFFE8A0) : col::goldLight, Align::CENTER);
     }
 
     // F4: the containers' outlines, to check the layout.
