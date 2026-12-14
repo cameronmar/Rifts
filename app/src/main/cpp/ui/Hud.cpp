@@ -49,6 +49,7 @@ void Shell::drawHud() {
     ui.bar({in.x, by + 2 * (bh + ui.dp(3)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.stamina) + "%");
 
     // --- the quest line under it, (!) / (?) for a quest giver near
+    float leftBelow = plate.bottom();   // where the column under the plate ends so far
     if (!p.objective.empty()) {
         std::string q = (p.questStatus == 1 ? "(!) " : p.questStatus == 2 ? "(?) " : "") + p.objective;
         Rect qr{plate.x, plate.bottom() + ui.dp(6), ui.dp(330), 0};
@@ -57,6 +58,7 @@ void Shell::drawHud() {
         ui.c.gradient(qr, Color{0, 0, 0, 150}, Color{0, 0, 0, 0}, true);
         float y = qr.y + ui.dp(7);
         for (auto& l : lines) { ui.textShadow(l, qr.x + ui.dp(12), y, 12, col::text); y += ui.lineH(12); }
+        leftBelow = qr.bottom();
         if (time - savedMarkAt_ < 2.0) ui.textShadow("Saved", qr.x + ui.dp(12), y + ui.dp(2), 10, col::goldLight.alpha((float) std::clamp(2.0 - (time - savedMarkAt_), 0.0, 1.0)));
     }
 
@@ -70,17 +72,56 @@ void Shell::drawHud() {
         ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
     }
 
-    // --- top right: the compass (bearing to the tracked goal and how far)
-    auto cmp = r.compass();
-    if (cmp.size() >= 5 && cmp[0] > 0.5f && has(HudUnlock::QUESTS)) {
-        Rect dial{W - ui.dp(84), ui.dp(12), ui.dp(72), ui.dp(72)};
-        ui.c.imageFit(ui.tex("hud_compass_dial"), dial);
-        // The needle: a small gold stud on the ring, at the bearing.
-        float a = cmp[1] * 3.14159265f / 180.0f, rr = dial.w * 0.36f;
-        ui.c.imageFit(ui.tex("ui_stud_gold"), Rect::centered(dial.cx() + std::sin(a) * rr, dial.cy() - std::cos(a) * rr, ui.dp(14), ui.dp(14)));
-        char d[32];
-        if (cmp[2] >= 1000) snprintf(d, sizeof d, "%.1f km", cmp[2] / 1000.0f); else snprintf(d, sizeof d, "%d m", (int) cmp[2]);
-        ui.textShadow(d, dial.cx(), dial.bottom() + ui.dp(2), 10, col::goldLight, Align::CENTER);
+    // --- top right: the docked map (click or M for the full one), the compass to its left
+    Rect mini{W - ui.dp(10) - ui.dp(112), ui.dp(8), ui.dp(112), ui.dp(112)};
+    drawMiniMap(ui, *this, mini);
+    if (ui.clicked(mini)) key(Key::MAP);
+    ui.textShadow("M", mini.right() - ui.dp(10), mini.bottom() - ui.lineH(9) - ui.dp(6), 9, col::goldLight, Align::RIGHT);
+    {
+        // QuestCompassView: the dial turned so its N is north, the needle eased to the bearing, how far under it;
+        // with nothing to point at the dial dims and a steel stud sits on the hub.
+        static float shown = 0.0f;
+        auto cmp = r.compass();
+        bool hasT = cmp.size() >= 3 && cmp[0] > 0.5f;
+        float north = cmp.size() >= 5 ? cmp[4] : 0.0f;
+        if (hasT) {
+            float d = cmp[1] - shown;
+            while (d > 180) d -= 360;
+            while (d < -180) d += 360;
+            // the phone's 0.5 a tick (10 a second), at any frame rate
+            shown += std::fabs(d) > 90 ? d : d * (1.0f - std::pow(0.5f, std::min(dt, 0.1f) * 10.0f));
+        }
+        Rect box{mini.x - ui.dp(6) - ui.dp(64), ui.dp(12), ui.dp(64), ui.dp(82)};
+        float rad = std::min(box.w, box.h - ui.dp(16)) / 2 - ui.dp(2);
+        float cx = box.cx(), cy = box.y + rad + ui.dp(2);
+        Color dim = hasT ? col::white : Color{255, 255, 255, 150};
+        rotatedSprite(ui, ui.tex("hud_compass_dial"), cx, cy, 2 * rad, north, dim);
+        float na = north * 3.14159265f / 180.0f, nr = rad - ui.dp(11);
+        ui.textShadow("N", cx + std::sin(na) * nr, cy - std::cos(na) * nr - ui.lineH(9) * 0.45f, 9, col::goldLight, Align::CENTER);
+        if (hasT) {
+            rotatedSprite(ui, ui.tex("hud_compass_needle"), cx, cy, 2 * (rad - ui.dp(3)), shown, col::white);
+            int m = (int) std::lround(cmp[2]);
+            char d[32];
+            if (m < 4) snprintf(d, sizeof d, "here");
+            else if (m >= 1000) snprintf(d, sizeof d, "%.1f km", m / 1000.0f);
+            else snprintf(d, sizeof d, "%d m", m);
+            ui.textShadow(d, cx, cy + rad + ui.dp(2), 10, col::text, Align::CENTER);
+        } else {
+            ui.c.imageFit(ui.tex("ui_stud_steel"), Rect::centered(cx, cy, ui.dp(7), ui.dp(7)), dim);
+        }
+    }
+
+    // --- under the quest line: the journal and the run-to-the-objective, once quests are given
+    if (has(HudUnlock::QUESTS)) {
+        Rect qst{plate.x + ui.dp(4), leftBelow + ui.dp(6), ui.dp(84), ui.dp(38)};
+        Rect aut{qst.right() + ui.dp(6), qst.y, qst.w, qst.h};
+        if (ui.button(qst, "QST  J", smallGold())) key(Key::JOURNAL);
+        bool on = r.autoTracking();
+        if (ui.button(aut, on ? "AUTO ON" : "AUTO", smallGold())) {
+            if (on) r.setAutoTrack(false);
+            else if (r.hasAutoTarget()) r.setAutoTrack(true);
+            else toast("No waypoint to follow. Track a quest in the journal.");
+        }
     }
 
     // --- damage numbers and the target's nameplate (engine screen positions)
@@ -176,18 +217,32 @@ void Shell::drawHud() {
         if (ui.clicked(b)) interact();
     }
 
-    // --- top right under the compass: the menu keys, once the menu is given
-    if (has(HudUnlock::MENU) || savesOff) {
-        static const std::pair<const char*, const char*> kMenu[] = {
-            {"lion_icon_character", "C"}, {"lion_icon_inventory", "I"}, {"lion_icon_skills", "K"}, {"lion_icon_quests", "J"}, {"lion_icon_menu", "Esc"}};
-        float mw = ui.dp(40), x = W - ui.dp(12) - mw * 5 - ui.dp(4) * 4, y = ui.dp(112);
-        for (int i = 0; i < 5; i++) {
+    // --- top right under the map: the menu keys once the menu is given; the forge, the portal and the HQ (the
+    // phone's lion plate) when they're there to use
+    {
+        struct Item { const char* icon; const char* label; int what; };
+        std::vector<Item> items;
+        bool menus = has(HudUnlock::MENU) || savesOff;
+        if (menus) {
+            items = {{"lion_icon_character", "C", 0}, {"lion_icon_inventory", "I", 1}, {"lion_icon_skills", "K", 2}, {"lion_icon_quests", "J", 3}};
+        }
+        if (has(HudUnlock::FORGE)) items.push_back({"lion_icon_forge", "", 5});
+        if (p.canPortal) items.push_back({"lion_icon_portal", "", 6});
+        if (has(HudUnlock::MENU)) items.push_back({"lion_icon_hq", "", 7});
+        if (menus) items.push_back({"lion_icon_menu", "Esc", 4});
+        float mw = ui.dp(40), x = W - ui.dp(12) - mw * items.size() - ui.dp(4) * (items.size() - 1), y = mini.bottom() + ui.dp(8);
+        for (size_t i = 0; i < items.size(); i++) {
             Rect rr{x + i * (mw + ui.dp(4)), y, mw, mw};
-            if (ui.iconButton(rr, kMenu[i].first, nullptr)) {
+            if (ui.iconButton(rr, items[i].icon, nullptr)) {
                 static const Key keys[5] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL, Key::MENU};
-                key(keys[i]);
+                int w = items[i].what;
+                if (w < 5) key(keys[w]);
+                else if (w == 5) { closeAll(); push(makeSmithy()); }
+                else if (w == 6) { r.enterStage(1); closeAll(); }
+                else push(makeHq());
+                return;
             }
-            ui.textShadow(kMenu[i].second, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);
+            if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);
         }
     }
 }

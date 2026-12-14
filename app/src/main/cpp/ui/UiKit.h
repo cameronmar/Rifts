@@ -97,6 +97,8 @@ public:
     void end();   // flushes, leaves the GL state as it found it
     void quad(const Texture& t, Rect r, float u0, float v0, float u1, float v1, Color c);
     void fill(Rect r, Color c);
+    // The whole picture on a w x h quad centred on (cx, cy), turned deg degrees clockwise.
+    void quadTurned(const Texture& t, float cx, float cy, float w, float h, float deg, Color c);
     // A flat colour blended from top to bottom (or left to right).
     void gradient(Rect r, Color a, Color b, bool horizontal = false);
     void image(const Texture& t, Rect r, Color c = col::white);

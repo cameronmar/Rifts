@@ -50,6 +50,13 @@ R and T the ultimates, F (held) guard - every blow does 1 point while it's held,
 Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
 frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 
+The HUD (`ui/Hud.cpp`) is the phone's: top right the docked map (`drawMiniMap` in `ui/screens/Map.cpp`, 40 m
+round you, north up; click it or M for the full map) with the quest compass to its left (the dial turned to
+north, the needle eased to the tracked goal, "here" / metres under it, dimmed with no goal); under them the
+menu keys, then the forge (once given), the portal (when there's one to take) and the HQ holo table. QST and
+AUTO (the journal; run to the objective) sit under the quest line once quests are given. The docked map takes
+a new ground picture only with a new world: the full map's 8-second refresh costs 6-15 ms a time.
+
 Controller: left stick move, right stick look, A attack (hold heavy), B roll, X Y LB RB skills, stick clicks
 the ultimates, D-pad up use, down inventory, left dodge, right target, Back camera, Start pause. In menus the
 mouse is needed for now (A is Enter, B is back).
@@ -92,7 +99,7 @@ occasional 35-45 ms swap (the driver).
 ## Not yet
 
 - Sound (the phone's Music.kt / Sfx.kt): nothing plays on the PC.
-- The town view (Caesar III corner view), the HUD's minimap (the full map is there: M), the tutorial's
+- The town view (Caesar III corner view), the tutorial's
   pointing hands, the board's banner (a toast instead).
 - Keyboard / controller focus in menus: they are driven by the mouse.
 - Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).

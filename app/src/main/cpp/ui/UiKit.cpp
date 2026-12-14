@@ -294,6 +294,19 @@ void Canvas::quad(const Texture& t, Rect r, float u0, float v0, float u1, float 
     verts_.insert(verts_.end(), {a, b, d, a, d, e});
 }
 
+void Canvas::quadTurned(const Texture& t, float cx, float cy, float w, float h, float deg, Color c) {
+    if (!t.ok() || w <= 0 || h <= 0 || c.a == 0) return;
+    if (t.id != curTex_) { flush(); curTex_ = t.id; }
+    float a = deg * 3.14159265f / 180.0f, cs = std::cos(a), sn = std::sin(a);
+    // y grows down the screen, so clockwise is (x, y) -> (x cos - y sin, x sin + y cos)
+    auto at = [&](float dx, float dy, float u, float v) {
+        return V{cx + dx * cs - dy * sn, cy + dx * sn + dy * cs, u, v, c.r, c.g, c.b, c.a};
+    };
+    float hw = w * 0.5f, hh = h * 0.5f;
+    V p0 = at(-hw, -hh, 0, 0), p1 = at(hw, -hh, 1, 0), p2 = at(hw, hh, 1, 1), p3 = at(-hw, hh, 0, 1);
+    verts_.insert(verts_.end(), {p0, p1, p2, p0, p2, p3});
+}
+
 void Canvas::fill(Rect r, Color c) { quad(white_, r, 0, 0, 1, 1, c); }
 
 void Canvas::gradient(Rect r, Color a, Color b, bool horizontal) {
