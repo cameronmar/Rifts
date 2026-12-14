@@ -11,6 +11,7 @@
 //   --script "6:spell 1;8:shot a.bmp;9:quit"   (seconds after the test is in: spell N, attack, heavy,
 //        move dx dy, stop, dodge, roll, view N, live CMD, shot FILE, choose N, use, open SCREEN,
 //        click FX FY, key NAME, gfx N, msaa N, scale F, vsync N, quit)
+#include <climits>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>   // WinMain for a windowed program
 #include <GLES3/gl3.h>
@@ -37,6 +38,8 @@
 
 // pc_platform.cpp (Win32, kept out of this file so <windows.h> stays away from the engine's headers)
 bool pcStartProcess(const std::string& commandLine);
+unsigned long pcProcessId();
+void pcWaitForProcess(unsigned long pid, int ms);
 bool pcIsDir(const std::string& path);
 std::string pcExePath();
 void pcRaisePriority();
@@ -406,7 +409,13 @@ struct App {
 App* gApp = nullptr;
 
 void PcPlatform::relaunch(const std::string& args) {
-    std::string cmd = "\"" + app->exePath + "\" " + args;
+    // The new copy waits for this one to close before it loads anything (--after), and opens where this window is.
+    std::string cmd = "\"" + app->exePath + "\" " + args + " --after " + std::to_string(pcProcessId());
+    if (!fullscreen()) {
+        int w, h, x, y;
+        SDL_GetWindowSize(app->window, &w, &h); SDL_GetWindowPosition(app->window, &x, &y);
+        cmd += " --size " + std::to_string(w) + "x" + std::to_string(h) + " --pos " + std::to_string(x) + "," + std::to_string(y);
+    }
     if (pcStartProcess(cmd)) quit();
     else if (app->shell) app->shell->toast("Couldn't start a new copy of the game.");
 }
@@ -462,7 +471,7 @@ int main(int argc, char** argv) {
     Renderer::msaaSamples_.store(0);   // the window has none: the world's MSAA is the PC's own (pc_gl_native.cpp)
     app.exePath = pcExePath();
     std::string exeDir = app.exePath.substr(0, app.exePath.find_last_of("\\/"));
-    int winW = 1600, winH = 900; bool fullscreen = false, list = false;
+    int winW = 1600, winH = 900, winX = INT_MIN, winY = INT_MIN; bool fullscreen = false, list = false;
     std::string scriptArg, menuShot, relaunchArgs;
     bool noSave = false, mute = false;
     for (int i = 1; i < argc; i++) {
@@ -475,13 +484,15 @@ int main(int argc, char** argv) {
         else if (a == "--scale") app.platform.scaleArg = (float) atof(next().c_str());
         else if (a == "--msaa") app.platform.msaaArg = atoi(next().c_str());
         else if (a == "--size") { auto s = next(); sscanf(s.c_str(), "%dx%d", &winW, &winH); }
+        else if (a == "--pos") { auto s = next(); sscanf(s.c_str(), "%d,%d", &winX, &winY); }
+        else if (a == "--after") pcWaitForProcess(strtoul(next().c_str(), nullptr, 10), 20000);   // a relaunch: the old copy closes first
         else if (a == "--fullscreen") fullscreen = true;
         else if (a == "--gender") { app.gender = atoi(next().c_str()); relaunchArgs += " --gender " + std::to_string(app.gender); }
         else if (a == "--script") scriptArg = next();
         else if (a == "--list") list = true;
         else if (a == "--menushot") menuShot = next();   // (checks) a picture of the title screen, then quit
-        else if (a == "--nosave") noSave = true;         // (checks) nothing written
-        else if (a == "--mute") mute = true;             // (checks) no sound device
+        else if (a == "--nosave") { noSave = true; relaunchArgs += " --nosave"; }   // (checks) nothing written
+        else if (a == "--mute") { mute = true; relaunchArgs += " --mute"; }         // (checks) no sound device
     }
     if (list) {
         for (auto& g : ui::testGroups()) for (auto& m : g.modes) printf("%s / %s\n", g.name.c_str(), m.name.c_str());
@@ -520,6 +531,7 @@ int main(int argc, char** argv) {
     app.window = SDL_CreateWindow("Rifts", winW, winH,
                                   glFlag | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
     if (!app.window) { aout << "SDL_CreateWindow failed: " << SDL_GetError() << std::endl; return 1; }
+    if (winX != INT_MIN && !fullscreen) SDL_SetWindowPosition(app.window, winX, winY);
     pcGlNativeSetWindow(app.window);
     app.density = SDL_GetWindowPixelDensity(app.window);
     void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(app.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);

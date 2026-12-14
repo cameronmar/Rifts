@@ -137,6 +137,10 @@ The phone's TutorialView: the lesson panel sits at the bottom left (its own HUD 
 
 Arrow keys (a controller's D-pad or left stick) move a focus among whatever takes clicks in the screen on top, or in its modal: the nearest widget that way. Enter (A) presses it; Esc (B) is back. The focus wears a warm light and the kit's gold studs at its corners, and a scrolling list follows it. It lives in `Ui::clicked`, so every button, slot, row and custom hit area takes part with no work in the screens; the HUD under a menu doesn't. Moving the mouse hands control back.
 
+## Quit to title
+
+The phone has no quit to title (its QUIT closes the app). The PC's saves, then starts a fresh copy on the title screen, since the engine has no way back to an empty world short of resetting every system (dungeons, rifts, squad, lessons, cinematics, the story). The new copy gets `--after <pid>` and waits for the old one to close before it loads anything, so two games never sit in memory at once; it opens at the old window's size and place, and carries `--mute` / `--nosave`. Test switches relaunch the same way.
+
 ## Not yet
 
-- Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).
+- Nothing left from the phone list of 14 Dec.

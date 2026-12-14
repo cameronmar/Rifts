@@ -66,6 +66,14 @@ bool pcStartProcess(const std::string& commandLine) {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return true;
 }
+unsigned long pcProcessId() { return GetCurrentProcessId(); }
+// A relaunched copy waits here for the one that started it to be gone: two games loading at once is twice the memory.
+void pcWaitForProcess(unsigned long pid, int ms) {
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, (DWORD) pid);
+    if (!h) return;   // already gone
+    WaitForSingleObject(h, (DWORD) ms);
+    CloseHandle(h);
+}
 bool pcIsDir(const std::string& path) {
     DWORD a = GetFileAttributesA(path.c_str());
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
