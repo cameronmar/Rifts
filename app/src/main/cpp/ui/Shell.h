@@ -168,6 +168,15 @@ private:
     void drawCutIn(float W, float H);
     // Cinematic.kt: film bars while a scene with camera shots is read, the HUD giving way, the engine's fades.
     void drawFilm(float W, float H);
+    bool townOn_ = false, townPending_ = false; double townPendingUntil_ = 0;
+public:
+    // The town view (MainActivity.setTownViewShown): the settlement from above, Caesar III's corner-on view.
+    // Click a plot to build; left-drag pans, the wheel zooms, ROTATE turns a quarter. Off by itself in a
+    // fight or a scene, or off the town's ground.
+    bool townView() const { return townOn_; }
+    void setTownView(bool on);
+    void openTownView();   // from the HQ's SETTLEMENT: up now if on the town's ground, else the trip first
+private:
     float bars_ = 0.0f;
     std::string cutName_; double cutAt_ = -100, flashAt_ = -100; float flashA_ = 0, flashDur_ = 0.4f;
     bool menuUp_ = false;   // a screen over the game (menu_open / menu_close)

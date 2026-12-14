@@ -169,6 +169,32 @@ void Shell::pollEngine() {
         for (auto& [bit, text] : kNews) if (fresh & bit) { toast(text, 5); break; }
     }
     unlocked_ = now;
+    // The town view: off when it can't be, on once a trip asked for it has arrived, a clicked plot opens.
+    bool canTown = r.townViewAvailable();
+    if (townOn_ && !canTown) setTownView(false);
+    if (townPending_ && canTown && hudShowing) { townPending_ = false; setTownView(true); }
+    else if (townPending_ && time > townPendingUntil_) townPending_ = false;
+    if (townOn_ && hudShowing) {
+        int plot = r.takeTownPick();
+        if (plot >= 0) { sfx("blip"); push(makeBuilding(plot)); }
+    }
+}
+
+void Shell::setTownView(bool on) {
+    bool was = townOn_;
+    townOn_ = on;
+    Renderer::townView_.store(on);
+    if (on) r.handleMove(0.0f, 0.0f);
+    if (on && !was) toast("Town view: click a plot to build or upgrade. Drag to look round, the wheel zooms, ROTATE shows another side. WALK to go back down.", 6);
+}
+
+void Shell::openTownView() {
+    if (r.townViewAvailable()) { closeAll(); setTownView(true); return; }
+    std::string why = r.travelToSettlement();
+    if (!why.empty()) { toast(why); return; }
+    closeAll();
+    townPending_ = true;
+    townPendingUntil_ = time + 15.0;
 }
 
 // ------------------------------------------------------------------ the stack

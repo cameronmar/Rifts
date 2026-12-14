@@ -129,7 +129,7 @@ void Shell::drawHud() {
     }
 
     // ---------------------------------------------------------------- quest: the line, (!) / (?), QST and AUTO
-    {
+    if (!townOn_) {   // (the town view is for building: the quest row steps aside, as on the phone)
         Rect box = bx.quest;
         float y = box.y;
         if (!p.objective.empty()) {
@@ -168,6 +168,14 @@ void Shell::drawHud() {
         ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, col::goldLight, Align::CENTER);
         ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, Color::hex(0xFFC8483A));
         ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
+    }
+    // In the target's place on the town's ground: TOWN VIEW (WALK while up), and ROTATE beside it while up.
+    else if (bx.target.w > ui.dp(120) && (townOn_ || (stack_.empty() && r.townViewAvailable()))) {
+        float bw = std::min(ui.dp(120), (bx.target.w - gap) / 2), bh = ui.dp(38);
+        float total = townOn_ ? bw * 2 + gap : bw;
+        Rect tv{bx.target.cx() - total / 2, bx.target.y, bw, bh};
+        if (ui.button(tv, townOn_ ? "WALK" : "TOWN VIEW", smallGold())) { setTownView(!townOn_); return; }
+        if (townOn_ && ui.button({tv.right() + gap, tv.y, bw, bh}, "ROTATE", smallGold())) Renderer::townTurns_.fetch_add(1);
     }
 
     // ---------------------------------------------------------------- nav: the compass, the docked map (click or M: the full map)
@@ -230,6 +238,8 @@ void Shell::drawHud() {
         if (np.size() > 3 && !np[3].empty()) ui.textShadow(np[3], x, y - ui.lineH(13) * 2.0f, 11, col::goldLight, Align::CENTER);
     }
 
+    // ---------------------------------------------------------------- combat, ults, keys: the fight's (not in the town view)
+    if (!townOn_) {
     // ---------------------------------------------------------------- combat: the attack and the skill sockets round it
     auto spells = r.getEquippedSpells();
     ui.c.imageFit(ui.tex("ui_action_button"), attack);
@@ -287,8 +297,10 @@ void Shell::drawHud() {
         ui.textShadow(keys, bx.keys.right() - ui.dp(4), bx.keys.y, size, col::textDim, Align::RIGHT);
     }
 
+    }   // (the fight's groups)
+
     // ---------------------------------------------------------------- interact: what E does here
-    std::string use = interactLabel();
+    std::string use = townOn_ ? "" : interactLabel();   // (from above, plots are clicked instead)
     if (!use.empty() && !talking()) {
         float tw = std::min(ui.textWidth(use, 14) + ui.dp(70), bx.interact.w);
         Rect b = Rect::centered(std::min(W * 0.5f, bx.interact.right() - tw * 0.5f), bx.interact.cy(), tw, bx.interact.h);

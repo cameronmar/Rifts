@@ -55,6 +55,14 @@ first use), the music's OGG decoded 4096 frames at a time as it plays (`stb_vorb
 `tools/pc/fetch_deps.sh`). WASAPI refused here once ("the handle is invalid", a session without its own
 audio): it falls back to DirectSound. `--mute` runs without a device.
 
+## The town view
+
+On the town's ground TOWN VIEW sits in the target's place at the top (the HQ's SETTLEMENT goes there too, after
+the trip if you're away): the settlement from above, Caesar III's corner-on view (Renderer::townView_). Left-drag
+pans, the wheel zooms (`Renderer::townZoomBy`, the phone's pinch), ROTATE turns it a quarter, a click on a plot
+opens its building; WASD and the fight's groups (attack, skills, ultimates, keys, quest row, E) step aside. WALK
+comes back down; a fight, a scene or leaving the ground does by itself. Script verbs `town 1|0`, `rotate`.
+
 ## Controls
 
 WASD move, hold the right mouse button to look, wheel zoom, left click attack (hold for heavy), 1-4 skills,
@@ -123,7 +131,6 @@ occasional 35-45 ms swap (the driver).
 
 ## Not yet
 
-- The town view (Caesar III corner view), the tutorial's
-  pointing hands, the board's banner (a toast instead).
+- The tutorial's pointing hands, the board's banner (a toast instead).
 - Keyboard / controller focus in menus: they are driven by the mouse.
 - Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).

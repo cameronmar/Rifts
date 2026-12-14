@@ -414,6 +414,8 @@ public:
     bool townViewAvailable();                    // on the settlement's ground, founded, no fight or scene
     bool townViewOn();                           // asked for, and available
     int takeTownPick() { return townPick_.exchange(-1); }   // a plot tapped in the town view (-1: none)
+    // The PC's wheel in the town view (the phone pinches): the height, times k. Call on the render thread.
+    void townZoomBy(float k) { townZoom_ = std::clamp(townZoom_ * k, 10.0f, 55.0f); }
 private:
     Vector3 townFocus_{0, 0, 0};
     bool townFocusSet_ = false;

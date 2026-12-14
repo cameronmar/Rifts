@@ -309,13 +309,7 @@ private:
         else if (id == "quests") sh.push(makeJournal());   // back comes to the table
         else if (id == "pause") { sh.closeAll(); sh.push(makePause()); }
         else if (id == "portal") { sh.r.enterStage(1); sh.closeAll(); }
-        else if (id == "settlement") {
-            // The phone goes up into the town view; the PC has no town view yet: the trip there.
-            std::string why = sh.r.townViewAvailable() ? "" : sh.r.travelToSettlement();
-            if (!why.empty()) { sh.toast(why); return; }
-            sh.closeAll();
-            sh.toast("Your settlement. Walk up to a plot and press E to build.");
-        }
+        else if (id == "settlement") sh.openTownView();   // up into the town view (after the trip, if away)
     }
 
     std::vector<const Station*> shown_;

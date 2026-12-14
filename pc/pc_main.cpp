@@ -133,7 +133,7 @@ struct App {
     bool keys[SDL_SCANCODE_COUNT] = {};
     float lastMoveX = 0, lastMoveY = 0;
     double attackDownAt = -1;
-    bool lookDragging = false;
+    bool lookDragging = false, townDragging = false;
     SDL_Gamepad* pad = nullptr;
     bool padLook = false; float padLookX = 0, padLookY = 0;
     ui::Input in;            // for the UI, gathered between frames
@@ -171,6 +171,8 @@ struct App {
             else if (verb == "guard" && w.size() > 1) Renderer::pcGuard_.store(w[1] != "0");   // F held / let go
             else if (verb == "dodge") renderer->handleDodge();
             else if (verb == "hudboxes" && w.size() > 1 && shell) shell->hudBoxes = w[1] != "0";
+            else if (verb == "town" && w.size() > 1 && shell) shell->setTownView(w[1] != "0");   // TOWN VIEW / WALK
+            else if (verb == "rotate") Renderer::townTurns_.fetch_add(1);
             else if (verb == "roll") renderer->handleRoll();
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
@@ -219,7 +221,8 @@ struct App {
 
     // ------------------------------------------------ input
     void updateMove() {
-        if (!world()) { if (lastMoveX != 0 || lastMoveY != 0) { renderer->handleMove(0, 0); lastMoveX = lastMoveY = 0; } return; }
+        // (the town view hides the phone's stick: no walking while up there)
+        if (!world() || shell->townView()) { if (lastMoveX != 0 || lastMoveY != 0) { renderer->handleMove(0, 0); lastMoveX = lastMoveY = 0; } return; }
         float x = 0, y = 0;
         if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) y -= 1;
         if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) y += 1;
@@ -402,8 +405,11 @@ void beforeSwap(Renderer&) {
     if (!a.fakeClicks.empty()) {   // script clicks: down this frame, up the next
         static int phase = 0;
         a.in.mx = a.fakeClicks.front().first; a.in.my = a.fakeClicks.front().second;
-        if (phase == 0) { a.in.pressed = true; a.in.down = true; phase = 1; }
-        else { a.in.released = true; a.in.down = false; phase = 0; a.fakeClicks.erase(a.fakeClicks.begin()); }
+        float fx = a.in.mx, fy = a.in.my;
+        // (in the town view a click is the world's too, as the real button's: a tap on the plot under it)
+        bool town = a.shell->townView() && a.world() && !a.shell->ui.overWidget;
+        if (phase == 0) { a.in.pressed = true; a.in.down = true; phase = 1; if (town) a.renderer->queueLook(0, 0, fx, fy); }
+        else { a.in.released = true; a.in.down = false; phase = 0; a.fakeClicks.erase(a.fakeClicks.begin()); if (town) a.renderer->queueLook(2, 0, fx, fy); }
     }
     a.shell->frame(w, h, dt, a.in);
     a.in = ui::Input{};
@@ -542,9 +548,15 @@ int main(int argc, char** argv) {
                     if (e.button.button == SDL_BUTTON_LEFT) {
                         app.mouseDown = down;
                         if (down) app.in.pressed = true; else app.in.released = true;
-                        // The world's attack: not over a HUD button, not under a menu.
-                        if (down && app.world() && !shell.ui.overWidget) app.attackDown();
-                        if (!down) app.attackUp();
+                        if (shell.townView()) {
+                            // The town view: the left button is the phone's finger (drag pans, a click picks a plot).
+                            if (down && app.world() && !shell.ui.overWidget) { app.renderer->queueLook(0, 0, x, y); app.townDragging = true; }
+                            if (!down && app.townDragging) { app.renderer->queueLook(2, 0, x, y); app.townDragging = false; }
+                        } else {
+                            // The world's attack: not over a HUD button, not under a menu.
+                            if (down && app.world() && !shell.ui.overWidget) app.attackDown();
+                            if (!down) app.attackUp();
+                        }
                     } else if (e.button.button == SDL_BUTTON_RIGHT) {
                         if (down) app.in.rightPressed = true;
                         bool look = app.world() || shell.talking() || (shell.phase == ui::Shell::Phase::CREATOR);
@@ -556,9 +568,11 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_MOUSE_MOTION:
                     app.mouseX = e.motion.x * app.density; app.mouseY = e.motion.y * app.density;
                     if (app.lookDragging) app.renderer->queueLook(1, 1, app.mouseX, app.mouseY);
+                    if (app.townDragging) app.renderer->queueLook(1, 0, app.mouseX, app.mouseY);
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
-                    if (app.world()) Renderer::debugCamZoom_.store(std::clamp(Renderer::debugCamZoom_.load() - e.wheel.y * 0.08f, 0.1f, 1.0f));
+                    if (app.world() && shell.townView()) app.renderer->townZoomBy(std::pow(0.88f, e.wheel.y));   // the phone's pinch
+                    else if (app.world()) Renderer::debugCamZoom_.store(std::clamp(Renderer::debugCamZoom_.load() - e.wheel.y * 0.08f, 0.1f, 1.0f));
                     else app.in.wheel += e.wheel.y;
                     break;
                 case SDL_EVENT_GAMEPAD_ADDED:
