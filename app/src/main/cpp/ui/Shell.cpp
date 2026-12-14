@@ -1,0 +1,534 @@
+#include "Shell.h"
+#include "Screens.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+#include "Account.h"
+#include "AndroidOut.h"
+#include "Renderer.h"
+#include "TownSystem.h"
+#include "Tutorial.h"
+
+namespace ui {
+
+namespace {
+constexpr int kScene = 99;          // StoryDirector::kScene
+constexpr int kInterrupt = 1000;    // StoryDirector::kInterrupt
+constexpr char kSep = '\x1f';
+
+std::vector<std::string> split(const std::string& s, char sep) {
+    std::vector<std::string> out; std::string cur;
+    for (char c : s) { if (c == sep) { out.push_back(cur); cur.clear(); } else cur += c; }
+    out.push_back(cur);
+    return out;
+}
+// "Haska\x1fband=G\x1fok=..." -> "Haska" and its fields.
+std::pair<std::string, std::vector<std::pair<std::string, std::string>>> fields(const std::string& s) {
+    auto parts = split(s, kSep);
+    std::vector<std::pair<std::string, std::string>> f;
+    for (size_t i = 1; i < parts.size(); i++) {
+        auto eq = parts[i].find('=');
+        if (eq == std::string::npos) f.emplace_back(parts[i], "");
+        else f.emplace_back(parts[i].substr(0, eq), parts[i].substr(eq + 1));
+    }
+    return {parts[0], f};
+}
+std::string field(const std::vector<std::pair<std::string, std::string>>& f, const char* key) {
+    for (auto& kv : f) if (kv.first == key) return kv.second;
+    return "";
+}
+bool hasField(const std::vector<std::pair<std::string, std::string>>& f, const char* key) {
+    for (auto& kv : f) if (kv.first == key) return true;
+    return false;
+}
+Color bandColour(const std::string& b) {
+    if (b == "G") return Color::hex(0xFF7FD67A);
+    if (b == "A") return Color::hex(0xFFF0A93C);
+    if (b == "R") return Color::hex(0xFFE5534B);
+    return col::text;
+}
+std::string slug(const std::string& name) {
+    std::string out; bool sep = false;
+    for (char ch : name) {
+        unsigned char c = (unsigned char) std::tolower((unsigned char) ch);
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) { if (sep && !out.empty()) out += '_'; out += (char) c; sep = false; }
+        else sep = true;
+    }
+    return out;
+}
+std::string slotKey(int slot) { return "character_" + std::to_string(slot); }
+}  // namespace
+
+Shell::Shell(Renderer& rr, Platform& p, AAssetManager* am) : r(rr), plat(p) {
+    ui.init(am);
+    groups = testGroups();
+    for (auto& line : split(plat.load("settings"), '\n')) {
+        auto eq = line.find('=');
+        if (eq != std::string::npos) settings_[line.substr(0, eq)] = atoi(line.c_str() + eq + 1);
+    }
+    // The account (Account.h): one per install, shared by every slot.
+    std::string acc = plat.load("account");
+    if (!acc.empty()) { std::lock_guard<std::mutex> g(accountMutex()); account().deserialize(acc); }
+    applySettings();
+    push(makeTitle());
+}
+
+Shell::~Shell() = default;
+
+bool Shell::engineReady() const { return true; }
+
+// ------------------------------------------------------------------ the frame
+
+void Shell::frame(int w, int h, float dtIn, const Input& in) {
+    dt = dtIn; time += dt;
+    if (++fpsFrames_, time - fpsT0_ >= 0.5) { fps = (float) (fpsFrames_ / (time - fpsT0_)); fpsFrames_ = 0; fpsT0_ = time; }
+    // Px per dp: the phone's layouts are in dp for a screen about 400 dp tall; 720 px of window is 1.6.
+    ui.s = std::clamp(h / 450.0f, 1.0f, 4.0f);
+
+    pollEngine();
+    stepTest();
+    for (auto& s : stack_) s->tick(*this, dt);
+
+    ui.begin(w, h, in);
+    bool hud = inGame() && !hudHidden && (stack_.empty() || stack_.back()->showsHud());
+    if (hud) drawHud();
+    if (talking() && (stack_.empty() || stack_.back()->showsHud())) drawDialogue();
+    if (testRun_ == TestRun::WAIT_READY || testRun_ == TestRun::SETTLE) {
+        // A test sets itself up behind this (the phone keeps its test menu up the same way).
+        ui.backdrop();
+        ui.plaque(Rect::centered(w * 0.5f, h * 0.4f, ui.dp(420), ui.dp(100)), "RIFTS", "Test mode", 34);
+        std::string s = "Setting up " + test_->name + "...";
+        ui.text(s, w * 0.5f, h * 0.4f + ui.dp(70), 15, col::goldLight, Align::CENTER);
+    } else if (!stack_.empty()) {
+        Screen* s = stack_.back().get();
+        // Esc / B: the top screen's onBack says whether it closes.
+        if (in.escape && !ui.modalOpen() && ui.focus.empty()) { if (s->onBack(*this)) pop(); }
+        else s->draw(ui, *this);
+    }
+    ui.drawModal();
+    ui.drawToast(dt);
+    if (showFps) {
+        std::string f = std::to_string((int) std::lround(fps)) + " fps";
+        ui.textShadow(f, w - ui.dp(10), ui.dp(6), 12, fps >= 55 ? col::green : fps >= 30 ? col::gold : col::red, Align::RIGHT);
+    }
+    ui.end();
+    dead_.clear();
+    syncPause();
+}
+
+void Shell::syncPause() {
+    bool paused = phase == Phase::TITLE ? !(testRun_ == TestRun::WAIT_READY || testRun_ == TestRun::SETTLE)
+                                        : (!stack_.empty() && stack_.back()->pausesWorld());
+    if (paused != lastPaused_) { r.setWorldPaused(paused); lastPaused_ = paused; }
+}
+
+// What the engine says each frame (MainActivity's polling handlers).
+void Shell::pollEngine() {
+    if (!inGame()) return;
+    auto& p = r.pcHud_;
+    if (p.died) { p.died = false; closeTalk(); closeAll(); push(makeDeath()); }
+    if (p.openShop) { p.openShop = false; closeTalk(); push(makeShop(1)); }
+    if (p.openForge) { p.openForge = false; closeTalk(); push(makeSmithy()); }
+    bool hudShowing = stack_.empty();
+    // Walking away ends a conversation; a scene ends only when it's read.
+    if (talkingTo_ >= 0 && talkingTo_ != kScene && (!hudShowing || !r.npcInRange(talkingTo_))) closeTalk();
+    if (talkingTo_ == kScene && !r.storySceneWaiting() && reply_.empty()) closeTalk();
+    if (talkingTo_ < 0 && hudShowing && r.storySceneWaiting()) openTalk(kScene);
+    if (hudShowing && r.takeDemoEnded() && !savesOff)
+        ui.confirm("The end of the demo", "That's the end of Act 1 for now. You can keep exploring the steppe.", nullptr, "Continue", "");
+    if (r.takeAutoArrived()) toast("You've reached the waypoint");
+    { auto res = r.takeStageResult(); if (!res.empty()) if (auto sc = makeStageResult(res)) { closeTalk(); push(std::move(sc)); } }
+    for (auto& c : r.takeBoardCelebrations()) toast(c, 4);
+    if (stack_.empty() && r.pollAutosave()) saveGame(true);
+    // The HUD's controls appear as the story gives them; the moment one is given says what it does.
+    int now = r.hudUnlocks();
+    if (unlocked_ != -1 && (now & ~unlocked_)) {
+        int fresh = now & ~unlocked_;
+        static const std::pair<int, const char*> kNews[] = {
+            {HudUnlock::DODGE, "Dodge: Shift (a quick sidestep)"}, {HudUnlock::ROLL, "Roll: Space"},
+            {HudUnlock::TARGET, "Switch target: Tab"}, {HudUnlock::QUESTS, "Quests: J opens the journal"},
+            {HudUnlock::MENU, "The menu: Esc (inventory I, character C, skills K)"}, {HudUnlock::ULTIMATE, "Ultimate: R when the ring is full"},
+            {HudUnlock::MAGIC, "Magic: 1-4 cast your spells"}};
+        for (auto& [bit, text] : kNews) if (fresh & bit) { toast(text, 5); break; }
+    }
+    unlocked_ = now;
+}
+
+// ------------------------------------------------------------------ the stack
+
+void Shell::push(std::unique_ptr<Screen> s) {
+    if (!s) return;
+    ui.focus.clear();
+    stack_.push_back(std::move(s));
+}
+
+void Shell::pop() {
+    if (stack_.empty()) return;
+    ui.focus.clear();
+    dead_.push_back(std::move(stack_.back()));
+    stack_.pop_back();
+    if (stack_.empty() && phase == Phase::TITLE) push(makeTitle());
+}
+
+void Shell::replace(std::unique_ptr<Screen> s) {
+    if (!stack_.empty()) { dead_.push_back(std::move(stack_.back())); stack_.pop_back(); }
+    push(std::move(s));
+}
+
+void Shell::closeAll() {
+    ui.focus.clear();
+    for (auto& s : stack_) dead_.push_back(std::move(s));
+    stack_.clear();
+}
+
+bool Shell::screenOpen(const char* name) const {
+    for (auto& s : stack_) if (std::string(s->name()) == name) return true;
+    return false;
+}
+
+bool Shell::worldInput() const {
+    // A small window over the game (the loot) leaves the world its input, as on the phone.
+    bool clear = stack_.empty() || (stack_.back()->showsHud() && !stack_.back()->pausesWorld());
+    return inGame() && clear && !talking() && !ui.modalOpen() && testRun_ != TestRun::WAIT_READY && testRun_ != TestRun::SETTLE;
+}
+
+bool Shell::key(Key k) {
+    if (ui.modalOpen() || !ui.focus.empty()) return false;
+    if (!inGame()) return false;
+    bool menus = (r.hudUnlocks() & HudUnlock::MENU) != 0 || savesOff;
+    auto toggle = [&](const char* name, auto make) {
+        if (top() && std::string(top()->name()) == name) { if (top()->onBack(*this)) pop(); return true; }
+        if (!stack_.empty() && std::string(top()->name()) != "pause") return false;
+        closeAll(); closeTalk(); push(make()); return true;
+    };
+    switch (k) {
+        case Key::MENU:
+            if (!stack_.empty()) { if (top()->onBack(*this)) pop(); return true; }
+            if (talking() && talkingTo_ != kScene) { closeTalk(); return true; }
+            push(makePause()); return true;
+        case Key::INVENTORY: return menus && toggle("inventory", [] { return makeInventory(); });
+        case Key::CHARACTER: return menus && toggle("character", [] { return makeCharacter(); });
+        case Key::SKILLS: return menus && toggle("skills", [] { return makeSkills(); });
+        case Key::JOURNAL: return toggle("journal", [] { return makeJournal(); });
+        case Key::MAP: return toggle("map", [] { return makeMap(); });
+        case Key::USE: if (worldInput()) { interact(); return true; } return false;
+        default: return false;
+    }
+}
+
+// ------------------------------------------------------------------ dialogue (CampDialogue.kt)
+
+void Shell::openTalk(int npc) {
+    if (npc < 0) return;
+    if (npc != kScene && npc < 200 && !r.npcInRange(npc)) return;
+    talkingTo_ = npc;
+    auto rep = r.campDialogue(npc, -1);
+    reply_.clear();
+    // The reply goes through choose's path so its commands (@close, @shop) are handled the same way.
+    const std::string first = rep.empty() ? "@close" : rep[0];
+    if (first == "@close" || first == "@shop" || first == "@forge") { closeTalk(); if (first == "@shop") push(makeShop(1)); if (first == "@forge") push(makeSmithy()); return; }
+    reply_ = std::move(rep);
+}
+
+void Shell::choose(int option) {
+    if (talkingTo_ < 0) return;
+    if (option != kInterrupt) {
+        if (option < 0 || option + 2 >= (int) reply_.size()) return;
+        auto [text, f] = fields(reply_[option + 2]);
+        if (hasField(f, "lock")) return;   // a locked response shows what stronger Mercy or Iron would open
+    }
+    auto rep = r.campDialogue(talkingTo_, option);
+    // Approval lines can ride on any reply, a closing one too.
+    std::string oks;
+    for (auto& line : rep) for (auto& kv : fields(line).second) if (kv.first == "ok") {
+        auto colon = kv.second.rfind(':');
+        oks += (oks.empty() ? "" : "\n") + (colon == std::string::npos ? kv.second : kv.second.substr(0, colon));
+    }
+    const std::string first = rep.empty() ? "@close" : rep[0];
+    if (first == "@close" || first == "@shop" || first == "@forge") {
+        closeTalk();
+        if (!oks.empty()) toast(oks, 3);
+        if (first == "@shop") push(makeShop(1));
+        if (first == "@forge") push(makeSmithy());
+        return;
+    }
+    if (!oks.empty()) toast(oks, 3);
+    reply_ = std::move(rep);
+}
+
+void Shell::closeTalk() {
+    if (talkingTo_ < 0) return;
+    talkingTo_ = -1;
+    reply_.clear();
+    r.storyPanelClosed();
+}
+
+void Shell::drawDialogue() {
+    if (reply_.size() < 2) return;
+    float W = (float) ui.width(), H = (float) ui.height();
+    auto [name, f] = fields(reply_[0]);
+    std::string band = field(f, "band");
+    std::vector<std::pair<std::string, std::vector<std::pair<std::string, std::string>>>> opts;
+    for (size_t i = 2; i < reply_.size(); i++) opts.push_back(fields(reply_[i]));
+    bool isList = opts.size() > 1 || std::any_of(opts.begin(), opts.end(), [](auto& o) { return !o.second.empty(); });
+
+    float pw = std::min(W - ui.dp(40), ui.dp(620)), pad = ui.dp(22);
+    float lineSize = 14, lh = ui.lineH(lineSize);
+    auto lines = ui.font.wrap(reply_[1], ui.dp(lineSize), pw - 2 * pad);
+    float optH = ui.dp(36), gap = ui.dp(4);
+    float ph = pad + ui.lineH(16) + ui.dp(6) + lines.size() * lh + ui.dp(14) + (isList ? opts.size() * (optH + gap) : optH) + pad;
+    Rect p{(W - pw) * 0.5f, H - ph - ui.dp(16), pw, ph};
+    ui.panel(p);
+    float y = p.y + pad;
+    ui.text(name, p.x + pad, y, 16, band.empty() ? col::gold : bandColour(band));
+    y += ui.lineH(16) + ui.dp(6);
+    for (auto& l : lines) { ui.text(l, p.x + pad, y, lineSize, col::text); y += lh; }
+    y += ui.dp(14);
+    // Keys: 1-9 pick, Enter / Space the first.
+    int picked = -1;
+    if (!ui.in.typed.empty()) { char c = ui.in.typed[0]; if (c >= '1' && c <= '9') picked = c - '1'; }
+    if (ui.in.enter) picked = 0;
+    if (!isList) {
+        if (!opts.empty()) {
+            float bw = std::max(ui.dp(140), ui.textWidth(opts[0].first, 13) + ui.dp(40));
+            if (ui.button({p.right() - pad - bw, y, bw, optH}, opts[0].first, goldButton()) || picked == 0) { choose(0); return; }
+        }
+    } else {
+        for (size_t i = 0; i < opts.size(); i++) {
+            auto& [text, of] = opts[i];
+            std::string tone = field(of, "t"), lock = field(of, "lock"), tag = field(of, "tag");
+            bool locked = hasField(of, "lock");
+            Rect row{p.x + pad, y, p.w - 2 * pad, optH};
+            bool held = !locked && ui.in.down && row.has(ui.in.mx, ui.in.my);
+            ui.c.nine(ui.nine(i == 0 && !locked ? (held ? "ui_button_gold_pressed" : "ui_button_gold") : (held ? "ui_button_steel_pressed" : "ui_button_steel")),
+                      row, ui.s * 0.5f, locked ? Color{200, 200, 200, 190} : ui.hovered(row) ? Color{255, 248, 235, 255} : col::white);
+            Color c = locked ? col::locked : tone == "M" ? col::mercy : tone == "I" ? col::iron : (i == 0 ? col::goldLight : col::text);
+            float x = row.x + ui.dp(30), ty = row.cy() - ui.lineH(13) * 0.42f;
+            if (locked) { ui.c.imageFit(ui.tex("act_locked"), {row.x + ui.dp(8), row.cy() - ui.dp(10), ui.dp(20), ui.dp(20)}); }
+            ui.text(std::to_string(i + 1), row.x + ui.dp(14) + (locked ? ui.dp(18) : 0), ty, 11, col::goldDim);
+            if (!tag.empty()) x += ui.text("[" + tag + "] ", x, ty, 13, locked ? col::locked : col::tagGold);
+            x += ui.text(text, x, ty, 13, c);
+            if (locked) ui.text("   " + lock, x, ty + ui.dp(1), 11, c);
+            if (!locked && (ui.clicked(row) || picked == (int) i)) { choose((int) i); return; }
+            y += optH + gap;
+        }
+    }
+    // The interrupt (irq=M:3.0:label): a quick choice that comes and goes.
+    std::string irq = field(f, "irq");
+    if (!irq.empty()) {
+        auto parts = split(irq, ':');
+        bool iron = parts[0] == "I";
+        std::string label = parts.size() > 2 ? parts[2] : "";
+        float bw = ui.textWidth(label, 14) + ui.dp(60);
+        Rect b{iron ? W - bw - ui.dp(30) : ui.dp(30), H * 0.42f, bw, ui.dp(48)};
+        ButtonStyle st{iron ? "ui_button_iron" : "ui_button_mercy", iron ? "ui_button_iron" : "ui_button_mercy", col::white, 14};
+        if (ui.button(b, label, st) || ui.in.tab) choose(kInterrupt);
+    }
+}
+
+// ------------------------------------------------------------------ the world's action button (ActionButton.kt)
+
+std::string Shell::interactLabel() const {
+    auto f = split(r.interactTarget(), '|');
+    if (f.size() < 4 || atoi(f[0].c_str()) == 0) return "";
+    return f[3].empty() ? "Use" : f[3];
+}
+
+void Shell::interact() {
+    auto f = split(r.interactTarget(), '|');
+    if (f.size() < 4 || atoi(f[0].c_str()) == 0) return;
+    int source = atoi(f[1].c_str()), id = atoi(f[2].c_str());
+    switch (source) {
+        case 1: openTalk(id); break;
+        case 2: r.requestMine(); break;
+        case 3: { int plot = r.nearbyTownPlot(); if (plot >= 0) push(makeBuilding(plot)); break; }
+        case 4: openTalk(200 + id); break;   // Renderer::kObjectBase: the panel runs it
+        case 5: if (r.openLoot(id)) push(makeLoot()); break;
+        default: break;
+    }
+}
+
+// ------------------------------------------------------------------ saves (SaveSlots.kt)
+
+bool Shell::slotUsed(int slot) { return plat.has(slotKey(slot)); }
+
+std::string Shell::slotDescribe(int slot) {
+    std::string base = "Slot " + std::to_string(slot);
+    if (!slotUsed(slot)) return base + "  \xC2\xB7  Empty";
+    auto parts = split(plat.load("summary_" + std::to_string(slot)), '|');
+    std::string name = parts.size() > 0 && !parts[0].empty() ? parts[0] : "Unnamed";
+    std::string level = parts.size() > 1 ? parts[1] : "?";
+    std::string out = base + "  \xC2\xB7  " + name + "  \xC2\xB7  Level " + level;
+    if (parts.size() > 2 && !parts[2].empty()) out += "  \xC2\xB7  " + parts[2];
+    if (long long t = plat.storedAt(slotKey(slot))) {
+        time_t tt = (time_t) t; tm lt{}; localtime_r(&tt, &lt);
+        char buf[64]; strftime(buf, sizeof buf, "%d %b %Y %H:%M", &lt);
+        out += std::string("  \xC2\xB7  ") + buf;
+    }
+    return out;
+}
+
+void Shell::saveGame(bool quiet) {
+    std::string data = r.getSerializedCharacterData();
+    if (data.empty()) return;   // no character yet: never write an empty save
+    if (savesOff) {
+        aout << (quiet ? "AUTOSAVE: due (test run, not written)" : "SAVE: pressed (test run, not written)") << std::endl;
+        if (!quiet) toast("Saving is off (test run)");
+        return;
+    }
+    plat.store(slotKey(activeSlot), data);
+    plat.store("summary_" + std::to_string(activeSlot), r.getSaveSummary());
+    std::string acc;
+    { std::lock_guard<std::mutex> g(accountMutex()); acc = account().serialize(); }
+    if (!acc.empty()) plat.store("account", acc);
+    aout << "SAVE: slot " << activeSlot << (quiet ? " (autosave)" : "") << std::endl;
+    if (quiet) savedMarkAt_ = time; else toast("Game saved");
+}
+
+void Shell::continueGame(int slot) {
+    r.initializeCharacter(1, 0);   // MainActivity.continueOrder (Warden), continueGender: the save carries its own
+    activeSlot = slot;
+    std::string data = plat.load(slotKey(slot));
+    if (!data.empty()) { r.loadSerializedCharacterData(data); toast("Welcome back!"); }
+    phase = Phase::GAME;
+    closeAll();
+}
+
+void Shell::newGame(int slot) {
+    activeSlot = slot;
+    Renderer::beginCreator();
+    phase = Phase::CREATOR;
+    closeAll();
+    push(makeCreator());
+}
+
+void Shell::creatorDone(const std::string& name) {
+    phase = Phase::GAME;
+    closeAll();
+    toast("Welcome, " + name + "!");
+}
+
+void Shell::creatorCancelled() {
+    Renderer::cancelCreator();
+    phase = Phase::TITLE;
+    closeAll();
+    push(makeTitle());
+}
+
+void Shell::quitToTitle() {
+    // The engine has no way back to an empty world: a fresh copy of the game, on its title screen.
+    saveGame(true);
+    plat.relaunch(relaunchArgs);
+}
+
+// ------------------------------------------------------------------ settings
+
+int Shell::setting(const std::string& key, int def) const {
+    auto it = settings_.find(key);
+    return it == settings_.end() ? def : it->second;
+}
+void Shell::setSetting(const std::string& key, int v) { settings_[key] = v; }
+
+void Shell::saveSettings() {
+    std::string s;
+    for (auto& [k, v] : settings_) s += k + "=" + std::to_string(v) + "\n";
+    plat.store("settings", s);
+}
+
+// SettingsScreen.kt's keys, and the PC's own (msaa, scale, vsync, fpscap, fullscreen).
+void Shell::applySettings() {
+    Renderer::settingShadows_.store(setting("shadows", 1) != 0);
+    Renderer::settingSwapInterval_.store(setting("fps60", 1) ? 1 : 2);
+    Renderer::settingRenderScale_.store(setting("lowres", 0) ? 0.75f : 1.0f);
+    Renderer::settingAutoRes_.store(setting("autores", 1) != 0);
+    Renderer::settingQuality_.store(std::clamp(setting("quality", 1), 0, 3));
+    Renderer::cameraView_.store(std::clamp(setting("camview", 0), 0, 2));
+    Renderer::cameraBob_.store(setting("cambob", 1) != 0);
+    showFps = setting("showfps", 0) != 0;
+    plat.applyDisplay(setting("msaa", 0), setting("scale", 100) / 100.0f, setting("vsync", 0), setting("fpscap", -1));
+}
+
+// ------------------------------------------------------------------ test modes
+
+const TestMode* Shell::findTest(const std::string& name) const {
+    for (auto& g : groups) for (auto& m : g.modes) if (m.name == name) return &m;
+    return nullptr;
+}
+
+void Shell::startTest(const TestMode& m) {
+    // A test runs once per launch (the phone restarts the app between tests).
+    if (phase != Phase::TITLE || testRun_ != TestRun::NONE) {
+        plat.relaunch(relaunchArgs + " --test \"" + m.name + "\"");
+        return;
+    }
+    test_ = &m;
+    savesOff = true;
+    aout << "TEST: start " << m.name << std::endl;
+    Renderer::TestStart t{};
+    t.skip = m.skip; t.quest = m.quest; t.place = m.place; t.x = m.x; t.z = m.z;
+    Renderer::testStart(t);
+    Renderer::beginCreator();
+    Appearance a;
+    a.gender = testGender == 1 ? Gender::FEMALE : Gender::MALE;
+    a.skin = 0; a.hair = 0; a.eyes = 0; a.face = 0; a.hairStyle = 0;
+    a.height = 1.0f; a.build = 1.0f; a.muscle = 0.0f;
+    Renderer::updateCreator(1, 0, a, false, true);
+    CreationChoices c; c.name = "Tester"; c.origin = (Origin) 0;
+    Renderer::finishCreator(c);
+    testRun_ = TestRun::WAIT_READY; testClock_ = time;
+}
+
+void Shell::stepTest() {
+    if (testRun_ == TestRun::WAIT_READY) {
+        if (Renderer::testReady()) {
+            Renderer::debugForgeKit();
+            Renderer::debugTownKit();
+            for (int i = 0; i < 5; i++) r.debugLive("shards");
+            if (test_->town != 0) {
+                Town::gFreeBuilds = true;
+                Town::gTimeScale = 600.0f;   // an hour's build in six seconds
+                if (test_->town == 2) Renderer::debugTownStart(); else Renderer::debugTownFound();
+            }
+            aout << "TEST: ready after " << time - testClock_ << " s" << std::endl;
+            testRun_ = TestRun::SETTLE; testClock_ = time;
+        } else if (time - testClock_ > 60 && !slowSaid_) { toast("The test still isn't ready (see rifts_log.txt, TEST:)", 6); slowSaid_ = true; }
+    } else if (testRun_ == TestRun::SETTLE && time - testClock_ > 0.4) {   // a few frames for the kits and the town to land
+        if (talkingTo_ == kScene && !r.storySceneWaiting()) closeTalk();
+        phase = Phase::GAME;
+        closeAll();
+        if (test_->then) test_->then(*this);
+        toast((test_->hint.empty() ? test_->name + "." : test_->hint) + " Nothing is saved.", 6);
+        testRun_ = TestRun::IN; testInAt_ = time;
+    }
+}
+
+std::string Shell::itemIcon(const std::string& name) {
+    auto it = iconCache_.find(name);
+    if (it != iconCache_.end()) return it->second;
+    // Shop gear carries its grade first ("Steel Templar Breastplate"): the piece without it, then by keyword.
+    std::string ungraded = name;
+    for (const char* g : {"Iron ", "Steel ", "Orichalcum ", "Titanium ", "Adamantium "})
+        if (name.rfind(g, 0) == 0) { ungraded = name.substr(strlen(g)); break; }
+    std::vector<std::string> c = {slug(name), slug(ungraded)};
+    if (name.find("Stone") != std::string::npos) c.push_back("mana_stone");
+    else if (name.find("Potion") != std::string::npos) c.push_back("health_potion");
+    else if (name.find("Iron") != std::string::npos) c.push_back("iron_ingot");
+    else if (name.find("Steel") != std::string::npos) c.push_back("steel_ingot");
+    else if (name.find("Gold") != std::string::npos) c.push_back("gold");
+    else c.push_back("monster_loot");
+    std::string found;
+    for (int pass = 0; pass < 2 && found.empty(); pass++)
+        for (size_t i = 0; i < c.size(); i++) {
+            if (pass == 1 && i >= 2) break;   // ui/icons by the item's own name only, not the keyword fallbacks
+            std::string path = (pass == 0 && i < 2 ? "icons/items/" : "ui/icons/") + c[i] + ".png";
+            if (pass == 0 && i >= 2) break;   // keyword fallbacks after ui/icons
+            if (ui.tex(path).ok()) { found = path; break; }
+        }
+    for (size_t i = 2; i < c.size() && found.empty(); i++)
+        if (ui.tex("icons/items/" + c[i] + ".png").ok()) found = "icons/items/" + c[i] + ".png";
+    return iconCache_[name] = found;
+}
+
+}  // namespace ui

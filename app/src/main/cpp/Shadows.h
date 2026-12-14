@@ -16,6 +16,10 @@
 // GpuSkinner records and draws its own skinned casters (it owns their
 // buffers); this records the static ones (Renderer::renderModel) and owns
 // the texture, the depth program and the light's matrices.
+// The framebuffer the world is drawn into: 0, the window's, on the phone; the PC draws into its own
+// (pc_gl_native.cpp: a render scale and MSAA it can change while running) and sets this.
+inline GLuint gSceneFramebuffer = 0;
+
 class ShadowMap {
 public:
     // 1536 x 16-bit: a third of the memory traffic of 2048 x 24-bit (which

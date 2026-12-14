@@ -1,19 +1,26 @@
 # Rifts for Windows (BUILD_ORDER step 14): the phone's engine in an SDL3 window, drawn through ANGLE.
 # Built by tools/pc/build.sh (clang-cl, Ninja); dependencies from tools/pc/fetch_deps.sh.
 cmake_minimum_required(VERSION 3.22)
-project(rifts_pc CXX)
+project(rifts_pc CXX RC)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
+# native: the desktop OpenGL driver (pc_gl_native.cpp); angle: OpenGL ES through ANGLE on Direct3D 11.
+set(RIFTS_GL native CACHE STRING "native or angle")
 set(ENGINE ${ROOT}/app/src/main/cpp)
 set(DEPS ${ROOT}/third_party/pc)
+
+# The in-engine UI (step 15): the kit, the shell, every screen.
+file(GLOB UI_SOURCES CONFIGURE_DEPENDS ${ENGINE}/ui/*.cpp ${ENGINE}/ui/screens/*.cpp)
 
 # The phone build's sources (app/src/main/cpp/CMakeLists.txt) less main.cpp, the Android entry.
 add_executable(rifts_pc
         pc_main.cpp
         pc_platform.cpp
+        rifts.rc
+        $<IF:$<STREQUAL:${RIFTS_GL},angle>,pc_gl_angle.cpp,pc_gl_native.cpp>
         ${ENGINE}/AndroidOut.cpp
         ${ENGINE}/Renderer.cpp
         ${ENGINE}/Shader.cpp
@@ -33,7 +40,8 @@ add_executable(rifts_pc
         ${ENGINE}/Props.cpp
         ${ENGINE}/Wheat.cpp
         ${ENGINE}/Shadows.cpp
-        ${ENGINE}/Simulation.cpp)
+        ${ENGINE}/Simulation.cpp
+        ${UI_SOURCES})
 
 target_include_directories(rifts_pc PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/shim   # android/*.h, jni.h, the glue: PC stand-ins
@@ -52,8 +60,14 @@ target_compile_options(rifts_pc PRIVATE /O2 /EHsc /utf-8 -Wno-everything /FI${CM
 set_source_files_properties(${ENGINE}/SkeletalModel.cpp ${ENGINE}/ClothSim.cpp PROPERTIES COMPILE_OPTIONS "/clang:-O3;/clang:-ffast-math")
 
 target_link_directories(rifts_pc PRIVATE ${DEPS}/SDL3/lib/x64 ${DEPS}/angle)
-target_link_libraries(rifts_pc PRIVATE SDL3 libEGL libGLESv2)
-set_target_properties(rifts_pc PROPERTIES WIN32_EXECUTABLE OFF)   # a console beside it shows the log
+if (RIFTS_GL STREQUAL "angle")
+    target_link_libraries(rifts_pc PRIVATE SDL3 libEGL libGLESv2)
+else()
+    # The GL and EGL calls are defined here (pc_gl_native.cpp), not imported from a DLL.
+    target_compile_definitions(rifts_pc PRIVATE GL_APICALL= EGLAPI= RIFTS_GL_NATIVE)
+    target_link_libraries(rifts_pc PRIVATE SDL3)
+endif()
+set_target_properties(rifts_pc PROPERTIES WIN32_EXECUTABLE ON)   # no console: the log is rifts_log.txt
 
 # The DLLs beside the game.
 add_custom_command(TARGET rifts_pc POST_BUILD

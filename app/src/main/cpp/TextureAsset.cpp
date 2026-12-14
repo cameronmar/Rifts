@@ -130,7 +130,10 @@ namespace {
             GLint major = 0, minor = 0;
             glGetIntegerv(GL_MAJOR_VERSION, &major);
             glGetIntegerv(GL_MINOR_VERSION, &minor);
-            ok = (ext && strstr(ext, "GL_KHR_texture_compression_astc_ldr")) || major > 3 || (major == 3 && minor >= 2);
+            // ES 3.2 has ASTC in core; desktop OpenGL 4.x (the PC's native driver) doesn't, whatever its number.
+            const char* ver = (const char*) glGetString(GL_VERSION);
+            bool es = ver && strncmp(ver, "OpenGL ES", 9) == 0;
+            ok = (ext && strstr(ext, "GL_KHR_texture_compression_astc_ldr")) || (es && (major > 3 || (major == 3 && minor >= 2)));
             aout << "TextureAsset: ASTC " << (ok ? "supported" : "NOT supported - decoding JPEG/PNG") << std::endl;
         }
         return ok == 1;

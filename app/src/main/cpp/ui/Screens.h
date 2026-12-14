@@ -1,0 +1,46 @@
+#pragma once
+// Every screen of the in-engine UI, made by name. Each lives in ui/screens/<Name>.cpp and ports the Kotlin
+// screen of the same name (app/src/main/java/com/example/rifts/), calling the Renderer as its JNI calls do.
+#include "Shell.h"
+
+namespace ui {
+
+// The start of the game (start_screen.xml, MainActivity.setupStartFlow)
+std::unique_ptr<Screen> makeTitle();
+std::unique_ptr<Screen> makeSlotPicker(bool newGame);   // PLAY / CONTINUE's slot lists
+std::unique_ptr<Screen> makeTestModes();                // TestModesScreen.kt
+std::unique_ptr<Screen> makeCreator();                  // CharacterCreator.kt
+
+// Over the game
+std::unique_ptr<Screen> makePause();                    // pause_ui.xml + LionMenu.kt
+std::unique_ptr<Screen> makeSettings();                 // SettingsScreen.kt
+std::unique_ptr<Screen> makeDeath();                    // death_ui.xml
+std::unique_ptr<Screen> makeFightingStyle();            // MainActivity.showFightingStyle
+std::unique_ptr<Screen> makeInventory();                // InventoryScreen.kt
+std::unique_ptr<Screen> makeCharacter();                // CharacterScreen.kt
+std::unique_ptr<Screen> makeSkills();                   // skill categories + SkillWebView + TitleTreeView + tree view
+std::unique_ptr<Screen> makeJournal();                  // QuestJournalScreen.kt
+std::unique_ptr<Screen> makeMap();                      // MiniMapView.kt, full screen
+std::unique_ptr<Screen> makeLoot();                     // LootWindow.kt
+std::unique_ptr<Screen> makeEnemyCards(int level, int enemyClass);   // EnemyCardsScreen.kt
+std::unique_ptr<Screen> makeShop(int kind);             // MainActivity.showShop (shop_ui.xml)
+
+// The smithy and the forge
+std::unique_ptr<Screen> makeSmithy();                   // SmithyScreen.kt
+std::unique_ptr<Screen> makeForge();                    // ForgeScreen.kt + ForgeAnvilView.kt
+std::unique_ptr<Screen> makeRankUp();                   // RankUpScreen.kt
+std::unique_ptr<Screen> makeCounter();                  // CounterScreen.kt
+
+// The town and the headquarters
+std::unique_ptr<Screen> makeBuilding(int plot);         // BuildingScreen.kt (a town plot or building)
+std::unique_ptr<Screen> makeHq();                       // HoloTable.kt + fortress_hq_ui.xml
+std::unique_ptr<Screen> makeTerritory();                // TerritoryMapScreen.kt
+std::unique_ptr<Screen> makeResearch();                 // ResearchScreen.kt
+std::unique_ptr<Screen> makeBoard();                    // BoardScreen.kt
+std::unique_ptr<Screen> makeDungeons(bool rift);        // DungeonScreen.kt
+std::unique_ptr<Screen> makeStageResult(const std::string& line);   // its result card (null for "")
+
+// A placeholder for a screen not built yet: says so, and closes.
+std::unique_ptr<Screen> makeNotYet(const std::string& what);
+
+}  // namespace ui

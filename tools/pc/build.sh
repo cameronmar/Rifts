@@ -13,7 +13,7 @@ VSROOT=$(cd "$VS/../../.." && pwd)
 CMAKE="$VSROOT/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
 NINJA_DIR="$VSROOT/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja"
 CLANG="$VSROOT/VC/Tools/Llvm/x64/bin/clang-cl.exe"
-OUT="$ROOT/build-pc"
+OUT="$ROOT/build-pc${RIFTS_GL:+-$RIFTS_GL}"   # RIFTS_GL=angle builds the ANGLE fallback into build-pc-angle
 mkdir -p "$OUT"
 BAT="$OUT/build.bat"
 w() { cygpath -w "$1"; }
@@ -31,7 +31,7 @@ for %%D in (libEGL libGLESv2) do (
   )
 )
 cd /d "$(w "$OUT")"
-if not exist build.ninja "$(w "$CMAKE")" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$(w "$CLANG")" "$(w "$ROOT/pc")" || exit /b 1
+if not exist build.ninja "$(w "$CMAKE")" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRIFTS_GL=${RIFTS_GL:-native} -DCMAKE_CXX_COMPILER="$(w "$CLANG")" "$(w "$ROOT/pc")" || exit /b 1
 ninja -k 0 %NINJA_ARGS% || exit /b 1
 B
 cmd //c "$(w "$BAT")"

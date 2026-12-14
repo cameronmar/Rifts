@@ -200,6 +200,7 @@ public:
     // The graphics quality preset (Settings > Graphics > Quality; GAMEPLAY_UPGRADE_1 step 5):
     // 0 Low, 1 Medium (the default), 2 High, 3 Ultra. The heavier features scale with it.
     inline static std::atomic<int> settingQuality_{1};
+    inline static std::atomic<int> msaaSamples_{4};   // read when the surface is made (0 or 1: none)
     static int quality() { return settingQuality_.load(); }
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
     // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
@@ -1084,7 +1085,12 @@ private:
 public:
 #ifndef __ANDROID__
     // The PC build's HUD values (updateUI fills them in place of the Kotlin HUD's updateHUD call).
-    struct PcHud { int level = 0, health = 0, mana = 0, stamina = 0; bool died = false; std::string objective, className; };
+    // What updateUI() sends the Kotlin HUD, and the engine's calls to open Kotlin screens, for the PC's in-engine UI.
+    struct PcHud {
+        int level = 0, health = 0, mana = 0, stamina = 0, questStatus = 0;
+        bool died = false, canPortal = false, openShop = false, openForge = false;
+        std::string objective, className, orderName, rank, title;
+    };
     PcHud pcHud_;
 #endif
 private:

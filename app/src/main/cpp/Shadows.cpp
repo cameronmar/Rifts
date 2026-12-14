@@ -75,7 +75,7 @@ bool ShadowMap::init() {
         glDrawBuffers(1, &none);
         glReadBuffer(GL_NONE);
         GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, gSceneFramebuffer);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             aout << "Shadows: framebuffer incomplete " << status << std::endl;
             glDeleteFramebuffers(1, &fbo); fbo = 0;
@@ -199,7 +199,7 @@ void ShadowMap::begin() {
 
 void ShadowMap::end(int screenW, int screenH) {
     glDisable(GL_POLYGON_OFFSET_FILL);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, gSceneFramebuffer);
     if (screenW > 0) glViewport(0, 0, screenW, screenH);
     glEnable(GL_BLEND);
 }

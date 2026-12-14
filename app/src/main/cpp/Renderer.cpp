@@ -2970,6 +2970,8 @@ void Renderer::handleNPCTalk(int npcIndex) {
             jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
             jmethodID methodID = env->GetMethodID(clazz, "openShopUI", "()V");
             if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+#else
+            pcHud_.openShop = true;
 #endif
         } else if (npc.role == NPC::Role::BLACKSMITH) {
             aout << "NPC (" << npc.name << "): OPENING FORGE" << std::endl;
@@ -2979,6 +2981,8 @@ void Renderer::handleNPCTalk(int npcIndex) {
             jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
             jmethodID methodID = env->GetMethodID(clazz, "openForgeUI", "()V");
             if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+#else
+            pcHud_.openForge = true;
 #endif
         } else if (npc.role == NPC::Role::HEALER) {
             aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
@@ -5940,6 +5944,14 @@ void Renderer::updateUI() {
     pcHud_.stamina = player_->getStaminaPercent();
     pcHud_.objective = objectiveText();
     pcHud_.className = player_->getClassName();
+    pcHud_.orderName = player_->getOrderName();
+    pcHud_.rank = ManagementSystem::getRankName(player_->getRank());
+    pcHud_.title = player_->getCurrentTitleName();
+    pcHud_.canPortal = state_ == GameState::BASE;
+    pcHud_.questStatus = 0;
+    for (const auto& npc : currentZone_.settlementNPCs)
+        if (npc.role == NPC::Role::QUEST_GIVER)
+            pcHud_.questStatus = std::max(pcHud_.questStatus, player_->getQuestManager().markerFor(npc.name));
     return;
 #else
     JNIEnv *env;
@@ -6015,7 +6027,10 @@ void Renderer::onSurfaceCreated() {
     // 4x MSAA: without it the scanned Warden's thin slivers and dark edges
     // crawl and blink between frames (reads as glitching and pin-holes).
     // Nearly free on tile-based phone GPUs; falls back if unsupported.
-    constexpr EGLint msaaAttribs[] = {
+    // (The PC sets msaaSamples_ from its settings before the window is made: 4x through ANGLE costs a
+    // laptop GPU a third of its frame rate, 14 Dec.)
+    const EGLint samples = std::clamp(msaaSamples_.load(), 0, 8);
+    const EGLint msaaAttribs[] = {
             EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
             EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_BLUE_SIZE, 8,
@@ -6023,7 +6038,7 @@ void Renderer::onSurfaceCreated() {
             EGL_RED_SIZE, 8,
             EGL_DEPTH_SIZE, 24,
             EGL_SAMPLE_BUFFERS, 1,
-            EGL_SAMPLES, 4,
+            EGL_SAMPLES, samples,
             EGL_NONE
     };
 
@@ -6037,13 +6052,14 @@ void Renderer::onSurfaceCreated() {
     {   // timing: `adb shell setprop debug.rifts.nomsaa 1` (then restart) draws without MSAA
         char v[PROP_VALUE_MAX] = {0};
         if (__system_property_get("debug.rifts.nomsaa", v) > 0 && v[0] == '1') chosenAttribs = attribs;
+        if (samples <= 1) chosenAttribs = attribs;
     }
     eglChooseConfig(display, chosenAttribs, nullptr, 0, &numConfigs);
     if (numConfigs <= 0) {
         chosenAttribs = attribs;
         eglChooseConfig(display, chosenAttribs, nullptr, 0, &numConfigs);
     }
-    aout << "MSAA " << (chosenAttribs == msaaAttribs ? "4x" : "off") << std::endl;
+    aout << "MSAA " << (chosenAttribs == msaaAttribs ? std::to_string(samples) + "x" : std::string("off")) << std::endl;
 
     // get the list of configurations
     std::unique_ptr<EGLConfig[]> supportedConfigs(new EGLConfig[numConfigs]);

@@ -1,65 +1,78 @@
-# Rifts on the PC (BUILD_ORDER step 14, first cut)
+# Rifts on the PC (BUILD_ORDER steps 14 and 15)
 
-The phone's engine, unchanged, in a Windows window. Built 14 Dec 2026 so the game can be tested on the PC.
+The phone's engine in a Windows window, with the in-engine UI where the phone has its Kotlin screens.
+First cut 14 Dec 2026; the same evening: native OpenGL, frame pacing, the whole UI, a desktop shortcut.
 
 ## Build and run
 
 ```
 sh tools/pc/fetch_deps.sh    # once: SDL3, ANGLE, the GLES headers, stb (into third_party/pc, not in git)
-sh tools/pc/build.sh         # build-pc/rifts_pc.exe, the DLLs beside it
-build-pc/rifts_pc.exe        # the test list
+sh tools/pc/build.sh         # build-pc/rifts_pc.exe
+build-pc/rifts_pc.exe        # the title screen; or the desktop's Rifts shortcut
 build-pc/rifts_pc.exe --test "Magic: fire"
 ```
 
-Visual Studio 2022 is needed (its clang-cl, CMake and Ninja; the same clang the NDK uses, so the engine
-compiles as it does for the phone). The game finds `app/src/main/assets` above itself (`--assets DIR`
-otherwise) and logs to `build-pc/rifts_log.txt` (the phone's logcat lines) and the console.
+Visual Studio 2022 is needed (its clang-cl, CMake and Ninja). The game finds `app/src/main/assets` above
+itself (`--assets DIR` otherwise) and logs to `build-pc/rifts_log.txt`. Saves (three slots and the account)
+and the settings are files in `%APPDATA%\Rifts`.
 
-Options: `--size 1600x900`, `--fullscreen`, `--gender 1`, `--list` (the tests), `--menushot FILE`, and
-`--script "6:spell 1;8:shot a.bmp;9:quit"` for unattended checks (seconds after the test is in: `spell N`,
-`attack`, `heavy`, `move DX DY`, `stop`, `dodge`, `roll`, `view N`, `use`, `choose N`, `live CMD`,
-`shot FILE.bmp`, `quit`).
+Options: `--size 1600x900`, `--fullscreen`, `--gender 1`, `--list` (the tests), `--nosave`, `--menushot FILE`;
+for measuring, overrides of the settings: `--msaa N`, `--scale F`, `--vsync 0|1|-1`, `--fps N`.
+`--script "6:spell 1;8:shot a.bmp;9:quit"` runs steps (seconds after the test is in, or from the title with no
+test): `spell N`, `attack`, `heavy`, `move DX DY`, `stop`, `dodge`, `roll`, `view N`, `use`, `choose N`,
+`open SCREEN`, `click FX FY`, `key esc|i|c|k|j|m|e`, `newgame N`, `live CMD`, `shot FILE.bmp`, `gfx N`,
+`msaa N`, `scale F`, `vsync N`, `quit`.
+
+Checking UI work: `sh tools/pc/check_ui.sh FILE.cpp` compiles one file (15 s);
+`sh tools/pc/ui_shot.sh OUTDIR "TEST|-" "SCRIPT"` builds, runs and saves the shots as PNG, one caller at a
+time (a lock: the PC has 7.4 GB of RAM).
 
 ## How it's put together
 
 | Piece | Phone | PC |
 |---|---|---|
 | Window, input | GameActivity, Kotlin views | SDL3 (`pc/pc_main.cpp`) |
-| Graphics | OpenGL ES 3 on the Mali | ANGLE: OpenGL ES 3 on Direct3D 11. Every shader is the phone's own |
-| EGL setup | `Renderer::initRenderer` | the same code: ANGLE's EGL takes the Win32 window |
-| Assets | AAssetManager | `pc/shim/android/asset_manager.h`: the same calls, reading `app/src/main/assets` |
-| Images | AImageDecoder | `pc/shim/android/imagedecoder.h` on stb_image (alpha premultiplied, as Android's) |
-| Textures | ASTC copies (`assets/texc`) | the JPEG/PNG originals (desktop GPUs have no ASTC; the engine's own fallback) |
-| HUD, menus | Kotlin | a plain text HUD drawn through `Renderer::beforeSwap_` |
+| Graphics | OpenGL ES 3 | the desktop's OpenGL 4.3 (`pc/pc_gl_native.cpp`: a small EGL over SDL; the ES 3 shaders compile as they are). `RIFTS_GL=angle sh tools/pc/build.sh` builds the ANGLE (Direct3D 11) version into build-pc-angle |
+| Assets, images | AAssetManager, AImageDecoder | `pc/shim/android/*`: the same calls on files and stb_image |
+| HUD, menus | Kotlin | `app/src/main/cpp/ui/`: UiKit (the same nine-patch kit art, `assets/ui/kit`, and Cinzel), the Shell (MainActivity's work: title, saves, creator, HUD, dialogue, menus, autosave, settings, test modes), one file per screen in `ui/screens/` |
 
-The engine itself changed only where it called into Kotlin: the shop, forge, death and HUD callbacks and the
-touch queue in `Renderer.cpp` are `#ifdef __ANDROID__`; on the PC `updateUI` fills `Renderer::pcHud_`.
-`pc/shim/jni.h` holds opaque JNI types so `Renderer.h` compiles unchanged. `pc/shim/pc_compat.h` (forced
-include) gives Windows `localtime_r`; `QuestBoard.h` works out the time zone itself there (no `tm_gmtoff`).
-`<windows.h>` is kept out of every engine file (its `near`/`far` macros break the camera code): only
-`pc_platform.cpp` includes it.
+The engine changed only where it called Kotlin: those calls are `#ifdef __ANDROID__`, and on the PC they set
+`Renderer::pcHud_` (the HUD's values; died / openShop / openForge), which the Shell reads. The world draws into
+its own framebuffer (`gSceneFramebuffer`, Shadows.h) at the render scale with the chosen MSAA, then is stretched
+onto the window; the engine's automatic resolution (`ANativeWindow_setBuffersGeometry`) scales it too. GL
+functions come through `pc/pc_gl_calls.inc`, made by `python tools/pc/gen_gl_native.py` from every gl* call in
+the sources: rerun it when new code uses a GL function no other file does.
 
 ## Controls
 
-Keyboard and mouse: WASD move, right-drag look, wheel zoom, left click or F attack (hold for heavy), 1-4
-skills, R and T the ultimates, Space roll, Shift dodge, Tab switch target, E talk/use/mine, V camera view,
-P pause, Esc the test list, F1 the keys, F11 full screen, F12 a screenshot. In a talk: 1-9 or Enter.
+WASD move, hold the right mouse button to look, wheel zoom, left click or F attack (hold for heavy), 1-4 skills,
+R and T the ultimates, Space roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
+Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
+frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 
-Controller (any SDL knows): left stick move, right stick look, A attack (hold heavy), B roll, X Y LB RB skills,
-stick clicks the ultimates, D-pad up use, left dodge, right switch target, Back camera view, Start the list.
+Controller: left stick move, right stick look, A attack (hold heavy), B roll, X Y LB RB skills, stick clicks
+the ultimates, D-pad up use, down inventory, left dodge, right target, Back camera, Start pause. In menus the
+mouse is needed for now (A is Enter, B is back).
 
-## What works, what doesn't yet
+## Speed (14 Dec, AMD Ryzen 7 5700U, Radeon Vega 8 integrated)
 
-- Works: the tests in Battle, Story and World, the town tests to walk round, Legendaries, Mining. Fights,
-  spells, the story's scenes and dialogue (answered from the keyboard), cutscenes, camera views.
-- Needs the in-engine menus (step 15), greyed in the list: Headquarters, Territory, Research, Forge, Dungeons,
-  Rift runs. Also the inventory, skills, map, loot window, building, saving, the creator and sound.
-- A test runs once per launch, as on the phone (the app restarts between tests): picking another starts a
-  new copy of the game on it.
+| | before | now |
+|---|---|---|
+| Horde 1280x720 | 42-53 | 60 (paced) |
+| Horde 1920x1080 | | 51 |
+| Cage close-up 1920x1080 | 20 (MSAA 4x) | 44 |
+| Free roam / Magic: fire 1920x1080 | 33 / 36 | 52 / 57 |
 
-## Speed (14 Dec, AMD Radeon integrated graphics, 1280x720)
+What did it: vsync on this driver made the CPU and GPU take turns (frames of 18-20 ms where each side needed
+~10); it's off by default and frames are paced to the screen's refresh rate instead. The native GL driver
+halves the CPU's draw time against ANGLE. MSAA costs this GPU a great deal, so the PC starts without it
+(Settings: 2x, 4x). Unpaced, Horde runs 91 fps at 720p. The biggest costs left (gfx bits): the scenery
+props (one draw each), the Regal Beasts, water, normal maps.
 
-World ready 10-14 s (the phone 6.7); a test ready 6 s after that. Magic: fire 43-47 fps, the Collar's cage
-close-up 29-36. The time is on the CPU: `draw` is ~15 ms (the phone's ~4) - ANGLE turning each GL call into
-Direct3D. To try: ANGLE's Vulkan back end, fewer draw calls (instancing), the ASTC textures transcoded for
-desktop (BC7) so they don't decode from JPEG at load.
+## Not yet
+
+- Sound (the phone's Music.kt / Sfx.kt): nothing plays on the PC.
+- The town view (Caesar III corner view), the HUD's minimap (the full map is there: M), the tutorial's
+  pointing hands, the board's banner (a toast instead).
+- Keyboard / controller focus in menus: they are driven by the mouse.
+- Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).
