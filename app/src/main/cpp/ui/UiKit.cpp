@@ -395,6 +395,33 @@ const Texture& Ui::tex(const std::string& name) {
     return texs_[name] = t;
 }
 
+const Texture& Ui::texRound(const std::string& name) {
+    std::string keyName = "round:" + name;
+    auto it = texs_.find(keyName);
+    if (it != texs_.end()) return it->second;
+    std::string path = name.find('/') != std::string::npos ? name : "ui/icons/" + name + ".png";
+    std::vector<uint8_t> px; int w = 0, h = 0;
+    Texture t;
+    if (decode(readAsset(am_, path), px, w, h) && w > 4 && h > 4) {
+        // the art's middle 94% (the painted tiles' own borders fall outside), a 1.5 px soft rim, the outer
+        // fifth shaded toward the socket's dark face so every icon sits in it the same way
+        float cx = w * 0.5f, cy = h * 0.5f, R = std::min(w, h) * 0.47f;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                float d = std::hypot(x + 0.5f - cx, y + 0.5f - cy);
+                float cover = std::clamp((R - d) / 1.5f, 0.0f, 1.0f);
+                float t01 = std::clamp((d / R - 0.78f) / 0.22f, 0.0f, 1.0f);
+                float shade = 1.0f - 0.45f * t01 * t01;
+                uint8_t* p = &px[((size_t) y * w + x) * 4];   // premultiplied: every channel scales
+                for (int c = 0; c < 3; c++) p[c] = (uint8_t) (p[c] * cover * shade);
+                p[3] = (uint8_t) (p[3] * cover);
+            }
+        t = upload(px.data(), w, h, true);
+    }
+    if (!t.ok()) aout << "UI: no image " << path << std::endl;
+    return texs_[keyName] = t;
+}
+
 bool Ui::clicked(Rect r) const {
     return !blocked_ && in.released && pressedAny_ && r.has(in.mx, in.my) && r.has(pressedIn_.x, pressedIn_.y);
 }

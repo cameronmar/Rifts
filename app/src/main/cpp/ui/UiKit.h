@@ -165,6 +165,9 @@ public:
     // Art from assets/ui/kit (by name, without .png / .9.png), assets/ui/icons, or any asset path.
     const NinePatch& nine(const std::string& name);
     const Texture& tex(const std::string& nameOrPath);
+    // The picture cut to a circle with a soft, slightly shaded edge (the phone's isCircular spell icons): what a
+    // round socket shows, whatever square the art was painted on. Made once a picture, at load.
+    const Texture& texRound(const std::string& nameOrPath);
 
     // --- widgets (Rects in px) ---
     void panel(Rect r, const char* nine = "ui_panel_frame", Color c = col::white);

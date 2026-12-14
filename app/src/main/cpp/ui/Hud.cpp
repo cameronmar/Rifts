@@ -79,18 +79,17 @@ void Shell::drawHud() {
     struct Item { const char* icon; const char* label; int what; };
     std::vector<Item> items;
     bool menus = has(HudUnlock::MENU) || savesOff;
+    // The quick keys only: the rest (forge, portal, settlement, the game menu) is in the lion's menu (the HQ dock).
     if (menus) items = {{"lion_icon_character", "C", 0}, {"lion_icon_inventory", "I", 1}, {"lion_icon_skills", "K", 2}, {"lion_icon_quests", "J", 3}};
-    if (has(HudUnlock::FORGE)) items.push_back({"lion_icon_forge", "", 5});
-    if (p.canPortal) items.push_back({"lion_icon_portal", "", 6});
-    if (menus) items.push_back({"lion_icon_menu", "Esc", 4});
     float mw = ui.dp(40), mgap = ui.dp(4), mrowH = mw + ui.lineH(9);
     int perRow = std::max(1, (int) ((bx.nav.w + mgap) / (mw + mgap)));
     int rows = items.empty() ? 0 : ((int) items.size() + perRow - 1) / perRow;
     bx.menu = {bx.nav.x, bx.nav.bottom() + gap, bx.nav.w, rows * mrowH};
     // Bottom right: the attack and the skill arc round it.
-    float sock = ui.dp(54), atk = ui.dp(78);
+    float sock = ui.dp(48), atk = ui.dp(78);
     Rect attack{W - m - ui.dp(10) - atk, H - m - ui.dp(10) - atk, atk, atk};
-    float arc = atk * 0.5f + sock * 0.5f + ui.dp(13);
+    // The arc's radius: clear of the attack button, and wide enough that sockets 30 degrees apart don't touch.
+    float arc = std::max(atk * 0.5f + sock * 0.5f + ui.dp(10), (sock + ui.dp(6)) / (2.0f * std::sin(15.0f * 3.14159265f / 180.0f)));
     bx.combat = {attack.cx() - arc - sock * 0.5f, attack.cy() - arc - sock * 0.5f, 0, 0};
     bx.combat.w = W - m - bx.combat.x; bx.combat.h = H - m - bx.combat.y;
     // The ultimates to its left, on the bottom edge.
@@ -241,12 +240,13 @@ void Shell::drawHud() {
         std::string spell = slot < (int) spells.size() ? spells[slot] : "";
         ui.c.imageFit(ui.tex("ui_socket_ring"), rr);
         bool ready = !spell.empty() && r.slotReady(slot);
-        std::string iconPath;
+        Color tint = spell.empty() || ready ? col::white : Color{110, 110, 110, 220};
         if (!spell.empty()) {
-            iconPath = "icons/skills/" + skillSlug(spell) + ".png";
-            if (!ui.tex(iconPath).ok()) iconPath = "act_magic";
-        } else iconPath = slot >= 4 ? "hud_ultimate" : "hud_slot_empty";
-        ui.c.imageFit(ui.tex(iconPath), rr.inset(rr.w * 0.2f), spell.empty() || ready ? col::white : Color{110, 110, 110, 220});
+            // The spell's picture cut round to fill the ring's dark face (texRound), every one the same size.
+            const Texture& icon = ui.texRound("icons/skills/" + skillSlug(spell) + ".png");
+            if (icon.ok()) ui.c.image(icon, Rect::centered(rr.cx(), rr.cy(), rr.w * 0.6f, rr.w * 0.6f), tint);
+            else ui.c.imageFit(ui.tex("act_magic"), rr.inset(rr.w * 0.24f), tint);
+        } else ui.c.imageFit(ui.tex(slot >= 4 ? "hud_ultimate" : "hud_slot_empty"), rr.inset(rr.w * 0.2f), tint);
         ui.textShadow(keyName, rr.right() - ui.dp(2), rr.bottom() - ui.lineH(11) + ui.dp(2), 11, col::goldLight, Align::RIGHT);
     };
     if (has(HudUnlock::MAGIC) || !spells.empty()) {
@@ -283,8 +283,8 @@ void Shell::drawHud() {
         if (has(HudUnlock::DODGE)) keys += "   Shift dodge";
         if (has(HudUnlock::TARGET)) keys += "   Tab target";
         float size = 10;
-        while (size > 7 && ui.textWidth(keys, size) > bx.keys.w) size -= 0.5f;
-        ui.textShadow(keys, bx.keys.right(), bx.keys.y, size, col::textDim, Align::RIGHT);
+        while (size > 7 && ui.textWidth(keys, size) > bx.keys.w - ui.dp(8)) size -= 0.5f;
+        ui.textShadow(keys, bx.keys.right() - ui.dp(4), bx.keys.y, size, col::textDim, Align::RIGHT);
     }
 
     // ---------------------------------------------------------------- interact: what E does here
@@ -300,18 +300,15 @@ void Shell::drawHud() {
         if (ui.clicked(b)) interact();
     }
 
-    // ---------------------------------------------------------------- menu: the keys, the forge, the portal (rows, right-aligned)
+    // ---------------------------------------------------------------- menu: the quick keys (rows, right-aligned)
     for (size_t i = 0; i < items.size(); i++) {
         int row = (int) i / perRow, colI = (int) i % perRow;
         int inRow = std::min(perRow, (int) items.size() - row * perRow);
         float x0 = bx.menu.right() - inRow * mw - (inRow - 1) * mgap;
         Rect rr{x0 + colI * (mw + mgap), bx.menu.y + row * mrowH, mw, mw};
         if (ui.iconButton(rr, items[i].icon, nullptr)) {
-            static const Key keys[5] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL, Key::MENU};
-            int w = items[i].what;
-            if (w < 5) key(keys[w]);
-            else if (w == 5) { closeAll(); push(makeSmithy()); }
-            else { r.enterStage(1); closeAll(); }
+            static const Key keys[4] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL};
+            key(keys[items[i].what]);
             return;
         }
         if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);

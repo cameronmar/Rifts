@@ -59,9 +59,9 @@ the window's size each frame, so no two groups cover each other:
 | quest | under it | the quest line, (!) / (?), Saved, QST (journal) and AUTO (run to the objective) once quests are given |
 | target | top, between status and nav | the target card |
 | nav | top right | the quest compass and the docked map (`drawMiniMap` in `ui/screens/Map.cpp`, 40 m round you, north up; click it or M for the full map) |
-| menu | under nav, same width | C I K J, the forge (once given), the portal (when there's one), Esc; wraps into rows |
+| menu | under nav, same width | the quick keys only: C I K J (the forge, portal, settlement and game menu are in the lion's menu, the HQ dock); wraps into rows |
 | keys | over combat | F guard, Q roll, Shift dodge, Tab target, once given; shrinks to fit |
-| combat | bottom right | the attack and the skill arc |
+| combat | bottom right | the attack and the skill arc: 48 dp sockets 30 degrees apart on an arc wide enough that they don't touch; each spell's picture cut round (`Ui::texRound`, once at load) to fill the ring's dark face, as the phone's isCircular icons |
 | ults | left of combat | R and T, the kill meter |
 | toast | over the E row | toasts (`Ui::toastArea`; elsewhere they sit low in the middle) |
 | interact | bottom left to ults | what E does here |
