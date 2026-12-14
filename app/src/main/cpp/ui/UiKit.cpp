@@ -417,6 +417,8 @@ const Texture& Ui::tex(const std::string& name) {
     return texs_[name] = t;
 }
 
+Texture Ui::makeTexture(const std::vector<uint8_t>& rgba, int w, int h) { return upload(rgba.data(), w, h, false); }
+
 const Texture& Ui::texRound(const std::string& name) {
     std::string keyName = "round:" + name;
     auto it = texs_.find(keyName);

@@ -131,6 +131,6 @@ occasional 35-45 ms swap (the driver).
 
 ## Not yet
 
-- The tutorial's pointing hands, the board's banner (a toast instead).
+- The tutorial's pointing hands.
 - Keyboard / controller focus in menus: they are driven by the mouse.
 - Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).

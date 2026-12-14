@@ -173,6 +173,11 @@ struct App {
             else if (verb == "hudboxes" && w.size() > 1 && shell) shell->hudBoxes = w[1] != "0";
             else if (verb == "town" && w.size() > 1 && shell) shell->setTownView(w[1] != "0");   // TOWN VIEW / WALK
             else if (verb == "rotate") Renderer::townTurns_.fetch_add(1);
+            else if (verb == "banner" && shell) {   // banner kind|title|reward,reward (commas: the script splits on ;)
+                std::string row = s.what.substr(7);
+                for (auto& c : row) if (c == ',') c = ';';
+                shell->addBanner(row);
+            }
             else if (verb == "roll") renderer->handleRoll();
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;

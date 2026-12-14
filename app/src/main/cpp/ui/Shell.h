@@ -169,6 +169,18 @@ private:
     // Cinematic.kt: film bars while a scene with camera shots is read, the HUD giving way, the engine's fades.
     void drawFilm(float W, float H);
     bool townOn_ = false, townPending_ = false; double townPendingUntil_ = 0;
+    // RewardBanner (QuestRewards.kt): a finished daily or weekly task, a chest, a freed camp, a legendary;
+    // queued, one at a time (Banner.cpp). Rows "kind|title|reward;reward".
+    struct Banner { int kind = 0; std::string title; std::vector<std::string> pays; };
+    std::vector<Banner> banners_;
+    double bannerAt_ = -100; float bannerSpin_ = 0;
+    struct Spark { float x, y, vx, vy, life, size; };
+    std::vector<Spark> sparks_;
+    Texture glowTex_, rayTex_;
+    void drawBanner(float W, float H);
+public:
+    void addBanner(const std::string& row);   // (public for the scripts' banner verb)
+private:
 public:
     // The town view (MainActivity.setTownViewShown): the settlement from above, Caesar III's corner-on view.
     // Click a plot to build; left-drag pans, the wheel zooms, ROTATE turns a quarter. Off by itself in a

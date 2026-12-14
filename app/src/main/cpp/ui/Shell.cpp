@@ -119,6 +119,7 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
     }
     ui.drawModal();
     ui.drawToast(dt);
+    if (inGame()) drawBanner((float) w, (float) h);
     if (inGame()) drawCutIn((float) w, (float) h);   // over the toasts: it's gone in under a second
     if (showFps) {
         std::string f = std::to_string((int) std::lround(fps)) + " fps";
@@ -155,7 +156,7 @@ void Shell::pollEngine() {
         ui.confirm("The end of the demo", "That's the end of Act 1 for now. You can keep exploring the steppe.", nullptr, "Continue", "");
     if (r.takeAutoArrived()) toast("You've reached the waypoint");
     { auto res = r.takeStageResult(); if (!res.empty()) if (auto sc = makeStageResult(res)) { closeTalk(); push(std::move(sc)); } }
-    for (auto& c : r.takeBoardCelebrations()) toast(c, 4);
+    for (auto& c : r.takeBoardCelebrations()) addBanner(c);
     if (stack_.empty() && r.pollAutosave()) saveGame(true);
     // The HUD's controls appear as the story gives them; the moment one is given says what it does.
     int now = r.hudUnlocks();

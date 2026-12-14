@@ -174,6 +174,8 @@ public:
     // The picture cut to a circle with a soft, slightly shaded edge (the phone's isCircular spell icons): what a
     // round socket shows, whatever square the art was painted on. Made once a picture, at load.
     const Texture& texRound(const std::string& nameOrPath);
+    // A texture from pixels (RGBA, premultiplied; alpha 0 with colour adds light).
+    Texture makeTexture(const std::vector<uint8_t>& rgba, int w, int h);
 
     // --- widgets (Rects in px) ---
     void panel(Rect r, const char* nine = "ui_panel_frame", Color c = col::white);
