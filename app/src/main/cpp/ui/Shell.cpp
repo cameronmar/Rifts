@@ -161,13 +161,7 @@ void Shell::pollEngine() {
     // The HUD's controls appear as the story gives them; the moment one is given says what it does.
     int now = r.hudUnlocks();
     if (unlocked_ != -1 && (now & ~unlocked_)) {
-        int fresh = now & ~unlocked_;
-        static const std::pair<int, const char*> kNews[] = {
-            {HudUnlock::DODGE, "Dodge: Shift (a quick sidestep)"}, {HudUnlock::ROLL, "Roll: Space"},
-            {HudUnlock::TARGET, "Switch target: Tab"}, {HudUnlock::QUESTS, "Quests: J opens the journal"},
-            {HudUnlock::MENU, "The menu: Esc (inventory I, character C, skills K)"}, {HudUnlock::ULTIMATE, "Ultimate: R when the ring is full"},
-            {HudUnlock::MAGIC, "Magic: 1-4 cast your spells"}};
-        for (auto& [bit, text] : kNews) if (fresh & bit) { toast(text, 5); break; }
+        introduce(now & ~unlocked_);   // (what a save already had when it loaded isn't news)
     }
     unlocked_ = now;
     // The town view: off when it can't be, on once a trip asked for it has arrived, a clicked plot opens.

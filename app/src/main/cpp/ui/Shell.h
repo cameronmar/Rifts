@@ -178,8 +178,19 @@ private:
     std::vector<Spark> sparks_;
     Texture glowTex_, rayTex_;
     void drawBanner(float W, float H);
+    // TutorialView.kt (Lesson.cpp): the lesson panel, the tips as controls are given, the beat on what to use.
+    struct Tip { std::string title, line, icon; };
+    std::vector<Tip> tips_;
+    Tip tip_;
+    double tipUntil_ = 0, lessonPopAt_ = -100;
+    int lessonShown_ = -1, pulseWhat_ = 0;
+    void introduce(int gained);
+    void drawLesson(Rect box, bool visible);
+    float pulseScale(int what) const;
 public:
     void addBanner(const std::string& row);   // (public for the scripts' banner verb)
+    int lessonDebug = -1;                     // scripts: a lesson word shown in place of the engine's (-1: the engine's)
+    void introduceForTest(int bits) { introduce(bits); }
 private:
 public:
     // The town view (MainActivity.setTownViewShown): the settlement from above, Caesar III's corner-on view.

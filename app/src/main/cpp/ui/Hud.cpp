@@ -35,7 +35,7 @@ std::string skillSlug(const std::string& name) {
 // inside it, so no two groups can cover each other. checkHudBoxes logs any pair that overlaps (once a size);
 // F4 outlines them.
 struct HudBoxes {
-    Rect status, quest, target, nav, menu, keys, combat, ults, interact, toast;
+    Rect status, quest, target, nav, menu, keys, combat, ults, interact, toast, lesson;
 };
 
 namespace {
@@ -44,7 +44,7 @@ void checkHudBoxes(const HudBoxes& b, int w, int h) {
     if (w == lastW && h == lastH) return;
     lastW = w; lastH = h;
     const std::pair<const char*, const Rect*> all[] = {{"status", &b.status}, {"quest", &b.quest}, {"target", &b.target},
-        {"nav", &b.nav}, {"menu", &b.menu}, {"keys", &b.keys}, {"combat", &b.combat}, {"ults", &b.ults}, {"interact", &b.interact}, {"toast", &b.toast}};
+        {"nav", &b.nav}, {"menu", &b.menu}, {"keys", &b.keys}, {"combat", &b.combat}, {"ults", &b.ults}, {"interact", &b.interact}, {"toast", &b.toast}, {"lesson", &b.lesson}};
     int n = 0;
     for (size_t i = 0; i < std::size(all); i++)
         for (size_t j = i + 1; j < std::size(all); j++) {
@@ -100,14 +100,18 @@ void Shell::drawHud() {
     // Top centre: the target card, in what's left between the plate and the map.
     bx.target = {bx.status.right() + gap, m, bx.nav.x - gap - (bx.status.right() + gap), ui.dp(58)};
     // Left, under the plate: the quest line and its buttons, down to the E plate's row.
-    float interactH = ui.dp(42);
-    bx.interact = {m, H - m - interactH - ui.dp(50), std::min(bx.ults.w > 0 ? bx.ults.x : bx.combat.x, bx.combat.x) - gap - m, interactH};
+    // The bottom row, left of the ults: the lesson panel on the edge, what E does over it.
+    float interactH = ui.dp(42), rowW = std::min(bx.ults.w > 0 ? bx.ults.x : bx.combat.x, bx.combat.x) - gap - m;
+    bx.lesson = {m, H - m - ui.dp(64), rowW, ui.dp(64)};
+    bx.interact = {m, bx.lesson.y - gap - interactH, rowW, interactH};
     bx.quest = {m, bx.status.bottom() + gap, std::min(ui.dp(330), bx.menu.x - gap - m), 0};
     // The toasts' row, over the E plate's (Ui::drawToast keeps them in it).
     bx.toast = {m, bx.interact.y - gap - ui.dp(70), bx.interact.w, ui.dp(70)};
     ui.toastArea = bx.toast;
     bx.quest.h = bx.toast.y - gap - bx.quest.y;
     checkHudBoxes(bx, (int) W, (int) H);
+    // The lesson first: it says what beats this frame.
+    drawLesson(bx.lesson, !talking() && !townOn_);
 
     // ---------------------------------------------------------------- status: the plate, level, bars
     {
@@ -242,9 +246,13 @@ void Shell::drawHud() {
     if (!townOn_) {
     // ---------------------------------------------------------------- combat: the attack and the skill sockets round it
     auto spells = r.getEquippedSpells();
-    ui.c.imageFit(ui.tex("ui_action_button"), attack);
-    std::string quick = r.getQuickSpell();
-    ui.c.imageFit(ui.tex(quick.empty() ? "act_attack" : "act_magic"), attack.inset(attack.w * 0.26f));
+    {
+        float ps = pulseScale(1);   // a lesson about the attack: it beats
+        Rect ar = Rect::centered(attack.cx(), attack.cy(), attack.w * ps, attack.h * ps);
+        ui.c.imageFit(ui.tex("ui_action_button"), ar);
+        std::string quick = r.getQuickSpell();
+        ui.c.imageFit(ui.tex(quick.empty() ? "act_attack" : "act_magic"), ar.inset(ar.w * 0.26f));
+    }
     ui.textShadow("LMB", attack.cx(), attack.bottom() - ui.dp(4), 9, col::goldLight, Align::CENTER);
     auto drawSocket = [&](Rect rr, int slot, const char* keyName) {
         std::string spell = slot < (int) spells.size() ? spells[slot] : "";
@@ -264,7 +272,8 @@ void Shell::drawHud() {
         const float ang[4] = {180, 150, 120, 90};
         for (int i = 0; i < 4; i++) {
             float a = ang[i] * 3.14159265f / 180.0f;
-            Rect rr = Rect::centered(attack.cx() + std::cos(a) * arc, attack.cy() - std::sin(a) * arc, sock, sock);
+            float ps = i == 0 ? pulseScale(2) : 1.0f;   // the magic lesson: the first skill beats
+            Rect rr = Rect::centered(attack.cx() + std::cos(a) * arc, attack.cy() - std::sin(a) * arc, sock * ps, sock * ps);
             drawSocket(rr, i, std::to_string(i + 1).c_str());
         }
     }
@@ -294,7 +303,10 @@ void Shell::drawHud() {
         if (has(HudUnlock::TARGET)) keys += "   Tab target";
         float size = 10;
         while (size > 7 && ui.textWidth(keys, size) > bx.keys.w - ui.dp(8)) size -= 0.5f;
-        ui.textShadow(keys, bx.keys.right() - ui.dp(4), bx.keys.y, size, col::textDim, Align::RIGHT);
+        // The dodge and roll lessons: the line lights gold and beats (the PC's controls there are keys).
+        bool lit = pulseWhat_ == 3 || pulseWhat_ == 4;
+        float ps = lit ? pulseScale(pulseWhat_) : 1.0f;
+        ui.textShadow(keys, bx.keys.right() - ui.dp(4), bx.keys.y - (ps - 1) * ui.lineH(size) * 0.5f, size * ps, lit ? col::goldLight : col::textDim, Align::RIGHT);
     }
 
     }   // (the fight's groups)
@@ -328,7 +340,7 @@ void Shell::drawHud() {
 
     // F4: the containers' outlines, to check the layout.
     if (hudBoxes) {
-        const Rect* all[] = {&bx.status, &bx.quest, &bx.target, &bx.nav, &bx.menu, &bx.keys, &bx.combat, &bx.ults, &bx.interact, &bx.toast};
+        const Rect* all[] = {&bx.status, &bx.quest, &bx.target, &bx.nav, &bx.menu, &bx.keys, &bx.combat, &bx.ults, &bx.interact, &bx.toast, &bx.lesson};
         for (auto* b : all) {
             if (b->w <= 0) continue;
             Color c{80, 220, 255, 200};

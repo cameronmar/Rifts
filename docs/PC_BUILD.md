@@ -129,8 +129,11 @@ occasional 35-45 ms swap (the driver).
   now ends with `slow N worst X (draw, swap)`: frames over 18 ms and the worst of each.
 - Left: the cloak's cloth on the CPU (1-2 ms), the UI (~2 ms), the shadow pass (~1.5 ms).
 
+## Lessons
+
+The phone's TutorialView: the lesson panel sits at the bottom left (its own HUD box), with the PC's keys in the wording, gems for lessons done, and the control to press beating. New HUD parts get a 6 s tip as they unlock. Script verbs `lesson <word>` (a tutorialShown word) and `tip <bits>` show them in any test.
+
 ## Not yet
 
-- The tutorial's pointing hands.
 - Keyboard / controller focus in menus: they are driven by the mouse.
 - Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).
