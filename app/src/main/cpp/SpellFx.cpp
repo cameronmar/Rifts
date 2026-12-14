@@ -188,7 +188,8 @@ void SpellFx::add(const Particle& p) {
     if (particles_.size() < kMaxParticles) particles_.push_back(p);
 }
 
-void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt) {
+void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt,
+                         float ground, const Vector3* anchor) {
     tier = clampTier(tier);
     float s = tierScale(tier);
     // Sideways and up, square to the flight line, for the formations.
@@ -200,6 +201,16 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
     // Shapes that follow a spell's name rather than its tier (Cameron, 14 Dec 2026: the moves and
     // the looks didn't match the spells). Water Jet streams, Tidal Slash is a crescent of water,
     // Rockslide a tumble of stones low along the line, Quake Fist a churning heap of rock.
+    const bool onGround = ground > -1e8f;
+    if (element == Element::FIRE && tier == BOLT && anchor) { whip(element, s, pos, dir, *anchor, dt); return; }
+    if (onGround && tier == SPIKES && (element == Element::FIRE || element == Element::WIND || element == Element::WATER)) {
+        funnel(element, s, pos, dir, ground, dt);
+        return;
+    }
+    if (onGround && tier == WAVE && (element == Element::FIRE || element == Element::WATER || element == Element::EARTH)) {
+        wall(element, s, pos, dir, ground, dt);
+        return;
+    }
     if (element == Element::WATER && tier == BULLET) {
         Palette pal = palette(element);
         Particle jet; jet.pos = at(0, 0, -0.5f * s); jet.life = 0.001f; jet.cell = STREAK; jet.vel = dir;
@@ -262,6 +273,204 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
             break;
     }
     aura(element, tier, s, pos, dt);
+}
+
+// Flame Lash: a lash of flame from the caster's hand to the head, a wave running down it, thick at the
+// hand and fine at the tip, which cracks with a white spark.
+void SpellFx::whip(Element element, float s, const Vector3& pos, const Vector3& dir, const Vector3& anchor, float dt) {
+    Palette pal = palette(element);
+    Vector3 back = {anchor.x - pos.x, anchor.y - pos.y, anchor.z - pos.z};
+    float L = sqrtf(back.x * back.x + back.y * back.y + back.z * back.z);
+    if (L < 0.05f) return;
+    back = {back.x / L, back.y / L, back.z / L};
+    L = std::min(L, 7.0f);   // a long throw: the last 7 m of it
+    float hl = sqrtf(back.x * back.x + back.z * back.z);
+    Vector3 side = hl > 1e-4f ? Vector3{-back.z / hl, 0, back.x / hl} : Vector3{1, 0, 0};
+    constexpr int kN = 16;
+    Vector3 pts[kN + 1];
+    for (int i = 0; i <= kN; i++) {
+        float u = (float) i / kN;               // 0 at the tip, 1 at the hand
+        float amp = sinf(3.14159f * u) * (0.25f + 0.2f * u) * s;
+        float wave = clock_ * 26.0f + u * 10.0f;   // runs out from the hand to the tip
+        pts[i] = {pos.x + back.x * u * L + side.x * sinf(wave) * amp,
+                  pos.y + back.y * u * L + sinf(wave * 0.7f + 1.3f) * amp * 0.6f,
+                  pos.z + back.z * u * L + side.z * sinf(wave) * amp};
+    }
+    for (int i = 0; i < kN; i++) {
+        float u = (i + 0.5f) / kN;
+        const Vector3& a = pts[i]; const Vector3& b = pts[i + 1];
+        Vector3 d = {b.x - a.x, b.y - a.y, b.z - a.z};
+        float dl = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+        Particle seg; seg.life = 0.001f; seg.cell = STREAK; seg.vel = d;
+        seg.pos = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f};
+        seg.stretch = dl * 0.62f;
+        // An orange body, a hot yellow-white line along it.
+        seg.additive = false; seg.size0 = seg.size1 = (0.05f + 0.11f * u) * s;
+        seg.color0 = seg.color1 = {1.0f, 0.45f + 0.15f * (1.0f - u), 0.08f, 0.9f}; add(seg);
+        seg.additive = true; seg.size0 = seg.size1 = (0.025f + 0.05f * u) * s;
+        seg.color0 = seg.color1 = withAlpha(pal.core, 0.95f); add(seg);
+        // Flames licking off it and embers thrown from the bends.
+        if (rnd(0, 1) < 22.0f * dt) {
+            Particle f; f.pos = seg.pos; f.vel = {rnd(-0.6f, 0.6f), rnd(0.8f, 1.8f), rnd(-0.6f, 0.6f)};
+            f.life = rnd(0.2f, 0.35f); f.size0 = (0.12f + 0.1f * u) * s; f.size1 = 0.03f; f.additive = false; f.drag = 1.5f;
+            f.color0 = {1.0f, 0.55f, 0.12f, 0.85f}; f.color1 = {0.5f, 0.08f, 0.03f, 0.0f}; add(f);
+        }
+        if (rnd(0, 1) < 6.0f * dt) {
+            Particle e; e.pos = seg.pos; e.vel = {rnd(-2, 2), rnd(1, 3), rnd(-2, 2)}; e.gravity = -4.0f;
+            e.life = rnd(0.4f, 0.7f); e.size0 = 0.05f; e.size1 = 0.02f; e.color0 = pal.core; e.color1 = withAlpha(pal.outer, 0); add(e);
+        }
+    }
+    // The tip: a white crack of light, flickering.
+    Particle t; t.pos = pos; t.life = 0.001f; t.cell = STAR; t.rot = clock_ * 9.0f;
+    t.size0 = t.size1 = (0.3f + 0.12f * sinf(clock_ * 40.0f)) * s; t.color0 = t.color1 = withAlpha(pal.core, 1.0f); add(t);
+    t.cell = DOT; t.size0 = t.size1 = 0.32f * s; t.color0 = t.color1 = withAlpha(pal.mid, 0.7f); add(t);
+}
+
+// Cinderstorm, Cyclone Burst, Maelstrom: a funnel standing on the ground under the spell, narrow at the
+// foot and wide at the top, its bands turning fast and its column swaying; flame, air or water.
+void SpellFx::funnel(Element element, float s, const Vector3& pos, const Vector3& dir, float ground, float dt) {
+    Palette pal = palette(element);
+    const bool fire = element == Element::FIRE, water = element == Element::WATER;
+    const float H = 3.4f * s;
+    constexpr int kRings = 16, kArms = 8;   // many short curved strands: a few long ones read as a cage
+    for (int k = 0; k <= kRings; k++) {
+        float h01 = (float) k / kRings, h = H * h01;
+        float r = (0.22f + 1.0f * powf(h01, 1.25f)) * s;
+        Vector3 c = {pos.x + sinf(clock_ * 3.1f + h * 0.9f) * 0.3f * h01, ground + h, pos.z + cosf(clock_ * 2.7f + h * 0.8f) * 0.3f * h01};
+        float spin = clock_ * (11.0f - 4.0f * h01) - h * 1.4f;
+        if (k % 2 == 0) {
+            Particle d; d.life = 0.001f; d.pos = c; d.size0 = d.size1 = r * 1.7f; d.additive = fire;
+            d.color0 = d.color1 = fire ? Vector4{1.0f, 0.35f, 0.06f, 0.22f} : water ? withAlpha(pal.mid, 0.25f) : Vector4{0.9f, 0.95f, 1.0f, 0.14f};
+            add(d);
+        }
+        for (int j = 0; j < kArms; j++) {
+            float a = spin + j * 6.2832f / kArms + k * 0.9f + 0.35f * sinf(k * 2.3f + j * 1.7f);
+            Particle b; b.life = 0.001f; b.cell = STREAK;
+            b.pos = {c.x + cosf(a) * r, c.y + 0.06f * sinf(a * 2.0f), c.z + sinf(a) * r};
+            b.vel = {-sinf(a), 0.18f, cosf(a)};   // along the turn
+            b.stretch = r * 0.32f + 0.05f;
+            b.size0 = b.size1 = (0.11f + 0.1f * h01) * s;
+            bool front = j % 2 == 0;
+            if (fire) {
+                b.additive = !front;
+                b.color0 = b.color1 = front ? Vector4{1.0f, 0.38f + 0.25f * (1.0f - h01), 0.06f, 0.8f} : withAlpha(pal.core, 0.75f);
+            } else if (water) {
+                b.additive = false;
+                b.color0 = b.color1 = front ? withAlpha(pal.mid, 0.75f) : Vector4{0.85f, 0.95f, 1.0f, 0.6f};
+            } else {
+                b.additive = false;
+                b.color0 = b.color1 = {0.9f, 0.98f, 1.0f, front ? 0.5f : 0.3f};
+            }
+            add(b);
+        }
+    }
+    // A glow (fire), a churn (water) or dust (air) where it touches the ground.
+    Particle g; g.life = 0.001f; g.flat = true; g.pos = {pos.x, ground + 0.05f, pos.z}; g.rot = clock_ * 4.0f;
+    g.size0 = g.size1 = 1.1f * s; g.cell = fire ? DOT : RING; g.additive = fire;
+    g.color0 = g.color1 = fire ? Vector4{1.0f, 0.45f, 0.1f, 0.45f} : water ? withAlpha(pal.core, 0.6f) : Vector4{0.85f, 0.8f, 0.7f, 0.4f};
+    add(g);
+    // What it carries: embers spiralling up (fire), spray (water), grit and leaves (air).
+    for (int k = 0, n = (int) (60.0f * dt + rnd(0, 1)); k < n; k++) {
+        float a = rnd(0, 6.2832f), r = rnd(0.2f, 0.6f) * s;
+        Particle e; e.pos = {pos.x + cosf(a) * r, ground + rnd(0.1f, 0.6f), pos.z + sinf(a) * r};
+        e.vel = {-sinf(a) * 5.0f, rnd(3.0f, 5.5f), cosf(a) * 5.0f}; e.drag = 0.8f; e.life = rnd(0.5f, 0.8f);
+        if (fire) { e.size0 = 0.07f; e.size1 = 0.02f; e.color0 = pal.core; e.color1 = {1.0f, 0.3f, 0.05f, 0.0f}; }
+        else if (water) { e.additive = false; e.gravity = -6.0f; e.size0 = 0.1f; e.size1 = 0.05f; e.color0 = withAlpha(pal.core, 0.9f); e.color1 = withAlpha(pal.mid, 0.0f); }
+        else { e.additive = false; e.size0 = 0.08f; e.size1 = 0.04f; e.cell = ROCK; e.spin = rnd(-9, 9); e.color0 = {0.6f, 0.52f, 0.4f, 0.9f}; e.color1 = {0.6f, 0.52f, 0.4f, 0.0f}; }
+        add(e);
+    }
+    if (fire && rnd(0, 1) < 10.0f * dt) {   // smoke off the top
+        Particle m; m.additive = false; m.pos = {pos.x, ground + H, pos.z}; m.vel = {rnd(-0.5f, 0.5f), 1.2f, rnd(-0.5f, 0.5f)};
+        m.life = 1.0f; m.size0 = 0.6f * s; m.size1 = 1.4f * s; m.color0 = {0.2f, 0.18f, 0.17f, 0.35f}; m.color1 = {0.3f, 0.3f, 0.3f, 0.0f}; add(m);
+    }
+    (void) dir;
+}
+
+// Pyroclasm, Tsunami Surge, Tectonic Slam: a wall across the spell's line, its middle leading, rolling
+// along the ground: a wall of flame flinging molten rock, a breaking wave, a ridge of rock torn up.
+void SpellFx::wall(Element element, float s, const Vector3& pos, const Vector3& dir, float ground, float dt) {
+    Palette pal = palette(element);
+    float hl = sqrtf(dir.x * dir.x + dir.z * dir.z);
+    Vector3 f = hl > 1e-4f ? Vector3{dir.x / hl, 0, dir.z / hl} : Vector3{0, 0, 1};
+    Vector3 side = {-f.z, 0, f.x};
+    const float W = 2.4f * s;   // half its width
+    constexpr int kCols = 17;
+    for (int i = 0; i < kCols; i++) {
+        float x01 = (float) i / (kCols - 1) * 2.0f - 1.0f;
+        float lag = 0.7f * x01 * x01 * s;
+        Vector3 b = {pos.x + side.x * x01 * W - f.x * lag, ground, pos.z + side.z * x01 * W - f.z * lag};
+        float edge = 1.0f - 0.45f * x01 * x01;   // lower at its ends
+        float flick = sinf(clock_ * 9.0f + i * 1.7f);
+        if (element == Element::FIRE) {
+            float h = (1.5f + 0.35f * flick) * edge * s;
+            for (int k = 0; k < 3; k++) {
+                float u = (k + 0.5f) / 3.0f;
+                Particle p; p.life = 0.001f; p.cell = STREAK; p.vel = {0, 1, 0};
+                p.pos = {b.x, b.y + h * u * 0.9f, b.z}; p.stretch = h * 0.24f; p.additive = k > 0;
+                p.size0 = p.size1 = (0.5f - 0.12f * k) * s * edge;
+                p.color0 = p.color1 = k == 0 ? Vector4{1.0f, 0.4f, 0.07f, 0.85f} : k == 1 ? withAlpha(pal.mid, 0.8f) : withAlpha(pal.core, 0.7f);
+                add(p);
+            }
+            {   // a soft body between the tongues, so it reads as one sheet of fire, not candles
+                Particle d; d.life = 0.001f; d.additive = false; d.pos = {b.x, b.y + h * 0.35f, b.z};
+                d.size0 = d.size1 = 0.75f * s * edge; d.color0 = d.color1 = {1.0f, 0.42f, 0.08f, 0.5f}; add(d);
+                Particle g = d; g.additive = true; g.pos.y = b.y + h * 0.2f; g.size0 = g.size1 = 0.5f * s * edge;
+                g.color0 = g.color1 = withAlpha(pal.core, 0.45f); add(g);
+            }
+            if (rnd(0, 1) < 14.0f * dt) {   // flame tearing off the top
+                Particle t; t.pos = {b.x, b.y + h, b.z}; t.vel = {f.x * 1.5f, rnd(1.5f, 3.0f), f.z * 1.5f}; t.drag = 1.2f;
+                t.life = rnd(0.25f, 0.4f); t.size0 = 0.3f * s; t.size1 = 0.05f; t.additive = false;
+                t.color0 = {1.0f, 0.5f, 0.1f, 0.85f}; t.color1 = {0.45f, 0.06f, 0.02f, 0.0f}; add(t);
+            }
+            if (rnd(0, 1) < 1.6f * dt) {    // molten rock flung up and forward
+                Particle r; r.cell = ROCK; r.additive = false; r.pos = {b.x, b.y + 0.4f, b.z};
+                r.vel = {f.x * rnd(2, 4) + rnd(-1, 1), rnd(4, 7), f.z * rnd(2, 4) + rnd(-1, 1)}; r.gravity = -11.0f; r.spin = rnd(-8, 8);
+                r.life = 0.9f; r.size0 = r.size1 = rnd(0.12f, 0.22f) * s; r.color0 = {1.0f, 0.55f, 0.2f, 1}; r.color1 = {0.3f, 0.1f, 0.05f, 1}; add(r);
+            }
+        } else if (element == Element::WATER) {
+            // A curling face: up the back, the crest thrown forward over the front.
+            float h = (1.9f + 0.15f * flick) * edge * s;
+            for (int k = 0; k < 5; k++) {
+                float u = (k + 0.5f) / 5.0f;
+                float curl = 0.55f * s * u * u;
+                Particle p; p.life = 0.001f; p.cell = STREAK; p.additive = false;
+                p.pos = {b.x + f.x * curl, b.y + h * u, b.z + f.z * curl};
+                p.vel = {f.x * u * 1.2f, 1.0f - 0.6f * u, f.z * u * 1.2f}; p.stretch = h * 0.15f;
+                p.size0 = p.size1 = (0.5f - 0.05f * k) * s * edge;
+                p.color0 = p.color1 = withAlpha(k < 3 ? pal.outer : pal.mid, 0.82f); add(p);
+            }
+            {   // the body of water between the columns, so it reads as one wave
+                Particle d; d.life = 0.001f; d.additive = false; d.pos = {b.x + f.x * 0.2f * s, b.y + h * 0.4f, b.z + f.z * 0.2f * s};
+                d.size0 = d.size1 = 0.8f * s * edge; d.color0 = d.color1 = withAlpha(pal.outer, 0.55f); add(d);
+            }
+            Particle foam; foam.life = 0.001f; foam.additive = true; foam.pos = {b.x + f.x * 0.55f * s, b.y + h, b.z + f.z * 0.55f * s};
+            foam.size0 = foam.size1 = 0.28f * s * edge; foam.color0 = foam.color1 = withAlpha(pal.core, 0.8f); add(foam);
+            if (rnd(0, 1) < 12.0f * dt) {   // spray off the crest
+                Particle d; d.additive = false; d.pos = foam.pos; d.vel = {f.x * rnd(2, 4), rnd(0.5f, 2.0f), f.z * rnd(2, 4)}; d.gravity = -9.0f;
+                d.life = rnd(0.4f, 0.6f); d.size0 = 0.12f; d.size1 = 0.06f; d.color0 = withAlpha(pal.core, 0.9f); d.color1 = withAlpha(pal.mid, 0.0f); add(d);
+            }
+        } else {
+            // Rock thrust up along the front, left standing a moment behind it, then sinking.
+            Particle r; r.life = 0.001f; r.cell = ROCK; r.additive = false; r.rot = i * 1.9f;
+            float h = (0.55f + 0.2f * fabsf(sinf(i * 2.3f))) * edge * s;
+            r.pos = {b.x, b.y + h * 0.6f, b.z}; r.size0 = r.size1 = h; r.color0 = r.color1 = {0.62f, 0.55f, 0.46f, 1}; add(r);
+            if (rnd(0, 1) < 9.0f * dt) {
+                Particle left; left.cell = ROCK; left.additive = false; left.rot = rnd(0, 6.28f);
+                left.pos = r.pos; left.vel = {0, -0.6f, 0}; left.life = 0.9f;
+                left.size0 = h * 0.9f; left.size1 = h * 0.4f; left.color0 = {0.58f, 0.51f, 0.42f, 1}; left.color1 = {0.5f, 0.44f, 0.36f, 0.0f}; add(left);
+            }
+            if (rnd(0, 1) < 10.0f * dt) {   // dust
+                Particle d; d.additive = false; d.pos = {b.x, b.y + 0.2f, b.z}; d.vel = {rnd(-0.5f, 0.5f), rnd(0.3f, 0.8f), rnd(-0.5f, 0.5f)};
+                d.life = rnd(0.6f, 1.0f); d.size0 = 0.4f * s; d.size1 = 1.0f * s; d.drag = 1.0f;
+                d.color0 = withAlpha(pal.mid, 0.4f); d.color1 = withAlpha(pal.mid, 0.0f); add(d);
+            }
+        }
+    }
+    // A glow along its foot (flame) or a darker wet line (water).
+    if (element == Element::FIRE) {
+        Particle g; g.life = 0.001f; g.flat = true; g.pos = {pos.x, ground + 0.05f, pos.z}; g.size0 = g.size1 = W * 0.8f;
+        g.color0 = g.color1 = {1.0f, 0.4f, 0.08f, 0.35f}; add(g);
+    }
 }
 
 void SpellFx::aura(Element element, int tier, float s, const Vector3& pos, float dt) {

@@ -209,6 +209,7 @@ public:
         // Always false for spells (only handleAttack() has a heavy variant).
         bool isHeavy = false;
         int tier = 0;   // spell tier (SpellTier order) - scales its effect
+        Vector3 start{0, 0, 0};   // where it left from
         float area = 0.0f;   // > 0: lands on everyone within this of where it comes down (a volley)
         // A thrown chakram: curves, strikes up to kRingBounces more in turn, then comes back to the hand.
         // A thrown weapon, drawn as itself: 1 knife, 2 axe (both tumbling end over end), 3 spear.
@@ -259,6 +260,7 @@ public:
         int tier = 0;
         bool heavy = false;
         float dt = 0.0f;
+        Vector3 from{0, 0, 0};   // SPELL_TRAIL: where the spell was cast from (Flame Lash's whip runs back to it)
     };
     // The loot window (UI thread): opened on a pile, then "kind|key|count|name" for what's in reach. Empty
     // once it's all taken, a fight starts, or you've walked off.

@@ -384,7 +384,7 @@ void Simulation::step(float deltaTime) {
             p.pos.y += (dir.y / dist) * p.speed * deltaTime;
             p.pos.z += (dir.z / dist) * p.speed * deltaTime;
             Vector3 heading = {dir.x / dist, dir.y / dist, dir.z / dist};
-            if (p.isMagic) fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime});
+            if (p.isMagic) fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime, p.start});
             else if (p.thrown) {
                 p.spin += deltaTime * (p.thrown == 1 ? 17.0f : p.thrown == 2 ? 13.0f : 0.0f);
                 if (p.thrown == 4) fx({FxEvent::ARROW, p.pos, heading});   // a skill's arrow: its streak, so it reads on a phone
@@ -1538,7 +1538,18 @@ void Simulation::spawnMonster() {
 }
 
 void Simulation::spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic, const std::string& specialEffect, Element element, const std::string& skillName, bool isHeavy, int tier) {
-    activeProjectiles_.push_back({start, target, 20.0f, damage, true, isMagic, element, specialEffect, skillName, isHeavy, tier});
+    // A spell's speed suits its shape (SpellFx: what its name says): Flame Lash's whip cracks out fast;
+    // the funnels (Cinderstorm, Cyclone Burst, Maelstrom) and the walls (Pyroclasm, Tsunami Surge,
+    // Tectonic Slam) roll along the ground slowly enough to be seen coming.
+    float speed = 20.0f;
+    if (isMagic) {
+        const bool f = element == Element::FIRE, wa = element == Element::WATER, wi = element == Element::WIND, ea = element == Element::EARTH;
+        if (f && tier == (int) SpellTier::BOLT) speed = 26.0f;
+        else if ((f || wa || wi) && tier == (int) SpellTier::SPIKES) speed = 9.0f;
+        else if ((f || wa || ea) && tier == (int) SpellTier::WAVE) speed = 11.0f;
+    }
+    activeProjectiles_.push_back({start, target, speed, damage, true, isMagic, element, specialEffect, skillName, isHeavy, tier});
+    activeProjectiles_.back().start = start;
 }
 
 void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel) {
@@ -1896,7 +1907,7 @@ void Simulation::flyFree(Projectile& p, float deltaTime) {
             return;
         }
     }
-    fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime});
+    fx({FxEvent::SPELL_TRAIL, p.pos, heading, p.element, p.tier, false, deltaTime, p.start});
 }
 
 void Simulation::processHit(float damage, const std::string& specialEffect, const std::string& skillName, bool isHeavy) {

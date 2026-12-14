@@ -276,6 +276,18 @@ Not tested: running out of mana, the collar, a cast being interrupted, a free sp
 
 - **Balance.** Ember Spark's faster blows do 0.55, 0.65 and 1.0 of its damage, to keep the old combo's damage a
   second. The staff's do 0.75, 0.75 and 1.0. Cinderstorm and Pyroclasm do 1.2 and 1.4 for their longer wind-ups.
+- **What leaves the hand looks like the spell's name** (`SpellFx::whip`, `funnel`, `wall`, picked in
+  `SpellFx::projectile`). Before, every one of these flew as a fireball.
+
+  | Spell | Shape | Speed |
+  |---|---|---|
+  | Flame Lash | a flaming whip from the hand to its tip, a wave running down it, a crack at the tip | 26 m/s |
+  | Cinderstorm, Maelstrom, Cyclone Burst | a funnel travelling over the ground (16 rings of short curved strands and a soft core; embers, spray or grit drawn up it) | 9 m/s |
+  | Pyroclasm, Tsunami Surge, Tectonic Slam | a wall across the line of the spell, its middle leading: a sheet of flame flinging molten rock, a breaking wave, a ridge of rock that sinks behind | 11 m/s |
+
+  The whip needs the cast point: `Projectile::start` goes out as `FxEvent::from` on `SPELL_TRAIL`. The funnel and
+  the wall follow the ground (`groundHeight` under the spell). Phone-tested 12-14 on fire and water. A first funnel of
+  5 long strands read as a cage, and a first wall of thin columns read as candles: both got soft bodies.
 - **Fixed:** particles with no speed set drifted off at random (`Particle::vel` was never initialised).
 - Test modes: Battle > Magic: fire, Magic: staff, Magic: quick attack. Debug: live `firespells`, `hands`,
   `quicksave`; `camlog on` logs both ankles' heights through a cast (`FEET`). Check the toes too: see below.

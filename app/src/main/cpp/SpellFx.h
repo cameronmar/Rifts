@@ -25,7 +25,10 @@ public:
     // A spell in flight this frame: draws its core and sheds its trail.
     // tier: SpellTier (bullet, bolt, spikes, spears, wave, nova, ultimate) -
     // each has its own shape, and the higher it is the more aura it carries.
-    void projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt);
+    // ground: the ground's height under it (the tornadoes and walls run along it); anchor: the
+    // caster's hand or chest, which Flame Lash's whip runs back to (null: none).
+    void projectile(Element element, int tier, const Vector3& pos, const Vector3& dir, float dt,
+                    float ground = -1e9f, const Vector3* anchor = nullptr);
     // Where a spell lands.
     void impact(Element element, int tier, const Vector3& pos);
     // The glow gathering in the casting hand before the release; strong
@@ -99,7 +102,14 @@ private:
         bool upright = false;       // stands square to `face` (a unit, horizontal direction)
         Vector3 face{0, 0, 1};
     };
-    // One element's projectile body (the bolt look); trail scales its shedding.
+    // Spells drawn as what their names say (14 Dec 2026, Cameron: "the spells still shoot fireballs.
+    // i dont see flame whips or fire tornadoes"): Flame Lash a whip of flame from the hand; Cinderstorm,
+    // Cyclone Burst and Maelstrom a funnel running along the ground; Pyroclasm, Tsunami Surge and
+    // Tectonic Slam a wall rolling along it (flame, a breaking wave, a ridge of rock).
+    void whip(Element element, float s, const Vector3& pos, const Vector3& dir, const Vector3& anchor, float dt);
+    void funnel(Element element, float s, const Vector3& pos, const Vector3& dir, float ground, float dt);
+    void wall(Element element, float s, const Vector3& pos, const Vector3& dir, float ground, float dt);
+        // One element's projectile body (the bolt look); trail scales its shedding.
     void body(Element element, float s, const Vector3& pos, const Vector3& dir, float dt, float trail);
     // The halo, orbiting motes and rune rings that grow with the tier.
     void aura(Element element, int tier, float s, const Vector3& pos, float dt);

@@ -485,7 +485,13 @@ void Renderer::render() {
                 }
                 break;
             case FxEvent::SPELL_IMPACT: spellFx_.impact(e.element, e.tier, e.pos); break;
-            case FxEvent::SPELL_TRAIL: spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt); break;
+            case FxEvent::SPELL_TRAIL: {
+                // The ground under it (funnels and walls run along it) and where it was cast from (the whip's
+                // hand end; a storm's trails have none).
+                bool hasFrom = e.from.x != 0.0f || e.from.y != 0.0f || e.from.z != 0.0f;
+                spellFx_.projectile(e.element, e.tier, e.pos, e.dir, e.dt, groundHeight(e.pos.x, e.pos.z), hasFrom ? &e.from : nullptr);
+                break;
+            }
             case FxEvent::ARROW: spellFx_.arrow(e.pos, e.dir); break;
             case FxEvent::CHAKRAM: spellFx_.chakram(e.pos, e.dir); break;
             case FxEvent::DUST: spellFx_.puff(e.pos, e.dir, false); break;
