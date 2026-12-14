@@ -2160,7 +2160,11 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             triggerOneShot(playerAnim_, skel, "guard_x");
             currentMove_ = -1;
             if (pcGuardWas_) playerAnim_.oneShotTime = kGuardHoldAt;   // back into it after a flinch: straight to the hold
-        } else if (guard && !pcGuardWas_ && skel && !skel->hasClip("guard_x") && (now.empty() || now == "hit")) {
+            inGuard = true;
+        }
+        // The guard is the chest and arms only: the legs walk (or stand) under it, at half speed (Cameron, 15 Dec).
+        if (inGuard && playerAnim_.oneShot == "guard_x") playerAnim_.layered = true;
+        if (guard && !pcGuardWas_ && skel && !skel->hasClip("guard_x") && (now.empty() || now == "hit")) {
             std::string clip = styled() ? gsClip("parry") : "parry";
             if (skel->hasClip(clip)) { triggerOneShot(playerAnim_, skel, clip); currentMove_ = -1; }
         }
@@ -2175,6 +2179,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             playerAnim_.oneShotRate = 1.0f;
         }
         pcGuardWas_ = guard;
+        // The sword turns over in the hand as the guard comes up, and back as it goes (Renderer's buildHeldModel).
+        float want = playerAnim_.oneShot == "guard_x" ? 1.0f : 0.0f;
+        float step = deltaTime / kGuardGripTurn;
+        guardGrip_ = want > guardGrip_ ? std::min(want, guardGrip_ + step) : std::max(want, guardGrip_ - step);
     }
 
     // What the current one-shot allows: roll/attack own the player's
@@ -2640,10 +2648,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                 targetSpeed = runSpeed * (0.8f + (1.0f - 0.8f) * t);
             }
         }
-        if (playerAnim_.layered && !current.empty())
+        if (playerAnim_.layered && !current.empty() && current != "guard_x")
             targetSpeed = std::min(targetSpeed, freeMove_ ? runSpeed * layeredRunShare(weaponWeight(current)) : walkSpeed * kLayeredSpeed);
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
-        if (playerAnim_.oneShot == "guard_x") targetSpeed = 0.0f;   // the PC's held guard: standing his ground
+        if (playerAnim_.oneShot == "guard_x") targetSpeed *= kGuardMoveShare;   // the PC's held guard: half speed
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
         float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
@@ -3932,8 +3940,11 @@ void Simulation::startMove(int move, const SkeletalModel* skel, const char* clip
     const AttackMove& m = movesOf(currentMoveset_)[move];
     const char* clipName = clipOverride ? clipOverride : m.clip;
     if (!skel || !skel->hasClip(clipName)) return;
+    // A swing chained from a swing blends in quickly (the poses are near); from standing or walking it takes the
+    // ordinary blend, as the stance is far from the move's first pose (a short one popped, 15 Dec 2026).
+    bool fromSwing = isAttackClip(playerAnim_.oneShot);
     triggerOneShot(playerAnim_, skel, clipName);
-    if (cineClip(clipName)) playerAnim_.fadeRemaining = playerAnim_.fadeLen = kSwingCrossfadeSeconds;   // a swing goes at once
+    if (cineClip(clipName) && fromSwing) playerAnim_.fadeRemaining = playerAnim_.fadeLen = kSwingCrossfadeSeconds;
     gsReset();
     gsHeavyQueued_ = false;
     // A grip or guard change isn't a swing.
@@ -6550,14 +6561,15 @@ float Simulation::swordWarp(const SkeletalModel* skel, const std::string& clip, 
     float dur = skel->clipDuration(clip);
     if (open <= 0.0f || close < open || t <= 0.0f || t >= dur) return t;
     float mid = 0.5f * (open + close), rest = dur - mid;
-    // f(x) = (1-k) x + k x^p: speed (1-k) at the start, (1-k) + k p at the blow.
-    const float k = kSwordEase, p = 2.6f;
+    // A sine ease each side of the blow: speed 1-k at the start and the end, 1+k at the blow, and no sudden change
+    // of acceleration anywhere (the power curve used first made the swing jerk at the blow).
+    const float k = kSwordEase, pi = 3.14159265f;
     if (t < mid) {
         float x = t / mid;
-        return mid * ((1.0f - k) * x + k * powf(x, p));
+        return mid * (x - k / pi * sinf(pi * x));
     }
     float x = (t - mid) / std::max(1e-3f, rest);
-    return mid + rest * (1.0f - ((1.0f - k) * (1.0f - x) + k * powf(1.0f - x, p)));
+    return mid + rest * (x + k / pi * sinf(pi * x));
 }
 
 float Simulation::poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st) {

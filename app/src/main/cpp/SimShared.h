@@ -124,9 +124,11 @@ namespace {
 
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
-    constexpr float kSwingCrossfadeSeconds = 0.10f;   // into a weapon's or a spell's move: sharper than a step's blend
+    constexpr float kSwingCrossfadeSeconds = 0.10f;   // one swing into the next: sharper than a step's blend
+    constexpr float kGuardMoveShare = 0.5f;           // walking or running in the PC's held guard: this share of the speed
+    constexpr float kGuardGripTurn = 0.16f;           // seconds to turn the sword over in the hand for the guard (and back)
     constexpr float kGuardHoldAt = 0.20f;             // guard_x: where the PC's held guard stops (its pose is in by 0.18)
-    constexpr float kSwordEase = 0.65f;                // the starting sword's ease in and out (Simulation::swordWarp; 0 = off)
+    constexpr float kSwordEase = 0.35f;               // the starting sword's ease: speed 0.65 at the ends, 1.35 at the blow (swordWarp; 0 = off)
     constexpr float kPolishedSharpen = 0.55f;          // cineWarp's held breath and whip on the performed moves (0 = off)
     // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
     constexpr float kStanceBlendSeconds = 0.2f;

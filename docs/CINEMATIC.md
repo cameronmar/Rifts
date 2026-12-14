@@ -550,7 +550,7 @@ bending slightly, make the animations of fighting with objects more sharper and 
 - **The slash** (SpellFx swipe): one thin white line along the path the blade's edge took, widest at the blade and
   drawn to a point behind it, over a faint glow in the weapon's colour; 8 curve steps a sample, 0.22 s long. The
   sparks thrown off the tip every frame of a swing are gone (the hit's own burst stays).
-- **The starting sword's timing** (`Simulation::swordWarp`, `kSwordEase` 0.65): each `sw_` move eases in from a slow
+- **The starting sword's timing** (`Simulation::swordWarp`, `kSwordEase` 0.65; 0.35 and a sine ease since 15 Dec, below): each `sw_` move eases in from a slow
   start to its quickest at the blow's middle and eases out into a slow recovery (speed 0.35 -> 2.0 -> 0.35). Pose
   time only: the hits land when they did (PC: the four 0.7-0.85 s apart, `movecheck` 0 wrong).
 - **The PC's held guard** (F): `guard_x` (tools/warden/guard_pose.py) - forearms crossed in an X before the chin,
@@ -558,3 +558,18 @@ bending slightly, make the animations of fighting with objects more sharper and 
   at `kGuardHoldAt` while F is down; a flinch doesn't break it; he stands his ground; let go, it blends back out.
 - **`sw_slice` lower:** `bend=(30, 0.20, -20)` - the trunk bowed 30 degrees, hips 20 cm down, the arm raised 20 so
   the blade still crosses at 0.92 m (an opponent's stomach). His head drops from 1.53 to 1.18 m at the blow.
+- **Smoothing pass (15 Dec 2026).** Cameron: "a bit glitchy". Measured every `sw_` clip frame by frame
+  (largest joint step, largest change of joint speed, the first frame against idle):
+  - The knees flipped for a frame in `sw_lunge`, `sw_slice` and `sw_heavy` (28 degrees in one frame): the leg IK's
+    pole was a fixed forward point, so a bent knee could swap sides. `moves.py` (`bow()` and the tail step) and
+    `guard_pose.py` now put the pole in the knee's own plane. Rebuilt `--only sw_` on both bodies: no leg spikes
+    left. What remains over 18 degrees a frame is the sword hand at the blow (wanted).
+  - `swordWarp`'s power curve gave a sudden change of speed at the blow. Now a sine ease each side of the blow:
+    `kSwordEase` 0.35 = speed 0.65 at the start and end, 1.35 at the blow, smooth everywhere.
+  - The 0.10 s swing crossfade is kept only from swing to swing; from idle or a walk (85-130 degrees apart) a swing
+    blends in over the normal 0.18 s, so the first frame no longer pops.
+- **Guard 2:** F held now lets him walk at half speed (`kGuardMoveShare` 0.5): `guard_x` plays on the upper body only,
+  over the walk. The sword is held in reverse: `guard_pose.py` aims the blade down, out and a little ahead of the right
+  fist (at least 0.32 m clear of the body), and the engine turns the sword half a turn in the fist (`guardGrip_`,
+  0.16 s, `buildHeldModel`'s flip) so the end of the handle sits at the thumb and the blade runs down. Let go, it
+  turns back.

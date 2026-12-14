@@ -1710,11 +1710,11 @@ bool Renderer::buildWeaponModel(const SkeletalModel& skel, Model& out) {
     if (weapon && weapon->getName().find("Cleaver") != std::string::npos && orcWeaponModel_) model = orcWeaponModel_.get();
     if (ssArmed() && gsSheathed_ && skel.socket("HipSheathL"))
         return buildHeldModel(skel, skinJointMatrices_, *model, out, nullptr, "HipSheathL");
-    return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_, "RightHand", playerBlade_);
+    return buildHeldModel(skel, skinJointMatrices_, *model, out, &playerAnim_, "RightHand", playerBlade_, nullptr, guardGrip_);
 }
 
 bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
-                              Model& out, const CharacterAnimState* st, const char* hand, Vector3* blade, float* placed) const {
+                              Model& out, const CharacterAnimState* st, const char* hand, Vector3* blade, float* placed, float flip) const {
     // The weapon is in the shared weapon convention and sits at
     // jointWorld * socket (see SkeletalModel::Socket).
     const Socket* grip = skel.socket(hand);
@@ -1740,6 +1740,15 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
             std::copy(m, m + 16, base);
             Utility::multiplyMatrices(m, base, rot);
         }
+    }
+    if (flip > 0.0f) {
+        // Turned over in the hand about the edge axis (+Z): the grip (the origin) stays in the fist, the blade
+        // swings round to point the other way, the end of the handle coming up to the thumb.
+        float u = flip * flip * (3.0f - 2.0f * flip), a = 3.14159265f * u, c = cosf(a), sn = sinf(a);
+        float rz[16] = {c, sn, 0, 0, -sn, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        float base[16];
+        std::copy(m, m + 16, base);
+        Utility::multiplyMatrices(m, base, rz);
     }
     if (placed) std::copy(m, m + 16, placed);
     buildPlacedModel(skel, m, weapon, out, blade);

@@ -337,7 +337,7 @@ def bow(rig, times, poses, blow, body_len, trunk, dip, arm):
         for s in SIDES:
             knee = rig.pos(s + 'Leg').copy()
             mid = (rig.pos(s + 'UpLeg') + feet[s][:3, 3]) / 2
-            G.solve_leg(rig, s, feet[s], mid + G.unit(fwd + (knee - mid) * 4) * 0.6)
+            G.solve_leg(rig, s, feet[s], mid + G.unit((knee - mid) + fwd * 0.02) * 0.6)   # the knee kept in its own plane (no flip)
         out.append({j: [v[0].copy(), v[1].copy(), v[2]] for j, v in rig.L.items()})
     return out
 
@@ -455,7 +455,8 @@ def build(rig, perf, m, old_extras, old_len, grip, sock):
                 T[:3, :3] = G.quat_to_m(q) * np.linalg.norm(T[:3, :3], axis=0)
                 knee = rig.pos(s + 'Leg').copy()
                 mid = (rig.pos(s + 'UpLeg') + T[:3, 3]) / 2
-                toe = G.unit(np.array([0.0, 0.0, 1.0]) + (knee - mid) * 4)
+                # the knee kept in its own plane: a fixed bias here flipped knees for a frame (15 Dec 2026)
+                toe = G.unit((knee - mid) + np.array([0.0, 0.0, 0.02]))
                 G.solve_leg(rig, s, T, mid + toe * 0.6)
             poses[i] = {j: [v[0].copy(), v[1].copy(), v[2]] for j, v in rig.L.items()}
         if m['two']:

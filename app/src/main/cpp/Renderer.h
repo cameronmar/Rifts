@@ -997,9 +997,11 @@ private:
     // Any weapon (shared weapon convention) in skel's right-hand socket,
     // posed by jointMatrices from that character's skinning this frame.
     // st: the wielder's animation, for the socket's per-clip wrist corrections.
+    // flip: 0..1, the weapon turned over in the hand (180 degrees about its edge axis, the grip staying in the fist)
+    // for the PC's guard's reverse grip.
     bool buildHeldModel(const SkeletalModel& skel, const std::vector<float>& jointMatrices, const Model& weapon,
                         Model& out, const CharacterAnimState* st = nullptr, const char* hand = "RightHand",
-                        Vector3* blade = nullptr, float* placed = nullptr) const;
+                        Vector3* blade = nullptr, float* placed = nullptr, float flip = 0.0f) const;
     // A weapon at an explicit raw-skin-space matrix (the dropped greatsword).
     void buildPlacedModel(const SkeletalModel& skel, const float* m, const Model& weapon, Model& out, Vector3* blade) const;
     // The player's blade this frame (base, tip) in the body's model space,

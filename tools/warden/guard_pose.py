@@ -1,6 +1,11 @@
-"""The PC's held guard (F): forearms crossed in an X before the chest, the sword held short in the right hand,
-standing up like a small blade (Cameron, 15 Dec 2026). A clip `guard_x`: from the idle's first pose into the
-guard over IN seconds, then held to the end (the engine holds it while F is down, Simulation's pcGuard_).
+"""The PC's held guard (F): forearms crossed in an X before the chest (Cameron, 15 Dec 2026), the sword in a
+reverse grip - the end of the handle at the thumb, the blade running down from the fist, out past the right
+elbow and in front of the body. A clip `guard_x`: from the idle's first pose into the guard over IN
+seconds, then held to the end (the engine holds it while F is down, Simulation's pcGuard_).
+
+The engine turns the sword over in the hand for the guard (Renderer::buildHeldModel's flip: 180 degrees about
+the weapon's edge axis, so the grip stays in the fist and the blade points the other way). So the hand here
+aims the UNflipped blade the opposite way to where the flipped one should go.
 
 Usage: python guard_pose.py <body.glb> <out.glb> [--sockets <body>_sockets.json] [--strip out.jpg]
 """
@@ -20,7 +25,7 @@ CHEST_UP, CHEST_FWD = 0.30, 0.30       # where the wrists cross: chin high, befo
 CROSS = 0.06                           # each wrist past the middle, to the other side
 DIP, BOW = 0.06, 10.0                  # knees bent a little, the trunk bowed into the guard (degrees)
 HEAD = 14.0                            # the chin tucked (degrees)
-BLADE = (0.55, 0.78, 0.30)             # the blade's way: out to the right, up, a little forward
+DOWN = (0.55, 1.0, 0.30)               # the reversed blade's way from the fist: out to the right, down, forward
 
 
 def copy_of(L): return {j: [v[0].copy(), v[1].copy(), v[2]] for j, v in L.items()}
@@ -46,7 +51,7 @@ def guard(rig, L0, sock):
     for s in SIDES:
         knee = rig.pos(s + 'Leg').copy()
         mid = (rig.pos(s + 'UpLeg') + feet[s][:3, 3]) / 2
-        G.solve_leg(rig, s, feet[s], mid + G.unit(fwd + (knee - mid) * 4) * 0.6)
+        G.solve_leg(rig, s, feet[s], mid + G.unit((knee - mid) + fwd * 0.02) * 0.6)   # the knee kept in its own plane (no flip)
     bow = G.axis_angle(side, math.radians(BOW))
     if (bow @ UP) @ fwd < 0: bow = bow.T
     rig.turn('Spine01', bow)
@@ -67,15 +72,22 @@ def guard(rig, L0, sock):
         j = rig.index[s + 'Hand']
         rig.L[j][1] = rig.base[j][1].copy()
         rig.solve()
-    # The sword stands up out of the right fist: the smallest turn of the hand that points it there.
-    want = G.unit(side * BLADE[0] + UP * BLADE[1] + fwd * BLADE[2])
+    # The reversed blade runs down from the fist, out past the right elbow and in front of the body (not into it);
+    # the hand aims the unflipped blade the other way (the smallest turn of the hand that does).
+    down = G.unit(side * DOWN[0] - UP * DOWN[1] + fwd * DOWN[2])
+    want = -down
     W = rig.W[rig.index['RightHand']].copy()
     a = G.unit((W @ sock)[:3, 1])
     W[:3, :3] = G.rot_between(a, want) @ W[:3, :3]
     rig.set_world('RightHand', W)
     bend, roll = rig.swing_twist('Right', signed=True)
+    # How far the reversed blade stays in front of the body: each point's distance ahead of the spine's line.
+    Wb = rig.W[rig.index['RightHand']] @ sock
+    o, y = Wb[:3, 3], -G.unit(Wb[:3, 1])
+    spine = rig.pos('Spine01')
+    ahead = min(float((o + y * k * 0.82 - spine) @ fwd) for k in np.linspace(0.0, 1.0, 9))
     return copy_of(rig.L), dict(wrist=float(bend), roll=float(roll), blade=float(math.degrees(math.acos(np.clip(G.unit((rig.W[rig.index['RightHand']] @ sock)[:3, 1]) @ want, -1, 1)))),
-                                hands=float(np.linalg.norm(rig.pos('RightHand') - rig.pos('LeftHand'))))
+                                hands=float(np.linalg.norm(rig.pos('RightHand') - rig.pos('LeftHand'))), ahead=ahead)
 
 
 def main():
@@ -89,7 +101,7 @@ def main():
     sock[:3, :3] /= np.linalg.norm(sock[:3, 0])
     L0 = rig.local('Idle_Life', 0.0)
     pose, info = guard(rig, L0, sock)
-    print('guard_x: wrist bend %.0f, roll %+.0f deg; blade %.1f deg off its aim; hands %.2f m apart' % (info['wrist'], info['roll'], info['blade'], info['hands']))
+    print('guard_x: wrist bend %.0f, roll %+.0f deg; blade %.1f deg off its aim; hands %.2f m apart; reversed blade at least %.2f m ahead of the spine' % (info['wrist'], info['roll'], info['blade'], info['hands'], info['ahead']))
     times = np.arange(0.0, LEN + 1e-6, 1 / FPS)
     poses = []
     for t in times:

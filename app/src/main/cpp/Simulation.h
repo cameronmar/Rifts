@@ -1100,7 +1100,8 @@ protected:
     std::string styledCode() const;
     bool styled() const { return !styledCode().empty(); }
     bool blocking_ = false;          // the shield is raised (ATK held)
-    bool pcGuardWas_ = false;        // pcGuard_ last frame (its press plays the parry motion)
+    bool pcGuardWas_ = false;        // pcGuard_ last frame
+    float guardGrip_ = 0.0f;         // 0 the sword held as usual .. 1 turned over in the hand for the guard (reverse grip)
 public:
     // The PC's F key, held: the player guards, every blow cut to 1 point (Character::guarded). The phone never sets it.
     static inline std::atomic<bool> pcGuard_{false};
