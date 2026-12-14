@@ -599,9 +599,15 @@ void Ui::drawToast(float dt) {
     if (toastLeft_ <= 0) return;
     toastLeft_ -= dt;
     float a = std::clamp(toastLeft_ / 0.4f, 0.0f, 1.0f);
-    float w = std::min((float) width() - dp(40), textWidth(toast_, 14) + dp(50));
+    Rect area = toastArea;
+    toastArea = {};   // (the HUD sets it again next frame)
+    float w = std::min(area.w > 0 ? area.w : (float) width() - dp(40), textWidth(toast_, 14) + dp(50));
     float h = lineH(14) * font.wrap(toast_, dp(14), w - dp(40)).size() + dp(22);
     Rect r = Rect::centered(width() * 0.5f, height() * 0.8f, w, h);
+    if (area.w > 0) {   // in its box: as near the middle as fits, on the box's bottom edge
+        r.x = std::clamp(width() * 0.5f - w * 0.5f, area.x, area.right() - w);
+        r.y = area.bottom() - h;
+    }
     c.nine(nine("ui_panel_small"), r, s * 0.5f, col::white.alpha(a));
     textBox(toast_, r.inset(dp(20), dp(11)), 14, col::text.alpha(a), Align::CENTER);
 }

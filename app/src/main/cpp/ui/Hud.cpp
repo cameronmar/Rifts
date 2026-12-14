@@ -9,6 +9,7 @@
 
 #include "Renderer.h"
 #include "Tutorial.h"
+#include "AndroidOut.h"
 
 namespace ui {
 
@@ -30,50 +31,148 @@ std::string skillSlug(const std::string& name) {
 }
 }  // namespace
 
+// The HUD's containers: each group of the HUD has its own box, laid out from the window's size, and draws only
+// inside it, so no two groups can cover each other. checkHudBoxes logs any pair that overlaps (once a size);
+// F4 outlines them.
+struct HudBoxes {
+    Rect status, quest, target, nav, menu, keys, combat, ults, interact, toast;
+};
+
+namespace {
+void checkHudBoxes(const HudBoxes& b, int w, int h) {
+    static int lastW = -1, lastH = -1;
+    if (w == lastW && h == lastH) return;
+    lastW = w; lastH = h;
+    const std::pair<const char*, const Rect*> all[] = {{"status", &b.status}, {"quest", &b.quest}, {"target", &b.target},
+        {"nav", &b.nav}, {"menu", &b.menu}, {"keys", &b.keys}, {"combat", &b.combat}, {"ults", &b.ults}, {"interact", &b.interact}, {"toast", &b.toast}};
+    int n = 0;
+    for (size_t i = 0; i < std::size(all); i++)
+        for (size_t j = i + 1; j < std::size(all); j++) {
+            const Rect &p = *all[i].second, &q = *all[j].second;
+            if (p.w <= 0 || q.w <= 0) continue;
+            if (p.x < q.right() && q.x < p.right() && p.y < q.bottom() && q.y < p.bottom()) {
+                aout << "HUD: " << all[i].first << " and " << all[j].first << " overlap at " << w << "x" << h << std::endl;
+                n++;
+            }
+        }
+    if (!n) aout << "HUD: boxes clear at " << w << "x" << h << std::endl;
+}
+}  // namespace
+
 void Shell::drawHud() {
     auto& p = r.pcHud_;
     const float W = (float) ui.width(), H = (float) ui.height();
     const int unlocks = r.hudUnlocks();
     auto has = [&](int bit) { return (unlocks & bit) != 0; };
+    const float m = ui.dp(8), gap = ui.dp(6);
+    HudBoxes bx;
 
-    // --- top left: the plate, level, bars
-    Rect plate{ui.dp(6), ui.dp(6), ui.dp(270), ui.dp(108)};
-    ui.panel(plate, "ui_hud_plate");
-    Rect in = ui.content(plate, "ui_hud_plate");
-    std::string lv = "LV. " + std::to_string(p.level) + (p.rank.empty() ? "" : " (" + p.rank + ")");
-    ui.textShadow(lv, in.x, in.y + ui.dp(3), 12, col::gold);
-    if (!p.className.empty()) ui.text(p.className, in.right(), in.y + ui.dp(2), 9, col::textDim, Align::RIGHT);
-    float bh = std::min(ui.dp(13), (in.h - ui.lineH(12) - ui.dp(10)) / 3.0f), by = in.y + ui.lineH(12) + ui.dp(2);
-    ui.bar({in.x, by, in.w, bh}, p.health / 100.0f, Color::hex(0xFFC8483A), std::to_string(p.health) + "%");
-    ui.bar({in.x, by + bh + ui.dp(3), in.w, bh}, p.mana / 100.0f, Color::hex(0xFF4A78D8), std::to_string(p.mana) + "%");
-    ui.bar({in.x, by + 2 * (bh + ui.dp(3)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.stamina) + "%");
+    // ---------------------------------------------------------------- the boxes
+    // Top left: the plate, at its art's own shape (no band stretched up and down, so the lion keeps its shape).
+    const NinePatch& plateArt = ui.nine("ui_hud_plate");
+    float plateH = ui.dp(96);
+    float plateK = plateArt.ok() ? plateH / plateArt.tex.h : 1.0f;   // screen px per source px
+    bx.status = {m, m, ui.dp(270), plateH};
+    // Top right: the compass and the docked map; the menu keys under them, wrapping in the same width.
+    float mapS = ui.dp(112), dialW = ui.dp(64);
+    bx.nav = {W - m - mapS - gap - dialW, m, mapS + gap + dialW, mapS};
+    struct Item { const char* icon; const char* label; int what; };
+    std::vector<Item> items;
+    bool menus = has(HudUnlock::MENU) || savesOff;
+    if (menus) items = {{"lion_icon_character", "C", 0}, {"lion_icon_inventory", "I", 1}, {"lion_icon_skills", "K", 2}, {"lion_icon_quests", "J", 3}};
+    if (has(HudUnlock::FORGE)) items.push_back({"lion_icon_forge", "", 5});
+    if (p.canPortal) items.push_back({"lion_icon_portal", "", 6});
+    if (menus) items.push_back({"lion_icon_menu", "Esc", 4});
+    float mw = ui.dp(40), mgap = ui.dp(4), mrowH = mw + ui.lineH(9);
+    int perRow = std::max(1, (int) ((bx.nav.w + mgap) / (mw + mgap)));
+    int rows = items.empty() ? 0 : ((int) items.size() + perRow - 1) / perRow;
+    bx.menu = {bx.nav.x, bx.nav.bottom() + gap, bx.nav.w, rows * mrowH};
+    // Bottom right: the attack and the skill arc round it.
+    float sock = ui.dp(54), atk = ui.dp(78);
+    Rect attack{W - m - ui.dp(10) - atk, H - m - ui.dp(10) - atk, atk, atk};
+    float arc = atk * 0.5f + sock * 0.5f + ui.dp(13);
+    bx.combat = {attack.cx() - arc - sock * 0.5f, attack.cy() - arc - sock * 0.5f, 0, 0};
+    bx.combat.w = W - m - bx.combat.x; bx.combat.h = H - m - bx.combat.y;
+    // The ultimates to its left, on the bottom edge.
+    bx.ults = has(HudUnlock::ULTIMATE) ? Rect{bx.combat.x - gap - (2 * sock + ui.dp(8)), H - m - sock - ui.dp(10) - ui.lineH(10), 2 * sock + ui.dp(8), sock + ui.dp(10) + ui.lineH(10)}
+                                       : Rect{bx.combat.x, H - m, 0, 0};
+    // The key hints: one line over the combat box, as wide as the right column allows.
+    bx.keys = {bx.menu.x, bx.combat.y - gap - ui.lineH(10), W - m - bx.menu.x, ui.lineH(10)};
+    // Top centre: the target card, in what's left between the plate and the map.
+    bx.target = {bx.status.right() + gap, m, bx.nav.x - gap - (bx.status.right() + gap), ui.dp(58)};
+    // Left, under the plate: the quest line and its buttons, down to the E plate's row.
+    float interactH = ui.dp(42);
+    bx.interact = {m, H - m - interactH - ui.dp(50), std::min(bx.ults.w > 0 ? bx.ults.x : bx.combat.x, bx.combat.x) - gap - m, interactH};
+    bx.quest = {m, bx.status.bottom() + gap, std::min(ui.dp(330), bx.menu.x - gap - m), 0};
+    // The toasts' row, over the E plate's (Ui::drawToast keeps them in it).
+    bx.toast = {m, bx.interact.y - gap - ui.dp(70), bx.interact.w, ui.dp(70)};
+    ui.toastArea = bx.toast;
+    bx.quest.h = bx.toast.y - gap - bx.quest.y;
+    checkHudBoxes(bx, (int) W, (int) H);
 
-    // --- the quest line under it, (!) / (?) for a quest giver near
-    float leftBelow = plate.bottom();   // where the column under the plate ends so far
-    if (!p.objective.empty()) {
-        std::string q = (p.questStatus == 1 ? "(!) " : p.questStatus == 2 ? "(?) " : "") + p.objective;
-        Rect qr{plate.x, plate.bottom() + ui.dp(6), ui.dp(330), 0};
-        auto lines = ui.font.wrap(q, ui.dp(12), qr.w - ui.dp(24));
-        qr.h = lines.size() * ui.lineH(12) + ui.dp(14);
-        ui.c.gradient(qr, Color{0, 0, 0, 150}, Color{0, 0, 0, 0}, true);
-        float y = qr.y + ui.dp(7);
-        for (auto& l : lines) { ui.textShadow(l, qr.x + ui.dp(12), y, 12, col::text); y += ui.lineH(12); }
-        leftBelow = qr.bottom();
-        if (time - savedMarkAt_ < 2.0) ui.textShadow("Saved", qr.x + ui.dp(12), y + ui.dp(2), 10, col::goldLight.alpha((float) std::clamp(2.0 - (time - savedMarkAt_), 0.0, 1.0)));
+    // ---------------------------------------------------------------- status: the plate, level, bars
+    {
+        Rect plate = bx.status;
+        ui.c.nine(plateArt, plate, plateK);
+        Rect in{plate.x + plateArt.px0 * plateK, plate.y + plateArt.py0 * plateK,
+                plate.w - (plateArt.px0 + plateArt.px1) * plateK, plate.h - (plateArt.py0 + plateArt.py1) * plateK};
+        std::string lv = "LV. " + std::to_string(p.level) + (p.rank.empty() ? "" : " (" + p.rank + ")");
+        ui.textShadow(lv, in.x, in.y, 11, col::gold);
+        if (!p.className.empty()) ui.text(p.className, in.right(), in.y + ui.dp(1), 8, col::textDim, Align::RIGHT);
+        float top = in.y + ui.lineH(11) + ui.dp(1);
+        float bh = std::min(ui.dp(13), (in.bottom() - top - ui.dp(4)) / 3.0f);
+        ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, Color::hex(0xFFC8483A), std::to_string(p.health) + "%");
+        ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, Color::hex(0xFF4A78D8), std::to_string(p.mana) + "%");
+        ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.stamina) + "%");
+        // The lion is the HQ button (the phone's btn_open_hq): the holo table once the menu is given, else the pause menu.
+        Rect lion{plate.x, plate.y, plateArt.px0 * plateK, plate.h};
+        if (ui.clicked(lion)) { if (has(HudUnlock::MENU)) push(makeHq()); else key(Key::MENU); return; }
     }
 
-    // --- top centre: the target (name, level, health; what you and it hit for)
+    // ---------------------------------------------------------------- quest: the line, (!) / (?), QST and AUTO
+    {
+        Rect box = bx.quest;
+        float y = box.y;
+        if (!p.objective.empty()) {
+            std::string q = (p.questStatus == 1 ? "(!) " : p.questStatus == 2 ? "(?) " : "") + p.objective;
+            auto lines = ui.font.wrap(q, ui.dp(12), box.w - ui.dp(24));
+            int maxLines = std::max(1, (int) ((box.h - ui.dp(14) - ui.dp(44)) / ui.lineH(12)));
+            if ((int) lines.size() > maxLines) lines.resize(maxLines);
+            Rect qr{box.x, y, box.w, lines.size() * ui.lineH(12) + ui.dp(14)};
+            ui.c.gradient(qr, Color{0, 0, 0, 150}, Color{0, 0, 0, 0}, true);
+            float ty = qr.y + ui.dp(7);
+            for (auto& l : lines) { ui.textShadow(l, qr.x + ui.dp(12), ty, 12, col::text); ty += ui.lineH(12); }
+            y = qr.bottom();
+        }
+        if (time - savedMarkAt_ < 2.0) {
+            ui.textShadow("Saved", box.x + ui.dp(12), y + ui.dp(2), 10, col::goldLight.alpha((float) std::clamp(2.0 - (time - savedMarkAt_), 0.0, 1.0)));
+            y += ui.lineH(10) + ui.dp(2);
+        }
+        if (has(HudUnlock::QUESTS) && y + gap + ui.dp(38) <= box.bottom()) {
+            Rect qst{box.x + ui.dp(4), y + gap, ui.dp(84), ui.dp(38)};
+            Rect aut{qst.right() + ui.dp(6), qst.y, qst.w, qst.h};
+            if (ui.button(qst, "QST  J", smallGold())) key(Key::JOURNAL);
+            bool on = r.autoTracking();
+            if (ui.button(aut, on ? "AUTO ON" : "AUTO", smallGold())) {
+                if (on) r.setAutoTrack(false);
+                else if (r.hasAutoTarget()) r.setAutoTrack(true);
+                else toast("No waypoint to follow. Track a quest in the journal.");
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- target: name, level, health; what you and it hit for
     auto card = splitBar(r.targetCard());
-    if (card.size() >= 7) {
-        Rect tc = Rect::centered(W * 0.5f, ui.dp(40), ui.dp(300), ui.dp(58));
+    if (card.size() >= 7 && bx.target.w > ui.dp(120)) {
+        Rect tc = Rect::centered(bx.target.cx(), bx.target.cy(), std::min(ui.dp(300), bx.target.w), bx.target.h);
         ui.panel(tc, "ui_panel_small");
         ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, col::goldLight, Align::CENTER);
         ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, Color::hex(0xFFC8483A));
         ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
     }
 
-    // --- top right: the docked map (click or M for the full one), the compass to its left
-    Rect mini{W - ui.dp(10) - ui.dp(112), ui.dp(8), ui.dp(112), ui.dp(112)};
+    // ---------------------------------------------------------------- nav: the compass, the docked map (click or M: the full map)
+    Rect mini{bx.nav.right() - mapS, bx.nav.y, mapS, mapS};
     drawMiniMap(ui, *this, mini);
     if (ui.clicked(mini)) key(Key::MAP);
     ui.textShadow("M", mini.right() - ui.dp(10), mini.bottom() - ui.lineH(9) - ui.dp(6), 9, col::goldLight, Align::RIGHT);
@@ -91,7 +190,7 @@ void Shell::drawHud() {
             // the phone's 0.5 a tick (10 a second), at any frame rate
             shown += std::fabs(d) > 90 ? d : d * (1.0f - std::pow(0.5f, std::min(dt, 0.1f) * 10.0f));
         }
-        Rect box{mini.x - ui.dp(6) - ui.dp(64), ui.dp(12), ui.dp(64), ui.dp(82)};
+        Rect box{bx.nav.x, bx.nav.y + ui.dp(4), dialW, bx.nav.h - ui.dp(4)};
         float rad = std::min(box.w, box.h - ui.dp(16)) / 2 - ui.dp(2);
         float cx = box.cx(), cy = box.y + rad + ui.dp(2);
         Color dim = hasT ? col::white : Color{255, 255, 255, 150};
@@ -100,31 +199,18 @@ void Shell::drawHud() {
         ui.textShadow("N", cx + std::sin(na) * nr, cy - std::cos(na) * nr - ui.lineH(9) * 0.45f, 9, col::goldLight, Align::CENTER);
         if (hasT) {
             rotatedSprite(ui, ui.tex("hud_compass_needle"), cx, cy, 2 * (rad - ui.dp(3)), shown, col::white);
-            int m = (int) std::lround(cmp[2]);
+            int mm = (int) std::lround(cmp[2]);
             char d[32];
-            if (m < 4) snprintf(d, sizeof d, "here");
-            else if (m >= 1000) snprintf(d, sizeof d, "%.1f km", m / 1000.0f);
-            else snprintf(d, sizeof d, "%d m", m);
+            if (mm < 4) snprintf(d, sizeof d, "here");
+            else if (mm >= 1000) snprintf(d, sizeof d, "%.1f km", mm / 1000.0f);
+            else snprintf(d, sizeof d, "%d m", mm);
             ui.textShadow(d, cx, cy + rad + ui.dp(2), 10, col::text, Align::CENTER);
         } else {
             ui.c.imageFit(ui.tex("ui_stud_steel"), Rect::centered(cx, cy, ui.dp(7), ui.dp(7)), dim);
         }
     }
 
-    // --- under the quest line: the journal and the run-to-the-objective, once quests are given
-    if (has(HudUnlock::QUESTS)) {
-        Rect qst{plate.x + ui.dp(4), leftBelow + ui.dp(6), ui.dp(84), ui.dp(38)};
-        Rect aut{qst.right() + ui.dp(6), qst.y, qst.w, qst.h};
-        if (ui.button(qst, "QST  J", smallGold())) key(Key::JOURNAL);
-        bool on = r.autoTracking();
-        if (ui.button(aut, on ? "AUTO ON" : "AUTO", smallGold())) {
-            if (on) r.setAutoTrack(false);
-            else if (r.hasAutoTarget()) r.setAutoTrack(true);
-            else toast("No waypoint to follow. Track a quest in the journal.");
-        }
-    }
-
-    // --- damage numbers and the target's nameplate (engine screen positions)
+    // ---------------------------------------------------------------- damage numbers and the target's nameplate (in the world)
     float k = plat.sceneToWindow();
     auto pops = r.getDamagePopups();
     for (size_t i = 0; i + 4 < pops.size(); i += 5) {
@@ -145,17 +231,12 @@ void Shell::drawHud() {
         if (np.size() > 3 && !np[3].empty()) ui.textShadow(np[3], x, y - ui.lineH(13) * 2.0f, 11, col::goldLight, Align::CENTER);
     }
 
-    // --- bottom right: the skill sockets and the attack; the ultimates to their left
+    // ---------------------------------------------------------------- combat: the attack and the skill sockets round it
     auto spells = r.getEquippedSpells();
-    float sock = ui.dp(54), gap = ui.dp(8);
-    float atk = ui.dp(78);
-    Rect attack{W - atk - ui.dp(18), H - atk - ui.dp(18), atk, atk};
-    bool holding = ui.in.down && !ui.blocked_;
     ui.c.imageFit(ui.tex("ui_action_button"), attack);
     std::string quick = r.getQuickSpell();
     ui.c.imageFit(ui.tex(quick.empty() ? "act_attack" : "act_magic"), attack.inset(attack.w * 0.26f));
     ui.textShadow("LMB", attack.cx(), attack.bottom() - ui.dp(4), 9, col::goldLight, Align::CENTER);
-    (void) holding;
     auto drawSocket = [&](Rect rr, int slot, const char* keyName) {
         std::string spell = slot < (int) spells.size() ? spells[slot] : "";
         ui.c.imageFit(ui.tex("ui_socket_ring"), rr);
@@ -171,21 +252,21 @@ void Shell::drawHud() {
     if (has(HudUnlock::MAGIC) || !spells.empty()) {
         // An arc round the attack button, as the phone's cluster: 1 left, 2 upper left, 3 up, 4 above.
         const float ang[4] = {180, 150, 120, 90};
-        float rad = atk * 0.5f + sock * 0.5f + gap * 1.6f;
         for (int i = 0; i < 4; i++) {
             float a = ang[i] * 3.14159265f / 180.0f;
-            Rect rr = Rect::centered(attack.cx() + std::cos(a) * rad, attack.cy() - std::sin(a) * rad, sock, sock);
+            Rect rr = Rect::centered(attack.cx() + std::cos(a) * arc, attack.cy() - std::sin(a) * arc, sock, sock);
             drawSocket(rr, i, std::to_string(i + 1).c_str());
         }
     }
-    if (has(HudUnlock::ULTIMATE)) {
-        // The ultimate ring: fills with kills; ready, it breathes (UltMeterView).
+
+    // ---------------------------------------------------------------- ults: the ring fills with kills; ready, it breathes (UltMeterView)
+    if (bx.ults.w > 0) {
         int word = r.ultShown();
         float fill = (word & 1023) / 1000.0f;
         int streak = (word >> 10) & 63;
         bool ready = ((word >> 16) & 1) == 1;
         for (int u = 0; u < 2; u++) {
-            Rect rr{attack.x - (sock + gap) * (u + 1) - ui.dp(150), H - sock - ui.dp(22), sock, sock};
+            Rect rr{bx.ults.right() - (sock + ui.dp(8)) * u - sock, bx.ults.bottom() - ui.dp(10) - sock, sock, sock};
             drawSocket(rr, 4 + u, u == 0 ? "R" : "T");
             if (u == 0 && fill > 0.003f) {
                 float breathe = ready ? 0.5f + 0.5f * std::sin((float) time * 5.0f) : 0.0f;
@@ -194,21 +275,23 @@ void Shell::drawHud() {
             }
         }
     }
-    // Dodge, roll, target: small key labels by the cluster once given.
+
+    // ---------------------------------------------------------------- keys: guard, roll, dodge, target, once given
     {
-        std::string keys;
-        keys += "F guard   ";
-        if (has(HudUnlock::ROLL)) keys += "Q roll   ";
-        if (has(HudUnlock::DODGE)) keys += "Shift dodge   ";
-        if (has(HudUnlock::TARGET)) keys += "Tab target";
-        if (!keys.empty()) ui.textShadow(keys, attack.right(), attack.y - atk * 0.5f - sock - ui.dp(36), 10, col::textDim, Align::RIGHT);
+        std::string keys = "F guard";
+        if (has(HudUnlock::ROLL)) keys += "   Q roll";
+        if (has(HudUnlock::DODGE)) keys += "   Shift dodge";
+        if (has(HudUnlock::TARGET)) keys += "   Tab target";
+        float size = 10;
+        while (size > 7 && ui.textWidth(keys, size) > bx.keys.w) size -= 0.5f;
+        ui.textShadow(keys, bx.keys.right(), bx.keys.y, size, col::textDim, Align::RIGHT);
     }
 
-    // --- bottom centre: what E does here
+    // ---------------------------------------------------------------- interact: what E does here
     std::string use = interactLabel();
     if (!use.empty() && !talking()) {
-        float tw = ui.textWidth(use, 14) + ui.dp(70);
-        Rect b = Rect::centered(W * 0.5f, H - ui.dp(110), tw, ui.dp(42));
+        float tw = std::min(ui.textWidth(use, 14) + ui.dp(70), bx.interact.w);
+        Rect b = Rect::centered(std::min(W * 0.5f, bx.interact.right() - tw * 0.5f), bx.interact.cy(), tw, bx.interact.h);
         ui.panel(b, "ui_brass_plate");
         Rect keyR{b.x + ui.dp(10), b.cy() - ui.dp(13), ui.dp(26), ui.dp(26)};
         ui.panel(keyR, "ui_slot_small");
@@ -217,32 +300,31 @@ void Shell::drawHud() {
         if (ui.clicked(b)) interact();
     }
 
-    // --- top right under the map: the menu keys once the menu is given; the forge, the portal and the HQ (the
-    // phone's lion plate) when they're there to use
-    {
-        struct Item { const char* icon; const char* label; int what; };
-        std::vector<Item> items;
-        bool menus = has(HudUnlock::MENU) || savesOff;
-        if (menus) {
-            items = {{"lion_icon_character", "C", 0}, {"lion_icon_inventory", "I", 1}, {"lion_icon_skills", "K", 2}, {"lion_icon_quests", "J", 3}};
+    // ---------------------------------------------------------------- menu: the keys, the forge, the portal (rows, right-aligned)
+    for (size_t i = 0; i < items.size(); i++) {
+        int row = (int) i / perRow, colI = (int) i % perRow;
+        int inRow = std::min(perRow, (int) items.size() - row * perRow);
+        float x0 = bx.menu.right() - inRow * mw - (inRow - 1) * mgap;
+        Rect rr{x0 + colI * (mw + mgap), bx.menu.y + row * mrowH, mw, mw};
+        if (ui.iconButton(rr, items[i].icon, nullptr)) {
+            static const Key keys[5] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL, Key::MENU};
+            int w = items[i].what;
+            if (w < 5) key(keys[w]);
+            else if (w == 5) { closeAll(); push(makeSmithy()); }
+            else { r.enterStage(1); closeAll(); }
+            return;
         }
-        if (has(HudUnlock::FORGE)) items.push_back({"lion_icon_forge", "", 5});
-        if (p.canPortal) items.push_back({"lion_icon_portal", "", 6});
-        if (has(HudUnlock::MENU)) items.push_back({"lion_icon_hq", "", 7});
-        if (menus) items.push_back({"lion_icon_menu", "Esc", 4});
-        float mw = ui.dp(40), x = W - ui.dp(12) - mw * items.size() - ui.dp(4) * (items.size() - 1), y = mini.bottom() + ui.dp(8);
-        for (size_t i = 0; i < items.size(); i++) {
-            Rect rr{x + i * (mw + ui.dp(4)), y, mw, mw};
-            if (ui.iconButton(rr, items[i].icon, nullptr)) {
-                static const Key keys[5] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL, Key::MENU};
-                int w = items[i].what;
-                if (w < 5) key(keys[w]);
-                else if (w == 5) { closeAll(); push(makeSmithy()); }
-                else if (w == 6) { r.enterStage(1); closeAll(); }
-                else push(makeHq());
-                return;
-            }
-            if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);
+        if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, col::goldLight, Align::CENTER);
+    }
+
+    // F4: the containers' outlines, to check the layout.
+    if (hudBoxes) {
+        const Rect* all[] = {&bx.status, &bx.quest, &bx.target, &bx.nav, &bx.menu, &bx.keys, &bx.combat, &bx.ults, &bx.interact, &bx.toast};
+        for (auto* b : all) {
+            if (b->w <= 0) continue;
+            Color c{80, 220, 255, 200};
+            ui.c.fill({b->x, b->y, b->w, 2}, c); ui.c.fill({b->x, b->bottom() - 2, b->w, 2}, c);
+            ui.c.fill({b->x, b->y, 2, b->h}, c); ui.c.fill({b->right() - 2, b->y, 2, b->h}, c);
         }
     }
 }

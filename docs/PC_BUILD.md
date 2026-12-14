@@ -50,12 +50,25 @@ R and T the ultimates, F (held) guard - every blow does 1 point while it's held,
 Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
 frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 
-The HUD (`ui/Hud.cpp`) is the phone's: top right the docked map (`drawMiniMap` in `ui/screens/Map.cpp`, 40 m
-round you, north up; click it or M for the full map) with the quest compass to its left (the dial turned to
-north, the needle eased to the tracked goal, "here" / metres under it, dimmed with no goal); under them the
-menu keys, then the forge (once given), the portal (when there's one to take) and the HQ holo table. QST and
-AUTO (the journal; run to the objective) sit under the quest line once quests are given. The docked map takes
-a new ground picture only with a new world: the full map's 8-second refresh costs 6-15 ms a time.
+The HUD (`ui/Hud.cpp`) is laid out in containers (`HudBoxes`), each group of it in its own box, worked out from
+the window's size each frame, so no two groups cover each other:
+
+| Box | Where | Holds |
+|-----|-------|-------|
+| status | top left | the plate (drawn at its art's own shape, so the lion isn't stretched; the lion opens the HQ holo table, or the pause menu before the menu is given), level, bars |
+| quest | under it | the quest line, (!) / (?), Saved, QST (journal) and AUTO (run to the objective) once quests are given |
+| target | top, between status and nav | the target card |
+| nav | top right | the quest compass and the docked map (`drawMiniMap` in `ui/screens/Map.cpp`, 40 m round you, north up; click it or M for the full map) |
+| menu | under nav, same width | C I K J, the forge (once given), the portal (when there's one), Esc; wraps into rows |
+| keys | over combat | F guard, Q roll, Shift dodge, Tab target, once given; shrinks to fit |
+| combat | bottom right | the attack and the skill arc |
+| ults | left of combat | R and T, the kill meter |
+| toast | over the E row | toasts (`Ui::toastArea`; elsewhere they sit low in the middle) |
+| interact | bottom left to ults | what E does here |
+
+`checkHudBoxes` logs `HUD: boxes clear at WxH` or each pair that overlaps, once per window size; F4 (script
+`hudboxes 1`) outlines the boxes. The docked map takes a new ground picture only with a new world: the full
+map's 8-second refresh costs 6-15 ms a time.
 
 Controller: left stick move, right stick look, A attack (hold heavy), B roll, X Y LB RB skills, stick clicks
 the ultimates, D-pad up use, down inventory, left dodge, right target, Back camera, Start pause. In menus the

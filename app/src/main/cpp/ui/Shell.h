@@ -146,6 +146,7 @@ public:
     bool showFps = false;
     float fps = 0;
     bool hudHidden = false;   // F2 / photo mode
+    bool hudBoxes = false;    // F4: the HUD's containers outlined (Hud.cpp)
 
     // Asset icons for items / skills (ui/icons/<slug>.png): "" when there is none.
     std::string itemIcon(const std::string& itemName);

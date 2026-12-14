@@ -168,6 +168,7 @@ struct App {
             else if (verb == "zoom" && w.size() > 1) Renderer::debugCamZoom_.store(std::clamp((float) atof(w[1].c_str()), 0.1f, 1.0f));   // as the wheel: 0.1 close .. 1 far
             else if (verb == "guard" && w.size() > 1) Renderer::pcGuard_.store(w[1] != "0");   // F held / let go
             else if (verb == "dodge") renderer->handleDodge();
+            else if (verb == "hudboxes" && w.size() > 1 && shell) shell->hudBoxes = w[1] != "0";
             else if (verb == "roll") renderer->handleRoll();
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
@@ -271,6 +272,7 @@ struct App {
         if (sc == SDL_SCANCODE_F12) { pendingShot = "rifts_shot_" + std::to_string((long long) SDL_GetTicks()) + ".bmp"; return; }
         if (sc == SDL_SCANCODE_F2) { shell->hudHidden = !shell->hudHidden; return; }
         if (sc == SDL_SCANCODE_F3) { shell->showFps = !shell->showFps; return; }
+        if (sc == SDL_SCANCODE_F4) { shell->hudBoxes = !shell->hudBoxes; return; }
         if (!shell->ui.focus.empty()) { if (sc == SDL_SCANCODE_ESCAPE) shell->ui.focus.clear(); return; }   // typing a name
         if (sc == SDL_SCANCODE_ESCAPE) {
             if (shell->inGame() && !shell->top() && !shell->ui.modalOpen()) shell->key(ui::Key::MENU);

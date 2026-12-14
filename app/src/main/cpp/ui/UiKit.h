@@ -214,6 +214,8 @@ public:
 
     // A short message near the top for a few seconds.
     void toast(const std::string& msg, float secs = 3.0f);
+    // Where toasts go this frame: the HUD gives them their own box (Hud.cpp); empty, low in the middle.
+    Rect toastArea;
     void drawToast(float dt);
 
     // Which text field has the keyboard ("" none).
