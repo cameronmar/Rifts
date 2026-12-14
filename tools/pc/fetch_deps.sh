@@ -4,6 +4,7 @@
 #  - ANGLE (OpenGL ES 3 on Direct3D 11, Google's): copied from the Android emulator, which ships it
 #  - the GLES 3 / EGL / KHR headers: copied from the NDK, the same ones the phone build uses
 #  - stb_image.h (PNG/JPEG, in place of Android's image decoder), stb_easy_font.h (the debug HUD's text)
+#  - stb_vorbis.c (the music's OGG, in place of MediaPlayer)
 # Run once; again only to update. tools/pc/build.sh builds the game.
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -25,7 +26,7 @@ cp -r "$NDK/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/EGL" \
       "$NDK/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/GLES3" \
       "$NDK/toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include/KHR" "$OUT/include/"
 
-for f in stb_image.h stb_easy_font.h; do
+for f in stb_image.h stb_easy_font.h stb_vorbis.c; do
     [ -f "$OUT/include/$f" ] || curl -sL -o "$OUT/include/$f" "https://raw.githubusercontent.com/nothings/stb/master/$f"
 done
 echo "PC dependencies in $OUT"

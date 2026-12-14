@@ -32,6 +32,7 @@
 #include "SkeletalModel.h"
 #include "AndroidOut.h"
 #include "ui/Shell.h"
+#include "pc_audio.h"
 #include "ui/Screens.h"
 
 // pc_platform.cpp (Win32, kept out of this file so <windows.h> stays away from the engine's headers)
@@ -97,6 +98,7 @@ public:
     bool fullscreen() override;
     void applyDisplay(int msaa, float scale, int vsync, int fpsCap) override;
     float sceneToWindow() override { return 1.0f / pcSceneScale(); }
+    ui::AudioOut* audio() override { return pcaudio::out(); }
 };
 
 // ---------------------------------------------------------------- the app
@@ -431,7 +433,7 @@ int main(int argc, char** argv) {
     std::string exeDir = app.exePath.substr(0, app.exePath.find_last_of("\\/"));
     int winW = 1600, winH = 900; bool fullscreen = false, list = false;
     std::string scriptArg, menuShot, relaunchArgs;
-    bool noSave = false;
+    bool noSave = false, mute = false;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&] { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -448,6 +450,7 @@ int main(int argc, char** argv) {
         else if (a == "--list") list = true;
         else if (a == "--menushot") menuShot = next();   // (checks) a picture of the title screen, then quit
         else if (a == "--nosave") noSave = true;         // (checks) nothing written
+        else if (a == "--mute") mute = true;             // (checks) no sound device
     }
     if (list) {
         for (auto& g : ui::testGroups()) for (auto& m : g.modes) printf("%s / %s\n", g.name.c_str(), m.name.c_str());
@@ -501,6 +504,9 @@ int main(int argc, char** argv) {
     aout << "PC: graphics " << pcGlBackend() << "; engine up in " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s ("
          << (const char*) glGetString(GL_RENDERER) << ")" << std::endl;
 
+    // The sound (pc_audio.cpp): the phone's res/raw beside the assets. (The mixer lives until the process ends:
+    // SDL_Quit closes its device, and the shell's sounds may still let go of their voices after it.)
+    if (!mute) pcaudio::start(assets + "/../res/raw");
     ui::Shell shell(*app.renderer, app.platform, pc_assetManager());
     app.shell = &shell;
     shell.relaunchArgs = relaunchArgs;

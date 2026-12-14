@@ -487,14 +487,14 @@ bool Ui::button(Rect r, const std::string& label, const ButtonStyle& st, bool en
     float size = st.textSize;
     while (size > 9 && textWidth(label, size) > r.w - dp(16)) size -= 1;   // a long label shrinks to fit
     textShadow(label, r.cx(), r.cy() - lineH(size) * 0.42f + (held ? dp(1) : 0), size, enabled ? st.text : col::locked, Align::CENTER);
-    return enabled && clicked(r);
+    return pressSound(enabled && clicked(r));
 }
 
 bool Ui::iconButton(Rect r, const std::string& icon, const char* nineName, bool enabled) {
     bool held = enabled && !blocked_ && in.down && r.has(in.mx, in.my);
     if (nineName) c.nine(nine(nineName), r, s * 0.5f, hovered(r) ? Color{255, 245, 225, 255} : col::white);
     c.imageFit(tex(icon), r.inset(r.w * (held ? 0.2f : 0.16f)), enabled ? col::white : Color{120, 120, 120, 200});
-    return enabled && clicked(r);
+    return pressSound(enabled && clicked(r));
 }
 
 bool Ui::tab(Rect r, const std::string& label, bool active) { return button(r, label, tabStyle(active)); }
@@ -504,7 +504,7 @@ bool Ui::slot(Rect r, const std::string& icon, bool selected, const std::string&
     c.nine(nine(selected || held ? "ui_slot_frame_pressed" : "ui_slot_frame"), r, s * 0.5f, hovered(r) ? Color{255, 245, 225, 255} : col::white);
     if (!icon.empty()) c.imageFit(tex(icon), r.inset(r.w * 0.18f), enabled ? col::white : Color{110, 110, 110, 200});
     if (!corner.empty()) text(corner, r.right() - dp(5), r.bottom() - lineH(11) - dp(2), 11, col::goldLight, Align::RIGHT);
-    return enabled && clicked(r);
+    return pressSound(enabled && clicked(r));
 }
 
 void Ui::bar(Rect r, float frac, Color fill, const std::string& label) {
@@ -523,7 +523,7 @@ bool Ui::checkbox(Rect r, const std::string& label, bool& value) {
     c.nine(nine("ui_slot_small"), box, s * 0.5f);
     if (value) c.imageFit(tex("ui_check"), box.inset(dp(3)));
     text(label, box.right() + dp(10), r.cy() - lineH(14) * 0.42f, 14, col::text);
-    if (clicked(r)) { value = !value; return true; }
+    if (pressSound(clicked(r))) { value = !value; return true; }
     return false;
 }
 
@@ -566,7 +566,7 @@ bool Ui::textField(const std::string& id, Rect r, std::string& value, size_t max
 bool Ui::row(Rect r, bool selected) {
     if (selected) c.nine(nine("ui_box_lit"), r, s * 0.5f);
     else if (hovered(r)) c.fill(r, Color{227, 184, 92, 28});
-    return clicked(r);
+    return pressSound(clicked(r));
 }
 
 float Ui::beginScroll(const std::string& id, Rect r, float contentH) {

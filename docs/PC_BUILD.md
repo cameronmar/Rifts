@@ -43,6 +43,18 @@ onto the window; the engine's automatic resolution (`ANativeWindow_setBuffersGeo
 functions come through `pc/pc_gl_calls.inc`, made by `python tools/pc/gen_gl_native.py` from every gl* call in
 the sources: rerun it when new code uses a GL function no other file does.
 
+## Sound
+
+`ui/Sound.cpp` is Sfx.kt and Music.kt ported: the engine's queued effects (Simulation::Sfx ids, gain and pan),
+the world's loops (fire, header engine, chute, insects), the ambient bed (night on the farm, wind elsewhere),
+the music (title, steppe, night, camp, dungeon, battle, boss; crossfaded, a fight held 6 s, other changes
+wanted 1.5 s first), menu_open / menu_close as a screen opens over the game, a blip on every press
+(`Ui::onSound`). Music and Effects volumes are the pause menu's Settings. `pc/pc_audio.cpp` is the mixer: one
+SDL3 stream, 48 kHz stereo float; the effects are the phone's `res/raw` WAVs kept 16-bit (~8.5 MB, loaded on
+first use), the music's OGG decoded 4096 frames at a time as it plays (`stb_vorbis.c`, fetched by
+`tools/pc/fetch_deps.sh`). WASAPI refused here once ("the handle is invalid", a session without its own
+audio): it falls back to DirectSound. `--mute` runs without a device.
+
 ## Controls
 
 WASD move, hold the right mouse button to look, wheel zoom, left click attack (hold for heavy), 1-4 skills,
@@ -111,7 +123,6 @@ occasional 35-45 ms swap (the driver).
 
 ## Not yet
 
-- Sound (the phone's Music.kt / Sfx.kt): nothing plays on the PC.
 - The town view (Caesar III corner view), the tutorial's
   pointing hands, the board's banner (a toast instead).
 - Keyboard / controller focus in menus: they are driven by the mouse.

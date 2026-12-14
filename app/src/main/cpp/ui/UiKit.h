@@ -204,6 +204,7 @@ public:
     mutable bool overWidget = false;
     // The pointer went down and up inside r this frame (a click), with nothing modal above.
     bool clicked(Rect r) const;
+    bool pressSound(bool pressed) { if (pressed && onSound) onSound("blip"); return pressed; }
 
     // A scrolling area: draw its content between begin/end, offset by the returned scroll (px).
     float beginScroll(const std::string& id, Rect r, float contentH);
@@ -219,6 +220,8 @@ public:
     void toast(const std::string& msg, float secs = 3.0f);
     // Where toasts go this frame: the HUD gives them their own box (Hud.cpp); empty, low in the middle.
     Rect toastArea;
+    // A press's sound (the Shell plays it: "blip"); buttons, icons, slots, rows and checkboxes call it.
+    std::function<void(const char*)> onSound;
     void drawToast(float dt);
 
     // Which text field has the keyboard ("" none).

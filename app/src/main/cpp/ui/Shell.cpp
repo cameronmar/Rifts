@@ -72,6 +72,8 @@ Shell::Shell(Renderer& rr, Platform& p, AAssetManager* am) : r(rr), plat(p) {
     std::string acc = plat.load("account");
     if (!acc.empty()) { std::lock_guard<std::mutex> g(accountMutex()); account().deserialize(acc); }
     applySettings();
+    sound_ = std::make_unique<Sound>(*this, plat.audio());
+    ui.onSound = [this](const char* name) { sfx(name); };
     push(makeTitle());
 }
 
@@ -116,6 +118,10 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
     ui.end();
     dead_.clear();
     syncPause();
+    // A menu opening over the game, or closing back to it (MainActivity.switchUI); then the frame's sound.
+    bool menuUp = inGame() && !stack_.empty() && !stack_.back()->showsHud();
+    if (menuUp != menuUp_) { sfx(menuUp ? "menu_open" : "menu_close"); menuUp_ = menuUp; }
+    if (sound_) sound_->frame(dt);
 }
 
 void Shell::syncPause() {

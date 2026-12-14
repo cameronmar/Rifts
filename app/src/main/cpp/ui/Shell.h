@@ -11,6 +11,7 @@
 //
 // What only the platform can do (files, quitting, the window) comes through Platform.
 #include "UiKit.h"
+#include "Sound.h"
 #include <functional>
 #include <map>
 #include <memory>
@@ -58,6 +59,8 @@ public:
     // The engine's screen positions (damage numbers, nameplates) are in its framebuffer's pixels: this
     // many window pixels to one of them (the render scale's inverse).
     virtual float sceneToWindow() { return 1.0f; }
+    // The mixer (Sound.h); null: silent.
+    virtual AudioOut* audio() { return nullptr; }
 };
 
 // Keys the platform passes on as actions (keyboard and pad), for screens that want them.
@@ -143,6 +146,8 @@ public:
 
     // --- small things
     void toast(const std::string& msg, float secs = 3.0f) { ui.toast(msg, secs); }
+    // A named sound effect (Sfx.play): "blip", "coin", "menu_open", ...
+    void sfx(const std::string& name) { if (sound_) sound_->play(name); }
     bool showFps = false;
     float fps = 0;
     bool hudHidden = false;   // F2 / photo mode
@@ -158,6 +163,8 @@ private:
     void stepTest();
     void syncPause();
     std::vector<std::unique_ptr<Screen>> stack_;
+    std::unique_ptr<Sound> sound_;
+    bool menuUp_ = false;   // a screen over the game (menu_open / menu_close)
     std::vector<std::unique_ptr<Screen>> dead_;   // closed this frame (deleted at its end: a screen may close itself)
     std::map<std::string, int> settings_;
     int talkingTo_ = -1;

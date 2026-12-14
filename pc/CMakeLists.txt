@@ -19,6 +19,7 @@ file(GLOB UI_SOURCES CONFIGURE_DEPENDS ${ENGINE}/ui/*.cpp ${ENGINE}/ui/screens/*
 add_executable(rifts_pc
         pc_main.cpp
         pc_platform.cpp
+        pc_audio.cpp
         rifts.rc
         $<IF:$<STREQUAL:${RIFTS_GL},angle>,pc_gl_angle.cpp,pc_gl_native.cpp>
         ${ENGINE}/AndroidOut.cpp
