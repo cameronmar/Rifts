@@ -22,3 +22,14 @@ local.properties
 # Manually-kept milestone APK snapshots - build artifacts, not source.
 /builds/
 __pycache__/
+
+# The PC tests' build output (tools/tests/host.sh) and Kotlin's crash logs.
+/tools/tests/*.exe
+/tools/tests/*.obj
+/tools/tests/host_test.bat
+/tools/tests/host_build.log
+.kotlin/
+# The bgfx trial's checkout (docs/BGFX_TRIAL.md): 400 MB, re-downloadable.
+/third_party/
+# Copies of the game bodies kept beside a rebuild (git has the old ones).
+/tools/warden/_backup_*/*.glb

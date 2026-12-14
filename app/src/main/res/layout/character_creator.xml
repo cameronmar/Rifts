@@ -59,7 +59,9 @@
                 android:layout_height="0dp"
                 android:layout_marginTop="6dp"
                 android:layout_weight="1"
-                android:fadeScrollbars="false">
+                android:fadeScrollbars="false"
+                android:fadingEdgeLength="28dp"
+                android:requiresFadingEdge="vertical">
 
                 <LinearLayout
                     android:id="@+id/creator_panel_content"
@@ -106,7 +108,12 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:backgroundTint="@color/rifts_gold_dim"
+                    android:background="@drawable/ui_box"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="8dp"
+                    android:textColorHint="@color/rifts_text_dim"
                     android:imeOptions="actionDone|flagNoExtractUi|flagNoFullscreen"
                     android:inputType="textPersonName|textCapWords|textNoSuggestions"
                     android:maxLength="20"
@@ -119,9 +126,9 @@
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:layout_marginStart="4dp"
-                    android:text="?"
-                    android:textColor="#2A1C08"
-                    android:textSize="16sp" />
+                    android:background="@drawable/random_name_button"
+                    android:contentDescription="Random name"
+                    android:text="" />
             </LinearLayout>
         </LinearLayout>
 
@@ -141,6 +148,17 @@
             android:paddingEnd="10dp"
             android:paddingBottom="8dp"
             android:textColor="@color/rifts_text"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/creator_lessons"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/pause_row_button"
+            android:text="Lessons: on"
+            android:textAllCaps="false"
+            android:textColor="@color/rifts_text_dim"
             android:textSize="11sp" />
 
         <Button

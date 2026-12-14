@@ -126,13 +126,19 @@ class ForgeAnvilView(context: Context) : View(context) {
                       val hammer: Bitmap, val hammerAt: PointF, val tongs: Bitmap, val tongsAt: PointF,
                       val l: JSONObject, val w: Int, val h: Int)
     companion object {
-        private var art: Art? = null
-        private var tried = false
+        @Volatile private var art: Art? = null
+        @Volatile private var done = false
+        // Started on a worker thread as the app opens (MainActivity), so the decode and the cut-outs' crop
+        // (about a second on the phone) are off the start-up path; the forge waits for it if opened sooner.
+        fun preload(c: Context) { val app = c.applicationContext; Thread({ load(app) }, "forge-art").start() }
         // Loaded once and kept: the forge is opened again and again.
         private fun load(c: Context): Art? {
-            if (tried) return art
-            tried = true
-            art = try {
+            if (done) return art
+            synchronized(this) { if (!done) { art = read(c); done = true } }
+            return art
+        }
+        private fun read(c: Context): Art? {
+            return try {
                 val am = c.assets
                 fun bmp(n: String) = am.open("ui/forge/$n").use { BitmapFactory.decodeStream(it) }
                 val l = JSONObject(am.open("ui/forge/layout.json").bufferedReader().use { it.readText() })
@@ -141,7 +147,6 @@ class ForgeAnvilView(context: Context) : View(context) {
                 val (tg, tgAt) = cropped(bmp("tongs.png"))
                 Art(bmp("smithy.jpg"), bmp("barlight.jpg"), bmp("hearth.jpg"), hm, hmAt, tg, tgAt, l, size.getInt(0), size.getInt(1))
             } catch (e: Exception) { null }
-            return art
         }
         // The cut-outs are rendered full-frame: keep only their opaque part
         // (and where it sat in the frame).
@@ -158,7 +163,7 @@ class ForgeAnvilView(context: Context) : View(context) {
             return Pair(out, PointF(x0 / w.toFloat(), y0 / h.toFloat()))
         }
     }
-    private val a: Art? = load(context)
+    private val a: Art? get() = load(context)
     private val INTRO = 0.8f     // the tongs bring it out
     private val FLARE = 0.25f    // the spot flares up this long, then cools over `cool`
     private val GUARD = 0.12f    // a tap sooner than this is held to then (it can't be a reaction yet)
@@ -209,7 +214,7 @@ class ForgeAnvilView(context: Context) : View(context) {
         typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.cinzel)
     }
     // Forge scale on the bar: a fine mottled grey, multiplied over the heat.
-    private val scale: Bitmap = Bitmap.createBitmap(256, 64, Bitmap.Config.ARGB_8888).also { b ->
+    private val scale: Bitmap by lazy { Bitmap.createBitmap(256, 64, Bitmap.Config.ARGB_8888).also { b ->
         val r = Random(5)
         val base = FloatArray(256 * 64) { 0f }
         repeat(5) { o ->
@@ -229,10 +234,10 @@ class ForgeAnvilView(context: Context) : View(context) {
             val c = (v * 255).toInt(); Color.rgb(c, c, c)
         }
         b.setPixels(px, 0, 256, 0, 0, 256, 64)
-    }
-    private val scalePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    } }
+    private val scalePaint by lazy { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = BitmapShader(scale, Shader.TileMode.REPEAT, Shader.TileMode.MIRROR); blendMode = BlendMode.MULTIPLY
-    }
+    } }
 
     // Without the smith's settings: a plain, fixed-feel anvil.
     fun start(title: String, strikes: Int, spot: Float, cool: Float, done: (FloatArray) -> Unit) =
@@ -846,16 +851,17 @@ class ForgeAnvilView(context: Context) : View(context) {
         if (phase == Phase.HIT && phaseT < RECOVER && !heartX.isNaN()) {
             val a = (1f - phaseT / RECOVER).coerceIn(0f, 1f)
             val ty = barY - barHalf - barDepth - 6 * dp
-            stroke.strokeWidth = 3f * dp
-            stroke.color = Color.argb((230 * a).toInt(), 255, 250, 230)
-            c.drawLine(heartX, ty - 16 * dp, heartX, ty, stroke)
+            val al = (255 * a).toInt()
+            // The heart: a bright steel pin. The blow: a gold pin with its colour inlaid, joined by a fine wire.
+            if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp)
+                UiKit.metalLine(c, heartX, ty - 8 * dp, hitX, ty - 8 * dp, 1.8f * dp, UiKit.Metal.STEEL, al * 3 / 4)
+            val heart = Path().apply { moveTo(heartX, ty - 16 * dp); lineTo(heartX, ty) }
+            UiKit.metalPath(c, heart, 4f * dp, UiKit.Metal.STEEL, al)
+            UiKit.enamel(c, heart, Color.rgb(255, 250, 230), 1.8f * dp, al)   // white-hot, so it reads against the dark forge
             if (hitAcc > 0f && abs(hitX - heartX) > 2 * dp) {
-                stroke.strokeWidth = 1.6f * dp
-                stroke.color = Color.argb((150 * a).toInt(), 255, 250, 230)
-                c.drawLine(heartX, ty - 8 * dp, hitX, ty - 8 * dp, stroke)
-                stroke.strokeWidth = 3f * dp
-                stroke.color = if (hitAcc >= 0.5f) Color.argb((230 * a).toInt(), 240, 160, 60) else Color.argb((230 * a).toInt(), 220, 90, 70)
-                c.drawLine(hitX, ty - 16 * dp, hitX, ty, stroke)
+                val pin = Path().apply { moveTo(hitX, ty - 16 * dp); lineTo(hitX, ty) }
+                UiKit.metalPath(c, pin, 4f * dp, UiKit.Metal.GOLD, al)
+                UiKit.enamel(c, pin, if (hitAcc >= 0.5f) Color.rgb(240, 160, 60) else Color.rgb(220, 90, 70), 1.6f * dp, (230 * a).toInt())
             }
         }
         // Embers rising from the hearth.
@@ -925,7 +931,7 @@ class ForgeAnvilView(context: Context) : View(context) {
                     else "Blow ${results.size + if (phase == Phase.HEAT) 1 else 0}  ·  Tap the white-hot heart  ·  Hold the fire to reheat"
         }
         c.drawText(line, w / 2, 60f * dp, text)
-        // Blows struck so far: embers, bright for good ones.
+        // Blows struck so far, bright for good ones.
         val dotsY = 80f * dp
         val n = results.size
         val gap = min(22f * dp, w * 0.5f / max(1, n))
@@ -942,8 +948,14 @@ class ForgeAnvilView(context: Context) : View(context) {
                 add.shader = RadialGradient(x, dotsY, 12f * dp, intArrayOf(Color.argb(160, Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
                 c.drawCircle(x, dotsY, 12f * dp, add); add.shader = null
             }
-            fill.color = col
-            c.drawCircle(x, dotsY, 5f * dp, fill)
+            // Each blow's mark: a gold star for a perfect one, a gold stud for a good one, a ruby for a poor one,
+            // dull steel for a miss.
+            UiKit.drawSprite(c, context, when {
+                av >= 0.92f -> R.drawable.ui_star
+                av >= 0.5f -> R.drawable.ui_stud_gold
+                av > 0f -> R.drawable.ui_gem_red
+                else -> R.drawable.ui_stud_steel
+            }, x, dotsY, (if (av >= 0.92f) 15f else 12f) * dp)
         }
         // The bar's heat and the work done, side by side under them.
         if (phase != Phase.REVEAL && phase != Phase.OVER) {
@@ -988,12 +1000,9 @@ class ForgeAnvilView(context: Context) : View(context) {
     // gold and the bar's heat as a bright notch; a red end past the band.
     private val stripR = RectF()
     private fun trough(c: Canvas, x: Float, y: Float, sw: Float, sh: Float) {
-        stripR.set(x - 2 * dp, y - 2 * dp, x + sw + 2 * dp, y + sh + 2 * dp)
-        fill.shader = LinearGradient(0f, stripR.top, 0f, stripR.bottom, Color.rgb(20, 14, 10), Color.rgb(60, 44, 30), Shader.TileMode.CLAMP)
-        c.drawRoundRect(stripR, 4 * dp, 4 * dp, fill); fill.shader = null
-        stroke.strokeWidth = 1.2f * dp
-        stroke.shader = LinearGradient(0f, stripR.top, 0f, stripR.bottom, Color.rgb(236, 206, 130), Color.rgb(110, 80, 40), Shader.TileMode.CLAMP)
-        c.drawRoundRect(stripR, 4 * dp, 4 * dp, stroke); stroke.shader = null
+        // The kit's recessed steel track with its gold lip (ui_bar_trough), as the HUD's bars use.
+        stripR.set(x - 3 * dp, y - 3 * dp, x + sw + 3 * dp, y + sh + 3 * dp)
+        UiKit.drawBox(c, context, R.drawable.ui_bar_trough, stripR.left, stripR.top, stripR.right, stripR.bottom)
     }
     private fun stripLabel(c: Canvas, s: String, x: Float, y: Float) {
         text.textSize = 10f * dp; text.letterSpacing = 0.15f
@@ -1010,15 +1019,15 @@ class ForgeAnvilView(context: Context) : View(context) {
         // Dim what's outside the working band.
         fill.color = Color.argb(120, 0, 0, 0)
         c.drawRect(x, y, x + sw * HEAT_LOW, y + sh, fill)
-        stroke.strokeWidth = 2f * dp; stroke.color = Color.rgb(244, 221, 160)
-        for (b in floatArrayOf(HEAT_LOW, HEAT_HIGH)) c.drawLine(x + sw * b, y - 3 * dp, x + sw * b, y + sh + 3 * dp, stroke)
+        // The working band's ends: raised gold pins.
+        for (b in floatArrayOf(HEAT_LOW, HEAT_HIGH)) UiKit.metalLine(c, x + sw * b, y - 3 * dp, x + sw * b, y + sh + 3 * dp, 2.6f * dp)
         // The bar's heat.
         val hx = x + sw * bodyHeat().coerceIn(0f, 1f)
         val col = heatColour(bodyHeat())
         add.shader = RadialGradient(hx, y + sh / 2, 12 * dp, intArrayOf(Color.argb(220, Color.red(col), Color.green(col), Color.blue(col)), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         c.drawCircle(hx, y + sh / 2, 12 * dp, add); add.shader = null
-        stroke.strokeWidth = 3f * dp; stroke.color = Color.WHITE
-        c.drawLine(hx, y - 5 * dp, hx, y + sh + 5 * dp, stroke)
+        // The bar's heat: a bright steel needle standing over the strip.
+        UiKit.metalLine(c, hx, y - 5 * dp, hx, y + sh + 5 * dp, 3.4f * dp, UiKit.Metal.STEEL)
         stripLabel(c, if (phase == Phase.FIRE && barHeat >= 0.999f) "HEAT  -  WHITE: LET GO" else "HEAT", x + sw / 2, y + sh + 16 * dp)
     }
     private fun drawWorkStrip(c: Canvas, x: Float, y: Float, sw: Float) {

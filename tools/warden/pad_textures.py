@@ -38,7 +38,8 @@ def used_images(g):
         for prim in mesh["primitives"]:
             if "material" not in prim or "TEXCOORD_0" not in prim["attributes"]: continue
             mat = g.json["materials"][prim["material"]]
-            texs = [mat.get("pbrMetallicRoughness", {}).get("baseColorTexture"), mat.get("normalTexture")]
+            texs = [mat.get("pbrMetallicRoughness", {}).get("baseColorTexture"), mat.get("normalTexture"),
+                    mat.get("pbrMetallicRoughness", {}).get("metallicRoughnessTexture")]   # (add_orm.py's material map)
             uv = g.read(prim["attributes"]["TEXCOORD_0"])
             idx = g.read(prim["indices"]) if "indices" in prim else list(range(len(uv)))
             tris = [[uv[idx[k]], uv[idx[k + 1]], uv[idx[k + 2]]] for k in range(0, len(idx) - 2, 3)]

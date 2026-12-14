@@ -7,6 +7,7 @@ enum class Element {
     FIRE, WATER, WIND, EARTH,
     LIGHTNING, ICE, METAL, PLANT,
     LIGHT,
+    BLAST, LAVA, SAND,   // hidden magic (HiddenMagic.h); appended, so saved numbers keep their meaning
     NONE
 };
 
@@ -55,7 +56,7 @@ enum class Gender { MALE, FEMALE, NONE };
 enum class Origin { SOLDIER, HEDGE_MAGE, SMITH, HUNTER, WANDERER, ACOLYTE, COUNT };
 
 // The weapon a new character starts with (one per moveset).
-enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, COUNT };
+enum class StartingKit { ONE_HANDED, TWO_HANDED, BOW, UNARMED, MAGE_STAFF, COUNT };   // (CharacterCreator.kt's order)
 
 // Which physical skill a weapon's attacks feed usage-XP into (see
 // Renderer::handleAttack / Character::addCombatSkillExperience). NONE means
@@ -69,12 +70,14 @@ enum class WeaponType { NONE, ONE_HANDED, TWO_HANDED, RANGED };
 // (The design docs call this WeaponType; the code already used that name for
 // the categories, so the kinds are WeaponKind.)
 enum class WeaponKind { NONE, SWORD, GREATSWORD, LONGSWORD, SPEAR, KATANA, TWIN_BLADES, DAGGERS, FIST, CHAKRAM,
-                        AXE, MACE, STAFF, BOW, SHIELD, COUNT };
+                        AXE, MACE, STAFF, BOW, SHIELD,
+                        MAGE_STAFF,   // for casting only, never swung (a STAFF is a melee weapon); new kinds go on the end: items save the number
+                        COUNT };
 
 inline WeaponType categoryOf(WeaponKind k) {
     switch (k) {
         case WeaponKind::GREATSWORD: case WeaponKind::LONGSWORD: case WeaponKind::SPEAR:
-        case WeaponKind::KATANA: case WeaponKind::STAFF: return WeaponType::TWO_HANDED;
+        case WeaponKind::KATANA: case WeaponKind::STAFF: case WeaponKind::MAGE_STAFF: return WeaponType::TWO_HANDED;
         case WeaponKind::BOW: case WeaponKind::CHAKRAM: return WeaponType::RANGED;
         case WeaponKind::NONE: case WeaponKind::SHIELD: case WeaponKind::COUNT: return WeaponType::NONE;
         default: return WeaponType::ONE_HANDED;

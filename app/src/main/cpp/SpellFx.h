@@ -31,12 +31,31 @@ public:
     // The glow gathering in the casting hand before the release; strong
     // spells also draw a rune circle and rising light round the caster's feet.
     void castGlow(Element element, int tier, const Vector3& handPos, const Vector3& feet, float dt);
+    // The magic circle a spell comes out of, standing in front of the caster and facing `dir`, this
+    // frame of the wind-up (progress 0..1): rune circles turning against each other, more of them
+    // stacked along dir, and bigger, the bigger the spell.
+    void castCircle(Element element, int tier, const Vector3& pos, const Vector3& dir, float progress);
+    static float circleRadius(int tier);
+    // The dark an enemy comes out of, this frame, its feet at `pos`: thick while it gathers, then
+    // wisps trailing off whoever steps out of it.
+    void dark(const Vector3& pos, bool gathering, float dt);
+    // The spell leaving that circle along `dir`: the circle bursts open and fades, a flash and a
+    // tongue of it thrown forward; from spikes up the ground catches.
+    void castBurst(Element element, int tier, const Vector3& pos, const Vector3& dir, float groundY);
     // An arrow in flight this frame (dir: unit travel direction).
     void arrow(const Vector3& pos, const Vector3& dir);
     // A thrown chakram this frame: a spinning steel ring.
     void chakram(const Vector3& pos, const Vector3& dir);
-    // A ward raised around the caster.
-    void ward(Element element, const Vector3& center);
+    // Wards (docs/CINEMATIC.md section N): a shield of the element standing in front of the caster.
+    // center: the shield's middle (chest height, ahead of the body); face: the way it faces (unit,
+    // horizontal). wardRaise is the moment it forms; wardShield draws it this frame (k: how much of
+    // it shows, 0..1; raise: 0..1 as it forms, 1 once formed; flare: 0..1 just after it took a hit);
+    // wardHit is a blow it turns aside.
+    void wardRaise(Element element, const Vector3& center, const Vector3& face, float groundY);
+    void wardShield(Element element, const Vector3& center, const Vector3& face, float groundY,
+                    float k, float raise, float flare, float dt);
+    void wardHit(Element element, const Vector3& center, const Vector3& face);
+    static constexpr float kWardRadius = 1.0f;
     // A weapon's swipe this frame: the blade's recent path as a ribbon from
     // base[i] to tip[i] (oldest first), fading toward the old end and the base.
     void swipe(const std::vector<Vector3>& base, const std::vector<Vector3>& tip, const Vector4& color);
@@ -52,6 +71,10 @@ public:
     // up along `dir` (world, horizontal; its length is how hard).
     void groundSlam(const Vector3& pos, float strength);
     void skidDust(const Vector3& pos, const Vector3& dir);
+    // A body's end: soft dust, or (ash) a curl of dark smoke with a black flake and now and then an ember.
+    void puff(const Vector3& pos, const Vector3& vel, bool ash);
+    // A coin or a crystal catching the light as it lands.
+    void glint(const Vector3& pos, bool gold);
     // Cinematic combat C: one frame of a showpiece's blur at the feet `pos`, moving along `dir`:
     // streaks of the weapon's colour trailing the body and dust off the ground.
     void dashTrail(const Vector3& pos, const Vector3& dir, const Vector4& color);
@@ -63,7 +86,7 @@ public:
 private:
     enum Cell { DOT, CRESCENT, RING, STREAK, ROCK, RUNE, STAR, CELL_COUNT };
     struct Particle {
-        Vector3 pos, vel;
+        Vector3 pos{0, 0, 0}, vel{0, 0, 0};   // (vel was left unset: still bursts and rings drifted off at random)
         float age = 0, life = 1;
         float size0 = 0.2f, size1 = 0.2f;
         Vector4 color0{1, 1, 1, 1}, color1{1, 1, 1, 0};
@@ -73,6 +96,8 @@ private:
         Cell cell = DOT;
         bool additive = true;
         bool flat = false;          // lies on the ground instead of facing the camera
+        bool upright = false;       // stands square to `face` (a unit, horizontal direction)
+        Vector3 face{0, 0, 1};
     };
     // One element's projectile body (the bolt look); trail scales its shedding.
     void body(Element element, float s, const Vector3& pos, const Vector3& dir, float dt, float trail);
@@ -91,7 +116,7 @@ private:
     std::vector<GLushort> indices_;
     GLuint program_ = 0, texture_ = 0;
     GLint aPos_ = -1, aUV_ = -1, aColor_ = -1, uViewProj_ = -1, uTex_ = -1;
-    static constexpr size_t kMaxParticles = 900;
+    static constexpr size_t kMaxParticles = 1500;
 };
 
 #endif //RIFTS_SPELLFX_H

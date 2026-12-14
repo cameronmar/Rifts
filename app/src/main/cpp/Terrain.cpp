@@ -218,12 +218,13 @@ out vec2 vWorld;
 out vec3 vNormal;
 out float vNear;
 uniform float uFine;
+uniform float uFineRange;
 void main() {
     vUV = inUV;
     vWorld = inPosition.xz;
     vNormal = inNormal;
-    // The fine grain fades in over the last 18 m to the eye (none further: it would shimmer).
-    vNear = uFine * clamp(1.0 - distance(inPosition, uEye) / 18.0, 0.0, 1.0);
+    // The fine grain fades in over the last uFineRange (18 m; ~7 m in a crowded fight) to the eye.
+    vNear = uFine * clamp(1.0 - distance(inPosition, uEye) / uFineRange, 0.0, 1.0);
     gl_Position = uViewProj * vec4(inPosition, 1.0);
     passWorld(vNormal);
 }
@@ -341,6 +342,10 @@ namespace {
     std::vector<int32_t> gMap;
     float gMapHalf = 0.0f, gMapCentreX = 0.0f;
     int gMapVersion = 0;
+    // The settlement's streets (Terrain::setTownStreets) and their surface.
+    std::vector<std::pair<Settlement::Spot, Settlement::Spot>> gStreets;
+    int gStreetTier = 0;
+    float gStreetBox[4] = {0, 0, 0, 0};   // min x, max x, min z, max z (+ the width)
 }
 
 namespace Terrain {
@@ -352,6 +357,16 @@ namespace Terrain {
         return true;
     }
     void setWorld(int zone) { gWorld = &Settlement::forZone(zone); }
+    void setTownStreets(const std::vector<std::pair<Settlement::Spot, Settlement::Spot>>& streets, int tier) {
+        gStreets = streets;
+        gStreetTier = streets.empty() ? 0 : tier;
+        gStreetBox[0] = gStreetBox[2] = 1e9f; gStreetBox[1] = gStreetBox[3] = -1e9f;
+        for (const auto& s : streets)
+            for (const auto& p : {s.first, s.second}) {
+                gStreetBox[0] = std::min(gStreetBox[0], p.x - 4.0f); gStreetBox[1] = std::max(gStreetBox[1], p.x + 4.0f);
+                gStreetBox[2] = std::min(gStreetBox[2], p.z - 4.0f); gStreetBox[3] = std::max(gStreetBox[3], p.z + 4.0f);
+            }
+    }
     const Settlement::ZoneWorld& world() { return ::world(); }
     float meshHalfExtent() { return ::world().playHalfExtent + ::world().westExtra * 0.5f + 24.0f; }
     float meshCentreX() { return -::world().westExtra * 0.5f; }
@@ -448,6 +463,7 @@ namespace Terrain {
         uColor_ = glGetUniformLocation(program_, "uColor");
         uDetail_ = glGetUniformLocation(program_, "uDetail");
         uFine_ = glGetUniformLocation(program_, "uFine");
+        uFineRange_ = glGetUniformLocation(program_, "uFineRange");
 
         // The mesh: heights on a grid, normals from neighbours.
         const int G = meshCells(), N = G + 1;
@@ -470,12 +486,24 @@ namespace Terrain {
         }
         std::vector<GLushort> idx;
         idx.reserve(G * G * 6);
-        for (int j = 0; j < G; j++) {
-            for (int i = 0; i < G; i++) {
-                GLushort a = j * N + i, b = a + 1, c = a + N, d = c + 1;
-                idx.insert(idx.end(), {a, c, b, b, c, d});
+        tiles_.clear();
+        constexpr int kTile = 16;   // cells per tile side (~32 m)
+        for (int tj = 0; tj < G; tj += kTile)
+            for (int ti = 0; ti < G; ti += kTile) {
+                Tile t{(GLsizei) idx.size(), 0, {1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+                for (int j = tj; j < std::min(G, tj + kTile); j++)
+                    for (int i = ti; i < std::min(G, ti + kTile); i++) {
+                        GLushort a = j * N + i, b = a + 1, c = a + N, d = c + 1;
+                        idx.insert(idx.end(), {a, c, b, b, c, d});
+                    }
+                for (int j = tj; j <= std::min(G, tj + kTile); j++)
+                    for (int i = ti; i <= std::min(G, ti + kTile); i++) {
+                        float p[3] = {X0 + i * step, at(i, j), -H + j * step};
+                        for (int k = 0; k < 3; k++) { t.lo[k] = std::min(t.lo[k], p[k]); t.hi[k] = std::max(t.hi[k], p[k]); }
+                    }
+                t.count = (GLsizei) idx.size() - t.first;
+                tiles_.push_back(t);
             }
-        }
         indexCount_ = (GLsizei) idx.size();
         glGenBuffers(1, &vbo_);
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -538,6 +566,42 @@ namespace Terrain {
                     float wear = trample(x, z);
                     Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
                     g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
+                    // The settlement's streets (setTownStreets), by how far the town has come:
+                    // 1 mud paths, 2 cobbled streets, 3 paved city streets with kerbs.
+                    if (gStreetTier > 0 && x > gStreetBox[0] && x < gStreetBox[1] && z > gStreetBox[2] && z < gStreetBox[3]) {
+                        float d = 1e9f;
+                        for (const auto& s : gStreets) d = std::min(d, distToSegment(x, z, s.first, s.second));
+                        static const float kHalf[4] = {0.0f, 1.3f, 2.0f, 2.6f};
+                        float half = kHalf[std::min(gStreetTier, 3)] + (gStreetTier == 1 ? 0.35f * d1 : 0.0f);
+                        float on = 1.0f - sstep(half - 0.35f, half + 0.15f, d);
+                        if (on > 0.0f) {
+                            Rgb street;
+                            if (gStreetTier == 1) {
+                                // Mud: dark and wet, puddled, rutted along its line.
+                                street = lerp(mud, Rgb{0.24f, 0.21f, 0.14f}, sstep(-0.1f, 0.6f, d2));
+                                street = lerp(street, water, 0.25f * sstep(0.55f, 0.75f, d1 + d2 * 0.3f));
+                            } else if (gStreetTier == 2) {
+                                // Cobbles: rounded stones 0.45 m across, each its own shade, dark joints between.
+                                float cx = x / 0.45f, cz = z / 0.45f + 0.5f * floorf(x / 0.45f);
+                                float fx = cx - floorf(cx), fz = cz - floorf(cz);
+                                float joint = sstep(0.36f, 0.5f, std::max(fabsf(fx - 0.5f), fabsf(fz - 0.5f)));
+                                float shade = (hash((int) floorf(cx), (int) floorf(cz), 91) & 0xff) / 255.0f;
+                                street = lerp(Rgb{0.47f, 0.44f, 0.40f}, Rgb{0.36f, 0.34f, 0.31f}, shade);
+                                street = lerp(street, Rgb{0.22f, 0.20f, 0.17f}, joint * 0.8f);
+                            } else {
+                                // City street: pale flagstones 1.2 by 0.8 m in courses, a dark kerb at each edge.
+                                float cx = x / 1.2f + 0.5f * floorf(z / 0.8f), cz = z / 0.8f;
+                                float fx = cx - floorf(cx), fz = cz - floorf(cz);
+                                float joint = std::max(sstep(0.45f, 0.5f, fabsf(fx - 0.5f)), sstep(0.44f, 0.5f, fabsf(fz - 0.5f)));
+                                float shade = (hash((int) floorf(cx), (int) floorf(cz), 93) & 0xff) / 255.0f;
+                                street = lerp(Rgb{0.66f, 0.63f, 0.58f}, Rgb{0.56f, 0.54f, 0.50f}, shade);
+                                street = lerp(street, Rgb{0.33f, 0.31f, 0.28f}, joint * 0.7f);
+                                float kerb = sstep(half - 0.6f, half - 0.35f, d) * (1.0f - sstep(half - 0.1f, half + 0.1f, d));
+                                street = lerp(street, Rgb{0.30f, 0.29f, 0.28f}, kerb);
+                            }
+                            g = lerp(g, street, on);
+                        }
+                    }
                     // The standing lamps' pools (ZoneWorld::lamps), painted into the ground:
                     // free to draw, where blended quads cost the phone 5 fps (GAMEPLAY_UPGRADE_1 step 4).
                     for (const auto& lp : ::world().lamps) {
@@ -730,6 +794,7 @@ namespace Terrain {
         glBindTexture(GL_TEXTURE_2D, detailOverride_ ? detailOverride_ : detailTex_);
         glUniform1i(uDetail_, 1);
         glUniform1f(uFine_, fineDetail);
+        glUniform1f(uFineRange_, std::max(1.0f, fineRange));
         glBindBuffer(GL_ARRAY_BUFFER, vbo_);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
         const GLsizei stride = 8 * sizeof(float);
@@ -737,7 +802,34 @@ namespace Terrain {
         glVertexAttribPointer(aUV_, 2, GL_FLOAT, GL_FALSE, stride, (const void*) (3 * sizeof(float)));
         glVertexAttribPointer(aNormal_, 3, GL_FLOAT, GL_FALSE, stride, (const void*) (5 * sizeof(float)));
         glEnableVertexAttribArray(aPos_); glEnableVertexAttribArray(aUV_); glEnableVertexAttribArray(aNormal_);
-        glDrawElements(GL_TRIANGLES, indexCount_, GL_UNSIGNED_SHORT, (const void*) 0);
+        // Only the tiles in the view: a tile is skipped when all 8 corners of its box are off
+        // the same side of the frustum (behind the camera, off to a side, past the far plane).
+        // Neighbouring drawn tiles are merged into one call.
+        auto visible = [&](const Tile& t) {
+            if (noCull) return true;
+            int out[6] = {0, 0, 0, 0, 0, 0};
+            for (int c = 0; c < 8; c++) {
+                float x = c & 1 ? t.hi[0] : t.lo[0], y = c & 2 ? t.hi[1] : t.lo[1], z = c & 4 ? t.hi[2] : t.lo[2];
+                float cx = viewProj[0] * x + viewProj[4] * y + viewProj[8] * z + viewProj[12];
+                float cy = viewProj[1] * x + viewProj[5] * y + viewProj[9] * z + viewProj[13];
+                float cz = viewProj[2] * x + viewProj[6] * y + viewProj[10] * z + viewProj[14];
+                float cw = viewProj[3] * x + viewProj[7] * y + viewProj[11] * z + viewProj[15];
+                out[0] += cx < -cw; out[1] += cx > cw; out[2] += cy < -cw; out[3] += cy > cw; out[4] += cz < -cw; out[5] += cz > cw;
+            }
+            for (int k = 0; k < 6; k++) if (out[k] == 8) return false;
+            return true;
+        };
+        tilesTotal = (int) tiles_.size();
+        tilesDrawn = 0;
+        GLsizei runFirst = 0, runCount = 0;
+        for (const Tile& t : tiles_) {
+            if (!visible(t)) continue;
+            tilesDrawn++;
+            if (runCount > 0 && runFirst + runCount == t.first) { runCount += t.count; continue; }
+            if (runCount > 0) glDrawElements(GL_TRIANGLES, runCount, GL_UNSIGNED_SHORT, (const void*) (runFirst * sizeof(GLushort)));
+            runFirst = t.first; runCount = t.count;
+        }
+        if (runCount > 0) glDrawElements(GL_TRIANGLES, runCount, GL_UNSIGNED_SHORT, (const void*) (runFirst * sizeof(GLushort)));
         glDisableVertexAttribArray(aPos_); glDisableVertexAttribArray(aUV_); glDisableVertexAttribArray(aNormal_);
         glBindBuffer(GL_ARRAY_BUFFER, 0);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);

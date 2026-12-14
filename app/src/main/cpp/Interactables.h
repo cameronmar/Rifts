@@ -83,6 +83,21 @@ inline const std::vector<Object>& forZone(int zone) {
 }
 
 // Days since the epoch (local wall clock): daily containers come back the next day.
+// Locks (Lock picking, UtilityPerks.h): 0 none, 1 simple, 2 sturdy, 3 iron, 4 guarded,
+// 5 warded, 6 Heart-sealed. A lock up to the skill's tier opens; one tier above is a
+// try that can jam it till tomorrow; past that it needs the rank.
+inline int lockOf(const Object& o) {
+    if (o.id == "chest_downs" || o.id == "chest_road") return 1;
+    if (o.id == "chest_ravine") return 2;
+    if (o.id == "chest_east") return 3;
+    return 0;
+}
+inline const char* lockName(int tier) {
+    static const char* k[] = {"", "simple", "sturdy", "iron", "guarded", "warded", "Heart-sealed"};
+    return k[tier < 0 ? 0 : tier > 6 ? 6 : tier];
+}
+constexpr int kLockTryChance = 35;   // percent, a lock one tier past you
+
 inline long dayNumber(long long unixSeconds) { return (long) (unixSeconds / 86400); }
 
 inline std::string stateFlag(const Object& o, long day) {

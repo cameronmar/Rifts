@@ -16,6 +16,17 @@ public:
         Utility::buildPerspectiveMatrix(projectionMatrix_, fov, aspect, near, far);
     }
 
+    // Parallel lines stay parallel (the town view, Caesar III style): halfW/halfH are the
+    // metres from the middle of the screen to its edges. Column-major like the perspective one.
+    void setOrthographic(float halfW, float halfH, float near, float far) {
+        for (float& v : projectionMatrix_) v = 0.0f;
+        projectionMatrix_[0] = 1.0f / halfW;
+        projectionMatrix_[5] = 1.0f / halfH;
+        projectionMatrix_[10] = -2.0f / (far - near);
+        projectionMatrix_[14] = -(far + near) / (far - near);
+        projectionMatrix_[15] = 1.0f;
+    }
+
     void updateViewMatrix() {
         Utility::buildLookAtMatrix(viewMatrix_, eye_, target_, up_);
     }

@@ -51,8 +51,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@drawable/panel_card"
-                android:divider="@color/rifts_border"
-                android:dividerHeight="1dp"
+                android:divider="@drawable/list_gap"
                 android:paddingLeft="12dp"
                 android:paddingRight="12dp" />
 

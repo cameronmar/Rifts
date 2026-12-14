@@ -85,7 +85,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginBottom="10dp"
-        android:background="#99000000"
+        android:background="@drawable/ui_box_holo"
         android:paddingLeft="12dp"
         android:paddingTop="4dp"
         android:paddingRight="12dp"
@@ -121,7 +121,12 @@
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginTop="8dp"
-            android:layout_weight="1">
+            android:layout_weight="1"
+            android:fadeScrollbars="false"
+            android:fadingEdgeLength="28dp"
+            android:requiresFadingEdge="vertical"
+            android:scrollbarSize="3dp"
+            android:scrollbarThumbVertical="@color/rifts_gold">
 
             <TextView
                 android:id="@+id/text_hq_content"

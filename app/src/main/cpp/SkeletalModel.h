@@ -67,6 +67,7 @@ struct JointTrack {
 struct AnimationClip {
     std::string name;
     float duration = 0.0f;
+    bool polished = false;   // see SkeletalModel::clipPolished
     std::vector<JointTrack> jointTracks; // indexed same as SkeletalModel::joints_
     // Root motion pulled out of the skeleton root's (Hips) horizontal
     // translation, as the XZ offset from the clip's first frame in skinned
@@ -154,6 +155,12 @@ public:
     // embeddedClips pull further clips out of the mesh file by glTF
     // animation name (pass an empty meshClipName to skip the animations[0]
     // clip when every clip is named this way).
+    // Start parsing these model files on `threads` worker threads as the app opens (MainActivity), before
+    // the engine asks for them: load() then takes the parsed file instead of parsing it on the GL thread.
+    // Only the parse is ahead (no GL); a file load() wants before a worker reaches it is parsed there.
+    // endPrefetch(), once the engine is up, drops whatever was never asked for.
+    static void prefetch(AAssetManager *assetManager, const std::vector<std::string> &paths, int threads);
+    static void endPrefetch();
     static std::shared_ptr<SkeletalModel> load(
             AAssetManager *assetManager,
             const std::string &meshAssetPath,
@@ -215,7 +222,14 @@ public:
     const std::shared_ptr<TextureAsset> &normalTexture() const { return normalTexture_; }
     // For meshes shipped without images (refitted gear, tools/warden/refit_gear.py):
     // draw with another model's textures. Call before the first draw.
-    void shareTextures(const SkeletalModel &other) { texture_ = other.texture_; normalTexture_ = other.normalTexture_; }
+    // Occlusion (red, if ormHasOcclusion), roughness (green), metal (blue), or null: the shader then
+    // guesses metal from the colour, as before.
+    const std::shared_ptr<TextureAsset> &ormTexture() const { return ormTexture_; }
+    bool ormHasOcclusion() const { return ormHasOcclusion_; }
+    void shareTextures(const SkeletalModel &other) {
+        texture_ = other.texture_; normalTexture_ = other.normalTexture_;
+        ormTexture_ = other.ormTexture_; ormHasOcclusion_ = other.ormHasOcclusion_;
+    }
     // False when the file had no image of its own (texture() is then a plain fallback colour).
     bool hasOwnTexture() const { return ownTexture_; }
 
@@ -256,6 +270,8 @@ public:
     bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
+    // A clip laid out with its own timing (tools/warden/moves.py, polish.py): played as it is, without cineWarp.
+    bool clipPolished(const std::string &clipName) const;
     // A clip's markers (empty if none), and the time of the nth one named
     // `event` (-1 if there's no such marker).
     const std::vector<std::pair<std::string, float>>& clipEvents(const std::string &clipName) const;
@@ -276,6 +292,8 @@ private:
     std::shared_ptr<const std::vector<Index>> indices_; // shared by every per-frame Model
     std::shared_ptr<TextureAsset> texture_;
     std::shared_ptr<TextureAsset> normalTexture_;
+    std::shared_ptr<TextureAsset> ormTexture_;
+    bool ormHasOcclusion_ = false;
     bool ownTexture_ = false;
 
     std::vector<Joint> joints_;                 // joints_[0] is the skeleton root (Hips)

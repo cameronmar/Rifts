@@ -95,6 +95,11 @@ prof = [(Ri, 0.004), (Ri + 0.006, 0.006), (Ro - 0.006, 0.005), (Ro, 0.0), (Ro - 
         (Ri, -0.004), (Ri, 0.004)]
 c = lathe(prof, 64)
 planar_uv(c, Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 0)), Ro * 1.1)
+for d in c.data.uv_layers.active.data:        # onto the picture's band of metal (0.33-0.415 from its middle)
+    x, y = d.uv[0] - 0.5, d.uv[1] - 0.5
+    q = math.hypot(x, y)
+    to = 0.33 + (q * 2.2 * Ro - Ri) / (Ro - Ri) * 0.085
+    d.uv = (0.498 + x / q * to, 0.502 + y / q * to)
 c.data.materials.append(material('chakram', os.path.join(crops, 'chakram.png'), rough=0.3, metal=0.0))
 # Flat in Blender's XY -> glTF XZ; hold it at the rim: the ring's plane holds +Y (glTF) and the blade-like edge.
 c.rotation_euler = (0, math.radians(90), 0)
@@ -116,7 +121,8 @@ me = s.data
 uv = me.uv_layers.new(name='UVMap')
 for loop in me.loops:
     p = me.vertices[loop.vertex_index].co
-    uv.data[loop.index].uv = (p.z / L, 0.5 + 0.02 * math.atan2(p.y, p.x))
+    # The pole is a thin band across its picture: past its edges is the photo's pale ground.
+    uv.data[loop.index].uv = (0.074 + 0.852 * p.z / L, 0.4995 + 0.01 * math.atan2(p.y, p.x) / math.pi)
 s.data.materials.append(material('staff', os.path.join(crops, 'staff.png'), rough=0.7))
 s.location = (0, 0, -L * 0.35)
 bpy.context.view_layer.update()

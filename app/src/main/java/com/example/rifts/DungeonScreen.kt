@@ -14,6 +14,7 @@ import android.view.View
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -62,6 +63,7 @@ class DungeonScreen(
     private val tabs = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
     private val ladder = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val info = text("", 12f, R.color.rifts_gold_light)
+    private val salvage = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }   // rift only: salvage and fusing
     private val board = text("", 11f, R.color.rifts_text)   // this stage's best scores on this phone
     private val startBtn = button("START") { go() }
     private val trialBtn = button("RANK TRIAL") { sound("coin"); trial() }
@@ -94,6 +96,7 @@ class DungeonScreen(
         right.addView(about, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(2) })
         right.addView(tabs, LinearLayout.LayoutParams(-1, px(36)).apply { topMargin = px(6) })
         right.addView(ladder, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
+        right.addView(salvage, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(4) })
         right.addView(board, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(2) })
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         foot.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
@@ -147,7 +150,7 @@ class DungeonScreen(
         tabs.addView(View(ctx), LinearLayout.LayoutParams(px(18), 1))
         tabs.addView(tab("SOLO", !band, true) { band = false; refresh() })
         tabs.addView(tab("BAND OF 4", band, true) { band = true; refresh() })
-        ladder.removeAllViews()
+        ladder.removeAllViews(); salvage.removeAllViews()
         for (row in 0..1) {
             val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
             for (k in 1..5) {
@@ -166,6 +169,7 @@ class DungeonScreen(
         val par = 35 * pulls + 45
         val boss = when { stage == 10 -> "the dungeon's boss"; stage >= 5 -> "a captain"; else -> "an elite" }
         val top = Scores.top(ctx, d.index, tier, stage)
+        board.visibility = View.VISIBLE
         board.text = if (top.isEmpty()) "Best scores: none yet. Score = speed against par, less the damage you take."
             else "Best scores:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
         info.text = if (!d.open) "Opens at level ${d.unlock}"
@@ -180,30 +184,31 @@ class DungeonScreen(
         riftLevel = riftLevel.coerceIn(1, maxOf(1, r.level))
         val lv = riftLevels.firstOrNull { it.level == riftLevel }
         name.text = "Rift Runs"
-        about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time). " +
-            "A new tear, with new currents, after every run."
+        about.text = "Its rooms, then its Tear-Lord, against the clock. Close it in time to open the next level (two under half the time)."
         tabs.removeAllViews()
-        tabs.addView(tab("  −  ", false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(signTab(false, r.open && riftLevel > 1) { if (riftLevel > 1) { riftLevel--; riftNote = ""; sound("coin"); refresh() } })
         tabs.addView(tab("LEVEL $riftLevel", true, r.open) {})
-        tabs.addView(tab("  +  ", false, r.open && riftLevel < r.level) { if (riftLevel < r.level) { riftLevel++; riftNote = ""; sound("coin"); refresh() } })
+        tabs.addView(signTab(true, r.open && riftLevel < r.level) { if (riftLevel < r.level) { riftLevel++; riftNote = ""; sound("coin"); refresh() } })
         tabs.addView(tab("HIGHEST ${r.level}", false, r.open && riftLevel < r.level) { riftLevel = r.level; riftNote = ""; sound("coin"); refresh() })
         ladder.removeAllViews()
         if (!r.open) ladder.addView(text(r.why, 13f, R.color.rifts_gold_light))
         else if (lv != null) {
-            ladder.addView(text("CURRENTS", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
+            ladder.addView(text("CURRENTS  ·  NEW AFTER EVERY RUN", 12f, R.color.rifts_gold).apply { typeface = cinzel() })
             for (t in lv.texts) ladder.addView(text("•  $t", 12f, R.color.rifts_text), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(1) })
             ladder.addView(text("At the end: the ${lv.lord}, in ${lv.hall}.", 12f, R.color.rifts_gold_light),
                 LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
         }
-        if (r.open) {   // salvage, and fusing it into mana stones
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(text("Salvage ${r.salvage}  ·  best ${if (r.best > 0) "${r.best}" else "none"}",
-                12f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
+        salvage.removeAllViews()
+        if (r.open) {   // salvage, and fusing it into mana stones: its own line under the currents, so they can't squeeze it
+            val row = salvage
+            val here = Scores.top(ctx, 99, 0, riftLevel).firstOrNull()
+            row.addView(text("Salvage ${r.salvage}\nBest here: " + (here?.let { "${"%,d".format(it.score)} (${it.secs / 60}:${"%02d".format(it.secs % 60)})" } ?: "none yet"),
+                11f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(tab("FUSE ${r.fuseU}: UNCOMMON", false, r.salvage >= r.fuseU) { if (r.salvage >= r.fuseU) { sound("coin"); riftNote = fuse(1); refresh() } })
             row.addView(tab("FUSE ${r.fuseR}: RARE", false, r.salvage >= r.fuseR) { if (r.salvage >= r.fuseR) { sound("coin"); riftNote = fuse(2); refresh() } })
-            ladder.addView(View(ctx), LinearLayout.LayoutParams(1, 0, 1f))
-            ladder.addView(row, LinearLayout.LayoutParams(-1, px(32)))
+            for (i in 1 until row.childCount) row.getChildAt(i).layoutParams = LinearLayout.LayoutParams(-2, px(32)).apply { leftMargin = px(6) }
         }
+        board.visibility = if (r.open) View.GONE else View.VISIBLE   // open: the best score sits in the salvage line
         val top = Scores.top(ctx, 99, 0, riftLevel)
         board.text = if (top.isEmpty()) "Best on this level: none yet."
             else "Best on this level:  " + top.take(3).mapIndexed { i, e -> "${i + 1}. ${"%,d".format(e.score)} (${e.secs / 60}:${"%02d".format(e.secs % 60)})" }.joinToString("    ")
@@ -252,8 +257,8 @@ class DungeonScreen(
         addView(text(d.name, 14f, R.color.rifts_gold_light).apply { typeface = cinzel() })
         addView(text(d.where, 10f, R.color.rifts_text))
         val total = d.stars.sumOf { s -> s.sumOf { it.digitToIntOrNull() ?: 0 } }
-        addView(text(if (d.open) "★ $total / 60   ·   Normal ${d.best[0]}/10" + (if (d.best[0] >= 10) "   ·   Hard ${d.best[1]}/10" else "")
-            else "Opens at level ${d.unlock}", 11f, R.color.rifts_gold_light))
+        addView(text(if (d.open) "$total / 60   ·   Normal ${d.best[0]}/10" + (if (d.best[0] >= 10) "   ·   Hard ${d.best[1]}/10" else "")
+            else "Opens at level ${d.unlock}", 11f, R.color.rifts_gold_light).also { if (d.open) UiKit.lead(it, R.drawable.ui_star, 13) })
     }
 
     private fun tab(s: String, on: Boolean, enabled: Boolean, click: () -> Unit) = TextView(ctx).apply {
@@ -267,6 +272,15 @@ class DungeonScreen(
         layoutParams = LinearLayout.LayoutParams(-2, px(30)).apply { rightMargin = px(6) }
     }
 
+    // A level stepper on the tab strip: the gold minus or plus on a tab.
+    private fun signTab(plus: Boolean, enabled: Boolean, click: () -> Unit) = View(ctx).apply {
+        background = UiKit.sign(ctx, plus, R.drawable.tab_inactive, 14)
+        contentDescription = if (plus) "Next level" else "Previous level"
+        alpha = if (enabled) 1f else 0.4f
+        setOnClickListener { click() }
+        layoutParams = LinearLayout.LayoutParams(px(40), px(30)).apply { rightMargin = px(6) }
+    }
+
     // A stage on the ladder: a disc with its number and three stars under it;
     // captain and boss stages get a crown. Dim and locked until reached.
     private class StageMedal(c: Context, val n: Int, val stars: Int, val open: Boolean, val chosen: Boolean, val big: Boolean, val hard: Boolean) : View(c) {
@@ -278,7 +292,6 @@ class DungeonScreen(
             val cx = width / 2f
             val r = minOf(width / 2f, height * 0.32f) - 4f * dp
             val cy = r + 6f * dp + r * 0.5f   // room above for the crown
-            val rim = if (hard) Color.rgb(230, 90, 70) else Color.rgb(236, 196, 104)
             // The steel-and-gold socket ring (lit when chosen), not a painted circle and outline.
             val ring = context.getDrawable(if (chosen) R.drawable.ui_badge_lit else R.drawable.ui_socket_ring)!!
             val rr = (r * 1.18f).toInt()
@@ -292,20 +305,9 @@ class DungeonScreen(
                 t.setShadowLayer(2f * dp, 0f, 1.5f * dp, Color.BLACK)
                 c.drawText("$n", cx, cy + t.textSize * 0.35f, t)
                 t.shader = null; t.clearShadowLayer()
-            } else padlock(c, cx, cy, r * 0.55f)
-            // A crown over the captain's and the boss's stages.
-            if (big) {
-                p.style = Paint.Style.FILL
-                val top0 = cy - r - 1f * dp
-                p.shader = LinearGradient(cx, top0 - r * 0.5f, cx, top0, if (open) intArrayOf(Color.rgb(255, 236, 160), rim, Color.rgb(120, 80, 20))
-                    else intArrayOf(Color.rgb(130, 124, 112), Color.rgb(70, 66, 58), Color.rgb(40, 38, 34)), null, Shader.TileMode.CLAMP)
-                val w = r * 0.9f; val top = top0; val h = r * 0.42f
-                val crown = Path()
-                crown.moveTo(cx - w / 2, top); crown.lineTo(cx - w / 2, top - h); crown.lineTo(cx - w / 4, top - h * 0.5f)
-                crown.lineTo(cx, top - h * 1.15f); crown.lineTo(cx + w / 4, top - h * 0.5f); crown.lineTo(cx + w / 2, top - h); crown.lineTo(cx + w / 2, top); crown.close()
-                c.drawPath(crown, p)
-                p.shader = null
-            }
+            } else UiKit.drawSprite(c, context, R.drawable.act_locked, cx, cy, r * 1.25f)   // the steel padlock
+            // A gold crown over the captain's and the boss's stages (greyed while shut).
+            if (big) UiKit.drawSprite(c, context, R.drawable.ui_crown, cx, cy - r - r * 0.22f, r * 1.05f, 0f, if (open) null else shut)
             // The three stars.
             val sr = minOf(7.5f * dp, width / 9f)
             for (i in 0..2) {
@@ -314,35 +316,10 @@ class DungeonScreen(
                 star(c, sx, sy, sr, i < stars)
             }
         }
-        private fun star(c: Canvas, x: Float, y: Float, r: Float, lit: Boolean) {
-            val path = Path()
-            for (i in 0 until 10) {
-                val a = Math.toRadians(-90.0 + i * 36.0).toFloat()
-                val rr = if (i % 2 == 0) r else r * 0.45f
-                if (i == 0) path.moveTo(x + cos(a) * rr, y + sin(a) * rr) else path.lineTo(x + cos(a) * rr, y + sin(a) * rr)
-            }
-            path.close()
-            p.style = Paint.Style.FILL
-            // Gold lit from above, or dark iron: shaded, not flat.
-            p.shader = LinearGradient(x, y - r, x, y + r, if (lit) Color.rgb(255, 240, 170) else Color.rgb(80, 72, 60),
-                if (lit) Color.rgb(200, 128, 30) else Color.rgb(28, 24, 20), Shader.TileMode.CLAMP)
-            c.drawPath(path, p)
-            p.shader = null
-        }
-
-        // A small iron padlock with a gold shackle, shaded like metal.
-        private fun padlock(c: Canvas, x: Float, y: Float, s: Float) {
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = s * 0.26f
-            p.shader = LinearGradient(x - s, y - s, x + s, y, Color.rgb(250, 220, 140), Color.rgb(140, 96, 30), Shader.TileMode.CLAMP)
-            c.drawArc(x - s * 0.55f, y - s * 1.15f, x + s * 0.55f, y - s * 0.05f, 180f, 180f, false, p)
-            p.style = Paint.Style.FILL
-            p.shader = LinearGradient(x, y - s * 0.3f, x, y + s, Color.rgb(130, 128, 132), Color.rgb(36, 36, 42), Shader.TileMode.CLAMP)
-            c.drawRoundRect(x - s * 0.8f, y - s * 0.4f, x + s * 0.8f, y + s, s * 0.18f, s * 0.18f, p)
-            p.shader = null
-            p.color = Color.rgb(12, 12, 14)
-            c.drawCircle(x, y + s * 0.22f, s * 0.15f, p)
-        }
+        // A star won (polished gold) or still to win (dark steel).
+        private fun star(c: Canvas, x: Float, y: Float, r: Float, lit: Boolean) =
+            UiKit.drawSprite(c, context, if (lit) R.drawable.ui_star else R.drawable.ui_star_empty, x, y, r * 2.3f)
+        private val shut = UiKit.tint(Color.rgb(140, 134, 124), 170)
     }
 
     // --- After a stage: the result card over the HUD -------------------------
@@ -482,27 +459,9 @@ class DungeonScreen(
     fun hideResult() { result.visibility = View.GONE }
     fun resultShowing() = result.visibility == View.VISIBLE
 
-    private class BigStar(c: Context, val lit: Boolean) : View(c) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        override fun onDraw(c: Canvas) {
-            val x = width / 2f; val y = height / 2f; val r = width / 2f - 2f
-            val path = Path()
-            for (i in 0 until 10) {
-                val a = Math.toRadians(-90.0 + i * 36.0).toFloat()
-                val rr = if (i % 2 == 0) r else r * 0.45f
-                if (i == 0) path.moveTo(x + cos(a) * rr, y + sin(a) * rr) else path.lineTo(x + cos(a) * rr, y + sin(a) * rr)
-            }
-            path.close()
-            p.style = Paint.Style.FILL
-            p.shader = if (lit) LinearGradient(x, y - r, x, y + r, Color.rgb(255, 240, 170), Color.rgb(222, 150, 40), Shader.TileMode.CLAMP) else null
-            p.color = Color.argb(200, 40, 34, 28)
-            c.drawPath(path, p)
-            p.shader = null
-            p.style = Paint.Style.STROKE
-            p.strokeWidth = 2f * resources.displayMetrics.density
-            p.color = if (lit) Color.rgb(255, 236, 170) else Color.argb(200, 120, 100, 70)
-            c.drawPath(path, p)
-        }
+    // The result card's stars: polished gold for each won, dark steel for the rest.
+    private class BigStar(c: Context, val lit: Boolean) : ImageView(c) {
+        init { setImageResource(if (lit) R.drawable.ui_star else R.drawable.ui_star_empty) }
     }
 
     private fun button(s: String, click: () -> Unit) = Button(ctx).apply {

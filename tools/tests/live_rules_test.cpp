@@ -20,11 +20,196 @@
 #include "LegendaryItems.h"
 #include "RiftRuns.h"
 #include "ForgeCraft.h"
+#include "Tutorial.h"
+#include "UltCharge.h"
+#include "MagicSystem.h"
+#include "UtilityPerks.h"
+#include "TitleTree.h"
+#include "HiddenMagic.h"
+#include "TownSystem.h"
+// The game's Vector3 (Model.h, which needs Android's textures): the hall only needs these.
+struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
+#include "DungeonHall.h"
+#include "DungeonStages.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (cond) std::printf("PASS %s\n", #cond); else { std::printf("FAIL %s (line %d)\n", #cond, __LINE__); failures++; } } while (0)
 
+// Walks straight from one spot to the next at `speed`, a frame at a time, kept on the floor as the game
+// keeps a body. True if it gets there; `off` counts frames whose body crossed a wall.
+static bool walkHall(const std::vector<Vector3>& way, float r, float speed, float fps, int& off) {
+    Vector3 p = way[0];
+    for (size_t k = 1; k < way.size(); ++k) {
+        bool there = false;
+        for (int f = 0; f < (int) (60 * fps) && !there; ++f) {
+            float dx = way[k].x - p.x, dz = way[k].z - p.z, d = std::sqrt(dx * dx + dz * dz), step = speed / fps;
+            if (d < 0.3f) { there = true; break; }
+            p.x += dx / d * std::min(step, d);
+            p.z += dz / d * std::min(step, d);
+            DungeonHall::collide(p, r, 0.0f, 0.0f);
+            bool on = false;   // the body's middle is always on the floor itself
+            for (const auto& q : DungeonHall::kFloor) on = on || (p.x >= q.x0 - 1e-3f && p.x <= q.x1 + 1e-3f && p.z >= q.z0 - 1e-3f && p.z <= q.z1 + 1e-3f);
+            if (!on) off++;
+        }
+        if (!there) { std::printf("  stuck at %.2f, %.2f on the way to %.1f, %.1f (radius %.1f, %.1f m/s, %.0f fps)\n", p.x, p.z, way[k].x, way[k].z, r, speed, fps); return false; }
+    }
+    return true;
+}
+
+static void testHall() {
+    using namespace DungeonHall;
+    // Every spot a stage needs: the door, each room's pull, the ore, the boss; then all the way back.
+    std::vector<Vector3> way = {kStart};
+    const float oreX[kPullRooms] = {0.0f, 8.5f, 8.5f, -8.5f};
+    for (int i = 0; i < kPullRooms; ++i) {
+        way.push_back(kPullAt[i]);
+        if (oreX[i] != 0.0f) { way.push_back({oreX[i], 0.0f, kPullAt[i].z}); way.push_back(kPullAt[i]); }
+        way.push_back({0.0f, 0.0f, kPullAt[i].z});
+    }
+    way.push_back(kBossAt);
+    for (int i = kPullRooms - 1; i >= 0; --i) way.push_back(kPullAt[i]);
+    way.push_back(kStart);
+    int off = 0, stuck = 0, walks = 0;
+    for (float r : {0.1f, 0.4f, 0.6f, 1.0f})
+        for (float speed : {1.2f, 4.0f, 7.0f, 14.0f})
+            for (float fps : {20.0f, 30.0f, 60.0f, 120.0f}) { walks++; if (!walkHall(way, r, speed, fps, off)) stuck++; }
+    std::printf("hall: %d walks there and back, %d stuck, %d frames off the floor\n", walks, stuck, off);
+    CHECK(stuck == 0);
+    CHECK(off == 0);
+    // The walls still hold: pushed at from anywhere inside, a body never leaves the floor, nor comes
+    // nearer a wall than its radius (a doorway's jambs apart).
+    int through = 0, close = 0;
+    for (float x = -13.0f; x <= 13.0f; x += 0.25f)
+        for (float z = -60.0f; z <= 54.0f; z += 0.25f) {
+            Vector3 p{x, 0.0f, z};
+            collide(p, 0.4f, 0.0f, 0.0f);
+            bool on = false;
+            for (const auto& q : kFloor) on = on || (p.x >= q.x0 - 1e-3f && p.x <= q.x1 + 1e-3f && p.z >= q.z0 - 1e-3f && p.z <= q.z1 + 1e-3f);
+            if (!on) through++;
+            if (p.z < -57.0f + 0.399f || p.z > 51.0f - 0.399f || p.x < -11.0f + 0.399f || p.x > 11.0f - 0.399f) close++;
+        }
+    CHECK(through == 0);
+    CHECK(close == 0);
+    // Every stage of every dungeon, both difficulties, alone and in a band, and the rank trial's chain past
+    // stage 10: pulls that fit the hall's rooms, none empty, the boss alone at the end. Rift runs too.
+    int stages = 0, bad = 0;
+    auto fits = [&](const std::vector<std::vector<EncounterWave>>& pulls) {
+        bool ok = pulls.size() >= 2 && (int) pulls.size() <= kPullRooms + 1 && pulls.back().size() == 1 && pulls.back()[0].count == 1;
+        for (const auto& g : pulls) {
+            int n = 0;
+            for (const auto& w : g) { n += w.count; ok = ok && w.count > 0 && !w.name.empty(); }
+            ok = ok && n > 0;
+        }
+        return ok;
+    };
+    for (int d = 0; d < Dungeons::count(); ++d)
+        for (int n = 1; n <= Dungeons::kStages; ++n)
+            for (int tier = 0; tier < Dungeons::kTiers; ++tier)
+                for (int band = 0; band < 2; ++band)
+                    for (int extra = 0; extra < (n == Dungeons::kStages ? 6 : 1); ++extra) {
+                        stages++;
+                        auto s = Dungeons::stage(d, n, tier, band != 0, extra);
+                        if (!s.bossPull || !fits(s.pulls)) { bad++; std::printf("  dungeon %d stage %d tier %d band %d\n", d, n, tier, band); }
+                    }
+    int halls[2] = {0, 0};
+    for (int level = 1; level <= 30; ++level)
+        for (uint32_t seed = 1; seed < 400; seed += 37) {
+            stages++;
+            auto run = Rifts::plan(level, seed);
+            halls[run.hall & 1]++;
+            if (!fits(run.stage.pulls)) { bad++; std::printf("  rift %d seed %u\n", level, seed); }
+        }
+    std::printf("hall: %d stages checked, %d wrong; rifts in hall 0: %d, hall 1: %d\n", stages, bad, halls[0], halls[1]);
+    CHECK(bad == 0);
+    CHECK(halls[0] > 0 && halls[1] > 0);
+}
+
+// The first fight's lessons, what the HUD may show, and the ultimates' charge.
+static void testLessonsAndCharge() {
+    {   // Done properly, in order, and only by the lesson's own action.
+        Tutorial t;
+        CHECK(!t.on() && !t.learning() && t.lessonsDone() == 0);
+        t.begin();
+        CHECK(!t.parried(false) && !t.cast(false) && !t.dodged(false) && !t.rolled(false) && t.step == Tutorial::ATTACK);
+        CHECK(!t.landed(false) && !t.landed(false) && t.landed(false) && t.step == Tutorial::PARRY && t.lessonsDone() == 1);
+        CHECK(!t.landed(false) && t.parried(false) && t.step == Tutorial::WAKE);
+        for (int i = 0; i < 60 * 300; ++i) t.update(1 / 60.0f, false);   // the question waits as long as it's read
+        CHECK(t.step == Tutorial::WAKE && t.learning());
+        CHECK(t.woke() && t.step == Tutorial::MAGIC && t.cast(true) && t.dodged(true) && t.step == Tutorial::ROLL);
+        CHECK(t.rolled(true) && t.step == Tutorial::FINISH && !t.learning() && t.on() && t.lessonsDone() == 5 && t.managed);
+        for (int i = 0; i < 60 * 600; ++i) t.update(1 / 60.0f, true);
+        CHECK(t.step == Tutorial::FINISH);
+    }
+    {   // Doing nothing, it moves on by itself to the question, then to the end.
+        Tutorial t;
+        t.begin();
+        float secs = 0.0f;
+        while (t.step != Tutorial::WAKE && secs < 300.0f) { t.update(1 / 60.0f, false); secs += 1 / 60.0f; }
+        CHECK(t.step == Tutorial::WAKE && !t.managed && secs > 100.0f && secs < 115.0f);
+        t.woke();
+        while (t.step != Tutorial::FINISH && secs < 400.0f) { t.update(1 / 60.0f, true); secs += 1 / 60.0f; }
+        CHECK(t.step == Tutorial::FINISH && secs < 225.0f);
+        // A second try, the magic already awake: no second question.
+        t.begin();
+        t.landed(true); t.landed(true); t.landed(true);
+        CHECK(t.parried(true) && t.step == Tutorial::MAGIC);
+    }
+    {   // The controls come one at a time, and none is ever taken away as the story goes on.
+        using namespace HudUnlock;
+        Progress p;
+        p.earth = true;
+        CHECK(mask(p) == 0);
+        uint32_t had = 0;
+        bool kept = true;
+        auto next = [&] { uint32_t m = mask(p); kept = kept && (had & ~m) == 0; had = m; return m; };
+        p.step = Tutorial::ATTACK; CHECK(next() == 0);
+        p.step = Tutorial::PARRY; CHECK(next() == 0);
+        p.step = Tutorial::WAKE; CHECK(next() == 0);
+        p.step = Tutorial::MAGIC; CHECK(next() == MAGIC);
+        p.step = Tutorial::DODGE; CHECK(next() == (MAGIC | DODGE));
+        p.step = Tutorial::ROLL; CHECK(next() == (MAGIC | DODGE | ROLL));
+        p.step = Tutorial::FINISH; CHECK(next() == (MAGIC | DODGE | ROLL));
+        p.awake = p.dodge = p.roll = true;   // given, then the fight was left: they stay
+        p.step = Tutorial::OFF; CHECK(next() == (MAGIC | DODGE | ROLL) && kept);
+        p.step = Tutorial::OFF; p.taught = true; CHECK(next() == (MAGIC | DODGE | ROLL | QUESTS));
+        p.wolvesGiven = true; CHECK(next() & TARGET);
+        p.wolvesDone = true; CHECK((next() & MENU) && !(had & DUNGEONS));
+        p.siloDone = true; CHECK(next() & DUNGEONS);
+        p.earth = false; CHECK(!(next() & (FORGE | ULTIMATE | SETTLEMENT | COMMAND)));
+        p.raidDone = true; CHECK((next() & FORGE) && !(had & ULTIMATE));
+        p.collarBroken = true; CHECK((next() & ULTIMATE) && (had & SETTLEMENT) && !(had & COMMAND));
+        p.freePlay = true; CHECK(next() == ALL && kept);
+    }
+    {   // One at a time, ten ordinary kills; in a streak fewer; and it waits, full, for as long as you like.
+        UltCharge slow;
+        int n = 0;
+        while (!slow.ready() && n < 99) { slow.kill(0); ++n; for (int i = 0; i < 600; ++i) slow.update(1 / 60.0f); }
+        CHECK(n == 10 && slow.streak == 0);
+        for (int i = 0; i < 60 * 600; ++i) slow.update(1 / 60.0f);
+        CHECK(slow.ready());
+        UltCharge fast;
+        n = 0;
+        while (!fast.ready() && n < 99) { fast.kill(0); ++n; fast.update(1.0f); }
+        CHECK(n >= 5 && n <= 7 && fast.streak == n);
+        UltCharge elite, plain;
+        elite.kill(1); plain.kill(0);
+        CHECK(elite.charge > plain.charge * 2.0f);
+        // Spent: empty, its own kills don't count, then they do again. Not charged, it can't be spent.
+        CHECK(!plain.spend() && plain.charge > 0.0f);
+        CHECK(fast.spend() && fast.charge == 0.0f && !fast.ready() && !fast.spend());
+        for (int i = 0; i < 12; ++i) fast.kill(0);
+        CHECK(fast.charge == 0.0f);
+        fast.update(UltCharge::kSpentFor + 0.1f);
+        fast.kill(0);
+        CHECK(fast.charge > 0.09f && fast.streak == 1);
+        fast.refund();
+        CHECK(fast.ready());
+    }
+}
+
 int main() {
+    testLessonsAndCharge();
+    testHall();
     LocalAuthority& a = localAuthority();
     long long wall = 1795000000;   // a fixed clock
     a.wallClock = [&] { return wall; };
@@ -727,6 +912,123 @@ int main() {
         std::string row = anvilRow(a0, novice);
         int bars = 0; for (char ch : row) bars += ch == '|';
         CHECK(row.rfind("A|", 0) == 0 && bars == 17);
+    }
+
+    {   // The element counter cycle (DEV_BRIEF Task 4): earth > wind > water > fire > earth
+        using M = MagicSystem;
+        CHECK(M::isStrongerThan(Element::EARTH, Element::WIND) && M::isStrongerThan(Element::WIND, Element::WATER));
+        CHECK(M::isStrongerThan(Element::WATER, Element::FIRE) && M::isStrongerThan(Element::FIRE, Element::EARTH));
+        CHECK(!M::isStrongerThan(Element::WIND, Element::EARTH) && !M::isStrongerThan(Element::EARTH, Element::WATER));
+        CHECK(M::counterMult(Element::EARTH, Element::WIND) > 1.0f && M::counterMult(Element::WIND, Element::EARTH) < 1.0f);
+        CHECK(M::counterMult(Element::FIRE, Element::FIRE) == 1.0f && M::counterMult(Element::LIGHT, Element::WIND) == 1.0f);
+        CHECK(M::getWardNegation(Element::WATER, Element::WIND) == 0.75f && M::getWardNegation(Element::WATER, Element::FIRE) == 1.0f);
+    }
+
+    {   // Utility perks (UtilityPerks.h): held by rank and level, counted per effect
+        using namespace UtilityPerks;
+        auto setAt = [](Skill sk, int rank, int level) {
+            Set s;
+            for (const auto& d : all()) if (d.skill == sk && held(d, rank, level)) s.n[d.effect]++;
+            return s;
+        };
+        CHECK(setAt(ATHLETICISM, 0, 0).runMult() == 1.0f);                       // untrained: nothing
+        CHECK(setAt(ATHLETICISM, 0, 1).has(ATH_SPRINT) && !setAt(ATHLETICISM, 0, 4).has(ATH_STAMINA));
+        CHECK(setAt(ATHLETICISM, 2, 15).count(ATH_STRIDE) == 3 && setAt(ATHLETICISM, 2, 15).count(ATH_LIGHT_STEP) == 2);
+        CHECK(std::fabs(setAt(ATHLETICISM, 1, 10).dodgeCostMult() - 0.84f) < 0.001f);
+        CHECK(setAt(SNEAK, 1, 1).ambushMult() == 2.0f && setAt(SNEAK, 3, 1).ambushMult() > 3.0f);
+        CHECK(setAt(SNEAK, 5, 1).noticeMult() <= 0.5f && setAt(SNEAK, 0, 1).noticeMult() < 1.0f);
+        CHECK(setAt(LOCKPICKING, 0, 0).lockTier() == 0 && setAt(LOCKPICKING, 2, 1).lockTier() == 3 && setAt(LOCKPICKING, 5, 1).lockTier() == 6);
+        CHECK(setAt(SUMMONING, 0, 1).shades() == 1 && setAt(SUMMONING, 5, 1).shades() == 4 && setAt(SUMMONING, 0, 0).shades() == 0);
+        CHECK(setAt(SUPPORT, 0, 1).mendPerSec(true) == 0.0f && setAt(SUPPORT, 5, 1).mendPerSec(true) > 0.0f);
+        CHECK(setAt(APPRAISAL, 3, 1).buyMult() < 1.0f && setAt(APPRAISAL, 1, 1).sellMult() > 1.0f);
+        CHECK(setAt(MINING, 5, 20).mineRegrow() == 0.25f && setAt(MINING, 4, 10).mineExtraOre() == 3);
+        bool named = true; for (const auto& d : all()) named = named && d.name && *d.name && d.about && *d.about && d.rank >= 0 && d.rank <= 5 && d.level >= 1 && d.level <= 30;
+        CHECK(named);
+    }
+
+    {   // The title tree (TitleTree.h): families, ranks, names, one family once, unlearn, save
+        using namespace TitleTree;
+        std::map<std::string, int> lv;
+        auto L = [&](const std::string& n) { auto it = lv.find(n); return it == lv.end() ? 1 : it->second; };
+        bool allTracks = true;
+        for (const auto& f : families()) for (const auto& t : f.tracks) allTracks = allTracks && track(t) && !track(t)->nodes.empty();
+        CHECK(allTracks && families().size() == 26);
+        Tree t;
+        int fire = t.add("Fire", -1, 0, 0, 0, -90);
+        CHECK(fire == 0 && t.title(0, L) == "Apprentice fire mage");
+        CHECK(t.add("Fire", 0, 1, 100, 0, 0) == -1);                    // once on the tree
+        int sneak = t.add("Sneak", 0, 1, 150, 80, 30);
+        CHECK(sneak == 1 && t.name(1) == "fire assassin" && t.add("Water", 0, 1, 0, 0, 0) == -1);   // a placeholder grows one
+        int sw = t.add("One-Handed", 1, 0, 300, 80, 0), sm = t.add("Smithing", 2, 0, 400, 80, 0);
+        CHECK(sw == 2 && sm == 3 && t.name(3) == "battle engineer");
+        // Journeyman needs every track at 10%: the fire branches' five nodes each
+        const Track* off = track("Fire/0");
+        CHECK(off && nextNode(*off, L) == off->nodes[0]);
+        for (const auto& id : family("Fire")->tracks) for (const auto* n : track(id)->nodes) lv[n->name] = SkillTreeData::capOf(*n) / 4 + 1;
+        CHECK(t.rank(0, L) == 1);
+        { auto b = t.boosts(L); CHECK(b.empty()); }                        // nothing worn: no boost
+        CHECK(t.wear(0));
+        { auto b = t.boosts(L); CHECK(b["Fire/0"] > 0.0f && b["Fire/2"] == b["Fire/0"] && b.count("Sneak") == 0); }   // worn Journeyman: a small boost
+        t.wear(1);
+        CHECK(t.boosts(L).empty());                                         // only the worn title counts: they never stack
+        t.circles[2].spent["Recruit Swordsman"] = 3;
+        CHECK(t.remove(2).empty() && t.circles.size() == 4);              // something grew from it
+        auto back = t.remove(3);
+        CHECK(back.empty() && t.circles.size() == 3);
+        back = t.remove(2);
+        CHECK(back["Recruit Swordsman"] == 3 && t.circles.size() == 2);
+        t.earned = {"Apprentice fire mage", "Apprentice fire assassin"};
+        t.wear(1);
+        Tree u; u.deserialize(t.serialize());
+        CHECK(u.worn == 1);
+        CHECK(u.circles.size() == 2 && u.circles[1].parent == 0 && u.circles[1].x == 150.0f && u.earned.size() == 2 && u.name(1) == "fire assassin");
+        Tree bad; bad.deserialize("garbage,,;;^");
+        CHECK(bad.circles.empty());
+        CHECK(loadNames("{\"pairs\":{\"Sneak+Fire\":\"cinder knife\"},\"families\":{\"Fire\":{\"solo\":\"pyromancer\"}}}") && u.name(1) == "cinder knife" && u.name(0) == "pyromancer");
+        CHECK(!loadNames("not json"));
+    }
+
+    {   // Hidden magic (HiddenMagic.h): two elements at Journeyman wake a third
+        using namespace HiddenMagic;
+        std::map<std::string, int> lv;
+        auto L = [&](const std::string& n) { auto it = lv.find(n); return it == lv.end() ? 1 : it->second; };
+        auto raise = [&](const char* el, float share) {
+            for (int b = 0; b < 3; ++b) for (const auto* n : TitleTree::track(std::string(el) + "/" + std::to_string(b))->nodes)
+                lv[n->name] = 1 + (int) std::ceil(share * (SkillTreeData::capOf(*n) - 1));
+        };
+        const Combo* blast = comboOf(Element::BLAST);
+        CHECK(blast && blast->a == Element::FIRE && blast->b == Element::WIND && combos().size() == 6);
+        CHECK(comboOf(Element::SAND)->a == Element::EARTH && comboOf(Element::SAND)->b == Element::WIND);
+        CHECK(comboOf(Element::PLANT)->a == Element::EARTH && comboOf(Element::PLANT)->b == Element::WATER);
+        CHECK(!awake(*blast, L));
+        raise("Fire", 0.12f);
+        CHECK(!awake(*blast, L));                                  // one element isn't enough
+        raise("Wind", 0.12f);
+        CHECK(awake(*blast, L) && spellLevel(*blast, L) == 1);
+        CHECK(!awake(*comboOf(Element::LIGHTNING), L));            // water still a novice
+        raise("Wind", 1.0f); raise("Fire", 1.0f);
+        CHECK(spellLevel(*blast, L) == 10);
+        CHECK(!isHidden(Element::FIRE) && isHidden(Element::LAVA));
+        // Each has a full tree, the same shape as an element's, its bolt and wave kept as nodes.
+        for (const auto& c : combos()) {
+            const auto& t = nodes(c.element);
+            CHECK(std::string(t[1].name) == c.bolt && std::string(t[3].name) == c.wave);
+            CHECK(t[4].branch == SkillTreeData::Branch::OFFENSIVE && t[4].tier == 4);
+            CHECK(t[5].branch == SkillTreeData::Branch::DEFENSIVE && t[14].branch == SkillTreeData::Branch::PASSIVE);
+            for (const auto& n : t) CHECK(comboOfSkill(n.name) == &c && SkillTreeData::findNode(n.name) == &n);
+            CHECK(TitleTree::family(c.name) && TitleTree::track(std::string(c.name) + "/2"));
+        }
+        CHECK(!comboOfSkill("Ember Spark") && comboNamed("Sand") == comboOf(Element::SAND));
+    }
+
+    {   // The Collar Room, a room of the Hall (TownSystem.h): +1% XP a name, 5 pegs a Hall level
+        Town t;
+        CHECK(t.collarPegs() == 0 && t.collarXpMult(3) == 1.0f);                 // no town, no room
+        t.deserialize("2;0;80;2,2,2,1,1,1,1,1,0,0,0,1;;0,0,0,0,0,0,0;12;0;4,4,4");
+        CHECK(t.collarPegs() == 10);
+        CHECK(std::fabs(t.collarXpMult(3) - 1.03f) < 1e-5f);
+        CHECK(std::fabs(t.collarXpMult(25) - 1.10f) < 1e-5f);                   // past the pegs: nothing more
+        CHECK(!t.whyCannotBuild(BuildingType::COLLAR_WALL, MilitaryRank::GENERAL).empty());
     }
 
     std::printf(failures ? "FAILED %d\n" : "ALL PASSED\n", failures);

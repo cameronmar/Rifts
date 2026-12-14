@@ -15,7 +15,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import android.widget.Toast
 
 // The character creator screen (layout/character_creator.xml). The engine
 // draws the character behind it; every change is sent straight on through
@@ -29,7 +28,7 @@ class CharacterCreator(
                           armed: Boolean) -> Unit,
     private val rotate: (degrees: Float) -> Unit,
     private val closeUp: (Boolean) -> Unit,
-    private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray) -> Unit,
+    private val begin: (name: String, origin: Int, attributes: IntArray, skillNames: Array<String>, skillLevels: IntArray, skipLessons: Boolean) -> Unit,
     private val back: () -> Unit,
 ) {
     private class Choice(val title: String, val desc: String)
@@ -66,10 +65,12 @@ class CharacterCreator(
         Choice("Acolyte", "Served at a sanctuary.\nSupport magic +3, Defense +1, Intelligence +1."),
     )
     private val kits = listOf(
-        Choice("Sword", "One-handed blade in the right hand, spells from the left."),
-        Choice("Greatsword", "Two-handed: slow, heavy, wide swings."),
-        Choice("Longbow", "Shoot from range; spells still from the off hand."),
-        Choice("Unarmed", "Fists, kicks and spells. Travel light: +2 attribute points."),
+        // One line each where it can be, so all five fit the panel without scrolling (the staff was off the bottom).
+        Choice("Sword", "One hand; spells from the other."),
+        Choice("Greatsword", "Two hands: slow, heavy, wide swings."),
+        Choice("Longbow", "Shoot from range; spells from the off hand."),
+        Choice("Unarmed", "Fists, kicks and spells. +2 attribute points."),
+        Choice("Mage's staff", "Casting only: tap to cast, hold to charge. Fists until your magic wakes."),
     )
     private val attributeNames = listOf("Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
     private val attributeHints = listOf(
@@ -177,11 +178,20 @@ class CharacterCreator(
         root.findViewById<Button>(R.id.creator_random_name).setOnClickListener { nameField.setText(randomNames.random()) }
         root.findViewById<Button>(R.id.creator_back).setOnClickListener { hideKeyboard(nameField); back() }
         root.findViewById<Button>(R.id.creator_begin).setOnClickListener { onBegin() }
+        root.findViewById<Button>(R.id.creator_lessons).setOnClickListener { skipLessons = !skipLessons; showLessons() }
         setupDrag(root.findViewById(R.id.creator_drag_area))
+    }
+
+    // The first fight's lessons (Tutorial.h): on for a new player; skipping leaves only the magic's waking.
+    private var skipLessons = false
+    private fun showLessons() {
+        root.findViewById<Button>(R.id.creator_lessons).text = if (skipLessons) "Lessons: skip (I know how to fight)" else "Lessons: on"
     }
 
     // Fresh choices each time the screen opens.
     fun open() {
+        skipLessons = false
+        showLessons()
         faceFocus = false
         order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
         attributes.fill(0)
@@ -193,18 +203,18 @@ class CharacterCreator(
     private fun onBegin() {
         val name = nameField.text.toString().trim()
         if (name.isEmpty()) {
-            Toast.makeText(context, "Give your character a name", Toast.LENGTH_SHORT).show()
+            UiKit.toast(context, "Give your character a name")
             return
         }
         if (order != 1 && orderSkillUsed() < orderSkillPoints) {
-            Toast.makeText(context, "Spend your ${orderSkillPoolName[order]} on the Skills tab first", Toast.LENGTH_SHORT).show()
+            UiKit.toast(context, "Spend your ${orderSkillPoolName[order]} on the Skills tab first")
             showTab(5)
             return
         }
         hideKeyboard(nameField)
         val picked = skillList.indices.filter { skills[it] > 0 }
         begin(name, origin, attributes.copyOf(),
-              picked.map { skillList[it].name }.toTypedArray(), IntArray(picked.size) { skills[picked[it]] })
+              picked.map { skillList[it].name }.toTypedArray(), IntArray(picked.size) { skills[picked[it]] }, skipLessons)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -477,13 +487,11 @@ class CharacterCreator(
 
     // Tap steps by one, long-press by five.
     private fun stepButton(label: String, enabled: Boolean, onStep: (Int) -> Unit): Button = Button(context).apply {
-        text = if (label == "-") "−" else label
-        textSize = 16f
-        paint.isFakeBoldText = true
+        // The gold sign on the kit's small box, not a typed "+" or "-".
+        text = ""
+        contentDescription = if (label == "-") "Less" else "More"
         setPadding(0, 0, 0, 0)
-        // Plain gold-on-dark, not the theme's ornate button art (which hid the sign).
-        background = UiKit.box(context, UiKit.Box.PLAIN)
-        setTextColor(context.getColor(R.color.rifts_gold_light))
+        background = UiKit.sign(context, label != "-", R.drawable.ui_box, 14)
         stateListAnimator = null
         isEnabled = enabled
         alpha = if (enabled) 1f else 0.35f

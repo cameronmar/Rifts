@@ -93,3 +93,29 @@ within 3 m.
 
 - The minimap and compass still show the land outside.
 - The Arms Wagons' vault hasn't been seen on the phone yet. It uses the same code.
+
+## Nobody could get past the first room (29 Nov 2026)
+
+Cameron: "the dungeon is a bit buggy and is not allowing me to proceed with the rest of the dungeon level 1".
+Both dungeons share one hall, so every stage, difficulty, rift run and rank trial had all of these:
+1. **The doorways were blocked.** `DungeonHall::collide` kept a body its own width in from every side of every
+   room and corridor, doorways included. That left a strip across each doorway that no one could cross, player or
+   enemy, short of a jump of more than 0.8 m in one frame. Corridors and alcoves now reach into the rooms they
+   open on (`kOpens`).
+2. **The land above was still solid:** trees and buildings share the hall's coordinates (`solidsCollide`).
+3. **The zone's edge still applied:** the Silo Line ends at z -28, and the boss's arena is z -35 to -57
+   (`clampToMapBounds`).
+4. **The walls only held during a fight.** They now hold the player all the time.
+5. **The camp's ring still pushed enemies out,** wherever the camp's place above fell in the hall (`updateCamp`).
+6. **People, plots and ash piles above could take the action button** (TALK, BUILD, LOOT).
+
+`tools/tests/live_rules_test.cpp` (`testHall`, run with `host.sh`) now checks:
+- the walk from the door to every room, alcove and the arena and back, at four body sizes, four speeds and four
+  frame rates (64 walks);
+- that the walls hold;
+- 450 stage layouts: both dungeons, stages 1-10, both difficulties, solo and band, rank trials past stage 10, and
+  rifts 1-30. Each fits the hall, has no empty room and ends with one boss.
+
+It tests the hall's shape and the stage lists, not faults 2 to 6. Those were found by reading the code.
+
+No stage has been played through on the phone since the fixes.

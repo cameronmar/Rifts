@@ -29,6 +29,8 @@
 #include "Character.h"
 #include "Camp.h"
 #include "StoryDirector.h"
+#include "Tutorial.h"
+#include "UltCharge.h"
 #include "WorldSystem.h"
 #include "DungeonStages.h"
 #include "RiftRuns.h"
@@ -172,7 +174,7 @@ public:
     bool inDungeon() const { return dungeon_.inside; }
     // Auto-track (the HUD's AUTO): run to the tracked quest's waypoint. The
     // stick cancels it; arriving stops it (autoArrived_, once, for a notice).
-    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; }
+    void setAutoTrack(bool on) { autoTrack_.store(on); autoSteerTimer_ = 0.0f; autoStuckTimer_ = 0.0f; autoHold_ = 0.0f; autoSteer_ = 0.0f; }
     bool autoTracking() const { return autoTrack_.load(); }
     bool takeAutoArrived() { return autoArrived_.exchange(false); }
     bool hasAutoTarget() { float x, z; return autoTrackTarget(x, z); }
@@ -222,7 +224,13 @@ public:
         int reel = -1;
         bool pierce = false;
         bool shield = false;   // a thrown shield (Shield Toss): flies as a chakram, drawn as the shield
+        // A spell thrown with no target: flies straight on to `target`, hits only what it touches
+        // (its damage worked out against that foe), and bursts on the ground, a wall or its range's end.
+        bool free = false;
+        Spell spell{};
+        float scale = 1.0f;
     };
+    void flyFree(Projectile& p, float deltaTime);
 
     void spawnProjectile(Vector3 start, Vector3 target, float damage, bool isMagic = false, const std::string& specialEffect = "", Element element = Element::NONE, const std::string& skillName = "", bool isHeavy = false, int tier = 0);
 
@@ -243,13 +251,24 @@ public:
     // What the rules want shown: drained by the Renderer each frame.
     struct FxEvent {
         enum Kind { SLASH_HIT, CAST_GLOW, SPELL_IMPACT, SPELL_TRAIL, ARROW, DUST, LOOT_GOLD, LOOT_STONE, CHAKRAM, ASH,
-                    SLAM, SKID, DASH } kind;   // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
+                    SLAM, SKID, DASH, CAST_BURST, CAST_CIRCLE, DARK } kind;   // DARK: the dark an enemy comes out of (heavy: gathering; dt: the frame)
+                       // CAST_CIRCLE: the circle a spell comes out of, facing dir (dt: the wind-up, 0..1); CAST_BURST: the spell leaving it
+                          // DASH: a showpiece's blur along dir   // cinematic combat B: a body slammed down (dt = strength), a skidding foot
         Vector3 pos{0, 0, 0}, dir{0, 0, 0};
         Element element = Element::NONE;
         int tier = 0;
         bool heavy = false;
         float dt = 0.0f;
     };
+    // The loot window (UI thread): opened on a pile, then "kind|key|count|name" for what's in reach. Empty
+    // once it's all taken, a fight starts, or you've walked off.
+    bool openLoot(int serial);
+    std::vector<std::string> lootRows();
+    void takeLoot(int kind, int key);                          // kind -1: all of it
+    void closeLoot();
+    int ultShown() const { return ultShown_.load(); }
+    void debugFillUlt() { debugUltFull_.store(true); }
+    std::atomic<bool> debugUltFull_{false};
     std::atomic<int> wardFxElement_{-1};   // a ward was raised (UI thread) - its burst plays next frame
     std::vector<FxEvent> takeFx() { std::vector<FxEvent> o; o.swap(fx_); return o; }
 
@@ -384,19 +403,30 @@ protected:
     // In a dungeon's hall (DungeonHall.h): the stage is fought underground, room by room.
     bool inHall_ = false;
     bool indoors() const { return inSilo_ || inHall_; }
-    // What the dead drop in a hall, lying where they fell until it's walked over (or the stage clears).
-    struct HallDrop { Vector3 pos; DropResult loot; float t = 0.0f; };
-    std::vector<HallDrop> hallDrops_;
     void enterHall();
-    void updateHallDrops(float deltaTime);
     void collectHallDrops();
     // The soul rule (docs/story/DIALOGUE_AND_STANDING.md §11): a soulless creature crumbles into a
     // pile of ash and black fragments holding whatever it carried. The action button loots it; it
     // lasts two minutes or until looted, then blows away. `delay`: the death clip plays first.
-    struct AshPile { Vector3 pos; DropResult loot; float t = 0.0f, delay = 1.0f; int serial = 0; bool burst = false; };
+    // Anything else leaves a pouch. Neither can be touched until the fight is over: then the action button
+    // opens the loot window (docs/LOOT.md), on everything lying within kLootGather. What lies in a
+    // dungeon's hall (`hall`) is gathered up when the stage clears.
+    struct AshPile { Vector3 pos; DropResult loot; float t = 0.0f, delay = 1.0f; int serial = 0; bool burst = false;
+                     bool ash = true, hall = false; float waited = 0.0f; };
+    static constexpr float kLootGather = 5.0f, kLootReach = 6.5f;
+    std::mutex lootMutex_;               // ashPiles_: the render thread's, and the loot window's (UI thread)
+    Vector3 lootAt_{0, 0, 0};            // where the window was opened
+    bool lootOpen_ = false;
+    // A fight is on: someone is left, a story fight has waves to come, or it ended a moment ago (so the
+    // attack button, still being tapped, isn't LOOT the instant the last one falls).
+    std::atomic<bool> battle_{false};
+    float lootCalm_ = 99.0f;             // seconds since the last of it
+    static constexpr float kLootCalm = 1.2f;
+    bool battleOn();
+    // How far along the way from `from` to `to` (0..1) is clear of anything solid: a close shot's camera.
+    float clearTo(const Vector3& from, const Vector3& to);
     std::vector<AshPile> ashPiles_;
     int ashSerial_ = 0;
-    std::atomic<int> lootRequest_{-1};   // a pile's serial, from the UI thread (Renderer::lootPile)
     static constexpr float kAshPileLife = 120.0f;
     static constexpr int kAshPileCap = 40;
     void updateAshPiles(float deltaTime);
@@ -405,6 +435,13 @@ protected:
     // Where the off (left) hand is in the world, for spells to leave from.
     // Written on the render thread, read by handleSpell() on the UI thread.
     std::atomic<float> offhandX_{0.0f}, offhandY_{1.0f}, offhandZ_{0.0f};
+    Vector3 rightHandAt_{0, 1, 0};   // the right hand in the world, for spells thrown with it (render thread)
+    // Where the cast in progress leaves from (its step's hand, both hands' middle, or the staff's head).
+    Vector3 castPoint(int hand) const;
+    // The middle of the magic circle in front of the caster that spells come out of: past the fist's
+    // reach (or the staff's), higher for a bigger circle, drawn back from whatever it would stand in,
+    // so nothing can be cast through a wall.
+    Vector3 castCircleAt(int hand, int tier) const;
     std::atomic<bool> offhandValid_{false};
 
     struct SwipeSample { Vector3 base, tip; float age; };
@@ -475,6 +512,9 @@ protected:
     };
     struct EnemyBrain {
         Reaction reel;               // cinematic combat B: how its body is taking the last blow
+        // Coming out of the dark (the close views): seconds left of it. Unseen at first, while the
+        // dark gathers, then a black shape that lightens as it comes (emergeLight).
+        float emerge = 0.0f;
         EnemyAI ai = EnemyAI::Idle;
         float timer = 0.0f;
         int attackVariant = 0;
@@ -506,6 +546,8 @@ protected:
         bool fledOnce = false;
         bool raged = false;          // has roared into its berserk (docs/ENEMY_ROLES.md)
         float guardDown = 0.0f;      // a shield bearer's shield knocked aside: seconds left
+        float slow = 0.0f, root = 0.0f, blind = 0.0f;   // hidden magic (HiddenMagic.h): ice, plant, sand; seconds left
+        float hexPace() const { return root > 0.0f ? 0.0f : slow > 0.0f ? 0.5f : 1.0f; }
         float shootCool = 2.0f;      // an archer: seconds before it may draw again
         bool loosed = true;          // an archer: this draw's arrow has flown
         float lastHp = -1.0f, hurtTimer = 0.0f;
@@ -772,6 +814,37 @@ protected:
     // (handleAttack(), UI thread) parries that swing - one press per swing,
     // a press outside it is an ordinary attack.
     std::atomic<bool> parryWindowOpen_{false};
+    // The ultimates' charge (UltCharge.h) and the element ultimates' storms (docs/ULTIMATES.md).
+    UltCharge ult_;
+    std::atomic<bool> ultSpend_{false};                        // an ultimate spell was queued (UI thread)
+    std::atomic<int> ultShown_{0};                             // per mille | streak << 10 | ready << 16
+    static constexpr float kUltRadius = 11.0f;
+    struct UltStorm {
+        bool on = false, finished = false;
+        Element element = Element::NONE;
+        Vector3 at{0, 0, 0};
+        float t = 0.0f;
+        int beat = 0;
+        Spell spell{};
+        std::string skill;
+        float scale = 1.0f;
+        std::vector<const Monster*> struck;                   // by the wave going out
+        struct Rock { Vector3 from, to; float t = 0.0f, life = 0.6f; };
+        std::vector<Rock> rocks;
+    } storm_;
+    void beginUltimate(const std::string& name);              // the cut-in, and nothing can stop it
+    void startUltStorm();
+    void stepUltStorm(float dt);
+    void stormHit(const Vector3& at, float from, float to, float share, int reel, bool once = false);
+    void moveFoes(const Vector3& at, float r, float in, float round, float dt);
+    void ultFinale();
+
+    // The first fight's lessons (Tutorial.h): what's being taught, for the HUD ("step|hits|done|praise|managed").
+    Tutorial tutorial_;
+    bool tutorialWakeSaid_ = false;
+    Tutorial::Step tutorialLogged_ = Tutorial::OFF;
+    std::atomic<int> tutorialShown_{0};
+    void updateTutorial(float dt);
     bool rankTrialActive_ = false;
     int trialScore_ = 0;
     int trialTarget_ = 0;
@@ -839,6 +912,21 @@ protected:
     };
     std::vector<Ally> allies_;
     void spawnAllies(int soldiers, int mages);
+    // Utility perks in a fight (UtilityPerks.h): Sneak's ambush, the Drinker Rune, Summoning's shades.
+    float ambush(bool unseen);
+    void drinkLife(float dealt);
+    void updateShades(float deltaTime);
+    bool shadeFight_ = false, shadesOut_ = false;
+    bool allyBlow_ = false;
+    // Hidden magic's signature effects (HiddenMagic.h): what a spell of it does to an enemy it
+    // hits (reel may be raised: Blast knocks back), and what plays out after (lava, a chain).
+    void hiddenEffect(Element el, EnemyBrain& b, const Vector3& pos, const Monster* m, float dealt, int& reel);
+    void updateHiddenMagic(float deltaTime);
+    struct LavaPool { Vector3 pos; float life, dps, tick; };
+    std::vector<LavaPool> lavaPools_;
+    struct Chain { Vector3 from; const Monster* skip; float damage; };
+    std::vector<Chain> chains_;      // an ally's blow is landing (processHit/hurtSquadMember): the player's perks stay out
+    int explorerZone_ = -1000;   // Cartographer's Born Explorer: the zone already drawn
     void updateAllies(float deltaTime);
     int alliesDown(bool mages) const { int n = 0; for (const auto& a : allies_) if (a.down() && a.mage == mages) n++; return n; }
     // The plan's horde for a roster (waves x hordePerFighter x roster), no pull over kMaxLivePull.
@@ -934,6 +1022,29 @@ protected:
     // The staff: 0 quarterstaff, 1 bojutsu, 2 the caster's staff.
     int fstStyle() const;
     bool fstArmed() const;
+    // A mage's staff: every attack is a cast (a tap a spell, a hold the charged cast, a parry's answer
+    // the ground cast); it never swings. Muted: the collar holds the magic, so it does nothing.
+    static constexpr float kEmergeTime = 2.6f, kEmergeHidden = 0.8f;
+    static bool unseen(const EnemyBrain& b) { return b.emerge > kEmergeTime - kEmergeHidden; }
+    // How lit an enemy coming out of the dark is: 0 a black shape .. 1 itself.
+    static float emergeLight(const EnemyBrain& b) {
+        float t = std::clamp(1.0f - b.emerge / (kEmergeTime - kEmergeHidden), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+    // In the close views a fresh group comes out of the dark, 15 to 18 m off to one side, instead of
+    // standing up in front of the player: the engaged enemy (if `leader`) and the squad from
+    // `firstSquad` on. Call with squadMutex_ held.
+    void comeFromDark(size_t firstSquad, bool leader);
+    Vector3 darkSpot(float sideDeg, float dist) const;
+    virtual bool closeView() const { return false; }
+    // A spell striking one foe, its damage worked out against that foe (reel: the reaction, -1 none).
+    void spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel);
+    bool creatorMage() const { return creatorMode_ && creatorHeld_ == WeaponType::TWO_HANDED && heldKind() == WeaponKind::MAGE_STAFF; }
+    bool mageStaff() const;
+    bool staffMuted() const;
+    // The spell a tap casts: the quick attack's, or with a mage's staff and none set, bulletSpell().
+    const Spell* tapSpell() const;
+    inline static std::atomic<bool> debugNoMana_{false};   // debug: the mana held at nothing (it comes back too fast to test without)
     int stfStyle() const;
     bool stfArmed() const;
     float castCharge_ = 1.0f;       // a held cast's charge (fst_foc_cast_charged, stf_cast_channel)
@@ -1020,13 +1131,27 @@ protected:
     // queues it here; the render thread plays the off-hand cast and fires
     // the projectile at the release moment. Projectiles used to be pushed
     // straight from the UI thread while render() iterated them.
+    // Its damage is worked out when the spell leaves the hand, against whoever is the target then.
     struct PendingCast {
-        float damage = 0.0f;
-        std::string effect;
+        Spell spell{};
         Element element = Element::NONE;
         std::string skill;
         int tier = 0;
+        float scale = 1.0f;   // the cast combo's share
+        bool plain = false;   // thrown with the shared casts (this rig lacks the element's own)
+        int hands = 0;        // CastHands (SimShared.h) as the cast began
+        Element wardMove = Element::NONE;   // a ward: the element whose move raises it (wardCastFor)
     };
+    // Pays for an attack spell and queues its cast; false if it can't go (one already waits, no mana,
+    // or an ultimate with nobody to aim at).
+    bool queueCast(const Spell& spell);
+    // Pays for a ward and queues its cast (docs/CINEMATIC.md section N); raiseWard puts it up.
+    bool queueWard(const Spell& spell);
+    void raiseWard(Element element);
+    // Someone to aim a spell at: the engaged enemy, alive and within lock-on range.
+    bool spellTarget() const;
+    // A tap of the attack button as the quick attack's spell; false: the weapon swings instead.
+    bool quickCast();
     std::mutex castMutex_;
     std::vector<PendingCast> castQueue_;   // at most one waiting
     PendingCast activeCast_;
@@ -1127,7 +1252,7 @@ protected:
     virtual float heldBladeLength() const = 0;
     virtual float leftBladeLength() const { return 0.0f; }   // a blade in the left hand too (twin blades)
     // Solid scenery (tree trunks, boulders) pushes bodies out.
-    virtual void solidsCollide(Vector3& pos, float radius) const = 0;
+    virtual void solidsCollide(Vector3& pos, float radius, float below = -1e9f) const = 0;   // (solids whose tops are under `below` don't count)
     // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
     virtual bool autoTrackTarget(float& x, float& z) { return false; }
     // A territory battle ended: the owner updates the campaign and returns
@@ -1138,6 +1263,10 @@ protected:
     std::atomic<bool> autoTrack_{false}, autoArrived_{false};
     float autoSteerTimer_ = 0.0f, autoSteer_ = 0.0f;
     int autoSide_ = 1;
+    // AUTO's detour is held until the straight way is clear for a while (it used to snap straight
+    // back every 0.25 s and zig-zag along walls), and being stuck in place flips it round.
+    float autoHold_ = 0.0f, autoStuckTimer_ = 0.0f;
+    Vector3 autoStuckFrom_{0, 0, 0};
     // Whether a race's own rig is loaded (spawning falls back to orcs).
     virtual bool hasEnemyRig(MonsterRace race) const = 0;
     // Points spent on the character sheet but not yet committed (no autosave then).

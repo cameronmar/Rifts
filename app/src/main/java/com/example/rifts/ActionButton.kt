@@ -19,16 +19,20 @@ class ActionButton(
     private val attackUp: (durationMs: Long) -> Unit,
     private val attackCancel: () -> Unit,
     private val interact: (kind: Int, source: Int, id: Int) -> Unit,
+    private val quickSpell: () -> String,                        // a spell on the quick attack ("": the weapon)
+    private val spellIcon: (String) -> android.graphics.Bitmap?,
 ) {
     // Interact::Kind order.
     companion object {
         val ICONS = intArrayOf(R.drawable.act_attack, R.drawable.act_talk, R.drawable.act_open, R.drawable.act_mine,
-            R.drawable.act_harvest, R.drawable.act_use, R.drawable.act_build, R.drawable.act_search, R.drawable.act_read)
+            R.drawable.act_harvest, R.drawable.act_use, R.drawable.act_build, R.drawable.act_search, R.drawable.act_read,
+            R.drawable.act_pickup)   // (LOOT: without its own icon it fell back to Attack, and nothing could be looted)
         val LABELS = arrayOf("", "TALK", "OPEN", "MINE", "HARVEST", "USE", "BUILD", "SEARCH", "READ", "LOOT")
     }
 
     private val handler = Handler(Looper.getMainLooper())
     private var kind = -1
+    private var quick = ""         // the spell the button shows (and casts on a tap)
     private var source = 0
     private var id = -1
     private var pressKind = 0      // what this press does (fixed on touch-down)
@@ -79,14 +83,18 @@ class ActionButton(
             if (k !in ICONS.indices) k = 0
         }
         source = s; id = i
-        if (k != kind) show(k)
+        val q = quickSpell()
+        if (k != kind || q != quick) { quick = q; show(k) }
     }
 
     private fun show(k: Int) {
         kind = k
         val res = button.resources
         val ring = res.getDrawable(R.drawable.circle_button, button.context.theme)
-        val icon = res.getDrawable(ICONS[k], button.context.theme)
+        // With a spell on the quick attack, its picture takes the swords' place.
+        val spell = if (k == 0 && quick.isNotEmpty()) spellIcon(quick) else null
+        val icon = if (spell != null) androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(res, spell).apply { isCircular = true }
+                   else res.getDrawable(ICONS[k], button.context.theme)
         val d = res.displayMetrics.density
         // The attack icon fills the ring; an action's icon sits higher, its word under it.
         val inset = (13 * d).toInt()

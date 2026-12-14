@@ -59,6 +59,8 @@ public:
     void setGrain(float g) { grain_ = g; }
     // Fades the next draws in from modelled height y over w (0: off), through alpha to coverage.
     void setFade(float y, float w) { fadeY_ = y; fadeW_ = w; }
+    // Material maps (SkeletalModel::ormTexture) on or off: off draws every model the older way (A/B, debug gfx 2048).
+    void setMaterialMaps(bool on) { ormOn_ = on; }
 
     bool draw(const SkeletalModel &skel, const std::vector<float> &skinMatrices16, const float *mvp,
               Vector3 normOrigin, float normScale, Vector4 tint, float emissive = 0.0f, uint32_t hideMask = 0,
@@ -112,7 +114,8 @@ private:
     Vector3 keyDir_ = {-0.45f, 0.55f, 0.70f};
     Vector3 fillDir_ = {0.8f, 0.1f, 0.6f};
     GLint uMVP_ = -1, uBones_ = -1, uNormOrigin_ = -1, uNormScale_ = -1, uTint_ = -1, uEmissive_ = -1;
-    GLint uNormalStrength_ = -1, uRecolor_ = -1;
+    GLint uNormalStrength_ = -1, uRecolor_ = -1, uOrm_ = -1, uOrmAO_ = -1;
+    bool ormOn_ = true;
     GLint uRegionColors_[3] = {-1, -1, -1};
     // The bones last sent to program_: a body's gear and head are drawn with
     // its pose straight after it, so they skip sending the same matrices again.

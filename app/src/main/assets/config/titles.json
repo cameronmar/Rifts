@@ -1,0 +1,335 @@
+{
+  "_note": "The title tree's names (TitleTree.h, the skill screen). Placeholders for Cameron to rename: 'name' is the family on the chooser, 'solo' its title alone, 'adj' + the other family's 'noun' names a pair nobody hand-named (fire + sneak: 'fire assassin'), 'pairs' are the hand-named ones (either order). 'tracks' are the three skills a title needs (an element's branches 'Fire/0' offence, '/1' wards, '/2' within; otherwise a skill's id). 'ranks': the share of every one of its three skills a title needs. 'boost': how much each rank makes the title's three skills more effective (0.03 = 3%: an element's spells and wards, a weapon's blows or a shield's blocks, a utility skill's or magic school's learning).",
+  "families": {
+    "Fire": {
+      "name": "Fire",
+      "solo": "fire mage",
+      "adj": "Fire",
+      "noun": "mage",
+      "tracks": [
+        "Fire/0",
+        "Fire/1",
+        "Fire/2"
+      ]
+    },
+    "Water": {
+      "name": "Water",
+      "solo": "water mage",
+      "adj": "Tide",
+      "noun": "mage",
+      "tracks": [
+        "Water/0",
+        "Water/1",
+        "Water/2"
+      ]
+    },
+    "Wind": {
+      "name": "Wind",
+      "solo": "wind mage",
+      "adj": "Storm",
+      "noun": "mage",
+      "tracks": [
+        "Wind/0",
+        "Wind/1",
+        "Wind/2"
+      ]
+    },
+    "Earth": {
+      "name": "Earth",
+      "solo": "earth mage",
+      "adj": "Stone",
+      "noun": "mage",
+      "tracks": [
+        "Earth/0",
+        "Earth/1",
+        "Earth/2"
+      ]
+    },
+    "Support": {
+      "name": "Support",
+      "solo": "healer",
+      "adj": "Mending",
+      "noun": "healer",
+      "tracks": [
+        "Support",
+        "Alteration",
+        "Enchanting"
+      ]
+    },
+    "Summoning": {
+      "name": "Summoning",
+      "solo": "summoner",
+      "adj": "Bound",
+      "noun": "summoner",
+      "tracks": [
+        "Summoning",
+        "Support",
+        "Enchanting"
+      ]
+    },
+    "Enchanting": {
+      "name": "Enchanting",
+      "solo": "enchanter",
+      "adj": "Rune",
+      "noun": "enchanter",
+      "tracks": [
+        "Enchanting",
+        "Smithing",
+        "Support"
+      ]
+    },
+    "Alteration": {
+      "name": "Alteration",
+      "solo": "alterist",
+      "adj": "Shifting",
+      "noun": "alterist",
+      "tracks": [
+        "Alteration",
+        "Transfiguration",
+        "Support"
+      ]
+    },
+    "Transfiguration": {
+      "name": "Transfiguration",
+      "solo": "shaper",
+      "adj": "Beast",
+      "noun": "shaper",
+      "tracks": [
+        "Transfiguration",
+        "Alteration",
+        "Athleticism"
+      ]
+    },
+    "Blast": {
+      "name": "Blast",
+      "solo": "blastcaller",
+      "adj": "Blast",
+      "noun": "caller",
+      "tracks": [
+        "Blast/0",
+        "Blast/1",
+        "Blast/2"
+      ]
+    },
+    "Lightning": {
+      "name": "Lightning",
+      "solo": "stormcaller",
+      "adj": "Thunder",
+      "noun": "caller",
+      "tracks": [
+        "Lightning/0",
+        "Lightning/1",
+        "Lightning/2"
+      ]
+    },
+    "Ice": {
+      "name": "Ice",
+      "solo": "cryomancer",
+      "adj": "Frost",
+      "noun": "mage",
+      "tracks": [
+        "Ice/0",
+        "Ice/1",
+        "Ice/2"
+      ]
+    },
+    "Plant": {
+      "name": "Plant",
+      "solo": "druid",
+      "adj": "Verdant",
+      "noun": "druid",
+      "tracks": [
+        "Plant/0",
+        "Plant/1",
+        "Plant/2"
+      ]
+    },
+    "Lava": {
+      "name": "Lava",
+      "solo": "volcanist",
+      "adj": "Molten",
+      "noun": "mage",
+      "tracks": [
+        "Lava/0",
+        "Lava/1",
+        "Lava/2"
+      ]
+    },
+    "Sand": {
+      "name": "Sand",
+      "solo": "sandshaper",
+      "adj": "Dune",
+      "noun": "shaper",
+      "tracks": [
+        "Sand/0",
+        "Sand/1",
+        "Sand/2"
+      ]
+    },
+    "One-Handed": {
+      "name": "Sword",
+      "solo": "swordsman",
+      "adj": "Blade",
+      "noun": "swordsman",
+      "tracks": [
+        "One-Handed",
+        "Shield",
+        "Athleticism"
+      ]
+    },
+    "Two-Handed": {
+      "name": "Greatsword",
+      "solo": "berserker",
+      "adj": "Iron",
+      "noun": "berserker",
+      "tracks": [
+        "Two-Handed",
+        "Athleticism",
+        "Alteration"
+      ]
+    },
+    "Ranged": {
+      "name": "Bow",
+      "solo": "archer",
+      "adj": "Hunter",
+      "noun": "archer",
+      "tracks": [
+        "Ranged",
+        "Sneak",
+        "Cartographer"
+      ]
+    },
+    "Shield": {
+      "name": "Shield",
+      "solo": "guardian",
+      "adj": "Shield",
+      "noun": "guardian",
+      "tracks": [
+        "Shield",
+        "One-Handed",
+        "Support"
+      ]
+    },
+    "Smithing": {
+      "name": "Blacksmith",
+      "solo": "blacksmith",
+      "adj": "Forge",
+      "noun": "smith",
+      "tracks": [
+        "Smithing",
+        "Mining",
+        "Enchanting"
+      ]
+    },
+    "Mining": {
+      "name": "Mining",
+      "solo": "miner",
+      "adj": "Deep",
+      "noun": "delver",
+      "tracks": [
+        "Mining",
+        "Smithing",
+        "Athleticism"
+      ]
+    },
+    "Lock picking": {
+      "name": "Lock picking",
+      "solo": "locksmith",
+      "adj": "Sly",
+      "noun": "locksmith",
+      "tracks": [
+        "Lock picking",
+        "Sneak",
+        "Appraisal"
+      ]
+    },
+    "Sneak": {
+      "name": "Sneak",
+      "solo": "shadow",
+      "adj": "Shadow",
+      "noun": "assassin",
+      "tracks": [
+        "Sneak",
+        "Lock picking",
+        "Athleticism"
+      ]
+    },
+    "Cartographer": {
+      "name": "Cartography",
+      "solo": "cartographer",
+      "adj": "Wayfaring",
+      "noun": "pathfinder",
+      "tracks": [
+        "Cartographer",
+        "Athleticism",
+        "Appraisal"
+      ]
+    },
+    "Appraisal": {
+      "name": "Appraisal",
+      "solo": "appraiser",
+      "adj": "Gilded",
+      "noun": "appraiser",
+      "tracks": [
+        "Appraisal",
+        "Cartographer",
+        "Lock picking"
+      ]
+    },
+    "Athleticism": {
+      "name": "Athleticism",
+      "solo": "athlete",
+      "adj": "Swift",
+      "noun": "runner",
+      "tracks": [
+        "Athleticism",
+        "Sneak",
+        "Alteration"
+      ]
+    }
+  },
+  "pairs": {
+    "Athleticism+Transfiguration": "skinwalker",
+    "Earth+Smithing": "runesmith",
+    "Earth+Two-Handed": "earthshaker",
+    "Enchanting+One-Handed": "spellblade",
+    "Fire+One-Handed": "flameblade",
+    "Fire+Smithing": "forgemaster",
+    "Mining+Two-Handed": "mountain breaker",
+    "One-Handed+Shield": "knight",
+    "One-Handed+Smithing": "battle engineer",
+    "One-Handed+Sneak": "duellist",
+    "Ranged+Sneak": "ranger",
+    "Ranged+Wind": "stormcaller",
+    "Shield+Support": "paladin",
+    "Sneak+Water": "mistwalker",
+    "Support+Water": "tide priest"
+  },
+  "ranks": [
+    {
+      "share": 0.0,
+      "name": "Apprentice",
+      "boost": 0
+    },
+    {
+      "share": 0.1,
+      "name": "Journeyman",
+      "boost": 0.03
+    },
+    {
+      "share": 0.3,
+      "name": "Master",
+      "boost": 0.06
+    },
+    {
+      "share": 0.6,
+      "name": "Grand master",
+      "boost": 0.1
+    },
+    {
+      "share": 0.9,
+      "name": "Legendary",
+      "boost": 0.15
+    }
+  ]
+}

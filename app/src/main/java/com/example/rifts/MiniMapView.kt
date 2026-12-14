@@ -5,15 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.View
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 // The map, drawn to scale from the ground's own colour map (Terrain.cpp bakes
 // it; Renderer::mapImage stamps the settlements on). North (-z) is up, as the
@@ -23,6 +20,7 @@ import kotlin.math.sin
 //
 // Markers come from Renderer::refreshNav ("TYPE|x|z|..."): you, monsters,
 // people with their ! and ?, quest beacons, the tracked objective (gold).
+// Each mark is a small steel-and-gold picture, not a flat dot.
 class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) : View(context, attrs) {
     interface Source {
         fun image(known: Int): IntArray?   // [version, half*100, centreX*100, pixels...] or null when unchanged
@@ -47,13 +45,10 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
     private var playerYaw = 0f
 
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0xED, 0xE6, 0xD6)
         setShadowLayer(3f, 0f, 1f, Color.BLACK)
     }
-    private val gold = Color.rgb(0xE3, 0xB8, 0x5C)
     private val goldLight = Color.rgb(0xF4, 0xDD, 0xA0)
 
     companion object {
@@ -143,39 +138,26 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             }
         }
         // Camp fire.
-        for (m in markers) if (m[0] == "C") {
-            fill.color = Color.rgb(240, 140, 50)
-            canvas.drawCircle(sx(m[1].toFloat()), sy(m[2].toFloat()), 3f * tp, fill)
-        }
+        for (m in markers) if (m[0] == "C") mark(canvas, R.drawable.map_fire, sx(m[1].toFloat()), sy(m[2].toFloat()), 10f * tp)
         // Quest beacons.
-        for (m in markers) if (m[0] == "B") {
-            stroke.color = gold; stroke.strokeWidth = 2f * tp
-            canvas.drawCircle(sx(m[1].toFloat()), sy(m[2].toFloat()), 5f * tp, stroke)
-        }
+        for (m in markers) if (m[0] == "B") mark(canvas, R.drawable.map_beacon, sx(m[1].toFloat()), sy(m[2].toFloat()), 11f * tp)
         // Monsters.
-        for (m in markers) if (m[0] == "E") {
-            fill.color = Color.rgb(225, 55, 45)
-            canvas.drawCircle(sx(m[1].toFloat()), sy(m[2].toFloat()), 2.6f * tp, fill)
-        }
+        for (m in markers) if (m[0] == "E") mark(canvas, R.drawable.map_enemy, sx(m[1].toFloat()), sy(m[2].toFloat()), 7.5f * tp)
         // People: ! has something for you, ? is waiting for you.
         label.textAlign = Paint.Align.CENTER
         for (m in markers) if (m[0] == "N" && m.size > 4) {
             val x = sx(m[1].toFloat()); val y = sy(m[2].toFloat())
             when (m[4]) {
-                "1", "2" -> {
-                    fill.color = Color.argb(200, 20, 16, 8)
-                    canvas.drawCircle(x, y, 6.5f * tp, fill)
-                    label.textSize = 11f * dp; label.color = gold
-                    canvas.drawText(if (m[4] == "1") "!" else "?", x, y + 4f * tp, label)
-                }
-                else -> { fill.color = Color.rgb(120, 190, 235); canvas.drawCircle(x, y, 2.2f * tp, fill) }
+                "1" -> mark(canvas, R.drawable.map_quest_new, x, y, 14f * tp)
+                "2" -> mark(canvas, R.drawable.map_quest_done, x, y, 14f * tp)
+                else -> mark(canvas, R.drawable.map_person, x, y, 6.5f * tp)
             }
             if (full) {
                 label.textSize = 10f * dp; label.color = Color.rgb(0xED, 0xE6, 0xD6)
                 placeLabel(canvas, m[3], x, y + 16f * tp)
             }
         }
-        // The tracked objective: a gold diamond (on the docked map's rim when it's off the edge).
+        // The tracked objective: a gold-set topaz (on the docked map's rim when it's off the edge).
         for (m in markers) if (m[0] == "Q") {
             var x = sx(m[1].toFloat()); var y = sy(m[2].toFloat())
             val edge = RectF(area.left + 7f * tp, area.top + 7f * tp, area.right - 7f * tp, area.bottom - 7f * tp)
@@ -185,30 +167,14 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
                 val k = min(abs((edge.width() / 2f) / max(abs(dx), 0.01f)), abs((edge.height() / 2f) / max(abs(dy), 0.01f)))
                 x = cx + dx * k; y = cy + dy * k
             }
-            diamond(canvas, x, y, (if (off) 5f else 6.5f) * tp)
+            mark(canvas, R.drawable.map_objective, x, y, (if (off) 12f else 15f) * tp)
             if (full && m.size > 3) {
                 label.textSize = 11f * dp; label.color = goldLight
                 canvas.drawText(m[3], x, y - 10f * tp, label)
             }
         }
-        // You: an arrow the way you face.
-        run {
-            val x = sx(playerX); val y = sy(playerZ)
-            val a = Math.toRadians(playerYaw.toDouble())
-            val fx = sin(a).toFloat(); val fz = cos(a).toFloat()   // yaw 0 faces +z (down the map)
-            val r = 7f * tp
-            val path = Path().apply {
-                moveTo(x + fx * r, y + fz * r)
-                lineTo(x - fx * r * 0.6f - fz * r * 0.6f, y - fz * r * 0.6f + fx * r * 0.6f)
-                lineTo(x - fx * r * 0.25f, y - fz * r * 0.25f)
-                lineTo(x - fx * r * 0.6f + fz * r * 0.6f, y - fz * r * 0.6f - fx * r * 0.6f)
-                close()
-            }
-            fill.color = Color.WHITE
-            canvas.drawPath(path, fill)
-            stroke.color = Color.BLACK; stroke.strokeWidth = 1.2f * tp
-            canvas.drawPath(path, stroke)
-        }
+        // You: a steel arrowhead the way you face. Yaw 0 faces +z (down the map); the picture points up.
+        UiKit.drawSprite(canvas, context, R.drawable.map_player, sx(playerX), sy(playerZ), 16f * tp, 180f - playerYaw)
         canvas.restore()
 
         // North, and in full screen the scale and the legend.
@@ -222,26 +188,20 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
             label.color = Color.rgb(0xED, 0xE6, 0xD6)
             val left = 16f * dp
             var y = h - 16f * dp
-            // Scale bar: 50 m.
+            // Scale bar: 50 m, a gold rod with a stud at each end.
             val bar = 50f * scale
-            stroke.color = goldLight; stroke.strokeWidth = 2f * tp
-            canvas.drawLine(left, y, left + bar, y, stroke)
-            canvas.drawLine(left, y - 4f * tp, left, y + 4f * tp, stroke)
-            canvas.drawLine(left + bar, y - 4f * tp, left + bar, y + 4f * tp, stroke)
+            UiKit.metalLine(canvas, left, y, left + bar, y, 2.6f * tp)
+            mark(canvas, R.drawable.ui_stud_gold, left, y, 7f * tp)
+            mark(canvas, R.drawable.ui_stud_gold, left + bar, y, 7f * tp)
             canvas.drawText("50 m", left + bar + 6f * dp, y + 4f * dp, label)
             y -= 22f * dp
             val keys = listOf("Objective", "Quest spot", "Quest (!)", "Return (?)", "Person", "Enemy", "Fire")
             for ((i, k) in keys.withIndex()) {
                 val ky = y - (keys.size - 1 - i) * 17f * dp
                 val kx = left + 6f * dp
-                when (i) {
-                    0 -> diamond(canvas, kx, ky - 4f * dp, 5f * tp)
-                    1 -> { stroke.color = gold; canvas.drawCircle(kx, ky - 4f * dp, 4.5f * tp, stroke) }
-                    2, 3 -> { label.color = gold; label.textAlign = Paint.Align.CENTER; canvas.drawText(if (i == 2) "!" else "?", kx, ky, label) }
-                    4 -> { fill.color = Color.rgb(120, 190, 235); canvas.drawCircle(kx, ky - 4f * dp, 2.5f * tp, fill) }
-                    5 -> { fill.color = Color.rgb(225, 55, 45); canvas.drawCircle(kx, ky - 4f * dp, 2.8f * tp, fill) }
-                    6 -> { fill.color = Color.rgb(240, 140, 50); canvas.drawCircle(kx, ky - 4f * dp, 3f * tp, fill) }
-                }
+                val icon = intArrayOf(R.drawable.map_objective, R.drawable.map_beacon, R.drawable.map_quest_new, R.drawable.map_quest_done,
+                    R.drawable.map_person, R.drawable.map_enemy, R.drawable.map_fire)[i]
+                mark(canvas, icon, kx, ky - 4f * dp, if (i == 4 || i == 5) 8f * tp else 13f * tp)
                 label.textAlign = Paint.Align.LEFT; label.color = Color.rgb(0xED, 0xE6, 0xD6)
                 canvas.drawText(k, kx + 12f * dp, ky, label)
             }
@@ -262,11 +222,6 @@ class MiniMapView @JvmOverloads constructor(context: Context, attrs: AttributeSe
         canvas.drawText(s, x, y, label)
     }
 
-    private fun diamond(canvas: Canvas, x: Float, y: Float, r: Float) {
-        val p = Path().apply { moveTo(x, y - r); lineTo(x + r, y); lineTo(x, y + r); lineTo(x - r, y); close() }
-        fill.color = gold
-        canvas.drawPath(p, fill)
-        stroke.color = Color.rgb(40, 28, 8); stroke.strokeWidth = 1.2f * dp
-        canvas.drawPath(p, stroke)
-    }
+    // A map mark: one of the steel-and-gold pictures (tools/ui/kit_sheets.py), `size` across.
+    private fun mark(canvas: Canvas, id: Int, x: Float, y: Float, size: Float) = UiKit.drawSprite(canvas, context, id, x, y, size)
 }

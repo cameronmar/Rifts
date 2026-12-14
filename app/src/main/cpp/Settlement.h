@@ -96,6 +96,8 @@ struct Figure {
     std::string goneAfter;        // quest id: gone once it's complete
     const char* gear = "under";   // worn set (Renderer::gearSetOf names)
     const char* name = nullptr;   // who, for one who speaks in a scene: the cutscene camera frames them (Renderer::cineAnchor)
+    const char* shownFrom = "";   // an encounter's id: only there once that fight has begun
+    float scale = 1.0f;           // a child is smaller
 };
 
 // Where a story person stands in the hub (by name), and what they face.
@@ -673,6 +675,15 @@ inline const ZoneWorld& forZone(int zone) {
         for (float x = -33.0f; x < 20.0f; x += 29.0f) edges.pieces.push_back({FARM_SHELTERBELT, x, 57.5f, kPi});
         for (float z = -8.0f; z < 56.0f; z += 13.2f) edges.pieces.push_back({FARM_IRRIGATOR, 59.0f, z, kPi * 0.5f});
         w.places.push_back(edges);
+        // The family off the back block, running for the levy post (StoryData, back_block): only once
+        // the loyalists catch up with them, and into the post after it.
+        Place family{"", "Family", -5.0f, 17.0f, 0.0f, 0.0f, {}, {}, {}};
+        family.people = {
+            {-5.2f, 16.4f, 1.9f, false, 2, 0.0f, "p_back_block", "under", "The Father", "back_block"},
+            {-6.4f, 17.6f, 1.9f, true, 1, 0.0f, "p_back_block", "under", "The Mother", "back_block"},
+            {-7.0f, 16.5f, 1.8f, false, 1, 0.0f, "p_back_block", "under", "The Boy", "back_block", 0.84f},
+            {-7.6f, 18.0f, 1.8f, true, 2, 0.0f, "p_back_block", "under", "The Girl", "back_block", 0.72f}};
+        w.places.push_back(family);
         w.stands = {{"Sister Mary", -36.5f, 2.5f, -25.0f, 10.0f}};   // under the depot lamp
         w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};
         return w;

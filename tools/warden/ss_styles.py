@@ -131,7 +131,7 @@ clip('ss_wall_boss_punch', [('Right_Hand_Sword_Slash', 0.0, 1.5, 1.0)], 1.25,
      [sh(0, SC_GUARD), sh(0.25, ((-0.08, -0.36, 0.30), (0, 1, 0.05), (0.05, 0, 1))),
       sh(0.45, ((-0.04, -0.32, 0.72), (0, 1, 0.05), (0.05, 0, 1))), sh(0.62, ((-0.04, -0.32, 0.70), (0, 1, 0.05), (0.05, 0, 1))),
       sh(1.0, SC_GUARD), sh(1.25, SC_GUARD)],
-     lean=[(0, 14), (0.45, 22), (1.0, 14)], twist=[(0, 0), (0.25, 10), (0.5, -8), (1.0, 0)],
+     lean=[(0, 14), (0.45, 22), (1.0, 14)], twist=[(0, 0), (0.25, -10), (0.5, 8), (1.0, 0)],
      events=hits((0.40, 0.56)) + [('knockback', 0.48), ('block_open', 0.0), ('cancel_open', 0.80)], follow=0.2, **WALL_REF)
 clip('ss_wall_brace', STANCE_WALL, 1.60, [k(0, SW_WALL_HIP), k(1.60, SW_WALL_HIP)],
      [sh(0, SC_GUARD), sh(0.3, ((-0.06, -0.42, 0.34), (0, 1, 0.1), (0.05, 0.1, 1))), sh(1.60, ((-0.06, -0.42, 0.34), (0, 1, 0.1), (0.05, 0.1, 1)))],
@@ -194,6 +194,9 @@ clip('ss_shield_hold_ward', [('Casual_Walk', 1.4, 1.4, -0.5)], 2.80, [k(0, SW_LO
      [sh(0, ((-0.10, -0.08, 0.40), (0, 1, 0.1), (0.1, 0, 1))), sh(2.80, ((-0.10, -0.08, 0.40), (0, 1, 0.1), (0.1, 0, 1)))],
      lean=[(0, 12)], travel='walk-back', root=True,
      events=[('block_open', 0.0), ('armor_open', 0.0), ('cast', 0.4)])
+
+# Twists and leans keep their sign (29 Nov 2026; see build()).
+for c in CLIPS: c['signed'] = True
 
 if __name__ == '__main__':
     G.main(clips=CLIPS, prefix=('ss_',), sheath=('HipSheathL', 'Hips', 'ss_draw', SW_HIP_REST))

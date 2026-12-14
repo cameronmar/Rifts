@@ -61,3 +61,19 @@ Today's Settings already has the first pieces: Shadows on or off, Smooth 60 fps 
 
 - Is first person available on every preset, or only Medium and High?
 - The table above only offers third person on High. Should Medium allow it too?
+
+## The wheel and the camera's finger; the bob (29 Nov 2026)
+
+- **The wheel only follows its own thumb.** Cameron: after letting go of the wheel while dragging the camera, the
+  camera's drag walked the character. Android gives a second finger on open screen to a control that's already
+  held, so the wheel had both. When the thumb lifted, the camera's finger became the wheel's first one. Now
+  `HudRoot` rebuilds each gesture without the camera's fingers before any control sees it, and the wheel
+  (`setupJoystick`) follows one finger by its id until that finger lifts.
+  - Test: `--es twotouch lift` (the thumb lifts, the camera's finger drags on) and `relift` (then the thumb comes
+    back and lifts again). Each logs `TWOTOUCH:` lines with the player's position.
+- **A slight bob on the move, in the two close views** (`camBob_`). It's a share of the head's own movement in the
+  walk and run clips, so it keeps time with the feet: at most 2 cm up or down (1.2 cm in first person) and half
+  that side to side. It fades out standing still, in whole-body moves and in scenes.
+  Settings, Camera view turns it off. Live `camlog on` logs `BOB:`.
+
+Neither the wheel fix nor the bob has been tried on the phone yet.

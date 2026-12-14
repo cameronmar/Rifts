@@ -131,8 +131,9 @@ class QuestJournalScreen(
                 isClickable = true
                 setOnClickListener { selected = e.id; refresh() }
             }
-            val mark = when { e.status == 2 -> "?  "; e.tracked && !showDone -> "◆  "; else -> "" }
-            card.addView(text(mark + e.title, 13f, if (e.id == selected) R.color.rifts_gold_light else R.color.rifts_gold))
+            // Ready to hand in: the gold ?; tracked: the gold-set topaz the map and compass use.
+            val mark = when { e.status == 2 -> R.drawable.map_quest_done; e.tracked && !showDone -> R.drawable.map_objective; else -> 0 }
+            card.addView(text(e.title, 13f, if (e.id == selected) R.color.rifts_gold_light else R.color.rifts_gold).also { if (mark != 0) UiKit.lead(it, mark, 16) })
             card.addView(text(summary(e), 11f, R.color.rifts_text_dim).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(6); rightMargin = px(6); topMargin = px(3) })
         }
@@ -189,8 +190,9 @@ class QuestJournalScreen(
                 val upcoming = reached && !done
                 if (!done) reached = true
                 if (upcoming && e.open) continue
-                val line = (if (done) "✓  " else "○  ") + progressLine(o)
-                detail.addView(text(line, 12f, if (done) R.color.rifts_text_dim else R.color.rifts_text))
+                // Done: a gold tick; still to do: an empty socket.
+                detail.addView(text(progressLine(o), 12f, if (done) R.color.rifts_text_dim else R.color.rifts_text)
+                    .also { UiKit.lead(it, if (done) R.drawable.ui_check else R.drawable.ui_socket_ring, 14) })
             }
         }
         if (e.rewards.isNotEmpty()) {

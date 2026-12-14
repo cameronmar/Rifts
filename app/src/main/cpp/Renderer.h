@@ -137,6 +137,9 @@ public:
     inline static std::atomic<float> debugTeleportX_{0}, debugTeleportZ_{0};
     inline static std::atomic<bool> debugTeleportPending_{false};
     static void debugZone(int zone) { debugZonePending_.store(zone); }
+    // The creator's lessons choice, read when its Begin is applied (CreationChoices::skipLessons).
+    static void setSkipLessons(bool skip) { skipLessonsNext_.store(skip); }
+    inline static std::atomic<bool> skipLessonsNext_{false};
     inline static std::atomic<int> debugZonePending_{-1};
     // Logs "DEBUG:" lines: position, story state, where the story's people and entrances are.
     static void debugDump() { debugDumpPending_.store(true); }
@@ -199,6 +202,7 @@ public:
     // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
     // battles are top-down whatever is picked. Drags on the open screen orbit it.
     inline static std::atomic<int> cameraView_{0};
+    inline static std::atomic<bool> cameraBob_{true};   // the close views' slight bob on the move (Settings, Camera view)
     inline static std::atomic<float> orbitDX_{0.0f}, orbitDY_{0.0f};   // window pixels dragged since the last frame
     // The player's graphics settings (MainActivity's Graphics dialog).
     inline static std::atomic<bool> settingShadows_{true};
@@ -208,6 +212,13 @@ public:
     // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
     inline static std::atomic<float> settingRenderScale_{1.0f};
     inline static std::atomic<float> debugSuperScale_{0.0f};   // debug: the scene's supersampling (0 = by quality)
+    inline static std::atomic<bool> debugTerrainAll_{false};   // debug: draw every ground tile ("terraincull off")
+    inline static std::atomic<float> debugSoftRing_{0.0f};     // debug: the soft shadow ring's radius, m (0 = by crowd)
+    inline static std::atomic<float> debugCrowd_{-1.0f};       // debug: force the crowd level 0..1 (-1 = counted)
+    // Crowd detail (29 Nov): the fighters drawn near the player last frame, and the eased level
+    // 0..1 that pulls the scenery's detail in as they gather (the characters keep theirs).
+    int crowdCount_ = 0, crowdLast_ = 0;
+    float crowd_ = 0.0f;
     inline static std::atomic<float> creatorScale_{1.5f};   // the creator's supersampling (updateRenderArea): 2400x1080 on a 1600x720 screen
     int nativeW_ = 0, nativeH_ = 0;   // the window's own size
     float appliedScale_ = 1.0f;
@@ -224,6 +235,20 @@ public:
         debugSkipTo_ = quest;
     }
     inline static std::mutex debugSkipMutex_;
+public:
+    // A finger the HUD passes on (MainActivity's HudRoot): a touch on the open screen while another
+    // finger holds the stick or a button never reaches the surface. action: 0 down, 1 move, 2 up, 3 cancel.
+    // Called on the UI thread; handleInput() plays them on the game thread.
+    void queueLook(int action, int id, float x, float y) {
+        std::lock_guard<std::mutex> lock(lookMutex_);
+        lookQueue_.push_back({action, id, x, y});
+    }
+    struct LookEvent { int action, id; float x, y; };
+    std::mutex lookMutex_;
+    std::vector<LookEvent> lookQueue_;
+    void lookDown(int id, float x, float y);
+    void lookMove(int id, float x, float y);
+    void lookUp(int id, bool cancel);
     // Device tests: equip the first pack item with this name (applied next frame).
     static void debugEquip(const std::string& name) { std::lock_guard<std::mutex> lock(debugSkipMutex_); debugEquip_ = name; }
     inline static std::string debugEquip_;
@@ -236,11 +261,15 @@ public:
     // 5 beside the first ore vein. testStage_: 1 waiting for the bind, 2 placing, 3 ready (Kotlin polls).
     struct TestStart { std::string skip, quest; int place; float x, z; };   // (no member defaults: a nested type of the class; make with {})
     static void testStart(const TestStart& t) { std::lock_guard<std::mutex> lock(debugSkipMutex_); testStart_ = t; testStage_.store(1); }
+    int hudUnlocks() const;          // HudUnlock bits (Tutorial.h)
+    std::string magicNote() const;
+    int tutorialShown() const { return tutorialShown_.load(); }
     static bool testReady() { return testStage_.load() == 3; }
     inline static TestStart testStart_{};
     inline static std::atomic<int> testStage_{0};
     void applyTestStart();
     const Character* testFor_ = nullptr;   // the character the test start waits for (made after testStart)
+    const Character* skipLessonsFor_ = nullptr;   // a new character who chose to skip the lessons, till its story binds
 
     void setJNIEnv(JNIEnv* env) { env_ = env; }
 
@@ -283,6 +312,22 @@ public:
     //                       "fair 1/0|offered worth|asked worth|fee|verdict|done 1/0".
     std::vector<std::string> getCounterSellRows();
     int counterSell(int kind, int id, int count);
+    int appraised(int gold) const;   // the counter's price after Appraisal (UtilityPerks.h)
+    // The title tree (TitleTree.h), for TitleTreeView. Rows: "S|points", "C|..." a circle,
+    // "T|..." one of its placeholders, "F|..." a family to choose, "E|title" one earned.
+    std::vector<std::string> getTitleTree();
+    // A new title circle grown from a placeholder (parent -1: the first). "ok|index|message",
+    // "jump|index|message" (the family is already on the tree), or "no|-1|message".
+    std::string titleAdd(const std::string& fam, int parent, int slot, float x, float y, float ang);
+    // A point into a placeholder's skill: "ok|rose|message" (rose 1 when the title ranks up), or "no|0|message".
+    std::string titleTrain(int circle, int slot);
+    // Unlearns a title circle: its points back, less one. "ok|parent|message" or "no|-1|message".
+    std::string titleUnlearn(int circle);
+    // Wears a title circle's title (-1: none). Only the worn title boosts its skills, and it
+    // shows over the character with their name.
+    std::string titleWear(int circle);
+    // The nameplate over the player, projected for the overlay: "x|y|name|title", or "" when hidden.
+    std::string getNameplate() { std::lock_guard<std::mutex> lock(popupMutex_); return nameplate_; }
     std::vector<std::string> getCounterGoods();
 
     // Dungeon stages (DungeonScreen.kt). Rows:
@@ -324,6 +369,7 @@ public:
     // One row per thing the player can do at that plot: "action|arg|title|body|button|enabled",
     // and for a row with a second button, "|button2|enabled2|arg2" after it.
     std::vector<std::string> getSettlementRows(int plot);
+    std::vector<std::string> getCollarRoom();
     // The smithy's smelter (SmithyScreen.kt): "H|stock line", then "R|bar|title|body|button|enabled"
     // a recipe, or "N|why there is no smelter here". A row's button sends settlementAction(TOWN_SMELT, bar).
     std::vector<std::string> getSmelterRows();
@@ -338,6 +384,46 @@ public:
     // The builders at work on every level going up near the player (swinging a
     // pick at the plot's edge), as many as the build's share of the crew, up to three.
     void drawTownWorkers(const float* viewProj);
+    // The town's people (docs/SETTLEMENT.md, "The town view"): townsfolk walking the streets
+    // between the buildings, more as the population grows, and a crowd at the market.
+    void drawTownsfolk(const float* viewProj);
+public:
+    // The town view (Cameron, 30 Nov): the settlement from above, Clash of Clans style, to
+    // build in; walking it stays third person. Drag pans, two fingers zoom, a tap on a plot
+    // opens its building. Lighter to draw: no shadows.
+    inline static std::atomic<bool> townView_{false};
+    inline static std::atomic<int> townTurns_{0};   // quarter turns asked for (the ROTATE button), taken by the next frame
+    bool townViewAvailable();                    // on the settlement's ground, founded, no fight or scene
+    bool townViewOn();                           // asked for, and available
+    int takeTownPick() { return townPick_.exchange(-1); }   // a plot tapped in the town view (-1: none)
+private:
+    Vector3 townFocus_{0, 0, 0};
+    bool townFocusSet_ = false;
+    // The town view is Caesar III's: a flat (orthographic) view down the diagonal from far off, turned
+    // in quarter turns. townZoom_ is the metres from the middle of the screen to its top edge
+    // (Cameron 12-14: the 75 m perspective eye was still too close in).
+    float townZoom_ = 30.0f;
+    float townYaw_ = 0.0f, townYawTo_ = 0.0f;   // the view's compass turn (degrees), easing to the asked one
+    float lensTownZoom_ = 0.0f;                  // the zoom the projection was last built for
+    static constexpr float kTownPitch = 30.0f, kTownEyeDist = 220.0f;
+    struct TownAxes { Vector3 fwd, right, up; };
+    TownAxes townAxes() const;
+    std::atomic<int> townPick_{-1};
+    int townPtr_[2] = {-1, -1};
+    float townPtrX_[2] = {0, 0}, townPtrY_[2] = {0, 0};
+    float townDownX_ = 0, townDownY_ = 0, townPinch0_ = 0, townZoom0_ = 0;
+    bool townDragged_ = false;
+    bool townTouch(int action, int id, float x, float y);   // 0 down, 1 move, 2 up, 3 cancel; true when it took it
+    int townPlotAt(float wx, float wy);                     // the plot under a window point
+    std::string townStreetKey_;                             // the streets the ground was last painted with
+    void syncTownStreets();
+    bool lensTown_ = false;                                  // the projection was last set for the town view
+    // The townsfolk: each walks from one built plot's door to another's along the
+    // streets, waits a little, and goes on (drawTownsfolk).
+    struct TownWalker { std::vector<Vector3> path; size_t leg = 0; float along = 0, wait = 0, clip = 0; int at = 0; };
+    std::vector<TownWalker> townWalkers_;
+    float townClock_ = 0.0f;
+public:
     std::vector<float> workerJointMatrices_;
     float workerClock_ = 0.0f;
     // One rank-up attempt on the equipped weapon (WeaponTempering.h).
@@ -425,7 +511,17 @@ public:
     bool equipInventoryItem(int index);
 
     std::vector<std::string> getEquippedSpells();
-    bool areSpellSlotsFull();
+    std::string getQuickSpell() const;   // what the attack button's tap casts now ("": the weapon)
+    bool quickSpellBars(int index) const {   // the pack item can't be worn while a spell's on the quick attack
+        if (!player_ || index < 0 || index >= (int) player_->getInventory().size()) return false;
+        auto it = player_->getInventory()[index];
+        return it && player_->quickSpellBars(*it);
+    }
+    std::string getQuickChoice() const { return player_ ? player_->getQuickSpell() : ""; }   // as picked, collar or not
+    bool setQuickSpell(const std::string& name) { return player_ && player_->setQuickSpell(name); }
+    bool areSpellSlotsFull(const std::string& name);   // no slot of its sort left (ultimates have their own two)
+    bool isUltimate(const std::string& name) const { return player_ && player_->isUltimate(name); }
+    bool slotReady(int slot) const;   // what's on a button could be used now (its cooldown, mana, weapon; not whether there's a foe)
 
 
     void testMagicSystem();
@@ -435,22 +531,41 @@ public:
     // Close third person: pitch above the horizon, the eased switch between views,
     // and a pause on the lock-on's swing after the player turns the camera by hand.
     float camPitch_ = 0.32f, viewBlend_ = 0.0f, orbitHold_ = 0.0f;
+    bool camThrough_ = false;   // backed into a prop: the camera stays back and the prop is cut down (Props::cutAway)
+    float camLogTimer_ = 0.0f;
+    inline static std::atomic<bool> debugCamCut_{true};       // debug: "camcut on|off"
+    inline static std::atomic<bool> debugCamLog_{false};      // debug: "camlog on|off"
+    inline static std::atomic<float> debugCamYaw_{-1000.0f};  // debug: "camyaw <degrees>", once
     float camReach_ = 4.2f;   // the close view's eased pull-in in front of walls
     int orbitPointer_ = -1;
     float orbitLastX_ = 0, orbitLastY_ = 0, orbitDownX_ = 0, orbitDownY_ = 0;
     bool orbitDragged_ = false;
     bool thirdPerson() const;
+    // (Not while a scene is read: the shots show who's there, and the world holds still.)
+    bool closeView() const override { return thirdPerson() && !story_.paused(); }
     // First person (docs/CAMERA.md, step 8): the camera in the character's head, the head not drawn.
     // It rides on the close view: picked, the close view is on too, and first person blends in over it.
     bool firstPersonPicked() const;
+    // The ward's shield in front of the player (docs/CINEMATIC.md section N): formed as it's raised,
+    // standing through fights, flaring when it takes a blow, put away out of them.
+    void drawWardShield(float dt);
+    float wardAge_ = 99.0f;    // seconds since the ward went up
+    float wardShow_ = 0.0f;    // how much of the shield shows, eased
+    float wardFlare_ = 0.0f;   // after a blow it turned, fading
     // A big move steps first person back out to the close view until it ends: a cinematic skill,
     // a spin, a slam, a grapple or throw, the montante's loop.
     bool fpBigMove() const;
     float fpBlend_ = 0.0f;           // 0 the close view, 1 in the head
     float fpPitch_ = 0.1f;           // looking down (+) or up (-), radians
+    // The close views' bob: the head's own rise and sway in the walk and run clips (so it keeps time with
+    // the feet), a share of it, eased in on the move and out standing or in a move.
+    Vector3 headBob_{0, 0, 0};       // the head joint now, against its eased place (fpHead_)
+    Vector3 camBob_{0, 0, 0};
+    float bobOn_ = 0.0f, bobPeak_ = 0.0f, bobLogTimer_ = 0.0f;
     Vector3 fpHead_{0, 1.6f, 0};     // the head joint from the feet, eased: the clips' bob and sway left out
     bool fpHeadSeen_ = false;
     float fpLens_ = -1.0f;           // the blend the projection was last built for
+    bool lensClose_ = false;   // the close view's near plane (0.2 m) is in the projection
     int playerHeadJoint_ = -1;
     bool fpHideHead() const { return fpBlend_ > 0.5f; }
 
@@ -555,7 +670,7 @@ private:
     struct FrameStats {
         double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0, allyMs = 0;   // allyMs: CPU time drawing allies
         int frames = 0;
-        double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0;
+        double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0, crowd = 0;
     };
     FrameStats frameStats_;
     // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
@@ -611,7 +726,8 @@ private:
     struct CampNpcState { float yawDeg = 0.0f; bool placed = false; std::vector<Model> posed, posedFull; };
     // Within this of the camera's eye, people are drawn with the full pieces (beyond it the
     // low-detail ones); the full pose is let go past kFigureFullDrop.
-    static constexpr float kFigureFullNear = 5.0f, kFigureFullDrop = 12.0f;
+    // (5 m until 29 Nov: the close camera puts people 5-9 m off big on screen, and the LODs' pinholes showed.)
+    static constexpr float kFigureFullNear = 9.0f, kFigureFullDrop = 13.0f;
     bool figureNear(Vector3 p) const {
         float dx = p.x - lastCamEye_.x, dy = p.y + 1.2f - lastCamEye_.y, dz = p.z - lastCamEye_.z;
         return dx * dx + dy * dy + dz * dz < kFigureFullNear * kFigureFullNear;
@@ -667,7 +783,6 @@ public:
     // The action button on a world object (Interactables.h): runs on the render thread.
     void requestUseObject(int id) { useObjectRequest_.store(id); }
     // The action button's LOOT on an ash pile (DIALOGUE_AND_STANDING §11), by its serial.
-    void lootPile(int serial) { lootRequest_.store(serial); }
     void drawAshPiles(const float* viewProj);
     std::atomic<int> useObjectRequest_{-1};
     // A conversation stays open while its person is this close (a little past talking range).
@@ -836,6 +951,8 @@ private:
     std::shared_ptr<Model> greatswordModel_, bowModel_, arrowModel_, spearModel_, longswordModel_, daggerModel_, daggerRevModel_;
     const Model* leftBladeModel() const;   // the left hand's blade (twin blades), or null
     std::shared_ptr<Model> katanaModel_, sayaModel_, chakramModel_;
+    std::shared_ptr<Model> mageStaffModel_, mageStaffBackModel_;   // tools/props/mage_staff.py (the second as it hangs on the back, crystal up)
+    const Model* heldStaffModel() const { return heldKind() == WeaponKind::MAGE_STAFF && mageStaffModel_ ? mageStaffModel_.get() : staffModel_.get(); }
     std::shared_ptr<Model> staffModel_, daneAxeModel_, beardedAxeModel_, maceModel_, pollaxeModel_, greatHammerModel_;
     // Mining: the pick (in hand while a vein is worked, tools/props/pickaxe.py) and the
     // veins (StoryData::veins; tools/props/ore_veins.py): iron, steel, mana, and a spent one.
@@ -886,7 +1003,6 @@ private:
     std::shared_ptr<Model> hallModels_[2];
     bool hallTried_[2] = {false, false};
     void drawDungeonHall(const float* viewProj);
-    void drawHallDrops(const float* viewProj);
     static void mirrorLeftHand(SkeletalModel& body);
     void drawEnemyShield(const SkeletalModel& skel, const CharacterAnimState& st, const float* viewProj,
                          Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
@@ -902,10 +1018,13 @@ private:
     // Lizardmen (they carry the lizardman's bone blade).
     std::shared_ptr<SkeletalModel> trollSkeletalModel_;
     std::shared_ptr<Model> trollWeaponModel_;
+    std::shared_ptr<Model> boudaWeaponModel_;   // bouda_club.glb (2026-12-06)
     std::shared_ptr<SkeletalModel> bogLizardSkeletalModel_;
     std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
     std::shared_ptr<SkeletalModel> koboldSkeletalModel_;
     std::shared_ptr<SkeletalModel> wolfSkeletalModel_;
+    std::shared_ptr<SkeletalModel> loyalistSkeletalModel_;
+    std::shared_ptr<Model> batonModel_, coinModel_, pouchModel_;
     std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.
     std::shared_ptr<SkeletalModel> fallenSkeletalModel_;
@@ -931,7 +1050,7 @@ private:
     int alliesNear(const Vector3& pos, float r) const override;
     std::map<std::string, std::shared_ptr<Model>> shieldModels_;
     const Model* shieldModel() const;
-    void solidsCollide(Vector3& pos, float radius) const override;
+    void solidsCollide(Vector3& pos, float radius, float below = -1e9f) const override;
     bool autoTrackTarget(float& x, float& z) override {
         std::lock_guard<std::mutex> l(navMutex_);
         if (!navHasTarget_) return false;
@@ -959,19 +1078,16 @@ private:
     std::unique_ptr<Shader> shader_;
     std::vector<Model> models_;
 
-    struct DustParticle {
-        Vector3 pos;
-        Vector3 vel;
-        float life;
-        bool ash = false;   // ash and black fragments (a soulless creature's end), drawn dark
-    };
-    std::vector<DustParticle> activeDust_;
+    float stormView_ = 0.0f;   // 0..1: the camera drawn back to see an ultimate
 
     struct LootParticle {
         Vector3 pos;
         Vector3 vel;
         float life;
         bool isGold;
+        float spin = 0.0f;   // degrees a second, while it's in the air
+        float turn = 0.0f;
+        bool down = false;
     };
     std::vector<LootParticle> activeLootParticles_;
 
@@ -983,6 +1099,7 @@ private:
     // overlay: (x px, y px, damage, age 0..1, onPlayer) per popup.
     std::mutex popupMutex_;
     std::vector<float> popupData_;
+    std::string nameplate_;   // getNameplate()
     void drawLockOnRing(const float* viewProj, float timeSeconds);
     // The zone's standing lamps (ZoneWorld::lamps): a pool of light on the ground
     // under each and a glow at the lamp (GAMEPLAY_UPGRADE_1 step 4).

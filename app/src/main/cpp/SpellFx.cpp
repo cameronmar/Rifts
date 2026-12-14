@@ -64,6 +64,14 @@ void main() {
             case Element::WATER: return {{0.85f, 0.97f, 1.0f, 1}, {0.3f, 0.65f, 1.0f, 1}, {0.1f, 0.35f, 0.85f, 1}};
             case Element::WIND:  return {{0.95f, 1.0f, 1.0f, 1}, {0.65f, 0.95f, 0.9f, 1}, {0.45f, 0.8f, 0.75f, 1}};
             case Element::EARTH: return {{0.75f, 0.6f, 0.42f, 1}, {0.52f, 0.4f, 0.27f, 1}, {0.35f, 0.27f, 0.18f, 1}};
+            // Hidden magic (HiddenMagic.h) and the old combination elements, each its own colour.
+            case Element::LIGHTNING: return {{0.95f, 0.97f, 1.0f, 1}, {0.6f, 0.7f, 1.0f, 1}, {0.45f, 0.35f, 0.95f, 1}};
+            case Element::ICE:   return {{0.95f, 1.0f, 1.0f, 1}, {0.7f, 0.9f, 1.0f, 1}, {0.45f, 0.7f, 0.95f, 1}};
+            case Element::PLANT: return {{0.85f, 1.0f, 0.7f, 1}, {0.4f, 0.8f, 0.3f, 1}, {0.2f, 0.5f, 0.15f, 1}};
+            case Element::BLAST: return {{1.0f, 1.0f, 0.85f, 1}, {1.0f, 0.75f, 0.35f, 1}, {0.55f, 0.5f, 0.45f, 1}};
+            case Element::LAVA:  return {{1.0f, 0.85f, 0.4f, 1}, {0.95f, 0.35f, 0.05f, 1}, {0.35f, 0.1f, 0.05f, 1}};
+            case Element::SAND:  return {{0.98f, 0.9f, 0.7f, 1}, {0.85f, 0.72f, 0.48f, 1}, {0.65f, 0.52f, 0.33f, 1}};
+            case Element::LIGHT: return {{1.0f, 1.0f, 0.95f, 1}, {1.0f, 0.95f, 0.7f, 1}, {0.95f, 0.85f, 0.5f, 1}};
             default:             return {{1, 1, 1, 1}, {0.8f, 0.8f, 1, 1}, {0.6f, 0.6f, 1, 1}};
         }
     }
@@ -189,6 +197,43 @@ void SpellFx::projectile(Element element, int tier, const Vector3& pos, const Ve
     auto at = [&](float sx, float uy, float fwd) {
         return Vector3{pos.x + side.x * sx + dir.x * fwd, pos.y + uy + dir.y * fwd, pos.z + side.z * sx + dir.z * fwd};
     };
+    // Shapes that follow a spell's name rather than its tier (Cameron, 14 Dec 2026: the moves and
+    // the looks didn't match the spells). Water Jet streams, Tidal Slash is a crescent of water,
+    // Rockslide a tumble of stones low along the line, Quake Fist a churning heap of rock.
+    if (element == Element::WATER && tier == BULLET) {
+        Palette pal = palette(element);
+        Particle jet; jet.pos = at(0, 0, -0.5f * s); jet.life = 0.001f; jet.cell = STREAK; jet.vel = dir;
+        jet.stretch = 1.6f * s; jet.size0 = jet.size1 = 0.13f * s; jet.additive = false;
+        jet.color0 = jet.color1 = withAlpha(pal.mid, 0.8f); add(jet);
+        body(element, 0.8f * s, pos, dir, dt, 1.2f);
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::WATER && tier == BOLT) {
+        Palette pal = palette(element);
+        Particle c; c.pos = pos; c.life = 0.001f; c.cell = CRESCENT; c.rot = atan2f(dir.z, dir.x); c.additive = false;
+        c.size0 = c.size1 = 1.05f * s; c.color0 = c.color1 = withAlpha(pal.mid, 0.85f); add(c);
+        c.additive = true; c.size0 = c.size1 = 0.75f * s; c.color0 = c.color1 = withAlpha(pal.core, 0.6f); add(c);
+        for (int k = -1; k <= 1; k += 2) body(element, 0.45f * s, at(k * 0.45f * s, 0, -0.15f * s), dir, dt, 0.5f);
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::EARTH && tier == BOLT) {
+        for (int k = 0; k < 4; k++) {
+            float wob = sinf(clock_ * 7.0f + k * 1.7f) * 0.08f;
+            body(element, 0.62f * s, at((k - 1.5f) * 0.3f * s, -0.35f + wob, -0.25f * (k % 2) * s), dir, dt, 0.6f);
+        }
+        aura(element, tier, s, pos, dt);
+        return;
+    }
+    if (element == Element::EARTH && (tier == SPIKES || tier == SPEARS)) {
+        for (int k = 0; k < 5; k++) {
+            float a = clock_ * 4.0f + k * 1.2566f;
+            body(element, (0.5f + 0.1f * (k % 3)) * s, at(cosf(a) * 0.35f * s, -0.2f + 0.18f * fabsf(sinf(a)), sinf(a) * 0.2f * s), dir, dt, 0.7f);
+        }
+        aura(element, tier, s, pos, dt);
+        return;
+    }
     switch (tier) {
         case SPIKES:
             // Three smaller bolts spiralling round the flight line.
@@ -457,6 +502,23 @@ void SpellFx::castGlow(Element element, int tier, const Vector3& handPos, const 
         up.vel = {0, rnd(1.5f, 3.0f), 0}; up.cell = STREAK; up.stretch = 0.35f; up.life = rnd(0.5f, 0.8f);
         up.size0 = 0.07f; up.size1 = 0.02f; up.color0 = withAlpha(pal.core, 0.9f); up.color1 = withAlpha(glow, 0); add(up);
     }
+    if (element == Element::FIRE) {
+        // The fist alight: flames licking up off it, taller the bigger the spell...
+        int n = (rnd(0, 1) < 55 * dt ? 1 : 0) + (rnd(0, 1) < 70 * aura * dt ? 1 : 0);
+        for (int i = 0; i < n; i++) {
+            Particle f; f.pos = {handPos.x + rnd(-0.06f, 0.06f), handPos.y + rnd(-0.05f, 0.05f), handPos.z + rnd(-0.06f, 0.06f)};
+            f.vel = {rnd(-0.3f, 0.3f), rnd(0.9f, 1.5f) * grow, rnd(-0.3f, 0.3f)}; f.drag = 1.2f;
+            f.life = rnd(0.2f, 0.4f); f.size0 = 0.17f * grow; f.size1 = 0.03f; f.additive = false;
+            f.color0 = {1.0f, 0.55f, 0.12f, 0.9f}; f.color1 = {0.6f, 0.08f, 0.02f, 0.0f}; add(f);
+        }
+        // ...and from spikes up, embers drawn off the ground to it.
+        if (tier >= SPIKES && rnd(0, 1) < (30 + 60 * aura) * dt) {
+            float a = rnd(0, 6.2832f), r = rnd(0.7f, 1.4f), life = rnd(0.4f, 0.6f);
+            Particle e; e.pos = {feet.x + cosf(a) * r, feet.y + 0.1f, feet.z + sinf(a) * r};
+            e.vel = {(handPos.x - e.pos.x) / life, (handPos.y - e.pos.y) / life, (handPos.z - e.pos.z) / life};
+            e.life = life; e.size0 = 0.05f; e.size1 = 0.11f; e.color0 = withAlpha(pal.mid, 0.4f); e.color1 = pal.core; add(e);
+        }
+    }
     // Motes drawn in toward the hand.
     if (rnd(0, 1) < 30 * grow * dt) {
         Vector3 d = rndDir();
@@ -466,17 +528,370 @@ void SpellFx::castGlow(Element element, int tier, const Vector3& handPos, const 
     }
 }
 
-void SpellFx::ward(Element element, const Vector3& center) {
-    Palette pal = palette(element);
-    for (int k = 0; k < 36; k++) {
-        float a = k / 36.0f * 6.2832f;
-        Particle p; p.pos = {center.x + cosf(a) * 0.9f, center.y + rnd(0.1f, 1.8f), center.z + sinf(a) * 0.9f};
-        p.vel = {-sinf(a) * 2.5f, rnd(0.2f, 0.8f), cosf(a) * 2.5f}; p.drag = 0.8f;
-        p.life = rnd(0.6f, 1.0f); p.size0 = 0.12f; p.size1 = 0.04f;
-        p.color0 = withAlpha(pal.core, 0.9f); p.color1 = withAlpha(pal.mid, 0); add(p);
+void SpellFx::dark(const Vector3& pos, bool gathering, float dt) {
+    float want = (gathering ? 34.0f : 12.0f) * dt;
+    for (int n = (int) want + (rnd(0, 1) < want - (float) (int) want ? 1 : 0); n > 0; n--) {
+        float a = rnd(0, 6.2832f), r = rnd(0.0f, gathering ? 0.8f : 0.5f);
+        Particle p; p.additive = false;
+        p.pos = {pos.x + cosf(a) * r, pos.y + rnd(0.1f, gathering ? 1.9f : 1.3f), pos.z + sinf(a) * r};
+        p.vel = {-cosf(a) * 0.25f, rnd(0.1f, 0.5f), -sinf(a) * 0.25f};
+        p.life = rnd(0.7f, 1.2f); p.size0 = rnd(0.45f, 0.75f); p.size1 = p.size0 * 1.7f; p.drag = 0.8f;
+        p.color0 = {0.015f, 0.012f, 0.025f, gathering ? 0.75f : 0.45f}; p.color1 = {0.03f, 0.02f, 0.05f, 0.0f};
+        add(p);
     }
-    Particle r; r.pos = {center.x, center.y + 0.05f, center.z}; r.cell = RING; r.life = 0.6f;
-    r.size0 = 0.5f; r.size1 = 2.2f; r.color0 = withAlpha(pal.mid, 0.8f); r.color1 = withAlpha(pal.outer, 0); add(r);
+}
+
+float SpellFx::circleRadius(int tier) {
+    static const float k[] = {0.48f, 0.58f, 0.72f, 0.82f, 0.95f, 1.1f, 1.35f};
+    return k[clampTier(tier)];
+}
+
+namespace {
+    // How many circles a tier's spell stacks.
+    int circleLayers(int tier) {
+        static const int k[] = {1, 1, 2, 2, 3, 3, 4};
+        return k[clampTier(tier)];
+    }
+    constexpr float kCircleGap = 0.24f;   // between stacked circles, along the way they face
+}
+
+void SpellFx::castCircle(Element element, int tier, const Vector3& pos, const Vector3& dir, float progress) {
+    tier = clampTier(tier);
+    Palette pal = palette(element);
+    Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+    float radius = circleRadius(tier);
+    int layers = circleLayers(tier);
+    for (int i = 0; i < layers; i++) {
+        // Each opens after the one behind it, all of them by two thirds of the wind-up.
+        float k = std::clamp((progress - 0.45f * i / layers) / 0.3f, 0.0f, 1.0f);
+        if (k <= 0.0f) continue;
+        k = 1.0f - (1.0f - k) * (1.0f - k);
+        float r = radius * (1.0f - 0.17f * i) * (0.35f + 0.65f * k), turn = clock_ * (i % 2 ? -1.6f : 1.2f) + i * 0.7f;
+        Particle c; c.upright = true; c.face = dir; c.life = 0.001f; c.cell = RUNE;
+        c.pos = {pos.x + dir.x * kCircleGap * i, pos.y, pos.z + dir.z * kCircleGap * i};
+        // The colour laid on first, so it reads against bright ground, then its light.
+        c.additive = false; c.size0 = c.size1 = r; c.rot = turn; c.color0 = c.color1 = withAlpha(pal.outer, 0.6f * k); add(c);
+        c.additive = true; c.color0 = c.color1 = withAlpha(glow, (0.65f + 0.35f * progress) * k); add(c);
+        c.size0 = c.size1 = r * 0.58f; c.rot = -turn * 1.4f; c.color0 = c.color1 = withAlpha(pal.core, 0.75f * k); add(c);
+        c.cell = RING; c.size0 = c.size1 = r * 1.06f; c.rot = 0; c.color0 = c.color1 = withAlpha(glow, 0.8f * k); add(c);
+    }
+    // The spell gathering at its centre.
+    Particle g; g.pos = pos; g.life = 0.001f; g.size0 = g.size1 = radius * 0.5f * progress * rnd(0.9f, 1.1f);
+    g.color0 = g.color1 = withAlpha(pal.core, 0.8f * progress); add(g);
+}
+
+void SpellFx::castBurst(Element element, int tier, const Vector3& pos, const Vector3& dir, float groundY) {
+    tier = clampTier(tier);
+    Palette pal = palette(element);
+    float aura = auraOf(tier), grow = 0.8f + 1.1f * aura;
+    {   // The circles burst open and fade.
+        Vector4 glow = element == Element::EARTH ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+        float radius = circleRadius(tier);
+        for (int i = 0, layers = circleLayers(tier); i < layers; i++) {
+            float r = radius * (1.0f - 0.17f * i);
+            Particle c; c.upright = true; c.face = dir; c.cell = RUNE; c.life = 0.35f + 0.25f * aura;
+            c.pos = {pos.x + dir.x * kCircleGap * i, pos.y, pos.z + dir.z * kCircleGap * i};
+            c.rot = clock_ * (i % 2 ? -1.6f : 1.2f) + i * 0.7f; c.spin = i % 2 ? -5.0f : 5.0f;
+            c.size0 = r; c.size1 = r * 1.3f; c.color0 = withAlpha(pal.core, 1.0f); c.color1 = withAlpha(glow, 0); add(c);
+            c.cell = RING; c.size0 = r; c.size1 = r * 1.7f; c.color0 = withAlpha(glow, 0.9f); add(c);
+        }
+    }
+    Particle f; f.pos = pos; f.life = 0.12f; f.cell = STAR; f.size0 = 0.9f * grow; f.size1 = 0.2f; f.rot = rnd(0, 0.8f);
+    f.color0 = pal.core; f.color1 = withAlpha(pal.mid, 0); add(f);
+    Particle r; r.pos = pos; r.life = 0.25f; r.cell = RING; r.size0 = 0.15f; r.size1 = 1.1f * grow;
+    r.color0 = withAlpha(pal.mid, 0.8f); r.color1 = withAlpha(pal.outer, 0); add(r);
+    // The tongue thrown forward.
+    for (int k = 0, n = 8 + (int) (22 * aura); k < n; k++) {
+        float spread = 0.9f + 1.4f * aura, v = rnd(3.0f, 7.5f) * grow;
+        Particle p; p.pos = pos;
+        p.vel = {dir.x * v + rnd(-spread, spread), dir.y * v + rnd(-0.5f, 1.2f), dir.z * v + rnd(-spread, spread)};
+        p.drag = 4.0f; p.life = rnd(0.25f, 0.5f); p.size0 = rnd(0.22f, 0.36f) * grow; p.size1 = 0.05f; p.additive = k % 2 == 0;
+        p.color0 = p.additive ? withAlpha(pal.mid, 0.85f) : withAlpha(pal.mid, 0.95f); p.color1 = withAlpha(pal.outer, 0); add(p);
+    }
+    if (tier < SPIKES) return;
+    // The ground catches: a ring racing out and flames standing up along it.
+    Particle g; g.pos = {pos.x, groundY + 0.05f, pos.z}; g.flat = true; g.cell = RING; g.life = 0.45f;
+    g.size0 = 0.4f; g.size1 = 2.0f * grow; g.color0 = withAlpha(pal.mid, 0.9f); g.color1 = withAlpha(pal.outer, 0); add(g);
+    for (int k = 0, n = 10 + (int) (18 * aura); k < n; k++) {
+        float a = k * 6.2832f / n;
+        Particle p; p.pos = {pos.x + cosf(a) * 0.5f, groundY + 0.1f, pos.z + sinf(a) * 0.5f};
+        p.vel = {cosf(a) * 2.6f * grow, rnd(0.8f, 2.2f) * grow, sinf(a) * 2.6f * grow}; p.drag = 2.5f;
+        p.life = rnd(0.35f, 0.65f); p.size0 = 0.3f * grow; p.size1 = 0.05f; p.additive = false;
+        p.color0 = withAlpha(pal.mid, 0.9f); p.color1 = withAlpha(pal.outer, 0); add(p);
+    }
+}
+
+namespace {
+    // What a ward is made of: an element can be more than one (lava is stones in flame).
+    struct WardLook { bool flames, water, swirl, stones, arcs, grains, leaves, smoke, frost; };
+    WardLook wardLook(Element e) {
+        WardLook w{};
+        switch (e) {
+            case Element::FIRE:  w.flames = true; break;
+            case Element::LIGHT: w.flames = true; break;
+            case Element::BLAST: w.flames = w.smoke = true; break;
+            case Element::LAVA:  w.flames = w.stones = w.smoke = true; break;
+            case Element::WATER: w.water = true; break;
+            case Element::ICE:   w.water = w.frost = w.stones = true; break;
+            case Element::WIND:  w.swirl = true; break;
+            case Element::LIGHTNING: w.swirl = w.arcs = true; break;
+            case Element::SAND:  w.swirl = w.grains = true; break;
+            case Element::EARTH: case Element::METAL: w.stones = true; break;
+            case Element::PLANT: w.stones = w.leaves = true; break;
+            default: break;   // a plain ward: the rune shield alone
+        }
+        return w;
+    }
+    // The stones of an earth wall: where each sits on the shield (fraction of its radius, angle), its size and turn.
+    struct WardStone { float r, a, size, rot; };
+    constexpr WardStone kWardStones[] = {
+            {0.00f, 0.0f, 0.30f, 0.3f},
+            {0.48f, 0.3f, 0.27f, 1.1f}, {0.50f, 1.35f, 0.25f, 2.0f}, {0.47f, 2.4f, 0.28f, 0.6f},
+            {0.52f, 3.45f, 0.26f, 2.7f}, {0.49f, 4.5f, 0.27f, 1.7f}, {0.51f, 5.5f, 0.25f, 0.2f},
+            {0.90f, 0.0f, 0.22f, 2.2f}, {0.88f, 0.8f, 0.24f, 0.9f}, {0.92f, 1.6f, 0.21f, 1.4f}, {0.89f, 2.35f, 0.23f, 2.9f},
+            {0.91f, 3.15f, 0.22f, 0.4f}, {0.88f, 3.95f, 0.24f, 1.9f}, {0.90f, 4.7f, 0.22f, 2.5f}, {0.89f, 5.5f, 0.23f, 1.0f},
+    };
+    constexpr float kWardTau = 6.2831853f;
+}
+
+void SpellFx::wardRaise(Element element, const Vector3& C, const Vector3& F, float groundY) {
+    Palette pal = palette(element);
+    WardLook look = wardLook(element);
+    const float R = kWardRadius;
+    const Vector3 S = {F.z, 0.0f, -F.x};
+    // The flash, and a ring racing out across the face of the shield.
+    Particle f; f.pos = C; f.cell = STAR; f.life = 0.18f; f.size0 = 1.3f; f.size1 = 0.3f; f.rot = rnd(0, 0.8f);
+    f.color0 = pal.core; f.color1 = withAlpha(pal.mid, 0); add(f);
+    Particle r; r.pos = C; r.upright = true; r.face = F; r.cell = RING; r.life = 0.45f; r.size0 = 0.2f; r.size1 = R * 1.7f;
+    r.color0 = withAlpha(pal.core, 1.0f); r.color1 = withAlpha(pal.mid, 0); add(r);
+    r.cell = RUNE; r.life = 0.5f; r.size0 = R * 0.4f; r.size1 = R * 1.25f; r.spin = 4.0f; r.color0 = withAlpha(pal.mid, 0.9f); add(r);
+    // Its stuff thrown out across the shield from the middle, then caught.
+    for (int k = 0; k < 34; k++) {
+        float a = rnd(0, kWardTau), v = rnd(2.5f, 5.0f);
+        Particle p; p.pos = C; p.drag = 5.0f; p.life = rnd(0.3f, 0.55f);
+        p.vel = {S.x * cosf(a) * v + F.x * rnd(0, 1.2f), sinf(a) * v, S.z * cosf(a) * v + F.z * rnd(0, 1.2f)};
+        p.size0 = rnd(0.12f, 0.22f); p.size1 = 0.03f; p.additive = !(look.water || look.stones || look.grains) || k % 2;
+        p.color0 = withAlpha(k % 3 ? pal.mid : pal.core, 0.95f); p.color1 = withAlpha(pal.outer, 0); add(p);
+    }
+    // The ground takes it.
+    Particle g; g.pos = {C.x, groundY + 0.05f, C.z}; g.flat = true; g.cell = RING; g.life = 0.5f; g.size0 = 0.3f; g.size1 = 1.9f;
+    g.color0 = withAlpha(pal.mid, 0.85f); g.color1 = withAlpha(pal.outer, 0); add(g);
+    if (look.stones || look.grains) {   // dust kicked up where the wall tears out of the ground
+        for (int k = 0; k < 16; k++) {
+            float a = rnd(0, kWardTau);
+            Particle d; d.pos = {C.x + S.x * rnd(-R, R), groundY + 0.15f, C.z + S.z * rnd(-R, R)}; d.additive = false;
+            d.vel = {cosf(a) * rnd(0.6f, 1.8f), rnd(0.6f, 2.0f), sinf(a) * rnd(0.6f, 1.8f)}; d.drag = 2.2f;
+            d.life = rnd(0.6f, 1.1f); d.size0 = rnd(0.25f, 0.4f); d.size1 = 0.7f;
+            d.color0 = withAlpha(pal.outer, 0.55f); d.color1 = withAlpha(pal.outer, 0); add(d);
+        }
+    }
+    if (look.flames) {   // a sheet of flame goes up
+        for (int k = 0; k < 26; k++) {
+            float x = rnd(-R, R);
+            Particle p; p.pos = {C.x + S.x * x, C.y - R * 0.9f, C.z + S.z * x}; p.vel = {F.x * rnd(0, 0.8f), rnd(3.5f, 6.5f), F.z * rnd(0, 0.8f)};
+            p.drag = 2.5f; p.life = rnd(0.35f, 0.6f); p.size0 = rnd(0.2f, 0.34f); p.size1 = 0.05f;
+            p.color0 = withAlpha(pal.core, 0.95f); p.color1 = withAlpha(pal.outer, 0); add(p);
+        }
+    }
+    if (look.water) {   // a splash as the water stands up
+        for (int k = 0; k < 22; k++) {
+            float a = rnd(0, kWardTau);
+            Particle p; p.pos = {C.x + S.x * cosf(a) * R, C.y + sinf(a) * R, C.z + S.z * cosf(a) * R}; p.additive = false;
+            p.vel = {S.x * cosf(a) * 1.5f + F.x * rnd(0.5f, 2.0f), rnd(1.0f, 3.0f), S.z * cosf(a) * 1.5f + F.z * rnd(0.5f, 2.0f)};
+            p.gravity = -9.0f; p.life = rnd(0.5f, 0.8f); p.size0 = rnd(0.06f, 0.1f); p.size1 = 0.03f;
+            p.color0 = withAlpha(pal.core, 0.95f); p.color1 = withAlpha(pal.mid, 0); add(p);
+        }
+    }
+}
+
+void SpellFx::wardShield(Element element, const Vector3& C, const Vector3& F, float groundY, float k, float raise, float flare, float dt) {
+    if (k <= 0.01f) return;
+    Palette pal = palette(element);
+    WardLook look = wardLook(element);
+    const float R = kWardRadius * (0.8f + 0.2f * raise);
+    const Vector3 S = {F.z, 0.0f, -F.x};
+    const float glow = std::min(1.0f, k * (0.65f + 0.7f * flare));
+    // A point on the shield: r out from the middle at angle a (0 to its right side), fwd ahead of its face.
+    // It bows outward like a real shield: the middle stands 0.22 m ahead of the rim.
+    auto at = [&](float r, float a, float fwd) {
+        fwd += 0.22f * std::max(0.0f, 1.0f - (r / R) * (r / R));
+        return Vector3{C.x + S.x * r * cosf(a) + F.x * fwd, C.y + r * sinf(a), C.z + S.z * r * cosf(a) + F.z * fwd};
+    };
+    // A layer of the shield itself, drawn this frame only.
+    auto layer = [&](Cell cell, float size, float rot, const Vector4& col, bool additive, float fwd) {
+        Particle p; p.upright = true; p.face = F; p.life = 0.001f; p.cell = cell; p.size0 = p.size1 = size;
+        p.rot = rot; p.additive = additive; p.color0 = p.color1 = col; p.pos = at(0, 0, fwd); add(p);
+    };
+    // How many of a thing to shed this frame at `rate` a second.
+    auto count = [&](float rate) { float n = rate * dt * k; int c = (int) n; return c + (rnd(0, 1) < n - c ? 1 : 0); };
+    const float t = clock_;
+
+    // The face every ward has: the element's colour laid on, its light over it, a turning rune and a rim.
+    Vector4 rune = element == Element::EARTH || element == Element::METAL ? Vector4{1.0f, 0.75f, 0.4f, 1} : pal.mid;
+    layer(DOT, R * 1.08f, 0, withAlpha(pal.outer, (look.stones ? 0.12f : 0.26f) * glow), false, 0);
+    layer(DOT, R * 0.98f, 0, withAlpha(pal.mid, (look.swirl ? 0.12f : 0.26f) * glow), true, 0.01f);
+    // The rune sits faint behind the element's own stuff, so the shield reads as fire (water, stone), not a spell circle.
+    const bool solid = look.flames || look.stones || look.water;
+    layer(RUNE, R * 0.94f, t * 0.7f, withAlpha(rune, (solid ? 0.2f : 0.45f) * glow), true, 0.02f);
+    if (!solid) layer(RUNE, R * 0.55f, -t * 1.1f, withAlpha(pal.core, 0.35f * glow), true, 0.03f);
+    layer(RING, R * 1.12f, 0, withAlpha(pal.mid, 0.85f * glow), true, 0.02f);
+    if (flare > 0.05f) layer(STAR, R * 0.9f * flare, t * 2.0f, withAlpha(pal.core, 0.7f * flare * k), true, 0.05f);
+
+    if (look.flames) {
+        // Fire licking up off the rim and the face, embers thrown higher.
+        // A wall of flame across the whole face, thickest at the rim, with a hot heart.
+        layer(DOT, R * 0.7f, 0, withAlpha(pal.core, 0.32f * glow * (0.85f + 0.15f * sinf(t * 9.0f))), true, 0.2f);
+        for (int i = 0, n = count(240.0f + 220.0f * flare); i < n; i++) {
+            bool rim = rnd(0, 1) < 0.45f;
+            float a = rnd(0, kWardTau), r = rim ? R * rnd(0.85f, 1.05f) : R * sqrtf(rnd(0.0f, 0.75f));
+            Particle p; p.pos = at(r, a, rnd(0.0f, 0.08f)); p.drag = 1.6f; p.gravity = 2.5f;
+            p.vel = {S.x * cosf(a) * 0.35f + F.x * rnd(0.1f, 0.7f), rnd(0.9f, 2.0f), S.z * cosf(a) * 0.35f + F.z * rnd(0.1f, 0.7f)};
+            p.life = rnd(0.25f, 0.45f); p.size0 = rnd(0.17f, 0.3f) * (1.0f + 0.4f * flare); p.size1 = 0.04f; p.rot = rnd(0, 3);
+            p.color0 = withAlpha(rim ? pal.mid : pal.core, 0.85f); p.color1 = withAlpha(pal.outer, 0); add(p);
+        }
+        for (int i = 0, n = count(14.0f); i < n; i++) {
+            float a = rnd(0, kWardTau);
+            Particle e; e.pos = at(R * rnd(0.6f, 1.0f), a, 0.05f); e.cell = STREAK; e.stretch = 0.07f; e.drag = 0.6f;
+            e.vel = {rnd(-0.5f, 0.5f) + F.x * 0.5f, rnd(1.5f, 3.2f), rnd(-0.5f, 0.5f) + F.z * 0.5f};
+            e.life = rnd(0.6f, 1.1f); e.size0 = 0.03f; e.size1 = 0.012f;
+            e.color0 = withAlpha(pal.core, 1.0f); e.color1 = withAlpha(pal.mid, 0); add(e);
+        }
+    }
+    if (look.smoke) {
+        for (int i = 0, n = count(9.0f); i < n; i++) {
+            Particle s; s.pos = at(R * rnd(0.7f, 1.0f), rnd(0.3f, 2.8f), 0.0f); s.additive = false; s.drag = 0.8f;
+            s.vel = {rnd(-0.2f, 0.2f), rnd(0.6f, 1.2f), rnd(-0.2f, 0.2f)}; s.life = rnd(0.8f, 1.3f); s.size0 = 0.18f; s.size1 = 0.5f;
+            s.color0 = {0.18f, 0.16f, 0.15f, 0.35f}; s.color1 = {0.25f, 0.23f, 0.22f, 0.0f}; add(s);
+        }
+    }
+    if (look.water) {
+        // Two rims rippling against each other, rings running out from the middle, water running off.
+        layer(RING, R * (1.0f + 0.035f * sinf(t * 5.0f)), 0, withAlpha(pal.core, 0.6f * glow), true, 0.03f);
+        layer(RING, R * (0.78f + 0.04f * sinf(t * 3.7f + 1.0f)), 0, withAlpha(pal.mid, 0.45f * glow), true, 0.03f);
+        for (int i = 0, n = count(2.2f + 6.0f * flare); i < n; i++) {
+            Particle w; w.pos = at(0, 0, 0.04f); w.upright = true; w.face = F; w.cell = RING; w.life = 0.8f;
+            w.size0 = 0.1f; w.size1 = R; w.color0 = withAlpha(pal.core, 0.7f); w.color1 = withAlpha(pal.mid, 0); add(w);
+        }
+        if (!look.frost) for (int i = 0, n = count(34.0f); i < n; i++) {
+            float a = rnd(3.4f, 6.0f);   // the lower rim
+            Particle d; d.pos = at(R * rnd(0.85f, 1.02f), a, 0.03f); d.additive = false; d.gravity = -7.0f;
+            d.vel = {F.x * rnd(0.1f, 0.5f), rnd(-0.4f, 0.2f), F.z * rnd(0.1f, 0.5f)}; d.life = rnd(0.35f, 0.6f);
+            d.size0 = rnd(0.045f, 0.075f); d.size1 = 0.03f; d.color0 = withAlpha(pal.core, 0.9f); d.color1 = withAlpha(pal.mid, 0); add(d);
+        }
+    }
+    if (look.frost) {
+        // Facets of ice catching the light, and a cold breath drifting off.
+        for (int i = 0; i < 6; i++) {
+            float a = i * kWardTau / 6 + 0.4f, tw = 0.5f + 0.5f * sinf(t * 3.0f + i * 1.7f);
+            Particle g; g.pos = at(R * 0.7f, a, 0.06f); g.cell = STAR; g.life = 0.001f; g.size0 = g.size1 = 0.12f + 0.12f * tw;
+            g.rot = 0.3f * i; g.color0 = g.color1 = withAlpha(pal.core, 0.8f * tw * glow); add(g);
+        }
+        for (int i = 0, n = count(10.0f); i < n; i++) {
+            Particle m; m.pos = at(R * rnd(0.2f, 1.0f), rnd(0, kWardTau), 0.05f); m.additive = false; m.drag = 1.0f; m.gravity = -0.6f;
+            m.vel = {F.x * rnd(0.2f, 0.5f), 0, F.z * rnd(0.2f, 0.5f)}; m.life = rnd(0.7f, 1.2f); m.size0 = 0.12f; m.size1 = 0.35f;
+            m.color0 = withAlpha(pal.core, 0.3f); m.color1 = withAlpha(pal.core, 0); add(m);
+        }
+    }
+    if (look.swirl) {
+        // Crescents of air wheeling round each other, streaks whipping round the edge.
+        for (int i = 0; i < 4; i++) {
+            float dir = i % 2 ? -1.0f : 1.0f, size = R * (1.0f - 0.15f * i);
+            layer(CRESCENT, size, t * (3.2f + 0.9f * i) * dir + i * 1.6f, withAlpha(i % 2 ? pal.mid : pal.core, 0.55f * glow), true, 0.02f + 0.01f * i);
+        }
+        for (int i = 0, n = count(55.0f + 80.0f * flare); i < n; i++) {
+            float a = rnd(0, kWardTau), r = R * rnd(0.45f, 1.02f), v = rnd(3.0f, 5.0f);
+            Particle s; s.pos = at(r, a, 0.03f); s.cell = STREAK; s.stretch = 0.22f; s.life = rnd(0.15f, 0.3f);
+            s.vel = {-S.x * sinf(a) * v, cosf(a) * v, -S.z * sinf(a) * v};
+            s.size0 = 0.04f; s.size1 = 0.015f; s.color0 = withAlpha(pal.core, 0.8f); s.color1 = withAlpha(pal.mid, 0); add(s);
+        }
+    }
+    if (look.grains) {
+        for (int i = 0, n = count(70.0f); i < n; i++) {
+            float a = rnd(0, kWardTau), r = R * rnd(0.3f, 1.05f), v = rnd(2.0f, 3.5f);
+            Particle g; g.pos = at(r, a, 0.02f); g.additive = false; g.life = rnd(0.25f, 0.45f);
+            g.vel = {-S.x * sinf(a) * v, cosf(a) * v, -S.z * sinf(a) * v};
+            g.size0 = 0.035f; g.size1 = 0.02f; g.color0 = withAlpha(pal.mid, 0.95f); g.color1 = withAlpha(pal.outer, 0); add(g);
+        }
+    }
+    if (look.arcs) {
+        // Lightning crawling across the face: a few jagged bolts, new every frame.
+        for (int b = 0, bolts = 2 + (int) (4 * flare); b < bolts; b++) {
+            float a0 = rnd(0, kWardTau), a1 = a0 + rnd(2.0f, 4.2f);
+            Vector3 p0 = at(R * rnd(0.8f, 1.0f), a0, 0.04f), p1 = at(R * rnd(0.8f, 1.0f), a1, 0.04f);
+            Vector3 prev = p0;
+            for (int s = 1; s <= 5; s++) {
+                float u = s / 5.0f, j = s < 5 ? 0.12f : 0.0f;
+                Vector3 q = {p0.x + (p1.x - p0.x) * u + S.x * rnd(-j, j), p0.y + (p1.y - p0.y) * u + rnd(-j, j), p0.z + (p1.z - p0.z) * u + S.z * rnd(-j, j)};
+                Vector3 d = {q.x - prev.x, q.y - prev.y, q.z - prev.z};
+                float len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+                Particle l; l.pos = {(q.x + prev.x) * 0.5f, (q.y + prev.y) * 0.5f, (q.z + prev.z) * 0.5f}; l.vel = d;
+                l.cell = STREAK; l.stretch = len * 0.55f; l.life = 0.001f; l.size0 = l.size1 = 0.035f;
+                l.color0 = l.color1 = withAlpha(pal.core, 0.95f * glow); add(l);
+                l.size0 = l.size1 = 0.12f; l.color0 = l.color1 = withAlpha(pal.outer, 0.45f * glow); add(l);
+                prev = q;
+            }
+        }
+    }
+    if (look.stones) {
+        // A wall of stones: each rises out of the ground to its place as the ward forms, then rides
+        // there, rocking a little.
+        Vector4 stone = element == Element::LAVA ? Vector4{0.28f, 0.2f, 0.17f, 1} : element == Element::PLANT ? Vector4{0.42f, 0.33f, 0.22f, 1}
+                      : element == Element::ICE ? Vector4{0.75f, 0.9f, 1.0f, 1} : pal.mid;
+        int i = 0;
+        for (const WardStone& s : kWardStones) {
+            float stagger = std::clamp((raise - 0.04f * i) / 0.5f, 0.0f, 1.0f);
+            stagger = 1.0f - (1.0f - stagger) * (1.0f - stagger);
+            Vector3 home = at(R * s.r, s.a, 0.06f);
+            Vector3 from = {home.x, groundY - 0.2f, home.z};
+            Particle p; p.upright = true; p.face = F; p.life = 0.001f; p.cell = ROCK; p.additive = false;
+            p.pos = {from.x + (home.x - from.x) * stagger, from.y + (home.y - from.y) * stagger + 0.02f * sinf(t * 2.0f + i), from.z + (home.z - from.z) * stagger};
+            p.size0 = p.size1 = s.size * 1.3f * (0.6f + 0.4f * stagger); p.rot = s.rot + 0.06f * sinf(t * 1.3f + i * 0.9f);
+            p.color0 = p.color1 = withAlpha(stone, (element == Element::ICE ? 0.75f : 1.0f) * std::min(1.0f, k * 1.4f)); add(p);
+            if (element == Element::LAVA) {   // molten light in the cracks between them
+                p.additive = true; p.cell = DOT; p.size0 = p.size1 = s.size * 0.8f;
+                p.color0 = p.color1 = withAlpha(pal.mid, 0.35f * glow * (0.8f + 0.2f * sinf(t * 4.0f + i))); add(p);
+            }
+            i++;
+        }
+        if (element == Element::ICE) layer(DOT, R * 0.9f, 0, withAlpha(pal.core, 0.18f * glow), true, 0.08f);
+        for (int n = count(6.0f); n > 0; n--) {   // grit trickling off the bottom
+            Particle d; d.pos = at(R * rnd(0.6f, 0.95f), rnd(3.6f, 5.8f), 0.05f); d.additive = false; d.gravity = -6.0f;
+            d.life = rnd(0.4f, 0.7f); d.size0 = 0.05f; d.size1 = 0.03f;
+            d.color0 = withAlpha(element == Element::ICE ? pal.core : pal.outer, 0.9f); d.color1 = withAlpha(pal.outer, 0); add(d);
+        }
+    }
+    if (look.leaves) {
+        for (int n = count(10.0f); n > 0; n--) {
+            Particle l; l.pos = at(R * rnd(0.5f, 1.05f), rnd(0, kWardTau), 0.05f); l.additive = false; l.drag = 1.5f; l.gravity = -1.2f;
+            l.vel = {rnd(-0.6f, 0.6f) + F.x * 0.4f, rnd(0.0f, 0.6f), rnd(-0.6f, 0.6f) + F.z * 0.4f}; l.spin = rnd(-5, 5);
+            l.cell = CRESCENT; l.life = rnd(0.8f, 1.4f); l.size0 = l.size1 = rnd(0.07f, 0.11f);
+            l.color0 = withAlpha(pal.mid, 0.95f); l.color1 = withAlpha(pal.outer, 0); add(l);
+        }
+    }
+}
+
+void SpellFx::wardHit(Element element, const Vector3& C, const Vector3& F) {
+    Palette pal = palette(element);
+    WardLook look = wardLook(element);
+    const float R = kWardRadius;
+    const Vector3 S = {F.z, 0.0f, -F.x};
+    // Where it struck: a little off the middle. A flash, a ring and its stuff thrown back out.
+    float ha = rnd(0, kWardTau), hr = rnd(0.0f, 0.45f) * R;
+    Vector3 h = {C.x + S.x * hr * cosf(ha) + F.x * 0.08f, C.y + hr * sinf(ha), C.z + S.z * hr * cosf(ha) + F.z * 0.08f};
+    Particle f; f.pos = h; f.cell = STAR; f.life = 0.14f; f.size0 = 0.8f; f.size1 = 0.2f; f.rot = rnd(0, 1);
+    f.color0 = pal.core; f.color1 = withAlpha(pal.mid, 0); add(f);
+    Particle r; r.pos = h; r.upright = true; r.face = F; r.cell = RING; r.life = 0.35f; r.size0 = 0.1f; r.size1 = R * 1.3f;
+    r.color0 = withAlpha(pal.core, 0.95f); r.color1 = withAlpha(pal.mid, 0); add(r);
+    for (int k = 0; k < 18; k++) {
+        float a = rnd(0, kWardTau), v = rnd(2.0f, 4.5f);
+        Particle p; p.pos = h; p.drag = 3.0f; p.life = rnd(0.25f, 0.45f);
+        p.vel = {S.x * cosf(a) * v * 0.6f + F.x * v, sinf(a) * v * 0.6f + 0.5f, S.z * cosf(a) * v * 0.6f + F.z * v};
+        p.size0 = rnd(0.08f, 0.16f); p.size1 = 0.02f;
+        if (look.stones && k % 3 == 0) { p.cell = ROCK; p.additive = false; p.gravity = -9.0f; p.color0 = withAlpha(pal.mid, 1); p.color1 = withAlpha(pal.outer, 0); }
+        else if (look.water && k % 2) { p.additive = false; p.gravity = -8.0f; p.color0 = withAlpha(pal.core, 0.95f); p.color1 = withAlpha(pal.mid, 0); }
+        else { p.cell = k % 2 ? STREAK : DOT; p.stretch = 0.12f; p.color0 = withAlpha(pal.core, 1); p.color1 = withAlpha(pal.outer, 0); }
+        add(p);
+    }
 }
 
 void SpellFx::arrow(const Vector3& pos, const Vector3& dir) {
@@ -607,6 +1022,31 @@ void SpellFx::groundSlam(const Vector3& pos, float k) {
     }
 }
 
+void SpellFx::puff(const Vector3& pos, const Vector3& vel, bool ash) {
+    Particle m; m.pos = pos; m.additive = false; m.drag = 2.4f;
+    m.vel = {vel.x * 0.7f, vel.y * 0.55f + 0.2f, vel.z * 0.7f};
+    m.rot = rnd(0, 6.28f); m.spin = rnd(-0.8f, 0.8f);
+    Vector4 col = ash ? Vector4{0.10f, 0.095f, 0.10f, 1.0f} : Vector4{0.56f, 0.50f, 0.42f, 1.0f};
+    m.life = ash ? rnd(0.9f, 1.6f) : rnd(0.6f, 1.0f);
+    m.size0 = rnd(0.14f, 0.22f); m.size1 = rnd(0.45f, 0.75f);
+    m.color0 = withAlpha(col, ash ? 0.5f : 0.38f); m.color1 = withAlpha(col, 0.0f); add(m);
+    Particle c; c.pos = pos; c.additive = false; c.cell = ROCK; c.gravity = ash ? -3.5f : -11.0f; c.drag = ash ? 1.2f : 0.4f;
+    c.vel = {vel.x * 1.2f, vel.y * 1.1f, vel.z * 1.2f}; c.rot = rnd(0, 6.28f); c.spin = rnd(-9, 9);
+    c.life = ash ? rnd(0.8f, 1.4f) : rnd(0.4f, 0.7f); c.size0 = c.size1 = rnd(0.025f, 0.055f);
+    Vector4 bit = ash ? Vector4{0.05f, 0.045f, 0.05f, 1.0f} : Vector4{0.42f, 0.36f, 0.29f, 1.0f};
+    c.color0 = bit; c.color1 = withAlpha(bit, 0.3f); add(c);
+    if (ash && rnd(0, 1) < 0.35f) {
+        Particle e; e.pos = pos; e.vel = {vel.x * 0.8f, vel.y * 0.9f + 0.5f, vel.z * 0.8f}; e.drag = 1.0f; e.gravity = 0.6f;
+        e.life = rnd(0.7f, 1.3f); e.size0 = rnd(0.03f, 0.05f); e.size1 = 0.01f;
+        e.color0 = {1.0f, 0.55f, 0.2f, 1.0f}; e.color1 = {0.8f, 0.15f, 0.05f, 0.0f}; add(e);
+    }
+}
+
+void SpellFx::glint(const Vector3& pos, bool gold) {
+    Particle g; g.cell = STAR; g.pos = {pos.x, pos.y + 0.06f, pos.z}; g.life = 0.22f; g.size0 = 0.26f; g.size1 = 0.02f; g.rot = rnd(0, 0.8f);
+    g.color0 = gold ? Vector4{1.0f, 0.9f, 0.55f, 0.9f} : Vector4{0.6f, 0.85f, 1.0f, 0.9f}; g.color1 = withAlpha(g.color0, 0.0f); add(g);
+}
+
 void SpellFx::skidDust(const Vector3& pos, const Vector3& dir) {
     const Vector4 earth = {0.6f, 0.54f, 0.45f, 1.0f};
     for (int i = 0; i < 2; i++) {
@@ -668,6 +1108,10 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
                 float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
                 a = {cr, 0, sr};
                 b = {-sr, 0, cr};
+            } else if (p.upright) {
+                float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
+                a = {p.face.z * cr, sr, -p.face.x * cr};
+                b = {-p.face.z * sr, cr, p.face.x * sr};
             } else {
                 float cr = cosf(p.rot) * size, sr = sinf(p.rot) * size;
                 a = {R.x * cr + U.x * sr, R.y * cr + U.y * sr, R.z * cr + U.z * sr};

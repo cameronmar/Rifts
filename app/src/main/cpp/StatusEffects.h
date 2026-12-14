@@ -41,6 +41,8 @@ public:
         return total;
     }
 
+    void clear() { effects_.clear(); }   // Support's Cleanse
+
     bool hasEffect(EffectType type) const {
         for (const auto& e : effects_) if (e.type == type) return true;
         return false;

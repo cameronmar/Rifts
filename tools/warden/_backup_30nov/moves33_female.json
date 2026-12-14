@@ -1,0 +1,409 @@
+{
+ "gs_zw_sweep": {
+  "blows": [
+   1.025
+  ],
+  "cancel": 1.55,
+  "length": 2.5,
+  "old_cancel": 1.85,
+  "travel": [
+   0.09,
+   -0.03
+  ]
+ },
+ "gs_sp_pass_cut": {
+  "blows": [
+   0.625
+  ],
+  "cancel": 1.125,
+  "length": 1.85,
+  "old_cancel": 1.2,
+  "travel": [
+   1.17,
+   -0.02
+  ]
+ },
+ "gs_sp_feint": {
+  "blows": [
+   0.781
+  ],
+  "cancel": 1.05,
+  "length": 1.801,
+  "old_cancel": 1.05,
+  "travel": [
+   0.08,
+   -0.03
+  ]
+ },
+ "ls_lich_zornhau": {
+  "blows": [
+   0.366
+  ],
+  "cancel": 0.6,
+  "length": 1.24,
+  "old_cancel": 0.6,
+  "travel": [
+   0.98,
+   0.0
+  ]
+ },
+ "ls_lich_zwerchhau": {
+  "blows": [
+   0.313
+  ],
+  "cancel": 0.56,
+  "length": 1.2,
+  "old_cancel": 0.56,
+  "travel": [
+   0.82,
+   -0.28
+  ]
+ },
+ "ls_lich_krumphau": {
+  "blows": [
+   0.335
+  ],
+  "cancel": 0.58,
+  "length": 1.154,
+  "old_cancel": 0.58,
+  "travel": [
+   0.28,
+   0.05
+  ]
+ },
+ "ls_lich_schielhau": {
+  "blows": [
+   0.368
+  ],
+  "cancel": 0.58,
+  "length": 1.221,
+  "old_cancel": 0.58,
+  "travel": [
+   0.54,
+   0.02
+  ]
+ },
+ "ls_lich_scheitelhau": {
+  "blows": [
+   0.472
+  ],
+  "cancel": 0.72,
+  "length": 1.534,
+  "old_cancel": 0.72,
+  "travel": [
+   0.25,
+   0.17
+  ]
+ },
+ "ls_lich_combo": {
+  "blows": [
+   0.312,
+   0.912,
+   1.466
+  ],
+  "cancel": 1.7,
+  "length": 2.411,
+  "old_cancel": 1.7,
+  "travel": [
+   1.62,
+   -0.29
+  ]
+ },
+ "ls_fior_fendente": {
+  "blows": [
+   0.474
+  ],
+  "cancel": 0.7,
+  "length": 1.351,
+  "old_cancel": 0.7,
+  "travel": [
+   0.37,
+   -0.03
+  ]
+ },
+ "kat_iai_kirioroshi": {
+  "blows": [
+   0.514
+  ],
+  "cancel": 0.8,
+  "length": 1.548,
+  "old_cancel": 0.8,
+  "travel": [
+   0.39,
+   -0.0
+  ]
+ },
+ "kat_ken_kesa_giri": {
+  "blows": [
+   0.436
+  ],
+  "cancel": 0.74,
+  "length": 1.331,
+  "old_cancel": 0.74,
+  "travel": [
+   0.29,
+   0.06
+  ]
+ },
+ "kat_ken_kiri_age": {
+  "blows": [
+   0.473
+  ],
+  "cancel": 0.74,
+  "length": 1.481,
+  "old_cancel": 0.74,
+  "travel": [
+   0.69,
+   -0.09
+  ]
+ },
+ "kat_ken_combo": {
+  "blows": [
+   0.395,
+   0.901,
+   1.424
+  ],
+  "cancel": 1.7,
+  "length": 2.384,
+  "old_cancel": 1.7,
+  "travel": [
+   1.03,
+   -0.01
+  ]
+ },
+ "ax_dane_diagonal": {
+  "blows": [
+   0.45,
+   1.0
+  ],
+  "cancel": 1.375,
+  "length": 2.162,
+  "old_cancel": 1.5,
+  "travel": [
+   -0.04,
+   -0.34
+  ]
+ },
+ "ax_dane_overhead": {
+  "blows": [
+   0.847
+  ],
+  "cancel": 1.4,
+  "length": 2.388,
+  "old_cancel": 1.4,
+  "travel": [
+   0.06,
+   0.03
+  ]
+ },
+ "ax_beard_chop": {
+  "blows": [
+   0.479
+  ],
+  "cancel": 0.7,
+  "length": 1.325,
+  "old_cancel": 0.7,
+  "travel": [
+   0.36,
+   -0.03
+  ]
+ },
+ "ax_beard_combo": {
+  "blows": [
+   0.433,
+   1.0,
+   1.693
+  ],
+  "cancel": 1.893,
+  "length": 2.7,
+  "old_cancel": 1.8,
+  "travel": [
+   1.15,
+   -0.01
+  ]
+ },
+ "mh_mace_strike": {
+  "blows": [
+   0.438
+  ],
+  "cancel": 0.64,
+  "length": 1.255,
+  "old_cancel": 0.64,
+  "travel": [
+   0.36,
+   -0.03
+  ]
+ },
+ "mh_mace_backhand": {
+  "blows": [
+   0.355
+  ],
+  "cancel": 0.66,
+  "length": 1.333,
+  "old_cancel": 0.66,
+  "travel": [
+   0.26,
+   -0.06
+  ]
+ },
+ "mh_mace_stun_blow": {
+  "blows": [
+   0.718
+  ],
+  "cancel": 1.1,
+  "length": 1.9,
+  "old_cancel": 1.1,
+  "travel": [
+   0.67,
+   0.11
+  ]
+ },
+ "mh_poll_hammer": {
+  "blows": [
+   0.787
+  ],
+  "cancel": 1.3,
+  "length": 2.253,
+  "old_cancel": 1.3,
+  "travel": [
+   0.06,
+   0.03
+  ]
+ },
+ "mh_great_swing": {
+  "blows": [
+   0.662
+  ],
+  "cancel": 1.187,
+  "length": 2.0,
+  "old_cancel": 1.9,
+  "travel": [
+   1.02,
+   -0.14
+  ]
+ },
+ "mh_great_slam": {
+  "blows": [
+   1.381
+  ],
+  "cancel": 1.7,
+  "length": 2.2,
+  "old_cancel": 1.7,
+  "travel": [
+   0.08,
+   0.14
+  ]
+ },
+ "stf_qs_overhead": {
+  "blows": [
+   0.526
+  ],
+  "cancel": 0.78,
+  "length": 1.645,
+  "old_cancel": 0.78,
+  "travel": [
+   0.23,
+   0.15
+  ]
+ },
+ "stf_qs_back_end": {
+  "blows": [
+   0.431
+  ],
+  "cancel": 0.8,
+  "length": 1.509,
+  "old_cancel": 0.8,
+  "travel": [
+   0.26,
+   -0.06
+  ]
+ },
+ "stf_bo_sweep": {
+  "blows": [
+   0.88
+  ],
+  "cancel": 1.3,
+  "length": 2.05,
+  "old_cancel": 1.3,
+  "travel": [
+   -0.01,
+   -0.02
+  ]
+ },
+ "stf_bo_combo": {
+  "blows": [
+   0.284,
+   0.832,
+   1.337
+  ],
+  "cancel": 1.55,
+  "length": 2.242,
+  "old_cancel": 1.55,
+  "travel": [
+   1.62,
+   -0.29
+  ]
+ },
+ "fst_cae_jab": {
+  "blows": [
+   0.186
+  ],
+  "cancel": 0.4,
+  "length": 0.929,
+  "old_cancel": 0.4,
+  "travel": [
+   0.11,
+   0.02
+  ]
+ },
+ "fst_cae_overhand": {
+  "blows": [
+   0.531
+  ],
+  "cancel": 0.85,
+  "length": 1.775,
+  "old_cancel": 0.85,
+  "travel": [
+   -0.06,
+   0.06
+  ]
+ },
+ "fst_cae_ground_slam": {
+  "blows": [
+   0.711
+  ],
+  "cancel": 1.25,
+  "length": 2.386,
+  "old_cancel": 1.25,
+  "travel": [
+   -0.11,
+   -0.07
+  ]
+ },
+ "fst_pank_strike_combo": {
+  "blows": [
+   0.325,
+   0.612,
+   0.925
+  ],
+  "cancel": 1.3,
+  "length": 2.15,
+  "old_cancel": 1.75,
+  "travel": [
+   0.05,
+   0.02
+  ]
+ },
+ "fst_foc_palm_strike": {
+  "blows": [
+   0.413
+  ],
+  "cancel": 0.647,
+  "length": 1.467,
+  "old_cancel": 0.6,
+  "travel": [
+   0.03,
+   0.33
+  ]
+ }
+}

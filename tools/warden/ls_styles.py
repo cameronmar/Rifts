@@ -129,5 +129,8 @@ clip('ls_harn_grip_return', STANCE, 0.85, [k(0, HARN), k(0.30, ((0.12, -0.26, 0.
      gap=[(0, HALF), (0.16, HALF), (0.42, G.GRIP_OFF)], wl=[(0, 1), (0.16, 1), (0.30, 0.35), (0.42, 1)],
      events=[('grip_switch', 0.30)], **LONG)
 
+# Twists and leans keep their sign (29 Nov 2026; see build()).
+for c in CLIPS: c['signed'] = True
+
 if __name__ == '__main__':
     G.main(clips=CLIPS, prefix=('ls_',), sheath=('LsHipL', 'Hips', 'ls_draw', HIP))

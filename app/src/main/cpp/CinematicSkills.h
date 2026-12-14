@@ -44,7 +44,7 @@ namespace Cinematic {
         {BLADE_STORM, "Blade Storm", "One-Handed", 3, false, true, 14.0f, 40.0f,
          "You flash from foe to foe, up to five of them, cutting each as you pass."},
         {ONE_ULTIMATE, "Severing Moon", "One-Handed", 4, false, true, 45.0f, 50.0f,
-         "Ultimate. The world stills; you flash through every foe within 9 m, up to eight, and back to where you stood - then every cut lands at once and throws them."},
+         "Ultimate. The world stills; you flash through every foe within 14 m, up to fourteen, and back to where you stood. Then every cut lands at once, and the ground splits 8 m round you. Charged by kills."},
 
         {LEAP_SLAM, "Leaping Slam", "Two-Handed", 0, true, true, 4.0f, 0.0f,
          "Hold attack among foes, or with one a few strides off: you leap and come down on them, and the ground bursts."},
@@ -55,7 +55,7 @@ namespace Cinematic {
         {METEOR_DROP, "Meteor Drop", "Two-Handed", 3, false, true, 16.0f, 45.0f,
          "A towering leap onto a foe up to 12 m away; you land like a falling star and everything near is thrown."},
         {TWO_ULTIMATE, "Worldbreaker", "Two-Handed", 4, false, true, 45.0f, 50.0f,
-         "Ultimate. The world stills; you leap 5 m into the sky and come down on the foe, and the ground breaks in three rings out to 7 m, throwing everything."},
+         "Ultimate. The world stills; you leap 5 m into the sky and come down on the foe, and the ground breaks in five rings out to 11.5 m, throwing everything. Charged by kills."},
 
         {PIERCING_SHOT, "Piercing Shot", "Ranged", 0, true, true, 2.5f, 0.0f,
          "A shot at a foe 5 m or more off flies on through everyone in its line, 16 m, and drives them back."},
@@ -66,7 +66,7 @@ namespace Cinematic {
         {HAIL_OF_ARROWS, "Hail of Arrows", "Ranged", 3, false, true, 14.0f, 40.0f,
          "Ten piercing shots in a second, turning from foe to foe; the last drives them back."},
         {RANGED_ULTIMATE, "Starfall", "Ranged", 4, false, true, 45.0f, 50.0f,
-         "Ultimate. The world stills; one burning arrow into the sky, then thirty come down across 6 m round the foe, throwing everything."},
+         "Ultimate. The world stills; one burning arrow into the sky, then fifty-four come down across 9 m round the foe, throwing everything. Charged by kills."},
 
         {SHIELD_CHARGE, "Shield Charge", "Shield", 0, true, true, 3.0f, 0.0f,
          "Attack with a shield on your arm and a foe 3 to 9 m off: you charge behind the shield and bowl over everyone in the way (in place of the Dash-Strike)."},
@@ -77,7 +77,7 @@ namespace Cinematic {
         {AEGIS_BREAK, "Aegis Break", "Shield", 3, false, true, 14.0f, 40.0f,
          "You brace behind the shield, untouchable for a moment, then break outward: everything within 4 m is thrown."},
         {SHIELD_ULTIMATE, "Unbroken Rampart", "Shield", 4, false, true, 45.0f, 50.0f,
-         "Ultimate. The world stills; untouchable, you drive forward three times behind the shield, each a wave 6 m ahead, the last throwing them."},
+         "Ultimate. The world stills; untouchable, you drive forward three times behind the shield, each a wave 6 m ahead and wider all round you, out to 9 m, the last throwing them. Charged by kills."},
     };
 
     inline const Def* byName(const std::string& name) {

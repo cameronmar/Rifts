@@ -89,6 +89,15 @@ Sections 1 and 2 of `PROLOGUE_LAYOUT.md`, in its order: floodlights on the silo 
 
 Put the heavier features behind quality presets (Low, Medium, High, Ultra), with supersampling as a PC-only Ultra option.
 
+**Crowd detail (29 Nov):** the scenery gives way to the fighters. The renderer counts the figures drawn within 25 m of the player. From 3 figures up to 8, an eased "crowd level" (0 to 1; in over about 1 s, out over about 3 s) changes the following:
+- The prop range falls from 42 m to 26 m, and buildings from 75 m to 46 m.
+- The wheat ring shrinks by 55%.
+- The ground's fine grain pulls in from 18 m to 7 m from the eye.
+- The fog comes about 30% closer, so the shorter ranges fade out instead of ending at a line.
+- On High and Ultra, the soft four-tap shadow edge stays only in a ring round the player: 12 m, or 5 m in a crowd.
+
+The characters, the render scale and the shadow casting are not touched. The ground is also drawn in tiles, and only the tiles in view are drawn (about 22 of 169). On 29 Nov in Horde on High, full crowd detail took a frame from 54 ms to 46 ms. Debug commands: `crowd 0..1` and `crowd -1` (counted), `softring <m>` and `softring 0` (by crowd), `terraincull off|on`. The PERF line shows `ground tiles` and `crowd N -> level`.
+
 **Done when:** before/after screenshots of the player in the character creator and in the prologue at night show the difference clearly, and the frame rate is within the performance guard.
 
 ## Step 6. Interactive objects

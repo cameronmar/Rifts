@@ -87,7 +87,7 @@ class TestModesScreen(
     private fun refresh() {
         picked = picked.coerceIn(0, groups.size - 1)
         list.removeAllViews()
-        groups.forEachIndexed { i, g -> list.addView(groupCard(i, g), LinearLayout.LayoutParams(-1, px(64)).apply { bottomMargin = px(8) }) }
+        groups.forEachIndexed { i, g -> list.addView(groupCard(i, g), LinearLayout.LayoutParams(-1, px(52)).apply { bottomMargin = px(6) }) }   // all five fit a 360dp-high screen
         val g = groups[picked]
         title.text = g.name
         about.text = g.about

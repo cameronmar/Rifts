@@ -109,6 +109,9 @@ it takes magic, not swordplay). Still: shields block the Whirlwind's sweeps from
 
 ## D. The ultimates' cut-in (26 Nov 2026)
 
+**Since 29 Nov 2026 kills charge every ultimate, and all of them reach further: see [ULTIMATES.md](ULTIMATES.md). It
+replaces the cooldowns, stamina costs, once-a-battle limit and weapon ranges given here, and `staffNova` (section K).**
+
 An ultimate (each tree's Grandmaster 5 skill) opens with a cut-in before its move:
 
 - **The world holds** for 0.9 s (4% speed, `cutIn_`), the player caught in the move's wind-up.
@@ -220,3 +223,295 @@ styles can give way where they aren't cinematic enough. Built in `Simulation` (`
 
 Phone check: Weapons and styles test mode, the montante's combo with the stick held: the legs run under the cuts
 and the player crosses the field mid-combo.
+
+## H. Magic, step 1: casting basics and the quick attack (29 Nov 2026)
+
+The plan: 1 casting basics (this), 2 a casting style per element (fire first), 3 magic showpieces (fire's ultimate
+first), 4 the least cinematic weapon styles (the sword first).
+
+- **Cast on the move.** With the stick held as a cast starts, or pushed during it, the chest and arms cast over
+  running legs (`layered`). Before, the player stopped, then slid along in the whole-body pose. Until the spell
+  leaves the hand the body faces its target; backing away, the legs run backwards.
+- **No target.** With no living enemy within lock-on range (18 m) as it leaves the hand, the spell flies straight
+  ahead for 18 m (`Projectile::free`, `flyFree`). It hits only what it touches, and stops at scenery or the ground.
+  An ultimate doesn't fire without a target.
+- **Damage** is worked out when the spell is released (or when a free one hits), against the enemy it's aimed at,
+  not when the button is pressed. A cast knocked out of the hand is lost.
+- **Quick attack.** A first-level attack spell (`SpellTier::BULLET`) can take the attack button's tap
+  (`Character::setQuickSpell`): QUICK ATTACK on its skill card, and again to go back to the weapon. It needs empty
+  hands or a mage's staff (sections I and J). With empty hands a hold is still the fists', and with no mana or with
+  the collar on the fists strike. Parries come first.
+- **Saved.** The four slots, by place (`|spells`), and the quick attack (`|quick`). Neither was saved before, so each
+  load put the four starting spells back. Older saves still start with those four.
+- Test mode: Battle > Magic: quick attack. Debug: live `quick <spell>|none`, `spellsave`.
+
+Open: aimed spells always hit their target; the quick spells' damage against their 0.1 mana.
+Not tested: running out of mana, the collar, a cast being interrupted, a free spell hitting an enemy.
+
+## I. Magic, step 2: the magic circle, what's in the hands, and fire (29 Nov 2026)
+
+- **The magic circle (Cameron).** Every spell comes out of a rune circle standing in front of the caster and facing
+  the way they do (`Simulation::castCircleAt`, `SpellFx::castCircle`). It opens through the wind-up, the spell
+  gathers at its middle, and it bursts open as the spell leaves (`castBurst`, with a shake and a punch-in that grow
+  with the spell). The bigger the spell, the bigger the circle and the more of them stacked: 1, 1, 2, 2, 3, 3, 4
+  from bullet to ultimate, in the element's colour. It stands 1.05 m ahead (1.75 m for a staff), past the fist's
+  reach, and is drawn back from walls and hills so nothing is cast through them.
+- **What's in the hands (Cameron).** With a spell on the quick attack, the hands are empty or hold a mage's staff:
+  nothing else can be equipped in either hand (`Character::mageHeld`, `quickSpellBars`), and the pack says why.
+  Setting one puts a barred weapon or shield in the pack; taking it off leaves the hands empty. A load never moves
+  gear: an old save with a weapon and a quick spell keeps the weapon and drops the spell.
+  - Empty hands: either hand or both. A mage's staff: every element is cast from it with the caster's staff's
+    clips, loaded under other names (`mag_staff_*`) so a cast isn't taken for a blow.
+  - A weapon in hand (spells on the skill buttons only): the left hand.
+- **Fire is punched** (`tools/warden/mag_styles.py`, `castSetFor` in SimShared.h). The bigger the spell, the longer
+  and lower the wind-up. The spell leaves as the blow lands.
+
+  | Spell | Empty hands | With a weapon (left hand) | Leaves at |
+  |---|---|---|---|
+  | Ember Spark | left jab, right cross, both fists | jab, hook, straight | 0.24, 0.34, 0.60 s |
+  | Flame Lash | the arm whipped over (left) | the same | 0.60 s |
+  | Cinderstorm | both fists, gathered low and driven up | a left uppercut | 0.92 s |
+  | Pyroclasm | arms crossed, then flung wide | a left backfist | 1.08 s |
+  | Inferno Cataclysm | both fists raised overhead and slammed | the left fist | 2.02 s |
+
+- **Balance.** Ember Spark's faster blows do 0.55, 0.65 and 1.0 of its damage, to keep the old combo's damage a
+  second. The staff's do 0.75, 0.75 and 1.0. Cinderstorm and Pyroclasm do 1.2 and 1.4 for their longer wind-ups.
+- **Fixed:** particles with no speed set drifted off at random (`Particle::vel` was never initialised).
+- Test modes: Battle > Magic: fire, Magic: staff, Magic: quick attack. Debug: live `firespells`, `hands`,
+  `quicksave`; `camlog on` logs both ankles' heights through a cast (`FEET`). Check the toes too: see below.
+
+**Two faults found in the weapon clips' generator** (both fixed later that day for every sword and the staff, and the
+feet in every clip: section K. The other weapons still have the first):
+
+1. `gs_styles.py` **loses the sign of `twist` and `lean`.** It finds the way to turn with the keyed angle itself, so
+   the sign cancels. A twist of -30 turns the trunk the same way as +30, and a lean of -20 bends forward. Cuts keyed
+   to coil one way and unwind the other don't (the hips, `body=`, do turn properly). `signed=True` on a clip fixes
+   it; only `mag_styles.py` uses it, so rebuilding a weapon's clips doesn't change them yet.
+2. Weapon clips built on **`Idle_02`** stand with their feet 43 cm apart and their toes 4-6 cm off the ground
+   (measured in `ls_lich_zornhau`). The game stands in `Idle_Life`: 30 cm apart, feet flat. Fire is built on that.
+
+Making punches with `gs_styles.py`: a hand out of reach is pulled in without a "miss" (read `pulls`); keys turn with
+the chest, 40 degrees round as a blow lands (use `ahead`); and a hand's "edge" isn't its own axis (`settle`
+straightens the wrist). Look at renders: a clip can pass the audit and still not look like a punch.
+
+## J. The mage's staff and the ultimate buttons (29 Nov 2026)
+
+- **The mage's staff (Cameron).** Some staves are melee weapons; a mage's staff is a special weapon only for casting.
+  It's a kind of its own, `WeaponKind::MAGE_STAFF` (on the end of the list: items save the number). It has its own
+  model and icon (`tools/props/mage_staff.py`; `mage_staff_back.glb` is the same staff turned over, so the crystal is
+  at the shoulder when it's carried).
+  - A tap casts (`tapSpell`): the quick attack's spell, or with none set a first-level attack spell from a button,
+    or the one known best. A hold charges that spell; a parry answers with the ground cast. With nobody to aim at
+    they go straight ahead.
+  - It never swings. Out of mana nothing comes of any attack, and it says "Out of mana" (a hold and a parry's answer
+    still play their casting motion). Collared, it stays on the back and the
+    fists fight (section K). It can't use the two-handed tree's showpieces (`heldTree`), and has no raw force from its strike power.
+  - Melee staves (Oak Staff, Shod Staff) are the quarterstaff or bojutsu. They can't be held with a quick spell, and
+    the caster's style is gone from their list (one saved on it fights as the quarterstaff).
+  - **Chosen in the character creator (Cameron), as the player's main weapon** (section K). Before that, the only one
+    was the test kit's. Saves from before gear version 8 are given it with the other samples. It can't be forged and has no legendary.
+- **Two ultimate buttons (Cameron)** to the right of the stick: slots 4 and 5 (`Character::kSkillSlots`, `kSlots`).
+  Ultimates (an element's top attack spell, a weapon tree's last cinematic skill: `isUltimate`) go only there, and
+  nothing else does. A skill's card offers only the buttons it can go on. A save with an ultimate on a skill button
+  moves it. The buttons dim while theirs can't be used (`Renderer::slotReady`: the cooldown, mana, once a battle, the
+  weapon in hand, the collar), and an empty one only shows a message.
+- **Once a battle now ends:** five seconds with no foe within 25 m readies an ultimate spell again. It was once each
+  time the game was started. Weapon ultimates keep their 45 s cooldowns.
+- Debug: live `ultsave`, `nomana on|off` (the mana held at nothing).
+
+The Oak Staff's pole was drawn mostly white (its texture's wood is a thin band and its UVs reached past it), and part
+of the chakram the same; both mended 29 Nov (`docs/MODEL_CHECK.md`).
+
+## K. Main-weapon staff, area ultimate, out of the dark, and the animation pass (29 Nov 2026)
+
+- **The mage's staff is the creator's fifth weapon** (`StartingKit::MAGE_STAFF`, after UNARMED). The preview draws
+  it from the back with the staff's own draw, so the creator's bodies have `stf_draw` and `stf_cast_idle`.
+  - There's no magic until the collar breaks, and a mage's staff never swings. Until then it stays on the back and
+    the player **fights with their fists** (`staffMuted`: `movesetInHand`, `stfArmed`, `heldWeaponType`). It used to
+    leave them with no attack.
+- **The staff's ultimate hits everything within 8 m of you** (`staffNova`, `kStaffNovaRadius`), its damage worked out
+  against each foe, and throws them. If its target was caught in the burst it isn't hit again; a target further off
+  still gets the aimed bolt. Only an ultimate cast from a mage's staff does this.
+- **Out of the dark (Cameron), in the close third-person and first-person views.** A fresh group comes from 15-18 m
+  off, 25-45 degrees to one side, spread out (`comeFromDark`, `darkSpot`; open ground, not inside solids, or nearer
+  and further round). Dark gathers for 0.8 s while each is unseen (it can't act, be targeted or be hit, and has no
+  shadow, marker or card), then it walks out as a black shape that lightens over 1.8 s. They come for you at once.
+  - Underground they come out of the dark where they stand. Story scenes, a slaver camp's guards (in plain sight
+    already) and the top-down view are unchanged.
+  - Found on the phone: squad enemies were drawn at the height of the ground where they appeared, so after 15 m over
+    a slope they were buried to the shoulders. Everyone's height now follows the ground each frame
+    (`updateEnemies`), which also means shots at the engaged enemy go to where it is.
+- **Feet (`tools/warden/feet_flat.py`).** The clip library tips every foot about 20 degrees toe-up and bends the toes
+  back down, at a different height per clip. Measured on the soles of the male body, 587 of 674 standing feet
+  were more than 2 cm toe-up, 300 stood more than 1.5 cm too high and 112 had toes or heels over 1.5 cm
+  underground. Now it's 15 (the worst are walks at heel strike), 30 (the worst are runs) and 0.
+  - **All** clips on both game bodies and the creator's bodies have been done, whatever the weapon, except
+    deaths, rolls and vaults. Only the hips' height, legs and feet changed.
+  - `idle_life.py`'s flat foot (22 Nov) had left the toes bent, 3 cm into the ground. Measure the sole, not the joint.
+  - After rebuilding any weapon, run `feet_flat.py` again (clips already done are marked and skipped).
+- **The starting sword (Warden's Blade, no shield)** had only the library's stock swings. It now has its own moves
+  (`tools/warden/sw_styles.py`): cut, backhand and lunge, and a held heavy. Same damage a second as before.
+- **Shoulders and hips turn together** in every sword clip (greatsword, longsword, sword and shield, katana) and the
+  staff's: the generator lost the sign of `twist` and `lean`, so the shoulders turned against the hips after a
+  forehand, and a lean back went forward. Four of the katana's blows and the shield's boss punch had been keyed
+  backwards under that bug; those are flipped. **Spears, axes, maces, daggers, twin blades, fists, the chakram and
+  the bow still have the bug.** Check each turn against its blow before signing them.
+- **Wrists.** Keyed blades had bent wrists up to 162 degrees. In those clips a wrist now eases toward at most 85, as
+  far as the left hand can follow (on the staff it can slide along the pole); the weapon tips with it. Clips over
+  100 went from 57 to 7 on the male body: five draws or sheathes (left alone, so the weapon meets its sheath), the
+  greatsword's death and a moment of `gs_mt_altibaxo`. Others still peak at 85-100.
+- **Water, wind and earth have styles of their own** (`mag_styles.py`), instead of sharing three stock casts. Water
+  gives way and pours forward; wind whips the whole body round, on light feet; earth is low, heaves and stomps.
+  Nine clips each: the left hand's, and the right's or both for empty hands. Same damage a second as the old combo.
+  Spells from a mage's staff use the staff's clips, which had the same foot, turn and wrist fixes.
+- **Each spell its own move (14 Dec 2026).** Cameron: the moves didn't match the spells. Built in `moves.py` from
+  library performances (new sources `library_src/throws.glb`, `pushes.glb`); 12 new clips (`_bolt`, `_wave` and
+  their empty-handed `2`s), 51 `mag_` clips a body. Water Jet points, Tidal Slash sweeps, Maelstrom circles, Tsunami
+  Surge crouches and heaves up; Gust Slash is three cutting sweeps, Wind Blade a turning cut, Cyclone Burst a spin,
+  Tempest Fury a flurry; Stone Fling pitches, hurls over-arm, then scoops a stone and throws it; Rockslide shoves,
+  Quake Fist slams the ground on one knee, Tectonic Slam leaps into a crouching slam (2.5 m forward). The earth
+  ward is raised with the Quake Fist slam now. In `SpellFx::projectile`, Water Jet is a long stream, Tidal Slash a
+  crescent of water, Rockslide a tumble of low stones, Quake Fist a churning heap of rock. Fire, the ultimates and
+  the staff's first spell and ultimates are unchanged. From a mage's staff (same day) the second to fourth spells
+  have their own moves too, 8 new `stf_cast_` clips (cast as `mag_staff_`, the left hand free): Flame Lash and Tidal
+  Slash sweep, Cinderstorm heaves up, Pyroclasm and Maelstrom circle, Tsunami Surge is the channel, Wind Blade a
+  turning cut, Cyclone Burst a spin, Tempest Fury a flurry, Rockslide a thrust, Quake Fist the slam, Tectonic Slam a leap. Seen on the phone: `movecheck` 88, 0 wrong.
+- **Models:** `docs/MODEL_CHECK.md`.
+- Debug: live `kits` (each creator weapon, saved and loaded), `movecheck` (each spell's and starting-sword move's
+  moment is inside its clip's blow), `waterspells`, `windspells`, `earthspells`; `--ez creator true`
+  opens the character creator with no save slot picked and nothing saved.
+- Seen on the phone: `movecheck` 88 moves, 0 wrong; `kits` all five the same after a save and load; the staff drawn
+  and held in the creator (male body); fists with the staff on the back while collared; the ultimate hitting and
+  throwing all 4 round the player; enemies as black shapes lightening as they come, on the ground (close third
+  person); the starting sword's four moves; moves from each new element and their ultimates (empty hands).
+- Not seen on the phone: a female character; the rebuilt greatsword, longsword, shield, katana and melee staff moves;
+  enemies coming out of the dark in first person, underground or in story fights; armed casting with the new
+  elements; a target beyond 8 m when the ultimate goes off.
+- Known: a level-up just before a story scene almost certainly leaves its flash frozen over the player while the
+  scene is read (seen after a test mode's story skip, as a pale shape on the chest). Not fixed.
+
+## L. Less stiff, sharper: three styles to choose from (29 Nov 2026)
+
+**Replaced by section M the same day: the three styles, their setting and `animstyle` are gone. Still in use: the
+forearm fix on the old clips, and playing marked clips without `cineWarp`.**
+
+Cameron: "make the sword animations more sharper and less stiff to make it look natural ... sharpen up the spell
+animations ... show me multiple animations for either so i can choose between."
+
+What was measured:
+- **The forearm spun half a turn in one frame.** It takes half of the hand's roll, and the roll wraps from 180 to
+  -180. 106 of the 367 weapon and spell clips had a joint turning over 100 degrees in 1/60 s, among them 21 of the 39 spells. This
+  was there before the wrist work in section K. `gs_styles.py` now follows the roll round. `polish.py --unflip-only`
+  took out the spins (333 male, 370 female) in every weapon's clips, and the hands haven't moved at all at the
+  clips' own frames. On the male body 16 clips still have a joint turning that far for other reasons. They're in
+  the weapons that aren't restyled; easing them freely moved hands off weapons, so they were left.
+- **Every joint was fastest in the same frame** (`sw_cut`: 0 ms from hips to hand).
+- **Most moves were fastest before the blow.** `cineWarp` snaps at the end of the wind-up and plays the blow itself
+  at normal speed.
+- **Wind-ups froze:** 0.37 s in `sw_heavy`, 0.48 s in `mag_earth_wide`.
+- **The clips had 30 frames a second,** five or six for a whole cut.
+
+`tools/warden/polish.py` lays each move out again at 60 frames a second, quickest as the blow lands:
+- the hips lead, then the spine, chest, arm, forearm and hand;
+- the trunk winds up until the blow and carries past it;
+- the hips sink and rebound over feet that stay put;
+- the head and free arm overshoot and settle.
+
+The starts, the ends and the markers don't change. Loops only have the spins taken out.
+
+| Style | Feel |
+|---|---|
+| A crisp | A fast snap and a small follow-through that settles quickly |
+| B flowing | Each joint clearly trails the last, with a long follow-through |
+| C heavy | A big wind-up, an explosion into the blow, and the knees take it |
+
+- **Not chosen yet.** Until then, both bodies hold the old clip and three styles (`sw_cut`, `sw_cut@A` ...) for the
+  starting sword, the greatsword, the spells and the mage's staff casts. That's about 9 MB more a body. Once
+  Cameron chooses, bake those in (`--style`, no `--keep-as`), drop the others and the setting, and consider the
+  other weapons.
+- **In the game:** Settings, Animation style. The sword's setting also covers the greatsword; the spells' covers
+  every `mag_` clip, including the mage's staff casts. It starts on A for the sword and B for spells. Live
+  `animstyle AB` sets both (0 is as before).
+- A polished clip plays without `cineWarp` (`SkeletalModel::clipPolished`).
+- Don't polish a clip twice: the tool refuses. Run it after `feet_flat.py`.
+- A page compares them side by side (Now, A, B, C) and takes the choice:
+  https://claude.ai/artifact/7yCGATF1FJNXBQ4oL2Nkct (private to Cameron).
+- **Not seen on the phone yet:** the styles, the setting, how long the bigger bodies take to load, and what they
+  do to memory.
+
+## M. The rejected moves rebuilt from whole-body performances (29 Nov 2026)
+
+Cameron: "redo the animations ... more movement and more natural as if a person was using the weapon with how that
+weapons style is like, more movement in general for the character and weapon". Asked about scope, Cameron expected
+only the rejected moves to change, so only these 51 did: the starting sword (4), the four greatsword moves on the
+comparison page, all 39 spells and the mage's staff (4). `moves.py` has drafts for 33 moves of other weapons.
+**They are not wanted: build one only when Cameron asks for it** (`WANTED`). Every other clip is the same as it
+was in the section L bodies with the A/B/C styles left out.
+
+- **Source:** Meshy's motion library (29 moves bought with a rig, 92 credits), clips from the orc's rig, and some
+  already on the body. `library.py` puts them on the player's skeleton; `strips.py` draws a quick look.
+- **`moves.py`** keeps the whole performance and fits the weapon to it: the left hand stays on the grip, the tip
+  stays out of the ground, and the feet step back into the guard. Markers are moved to match.
+- **`arms.py`** chooses both elbows over the whole move. Solving each frame alone let an elbow change sides (100
+  degrees in 1/60 s), which looked like a forearm spin. The rig's elbows are true hinges.
+- **Feet:** `feet_flat.py` sent knees after the toes, which shook spinning feet by up to 20 cm. These moves use
+  `own_knees=True`; the default is unchanged.
+- **Engine:** the 51 travel with root motion. Those moves alone (`clipPolished`) take their own travel off the
+  step-in and stop short of the enemy. Every player action now starts its travel from zero, facing where the player
+  faces (a cast kept the last swing's).
+- **Timing:** times come from the clips. Damage follows the time to the next blow (sword, spells, staff casts);
+  spell ultimates stay at 1. The caster's staff (a melee weapon) shares the four `stf_cast_*` clips, so its looks
+  and timing changed too, and its damage was adjusted. Greatsword cancel times and damage are unchanged, but hits
+  can land at a different moment.
+- **Checked on the PC:** 349 of 400 clips on each body are identical to the build's input, the bodies' timings
+  agree, the APK holds both bodies (before the last damage-only rebuild), and the PC tests pass. A turn over 60
+  degrees in one frame is left in `mag_fire_cataclysm2` (both bodies) and `gs_mt_altibaxo` (female). A few quick
+  foot reversals are left in the bare-handed fire ultimate, wind's third casts and the wind ultimates.
+- **Not phone-tested.** Run `movecheck` and `kits`; look at travel near enemies and walls, each spell's hand and
+  circle, the charge's hold, casting on the move, and the female body.
+- **30 Nov 2026: the 33 drafts built too** (Cameron, the gameplay pass): the greatsword's zweihander sweep and both
+  spadone moves, the longsword (6 Liechtenauer cuts and the combo, Fiore's fendente), the katana (4), axes (4), maces
+  and hammers (6), the staff's quarterstaff and bo (4) and the fist styles (5). `WANTED` now covers every weapon.
+  Built on Windows (`moves.py <body> <out> --only ...`, both game bodies); tables in `tools/warden/_backup_30nov/`
+  beside the bodies as they were before. Both bodies grew about 2 MB. Flags from the build: `kat_ken_kiri_age`'s left
+  hand falls 6-7% short of the grip (SHORT); a few moves had the weapon's end below ground and were lifted.
+  **Not phone-tested.**
+
+## N. Wards as shields (2 Dec 2026)
+
+Cameron, 2 Dec: "make them cinematic as well in the sense that a fire ward should look like a fire shield projecting
+in front of you." Before this a ward went up the instant its button was tapped, with half a second of sparks and a
+ring at the feet; nothing showed while it was up.
+
+- **The cast.** A ward is cast like a spell now (`Simulation::queueWard`): the element's own forward finisher plays,
+  its magic circle opens in front, and at the release the circle becomes the shield (`raiseWard`). Fire drives a
+  punch through it (both fists empty-handed), water pours it out, wind whips it round, earth stomps the wall up; a
+  mage's staff pushes it out from its head. Hidden magic is raised with its first parent's move. The moves are
+  `kWard*` in `SimShared.h` (`wardCastFor`). Knocked out of the cast before the release, the ward is lost, as a
+  spell is. A body without the cast clips still raises it at once.
+- **The shield** (`SpellFx::wardShield`): a disc 2 m across, bowed out 0.22 m like a real shield, 0.78 m ahead of the chest, facing where
+  the player faces. Every ward has the element's colour, a turning rune, an inner rune and a bright rim. On top:
+  | Ward | What it's made of |
+  | --- | --- |
+  | Fire | Flame licking up off the rim and the face, embers thrown higher |
+  | Water | Two rims rippling against each other, rings running out from the middle, water running off the bottom |
+  | Wind | Four crescents wheeling against each other, streaks whipping round the edge |
+  | Earth | Fifteen stones that tear out of the ground into a wall as it forms, rocking a little; grit trickling off |
+  | Lava | The stone wall, dark, with molten light between the stones, flame and smoke |
+  | Ice | Pale stones as facets, glints, a cold breath drifting off |
+  | Lightning | The wind's crescents with jagged bolts crawling across the face |
+  | Sand | The wind's swirl full of grains |
+  | Plant | A wall of bark-brown stones shedding leaves |
+  | Blast | Flame and smoke |
+  | Light | Gold flame |
+- **When it shows** (`Renderer::drawWardShield`): it forms with a flash, a ring across its face and its element
+  thrown out (`wardRaise`), and stays up while a fight is on and for 2.5 s after it's raised. Out of a fight it's
+  put away (the ward still holds); scenes, the creator and the town view put it away too. In first person it's at
+  45%, so it doesn't hide the fight.
+- **A blow it turns** (`Character::noteWardHit`, counted in `CombatSystem::calculateMonsterAttack` whenever the ward
+  takes some of a blow): a flash where it struck, a ring and the element thrown back out (`wardHit`), the shield
+  flaring for 0.4 s and a small shake. Wards only take elemental blows (`MagicSystem::getWardNegation`): a wolf's
+  bite or a loyalist's baton goes through untouched, so the shield doesn't flare for those.
+- **Debug:** `live 'ward fire'` (water, wind, earth) puts that ward on the first spell button; `live 'wardup lava'`
+  raises any element's shield at once, hidden magic included; `live wardhit` makes it take a blow.
+- **Cost:** about 60 to 200 particles while it's up (fire and wind the most), well inside the 1,500 cap.

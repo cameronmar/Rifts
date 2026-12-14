@@ -11,8 +11,10 @@ import android.view.View
  * for this frame's popups (already projected to screen pixels: x, y, damage,
  * age 0..1, onPlayer) and draws them rising and fading - gold for damage
  * dealt, red for damage taken, "Dodged" / "Parried" for an avoided swing.
+ * Also the player's nameplate (plate: "x|y|name|title"): their name, and the title they
+ * wear (TitleTree.h) above it, over their head.
  */
-class DamagePopupView(context: Context, private val source: () -> FloatArray?) : View(context) {
+class DamagePopupView(context: Context, private val plate: () -> String? = { null }, private val source: () -> FloatArray?) : View(context) {
 
     private val density = resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -43,7 +45,32 @@ class DamagePopupView(context: Context, private val source: () -> FloatArray?) :
         super.onDetachedFromWindow()
     }
 
+    private val plateName = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; typeface = resources.getFont(R.font.cinzel); textSize = 13f * density
+        color = Color.rgb(237, 230, 214)
+    }
+    private val plateTitle = Paint(plateName).apply { textSize = 11f * density; color = Color.rgb(244, 221, 160) }
+    private val plateLine = Paint(outline).apply { strokeWidth = 2.5f * density }
+
+    private fun drawPlate(canvas: Canvas) {
+        val p = plate()?.split("|") ?: return
+        if (p.size < 3) return
+        val x = p[0].toFloatOrNull() ?: return
+        val y = p[1].toFloatOrNull() ?: return
+        val title = p.getOrNull(3) ?: ""
+        plateLine.textSize = plateName.textSize
+        canvas.drawText(p[2], x, y, plateLine)
+        canvas.drawText(p[2], x, y, plateName)
+        if (title.isNotEmpty()) {
+            val ty = y - plateName.textSize * 1.15f
+            plateLine.textSize = plateTitle.textSize
+            canvas.drawText(title, x, ty, plateLine)
+            canvas.drawText(title, x, ty, plateTitle)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
+        drawPlate(canvas)
         val data = source() ?: return
         var i = 0
         while (i + 4 < data.size) {

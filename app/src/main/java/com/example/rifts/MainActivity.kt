@@ -54,6 +54,7 @@ class MainActivity : GameActivity() {
     private var dungeonBack = UIState.PAUSED   // where the dungeon list closes to
     private var counterBack = UIState.SMITHY   // where the counter closes to: the smithy, or the Trader's Hut
     private lateinit var buildingScreen: BuildingScreen
+    private lateinit var collarRoom: CollarRoomScreen   // a room of the Hall, over its building screen
     private lateinit var temperAnvil: ForgeAnvilView   // the anvil for striking a rank-up yourself
     // True from walking into the smithy until the player is back on the HUD: the
     // forge and the counter close back to the shopfront while it is.
@@ -108,6 +109,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("townspeed")) debugTownSpeed(i.getFloatExtra("townspeed", 1f))   // --ef townspeed 20: the town's test clock
             i.getStringExtra("skip")?.let { debugSkip(it) }   // --es skip a1_pens: every quest before it done
             i.getStringExtra("equip")?.let { debugEquip(it) }  // --es equip "Round Shield": puts on a pack item
+            if (i.getBooleanExtra("creator", false)) { testRun = true; Scores.off = true; openCreator() }   // --ez creator true: the character creator, with no slot picked and nothing saved
             if (i.getBooleanExtra("dump", false)) debugDump()
             if (i.getBooleanExtra("townfound", false)) { debugTownKit(); debugTownFound() }   // --ez townfound true: a founded settlement (as TEST MODES' town)
             if (i.getBooleanExtra("forgekit", false)) debugForgeKit()   // --ez forgekit true: metals, stones, gold
@@ -128,6 +130,7 @@ class MainActivity : GameActivity() {
             if (i.hasExtra("camzoom")) debugCamZoom(i.getFloatExtra("camzoom", 1f))   // --ef camzoom 0.3: camera drawn in (1 = normal)
             if (i.hasExtra("creatorscale")) debugCreatorScale(i.getFloatExtra("creatorscale", 2f))   // --ef creatorscale 1.5: the creator's supersampling
             if (i.hasExtra("rscale")) debugRenderScale(i.getFloatExtra("rscale", 0.75f))   // --ef rscale 0.6: the 3D scene's resolution, for timing
+            if (i.hasExtra("twotouch")) debugTwoTouch(i.getStringExtra("twotouch") ?: "both")   // --es twotouch both|stick|drag: a two-finger stick + look drag
             if (i.hasExtra("quality")) setQuality(i.getIntExtra("quality", 1))   // --ei quality N: 0 Low .. 3 Ultra (not saved)
             if (i.hasExtra("gfx")) debugGfx(i.getIntExtra("gfx", 0))      // --ei gfx N: graphics off bits (1 shadows, 2 fire light, 4 fog) for timing
             if (i.hasExtra("gstyle")) setGreatswordStyle(i.getIntExtra("gstyle", 0))   // --ei gstyle N: 0 montante, 1 zweihander, 2 spadone
@@ -139,6 +142,8 @@ class MainActivity : GameActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        prefetchModels(assets)   // the engine's biggest models start parsing now, on worker threads
+        val t0 = android.os.SystemClock.uptimeMillis(); fun mark(w: String) = android.util.Log.i("RIFTS", "BOOT: " + w + " " + (android.os.SystemClock.uptimeMillis() - t0) + " ms")
         // The account (shards, titles, forge level, the authority's log) is the
         // install's, not a slot's: loaded before any character.
         loadAccountData(SaveSlots.account(this))
@@ -148,28 +153,32 @@ class MainActivity : GameActivity() {
             else @Suppress("UnspecifiedRegisterReceiverFlag") registerReceiver(debugReceiver, filter)
         }
         
-        val root = FrameLayout(this)
+        // (HudRoot: a finger dragging the open screen beside a held stick still turns the camera)
+        val root = HudRoot(this, { currentUIState == UIState.HUD }) { a, id, x, y -> onLookTouch(a, id, x, y) }
         addContentView(
             root,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
         // Combat numbers float over the game, under the HUD's controls.
-        root.addView(DamagePopupView(this) { getDamagePopups() })
+        root.addView(DamagePopupView(this, { getNameplate() }) { getDamagePopups() })
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
         hudView = hud
 
         inventoryScreen = InventoryScreen(this,
             gear = { getGearRows() },
-            equip = { equipInventoryItem(it) },
+            equip = {
+                if (quickSpellBars(it)) UiKit.toast(this, "Your quick attack is ${getQuickChoice()}: empty hands or a mage's staff only. Take it off in Skills first", true)
+                equipInventoryItem(it)
+            },
             unequip = { unequipSlot(it) },
             icon = { itemIcon(it) },
             spellIcon = { skillIcon(it) },
             knownSpells = { getKnownSpells() },
             equippedSpells = { getEquippedSpells() },
             toggleSpell = { toggleSpellEquip(it) },
-            spellSlotsFull = { areSpellSlotsFull() },
+            spellSlotsFull = { areSpellSlotsFull(it) },
             header = { inventoryHeader() },
             save = { saveGame() },
             close = { switchUI(UIState.HUD) })
@@ -257,6 +266,7 @@ class MainActivity : GameActivity() {
         sfx = Sfx(this)
         music = Music(this)
         applySound()
+        ForgeAnvilView.preload(this)   // the anvil's pictures, off the start-up path
         forgeScreen = ForgeScreen(this,
             sound = { sfx.play(it) },
             options = { forgeOptions() },
@@ -296,6 +306,8 @@ class MainActivity : GameActivity() {
             use = { useTownBuilding(it) },
             close = { switchUI(UIState.HUD) })
         root.addView(buildingScreen.view)
+        collarRoom = CollarRoomScreen(this, rows = { getCollarRoom() }, close = { buildingScreen.refresh() })
+        root.addView(collarRoom.view)
         // Ranking a weapon up, at the anvil. It closes back to the forge screen.
         rankUp = RankUpScreen(this,
             sound = { sfx.play(it) },
@@ -342,6 +354,25 @@ class MainActivity : GameActivity() {
         root.addView(rewardBanner.view)
         cutIn = CutIn(this)
         root.addView(cutIn.view)   // an ultimate's flash and name (CutIn.kt)
+        lootWindow = LootWindow(this, rows = { lootRows() }, take = { k, i -> takeLoot(k, i) }, closed = { closeLoot() },
+            itemIcon = { itemIcon(it) }, sound = { sfx.play(it) })
+        val dens = resources.displayMetrics.density
+        (hud as ViewGroup).addView(lootWindow.view, RelativeLayout.LayoutParams((270 * dens).toInt(), (236 * dens).toInt()).apply {
+            addRule(RelativeLayout.CENTER_VERTICAL); addRule(RelativeLayout.ALIGN_PARENT_RIGHT)
+            rightMargin = (28 * dens).toInt()
+        })
+        // The lessons' panel sits between the thumbs; the meter's ring goes round the stick, under its touches.
+        tutorialView = TutorialView(this) { sfx.play(it) }
+        hud.addView(tutorialView.view, RelativeLayout.LayoutParams((290 * dens).toInt(), -2).apply {
+            addRule(RelativeLayout.CENTER_HORIZONTAL); addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
+            bottomMargin = (10 * dens).toInt()
+        })
+        ultMeter = UltMeterView(this)
+        hud.addView(ultMeter, hud.indexOfChild(hud.findViewById(R.id.joystick_outer)) + 1,
+            RelativeLayout.LayoutParams((152 * dens).toInt(), (152 * dens).toInt()).apply {
+                addRule(RelativeLayout.ALIGN_PARENT_BOTTOM); addRule(RelativeLayout.ALIGN_PARENT_LEFT)
+                leftMargin = (16 * dens).toInt(); bottomMargin = (16 * dens).toInt()   // centred on the stick
+            })
 
         dialogueView = hud.findViewById(R.id.dialogue_container)
 
@@ -363,6 +394,7 @@ class MainActivity : GameActivity() {
         
         // Start in Start Screen state
         switchUI(UIState.START_SCREEN)
+        mark("menus built")   // logcat RIFTS BOOT: the main thread's share of the start-up
     }
 
     // Leaving the menus with points spent but not committed: keep or undo.
@@ -389,6 +421,7 @@ class MainActivity : GameActivity() {
     }
 
     private fun switchUI(state: UIState) {
+        if (::collarRoom.isInitialized && state != UIState.SETTLEMENT) collarRoom.hide()
         updatePendingGlow()
         if (state == UIState.HUD && currentUIState != UIState.HUD && !askingPoints && draftPoints() > 0) {
             askPoints { switchUI(UIState.HUD) }
@@ -411,7 +444,9 @@ class MainActivity : GameActivity() {
             if (state == UIState.SKILL_CATEGORIES && previous != state) refreshSkillWeb()
             if (state == UIState.FORTRESS_HQ && previous != state) {
                 // The table opens on a station, its panel up and its icon in the beam.
-                if (hqSelected.isEmpty()) selectHqStation(hqStations[0].id)
+                val open = hqStations.filter { hqStationOpen(it.id) }
+                if (open.map { it.id } != hqShown) { hqShown = open.map { it.id }; holoTable.setStations(open); hqSelected = "" }
+                if (hqSelected.isEmpty()) open.firstOrNull()?.let { selectHqStation(it.id) }
                 refreshHqHeader()
             }
             inventoryView.visibility = if (state == UIState.INVENTORY) View.VISIBLE else View.GONE
@@ -511,6 +546,13 @@ class MainActivity : GameActivity() {
         HoloTable.Station("missions", "Missions", R.drawable.hq_icon_missions),
         HoloTable.Station("guild", "Guild", R.drawable.hq_icon_guild),
     )
+    private var hqShown = listOf<String>()
+    // A station is on the table once the story has brought it in (Tutorial.h's HudUnlock).
+    private fun hqStationOpen(id: String) = when (id) {
+        "rank" -> true
+        "dungeons" -> has(HudUnlock.DUNGEONS)
+        else -> has(HudUnlock.COMMAND)
+    }
     private lateinit var holoTable: HoloTable
     private var hqDock = listOf<HoloTable.DockItem>()   // the player's own screens (setupUI fills it)
     private var hqSelected = ""
@@ -523,6 +565,7 @@ class MainActivity : GameActivity() {
         val layer = fortressHqView.findViewById<FrameLayout>(R.id.hq_hotspots)
         holoTable = HoloTable(this) { id -> sfx.play("coin"); selectHqStation(id) }
         holoTable.setStations(hqStations)
+        hqShown = hqStations.map { it.id }
         holoTable.setDock(hqDock)
         layer.addView(holoTable, FrameLayout.LayoutParams(-1, -1))
         // The whole table is shown in the space left of the station panel;
@@ -630,13 +673,115 @@ class MainActivity : GameActivity() {
                 settlementHandler.postDelayed(this, 1000)
             }
         })
+        settlementHandler.post(object : Runnable {
+            override fun run() {
+                if (isEngineReady()) syncTownView()
+                settlementHandler.postDelayed(this, 300)
+            }
+        })
     }
 
-    // The HQ's SETTLEMENT button: off to the settlement's ground.
-    private fun goToSettlement() {
+    // The town view (docs/SETTLEMENT.md, "The town view"): the settlement from above to
+    // build in, Caesar III style (flat, on the diagonal, ROTATE turns it). TOWN VIEW goes up, WALK comes back down to third
+    // person. In the view the stick is hidden (drag pans, pinch zooms) and a tapped plot
+    // opens its building, the same screen the plot button opens on foot.
+    private var townViewButton: Button? = null
+    private var townTurnButton: Button? = null
+    private var townViewOn = false
+
+    private fun syncTownView() {
+        if (!::hudView.isInitialized) return
+        val hud = hudView as? RelativeLayout ?: return
+        val btn = townViewButton ?: Button(this).also { b ->
+            b.text = "TOWN VIEW"
+            b.textSize = 13f
+            b.setTextColor(0xFFF3E6C4.toInt())
+            b.setBackgroundResource(R.drawable.tab_inactive)   // the kit's steel tab, pressed darker
+            b.setPadding(dp(14), dp(4), dp(14), dp(4))
+            b.minHeight = 0; b.minimumHeight = dp(36)
+            b.setOnClickListener { setTownViewShown(!townViewOn) }
+            // ROTATE beside it while up: a quarter turn, Caesar III's corner-on view from the next side.
+            val turn = Button(this).also { t ->
+                t.text = "ROTATE"
+                t.textSize = 13f
+                t.setTextColor(0xFFF3E6C4.toInt())
+                t.setBackgroundResource(R.drawable.tab_inactive)
+                t.setPadding(dp(14), dp(4), dp(14), dp(4))
+                t.minHeight = 0; t.minimumHeight = dp(36)
+                t.visibility = View.GONE
+                t.setOnClickListener { if (::sfx.isInitialized) sfx.play("blip"); turnTownView(1) }
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(b)
+                addView(turn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            }
+            hud.addView(row, RelativeLayout.LayoutParams(-2, -2).apply {
+                addRule(RelativeLayout.CENTER_HORIZONTAL); addRule(RelativeLayout.ALIGN_PARENT_TOP)
+                topMargin = dp(8)
+            })
+            townViewButton = b
+            townTurnButton = turn
+        }
+        val can = currentUIState == UIState.HUD && !isMapFullscreen && townViewAvailable()
+        // Asked for from a menu while away: on once the trip has brought you onto the town's ground.
+        if (townViewPending && can) { townViewPending = false; setTownViewShown(true) }
+        else if (townViewPending && android.os.SystemClock.uptimeMillis() > townViewPendingUntil) townViewPending = false
+        if (!townViewAvailable() && townViewOn) setTownViewShown(false)   // a fight, a scene, or walked off the ground
+        if (townViewOn) hideFightControls(true)   // (other code shows them again as unlocks and spells change)
+        btn.visibility = if (can || (townViewOn && currentUIState == UIState.HUD)) View.VISIBLE else View.GONE
+        townTurnButton?.visibility = if (townViewOn && currentUIState == UIState.HUD) View.VISIBLE else View.GONE
+        if (townViewOn) {
+            val plot = takeTownPick()
+            if (plot >= 0 && currentUIState == UIState.HUD) {
+                if (::sfx.isInitialized) sfx.play("blip")
+                settlementPlot = plot
+                buildingScreen.show(plot)
+                switchUI(UIState.SETTLEMENT)
+            }
+        }
+    }
+
+    private fun setTownViewShown(on: Boolean) {
+        val was = townViewOn
+        townViewOn = on
+        setTownView(on)
+        townViewButton?.text = if (on) "WALK" else "TOWN VIEW"
+        if (::hudView.isInitialized) hudView.findViewById<View>(R.id.joystick_outer)?.visibility = if (on) View.INVISIBLE else View.VISIBLE
+        if (on != was) {
+            hideFightControls(on)
+            if (on) UiKit.toast(this, "Town view: tap a plot to build or upgrade. Drag to look round, pinch to zoom, ROTATE to see it from another side. WALK to go back down.", false)
+        }
+    }
+
+    // From above, the town is a building screen, not a fight: the fighting controls (spells, attack and BUILD,
+    // dodge, roll, ultimates, target, quest row) step aside, and come back as they were on WALK.
+    private val hiddenForTown = HashMap<Int, Int>()
+    private val fightControls = intArrayOf(R.id.btn_main_attack, R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4,
+        R.id.btn_dodge, R.id.btn_roll, R.id.btn_ult_1, R.id.btn_ult_2, R.id.btn_switch_target, R.id.quest_row)
+    private fun hideFightControls(hide: Boolean) {
+        if (!::hudView.isInitialized) return
+        for (id in fightControls) {
+            val v = hudView.findViewById<View>(id) ?: continue
+            if (hide) {
+                if (v.visibility != View.GONE || !hiddenForTown.containsKey(id)) { if (!hiddenForTown.containsKey(id)) hiddenForTown[id] = v.visibility; v.visibility = View.GONE }
+            } else hiddenForTown[id]?.let { v.visibility = it }
+        }
+        if (::ultMeter.isInitialized) ultMeter.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        if (!hide) hiddenForTown.clear()
+    }
+
+    // TOWN VIEW from a menu (the lion's, the HQ's SETTLEMENT): straight up if you're on the town's ground,
+    // otherwise off there first (the same trip as SETTLEMENT), and up once you've arrived.
+    private var townViewPending = false
+    private var townViewPendingUntil = 0L
+    private fun openTownView() {
+        if (townViewAvailable()) { switchUI(UIState.HUD); setTownViewShown(true); return }
         val why = travelToSettlement()
-        if (why.isEmpty()) switchUI(UIState.HUD)
-        else Toast.makeText(this, why, Toast.LENGTH_LONG).show()
+        if (why.isNotEmpty()) { UiKit.toast(this, why, true); return }
+        switchUI(UIState.HUD)
+        townViewPending = true
+        townViewPendingUntil = android.os.SystemClock.uptimeMillis() + 15000
     }
 
     // The HUD's plot button: the work to do at the plot the player stands by.
@@ -654,6 +799,7 @@ class MainActivity : GameActivity() {
             4 -> openSmithy()       // BuildingType::BLACKSMITH
             5 -> { counterBack = UIState.SETTLEMENT; counter.show(); switchUI(UIState.COUNTER) }   // BuildingType::TRADER_HUT: the same counter as the smithy's
             7 -> settlementAction(6, building)   // the building screen says so
+            10 -> { sfx.play("tap"); collarRoom.show() }   // BuildingType::COLLAR_WALL: the Collar Room, a room of the Hall
         }
     }
 
@@ -767,12 +913,12 @@ class MainActivity : GameActivity() {
             if (selected >= 0) {
                 when (buyShopItem(shopKind, selected)) {
                     0 -> {
-                        Toast.makeText(this, "Item Purchased!", Toast.LENGTH_SHORT).show()
+                        UiKit.toast(this, "Item Purchased!")
                         refreshShopUI()
                         details.text = "Select an item to see details"
                     }
-                    1 -> Toast.makeText(this, "Not enough gold!", Toast.LENGTH_SHORT).show()
-                    2 -> Toast.makeText(this, "Your rank is too low for that yet", Toast.LENGTH_SHORT).show()
+                    1 -> UiKit.toast(this, "Not enough gold!")
+                    2 -> UiKit.toast(this, "Your rank is too low for that yet")
                 }
             }
         }
@@ -793,14 +939,26 @@ class MainActivity : GameActivity() {
     private fun refreshShopUI() {
         val rows = getShopItems(shopKind) ?: emptyArray()
         // "name|price|locked|description" -> one line each; locked rows are next rank's preview.
-        val items = rows.map { row ->
-            val f = row.split("|")
-            if (f.getOrNull(2) == "1") "🔒 ${f[0]} - ${f[1]}g" else "${f[0]} - ${f[1]}g"
-        }
+        val items = rows.map { it.split("|") }
         val list = shopView.findViewById<ListView>(R.id.shop_item_list)
-        // single_choice (not simple_list_item_1) so the tapped row actually highlights -
-        // otherwise CHOICE_MODE_SINGLE tracks a selection with no visible indicator.
-        list.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, items)
+        // Each row a textured box (UiKit.KitRow) that lights when tapped - CHOICE_MODE_SINGLE checks it -
+        // with the steel padlock before a locked one (next rank's preview) and its price in gold after.
+        list.adapter = object : ArrayAdapter<List<String>>(this, 0, items) {
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
+                val row = (convertView as? UiKit.KitRow) ?: UiKit.KitRow(context, false).apply {
+                    layoutParams = android.widget.AbsListView.LayoutParams(-1, -2)
+                    icon.setImageResource(R.drawable.act_locked)
+                    right.visibility = View.VISIBLE
+                }
+                val f = getItem(position) ?: emptyList()
+                val locked = f.getOrNull(2) == "1"
+                row.icon.visibility = if (locked) View.VISIBLE else View.GONE
+                row.label.text = f.getOrNull(0) ?: ""
+                row.right.text = "${f.getOrNull(1) ?: ""}g"
+                row.contentDescription = (if (locked) "Locked: " else "") + "${f.getOrNull(0)}, ${f.getOrNull(1)} gold"
+                return row
+            }
+        }
         list.choiceMode = ListView.CHOICE_MODE_SINGLE
 
         shopView.findViewById<TextView>(R.id.text_shop_gold).text = "Gold: ${getPlayerGold()}"
@@ -876,7 +1034,201 @@ class MainActivity : GameActivity() {
 
     private val elementTrees = listOf("Fire" to "#E8572A", "Water" to "#3A8EE6", "Wind" to "#7FD1B9", "Earth" to "#B08A5A")
 
+    // --- The title tree (TitleTreeView, TitleTree.h): the skill screen's default view ---
+
+    private var titleMode = true
+    private var titlePick: Pair<Int, Int>? = null     // the placeholder being chosen for: (circle, slot); circle -1 = the first
+    private var titleSide = false                    // the side panel is open (a placeholder or a circle was tapped)
+    private var titleMsg = ""
+    private data class TitleFamily(val id: String, val name: String, val cat: Int, val at: Int)
+    private var titleFamilies: List<TitleFamily> = emptyList()
+    private var titleWorn = -1
+
+    private fun titleTreeView() = skillCategoriesView.findViewById<TitleTreeView>(R.id.title_tree)
+
+    private fun setTitleMode(on: Boolean) {
+        titleMode = on
+        val v = skillCategoriesView
+        val vis = { show: Boolean -> if (show) View.VISIBLE else View.GONE }
+        v.findViewById<View>(R.id.title_tree).visibility = vis(on)
+        v.findViewById<View>(R.id.title_tree_panel).visibility = vis(on)
+        v.findViewById<View>(R.id.title_tree_earned).visibility = vis(on)
+        v.findViewById<View>(R.id.skill_web).visibility = vis(!on)
+        v.findViewById<View>(R.id.text_web_hint).visibility = vis(!on)
+        if (on) v.findViewById<View>(R.id.skill_web_card).visibility = View.GONE
+        else v.findViewById<View>(R.id.title_tree_side).visibility = View.GONE
+        v.findViewById<Button>(R.id.btn_skill_view_toggle).text = if (on) "ALL SKILLS" else "TITLES"
+        v.findViewById<TextView>(R.id.text_web_title).text = if (on) "TITLES" else "SKILL WEB"
+        refreshSkillWeb()
+    }
+
+    private fun setupTitleTree() {
+        val tree = titleTreeView()
+        tree.onPlaceholder = { circle, slot ->
+            titlePick = Pair(circle, slot); titleSide = true; titleMsg = ""
+            tree.picked = titlePick
+            refreshTitleTree()
+        }
+        tree.onCircle = { _ -> titlePick = null; titleSide = true; titleMsg = ""; refreshTitleTree() }
+        skillCategoriesView.findViewById<Button>(R.id.btn_skill_view_toggle).setOnClickListener { setTitleMode(!titleMode) }
+    }
+
+    private fun refreshTitleTree(bloom: Int = -1) {
+        val tree = titleTreeView()
+        val rows = (getTitleTree() ?: emptyArray()).map { it.split("|") }
+        val circles = mutableListOf<TitleTreeView.Circle>()
+        val nextRank = HashMap<Int, String>()
+        val rankBoost = HashMap<Int, Int>()
+        var points = 0
+        var worn = -1
+        val earned = mutableListOf<String>()
+        val fams = mutableListOf<TitleFamily>()
+        for (r in rows) when (r[0]) {
+            "S" -> { points = r.getOrNull(1)?.toIntOrNull() ?: 0; worn = r.getOrNull(2)?.toIntOrNull() ?: -1 }
+            "C" -> if (r.size >= 13) {
+                val i = r[1].toInt()
+                circles.add(TitleTreeView.Circle(i, r[2], r[3].toInt(), r[4].toInt(), r[5].toFloat(), r[6].toFloat(), r[7].toFloat(),
+                    r[8], r[9], r[10].toInt(), r[11].toInt(), r[12] == "1"))
+                nextRank[i] = r.getOrNull(13) ?: ""
+                rankBoost[i] = r.getOrNull(14)?.toIntOrNull() ?: 0
+            }
+            "T" -> if (r.size >= 10) circles.getOrNull(r[1].toInt())?.slots?.add(TitleTreeView.Slot(r[2].toInt(), r[3], r[4],
+                r[5].toInt(), r[6].toInt(), r[7], r[8].toInt(), r[9] == "1"))
+            "F" -> if (r.size >= 5) fams.add(TitleFamily(r[1], r[2], r[3].toInt(), r[4].toInt()))
+            "E" -> earned.add(r.getOrNull(1) ?: "")
+        }
+        titleFamilies = fams
+        if (tree.active < 0 && circles.isNotEmpty()) tree.active = circles.size - 1
+        tree.setData(circles)
+        if (bloom >= 0) { tree.refit(); tree.manifest(bloom) }
+        val v = skillCategoriesView
+        val active = circles.getOrNull(tree.active)
+        val titleView = v.findViewById<TextView>(R.id.title_tree_title)
+        titleView.text = (active?.title?.replaceFirstChar { it.uppercase() } ?: "Choose your first skill") +
+            (if (active != null && active.index == worn) "  (worn)" else "")
+        if (bloom >= 0) titleView.animate().scaleX(1.12f).scaleY(1.12f).setDuration(260).withEndAction {
+            titleView.animate().scaleX(1f).scaleY(1f).setDuration(320).start() }.start()
+        val boost = active?.let { rankBoost[it.index] } ?: 0
+        val boostLine = when {
+            active == null || boost <= 0 -> ""
+            active.index == worn -> "Worn: its three skills +$boost%\n"
+            else -> "Wear it for its three skills +$boost%\n"
+        }
+        v.findViewById<TextView>(R.id.title_tree_need).text = boostLine + when {
+            active == null -> "Magic, weapons or utility: tap one to choose your first skill"
+            nextRank[active.index].isNullOrEmpty() -> "The highest rank"
+            else -> {
+                val short = active.slots.filter { it.need >= 0 && it.have < it.need }
+                "To reach ${nextRank[active.index]}: " + short.joinToString(", ") { "${it.label} ${it.have}/${it.need}" }
+            }
+        }
+        v.findViewById<TextView>(R.id.title_tree_msg).text = titleMsg
+        v.findViewById<TextView>(R.id.text_web_points).text = "$points skill point" + (if (points == 1) "" else "s")
+        v.findViewById<TextView>(R.id.title_tree_earned).text = if (earned.isEmpty()) "" else "Titles earned: " + earned.joinToString(" · ")
+        titleWorn = worn
+        buildTitleSide(circles, active)
+    }
+
+    private fun titleButton(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label; isAllCaps = false; textSize = 12f
+        setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.rifts_text))
+        setBackgroundResource(R.drawable.pause_row_button)
+        minHeight = dp(36); minimumHeight = dp(36); setPadding(dp(10), 0, dp(10), 0)
+        setOnClickListener { onClick() }
+    }
+
+    private fun titleLabel(text: String) = TextView(this).apply {
+        this.text = text; textSize = 11f
+        setTextColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.rifts_text_dim))
+        setPadding(0, dp(6), 0, dp(2))
+    }
+
+    // Buttons three to a row.
+    private fun titleButtons(box: LinearLayout, buttons: List<Button>) {
+        for (chunk in buttons.chunked(3)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (b in chunk) row.addView(b, LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(2), dp(2), dp(2), dp(2)) })
+            repeat(3 - chunk.size) { row.addView(View(this), LinearLayout.LayoutParams(0, dp(38), 1f)) }
+            box.addView(row)
+        }
+    }
+
+    private fun buildTitleSide(circles: List<TitleTreeView.Circle>, active: TitleTreeView.Circle?) {
+        val side = skillCategoriesView.findViewById<View>(R.id.title_tree_side)
+        val box = skillCategoriesView.findViewById<LinearLayout>(R.id.title_tree_rows)
+        box.removeAllViews()
+        side.visibility = if (titleMode && titleSide) View.VISIBLE else View.GONE
+        if (!titleSide) return
+        val pick = titlePick
+        val catNames = TitleTreeView.CAT_NAME
+        if (pick != null && pick.first < 0) {
+            box.addView(titleLabel("Choose your first ${catNames[pick.second].lowercase()} skill"))
+            titleButtons(box, titleFamilies.filter { it.cat == pick.second }.map { f -> titleButton(f.name) { chooseTitleFamily(f) } })
+        } else if (pick != null) {
+            val c = circles.getOrNull(pick.first)
+            val s = c?.slots?.firstOrNull { it.index == pick.second }
+            if (c != null && s != null) {
+                box.addView(titleLabel("Keep your title: ${c.title}"))
+                val what = if (s.next.isEmpty()) "${s.label} (full, or waits on the skill before)" else (if (s.have > 0) "Train " else "Learn ") + s.label
+                titleButtons(box, listOf(titleButton(what) { trainTitle(c.index, s.index) }))
+                if (s.branched) box.addView(titleLabel("A branch already grows from this placeholder."))
+                else for (k in 0..2) {
+                    val fs = titleFamilies.filter { it.cat == k && it.id != c.fam }
+                    if (fs.isEmpty()) continue
+                    box.addView(titleLabel("Grow a new branch: ${catNames[k].lowercase()}"))
+                    titleButtons(box, fs.map { f -> titleButton(f.name + if (f.at >= 0) " (on tree)" else "") { chooseTitleFamily(f) } })
+                }
+            }
+        }
+        if (active != null) {
+            box.addView(titleLabel(if (active.hasChild) "Titles grow from ${active.name}: unlearn those first" else "Unlearn ${active.name}: its points back, less one"))
+            titleButtons(box, listOf(titleButton(if (active.index == titleWorn) "Take off" else "Wear this title") {
+                    titleMsg = titleWear(active.index).split("|", limit = 2).getOrElse(1) { "" }; refreshTitleTree() },
+                titleButton("Unlearn this title") { unlearnTitle(active.index) },
+                titleButton("Close") { titleSide = false; titlePick = null; titleTreeView().picked = null; titleMsg = ""; refreshTitleTree() }))
+        }
+    }
+
+    private fun chooseTitleFamily(f: TitleFamily) {
+        val tree = titleTreeView()
+        val pick = titlePick ?: return
+        if (f.at >= 0) {   // already on the tree: there, not twice
+            tree.active = f.at; titlePick = null; tree.picked = null
+            titleMsg = "${f.name} is already on your tree, on this branch."
+            refreshTitleTree(f.at)
+            return
+        }
+        val parent = pick.first
+        val spot = tree.place(parent, pick.second)
+        if (spot == null) { titleMsg = "No room to grow from this placeholder. Try another one."; refreshTitleTree(); return }
+        val res = titleAdd(f.id, parent, if (parent < 0) 0 else pick.second, spot.first, spot.second, spot.third).split("|", limit = 3)
+        titleMsg = res.getOrElse(2) { "" }
+        when (res[0]) {
+            "ok" -> { val i = res[1].toInt(); tree.active = i; titlePick = null; tree.picked = null; refreshTitleTree(i) }
+            "jump" -> { tree.active = res[1].toInt(); titlePick = null; tree.picked = null; refreshTitleTree(res[1].toInt()) }
+            else -> refreshTitleTree()
+        }
+    }
+
+    private fun trainTitle(circle: Int, slot: Int) {
+        val res = titleTrain(circle, slot).split("|", limit = 3)
+        titleMsg = res.getOrElse(2) { "" }
+        refreshTitleTree(if (res[0] == "ok" && res.getOrNull(1) == "1") circle else -1)
+    }
+
+    private fun unlearnTitle(circle: Int) {
+        val res = titleUnlearn(circle).split("|", limit = 3)
+        titleMsg = res.getOrElse(2) { "" }
+        if (res[0] == "ok") {
+            val tree = titleTreeView()
+            tree.active = res[1].toIntOrNull() ?: -1
+            titlePick = null; tree.picked = null; titleSide = tree.active >= 0
+            refreshTitleTree(); tree.refit()
+        } else refreshTitleTree()
+    }
+
     private fun setupSkillCategories() {
+        setupTitleTree()
         val web = skillCategoriesView.findViewById<SkillWebView>(R.id.skill_web)
         skillCategoriesView.findViewById<Button>(R.id.btn_close_skill_web).setOnClickListener { switchUI(UIState.HUD) }
         skillCategoriesView.findViewById<Button>(R.id.btn_skill_web_list).setOnClickListener {
@@ -886,14 +1238,14 @@ class MainActivity : GameActivity() {
         web.onNodeSelected = { node -> showSkillCard(node) }
         skillCategoriesView.findViewById<Button>(R.id.card_refund).setOnClickListener {
             val node = web.selected ?: return@setOnClickListener
-            if (!refundSkillPoint(node.name)) Toast.makeText(this, "Only points spent since your last commit can be taken back" +
-                (if (draftCount(node.name) > 0) " - and not while a later skill stands on this one" else ""), Toast.LENGTH_SHORT).show()
+            if (!refundSkillPoint(node.name)) UiKit.toast(this, "Only points spent since your last commit can be taken back" +
+                (if (draftCount(node.name) > 0) " - and not while a later skill stands on this one" else ""))
             refreshSkillWeb()
         }
         skillCategoriesView.findViewById<Button>(R.id.btn_web_commit).setOnClickListener { commitPoints(); refreshSkillWeb() }
         skillCategoriesView.findViewById<Button>(R.id.card_freexp).setOnClickListener {
             val node = web.selected ?: return@setOnClickListener
-            if (!spendFreeXp(node.name)) Toast.makeText(this, "No free XP to pour in, or this skill can't take it yet", Toast.LENGTH_SHORT).show()
+            if (!spendFreeXp(node.name)) UiKit.toast(this, "No free XP to pour in, or this skill can't take it yet")
             refreshSkillWeb()
         }
         skillCategoriesView.findViewById<Button>(R.id.card_invest).setOnClickListener {
@@ -901,14 +1253,34 @@ class MainActivity : GameActivity() {
             investSkillPoint(node.name)
             refreshSkillWeb()
         }
-        val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4)
+        // A first-level spell on the attack button's tap; tapped again, the weapon is back.
+        skillCategoriesView.findViewById<Button>(R.id.card_slot_quick).setOnClickListener {
+            val node = web.selected ?: return@setOnClickListener
+            val off = getQuickChoice() == node.name
+            if (setQuickSpell(if (off) "" else node.name)) {
+                UiKit.toast(this, when {
+                    off -> "Quick attack: your weapon. Equip one from your pack"
+                    getQuickSpell() != node.name && magicNote().isNotEmpty() -> "${node.name} set as your quick attack - ${magicNote()}"
+                    else -> "Tap: ${node.name}. Empty hands or a mage's staff only"
+                })
+                showSkillCard(node)
+            } else UiKit.toast(this, if (draftCount(node.name) > 0) "Commit your points first" else "${node.name} isn't learned yet")
+        }
+        val slotIds = listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4, R.id.card_slot_5, R.id.card_slot_6)
         for ((i, id) in slotIds.withIndex()) {
             skillCategoriesView.findViewById<Button>(id).setOnClickListener {
                 val node = web.selected ?: return@setOnClickListener
                 val name = cineSlotName ?: node.name   // a weapon rank's cinematic skill, or the spell itself
                 if (setSpellSlot(i, name)) {
-                    Toast.makeText(this, "$name equipped to slot ${i + 1}", Toast.LENGTH_SHORT).show()
+                    // Equipped - but before the collar breaks the bar shows no magic (Renderer::getEquippedSpells).
+                    val shows = (getEquippedSpells() ?: emptyArray()).getOrNull(i) == name
+                    UiKit.toast(this, if (shows || magicNote().isEmpty()) "$name equipped to ${slotLabel(i)}"
+                        else "$name set in ${slotLabel(i)} - ${magicNote()}")
                     refreshSkillWeb()
+                } else {
+                    // It used to fail without a word.
+                    UiKit.toast(this, if (draftCount(node.name) > 0) "Commit your points first, then slot $name"
+                        else "$name isn't learned yet - put a point in it (and what comes before it)")
                 }
             }
         }
@@ -945,6 +1317,12 @@ class MainActivity : GameActivity() {
             utilitySkills.map { treeNodes(it.second, "Utility", false, equipped) }))
         web.setData(cats)
         showSkillCard(web.selected)
+        if (titleMode) {   // the title tree is the default view (TitleTreeView)
+            skillCategoriesView.findViewById<View>(R.id.skill_web_card).visibility = View.GONE
+            skillCategoriesView.findViewById<View>(R.id.skill_web).visibility = View.GONE
+            skillCategoriesView.findViewById<View>(R.id.text_web_hint).visibility = View.GONE
+            refreshTitleTree()
+        }
     }
 
     private val branchNames = listOf("Offensive", "Defensive", "Passive")
@@ -967,9 +1345,9 @@ class MainActivity : GameActivity() {
             node.mastered -> "Mastered"
             else -> "Level ${node.level} / ${node.cap}"
         }
-        val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in slot ${node.slot + 1}" else "  ·  Spell") else ""
-        // A Blacksmith node: the techniques and perks it gives, and the level each comes at.
-        val perks = if (node.tree != "Smithing" && node.tree != "Mining") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
+        val spell = if (node.isSpell) (if (node.slot >= 0) "  ·  Spell, in ${slotLabel(node.slot)}" else "  ·  Spell") else ""
+        // A utility rank (the Blacksmith's, Mining's and the rest, UtilityPerks.h): the techniques and perks it gives, and the level each comes at.
+        val perks = if (node.category != "Utility" && node.tree != "Smithing" && node.tree != "Mining") "" else (getSmithPerks() ?: emptyArray()).map { it.split("|") }
             .filter { it.size >= 5 && it[0] == node.name }
             .joinToString("\n") { "${if (it[4] == "1") "\u2713 " else ""}${if (it[1] == "1") "On reaching" else "Lv ${it[1]}"}  ${it[2]}: ${it[3].removePrefix("Technique. ")}" }
         // A weapon rank: the cinematic skill its 5th level opens (CinematicSkills.h).
@@ -989,6 +1367,24 @@ class MainActivity : GameActivity() {
         card.findViewById<ProgressBar>(R.id.card_progress).progress = node.xp
         card.findViewById<ImageView>(R.id.card_icon).setImageBitmap(skillIcon(node.name))
         card.findViewById<View>(R.id.card_slots).visibility = if ((node.isSpell && node.unlocked) || cineSlotName != null) View.VISIBLE else View.GONE
+        // Ultimates go on their own two buttons, everything else on the four.
+        val ult = isUltimate(cineSlotName ?: node.name)
+        listOf(R.id.card_slot_1, R.id.card_slot_2, R.id.card_slot_3, R.id.card_slot_4).forEach { card.findViewById<View>(it).visibility = if (ult) View.GONE else View.VISIBLE }
+        listOf(R.id.card_slot_5, R.id.card_slot_6).forEach { card.findViewById<View>(it).visibility = if (ult) View.VISIBLE else View.GONE }
+        // First-level attack spells only (Character::setQuickSpell): branch 0, tier 0 of an element's tree.
+        val canQuick = node.isSpell && node.unlocked && node.branch == 0 && node.tier == 0
+        val onQuick = canQuick && getQuickChoice() == node.name
+        card.findViewById<Button>(R.id.card_slot_quick).apply {
+            visibility = if (canQuick) View.VISIBLE else View.GONE
+            val inset = (7 * resources.displayMetrics.density).toInt()
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                resources.getDrawable(if (onQuick) R.drawable.circle_button else R.drawable.circle_button_spell, theme),
+                resources.getDrawable(R.drawable.act_attack, theme))).apply { setLayerInset(1, inset, inset, inset, inset) }
+        }
+        card.findViewById<TextView>(R.id.card_quick_label).apply {
+            visibility = if (canQuick) View.VISIBLE else View.GONE
+            text = if (onQuick) "ON QUICK ATTACK\n(tap to remove)" else "QUICK ATTACK"
+        }
         card.findViewById<Button>(R.id.card_invest).isEnabled = node.unlocked && !node.mastered
         val back = draftCount(node.name)
         card.findViewById<Button>(R.id.card_refund).apply { isEnabled = back > 0; alpha = if (back > 0) 1f else 0.35f }
@@ -1146,7 +1542,7 @@ class MainActivity : GameActivity() {
                         .setMessage("${node.tierName} tier\nLevel ${node.level} / ${node.cap}\nProgress to next level: ${node.xpProgress}%")
                         .setPositiveButton("OK", null)
                         .setNeutralButton("TAKE BACK") { _, _ ->
-                            if (!refundSkillPoint(node.name)) Toast.makeText(this, "Only points spent since your last commit can be taken back", Toast.LENGTH_SHORT).show()
+                            if (!refundSkillPoint(node.name)) UiKit.toast(this, "Only points spent since your last commit can be taken back")
                             refreshTreeView()
                         }
                         .show()
@@ -1179,6 +1575,46 @@ class MainActivity : GameActivity() {
         }
     }
 
+    private lateinit var lootWindow: LootWindow
+    private lateinit var tutorialView: TutorialView
+    private lateinit var ultMeter: UltMeterView
+    private var unlocked = -1                  // the last HudUnlock bits shown (-1: none yet)
+    private fun has(bit: Int) = isEngineReady() && hudUnlocks() and bit != 0
+
+    // Each control shows once the story has introduced it, and the moment it's given says what it does.
+    private fun refreshHud() {
+        val playing = currentUIState == UIState.HUD
+        if (currentUIState == UIState.START_SCREEN || currentUIState == UIState.CREATOR) {
+            if (unlocked != -1) { unlocked = -1; tutorialView.clear(); lootWindow.hide() }
+            return
+        }
+        val now = hudUnlocks()
+        val clear = playing && !campDialogue.isOpen() && !storySceneWaiting() && !isMapFullscreen
+        if (now != unlocked) {
+            // (What a save already had when it loaded isn't news. Nor are the lesson's own buttons: it teaches them.)
+            if (unlocked != -1) tutorialView.introduce(now and unlocked.inv())
+            unlocked = now
+            fun show(id: Int, bit: Int) { hudView.findViewById<View>(id)?.visibility = if (now and bit != 0) View.VISIBLE else View.INVISIBLE }
+            show(R.id.btn_dodge, HudUnlock.DODGE)
+            show(R.id.btn_roll, HudUnlock.ROLL)
+            show(R.id.btn_switch_target, HudUnlock.TARGET)
+            show(R.id.btn_quests, HudUnlock.QUESTS)
+            show(R.id.btn_auto_track, HudUnlock.QUESTS)
+            fun row(id: Int, bit: Int) { pauseView.findViewById<View>(id)?.visibility = if (now and bit != 0) View.VISIBLE else View.GONE }
+            row(R.id.btn_pause_inventory, HudUnlock.MENU)
+            row(R.id.btn_pause_style, HudUnlock.MENU)
+            row(R.id.btn_pause_cards, HudUnlock.TARGET)
+            row(R.id.btn_pause_dungeons, HudUnlock.DUNGEONS)
+            row(R.id.btn_pause_board, HudUnlock.COMMAND)
+        }
+        tutorialView.update(tutorialShown(), clear && !lootWindow.isOpen()) { step ->
+            hudView.findViewById(when (step) { 4 -> R.id.btn_spell_1; 5 -> R.id.btn_dodge; 6 -> R.id.btn_roll; else -> R.id.btn_main_attack })
+        }
+        // Someone has something to say (their panel would cover it), or another screen is up.
+        if ((!playing || campDialogue.isOpen() || storySceneWaiting()) && lootWindow.isOpen()) lootWindow.hide()
+        ultMeter.set(ultShown())
+    }
+
     private fun setupPause() {
         pauseView.findViewById<Button>(R.id.btn_pause_resume).setOnClickListener { switchUI(UIState.HUD) }
         pauseView.findViewById<Button>(R.id.btn_pause_cards).setOnClickListener { openEnemyCards(1, 0, UIState.PAUSED) }
@@ -1202,14 +1638,18 @@ class MainActivity : GameActivity() {
         setGraphics(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
         setQuality(p.getInt("quality", 1))
         setCameraView(cameraViewPref(p))
+        setCameraBob(p.getBoolean("cambob", true))
     }
+    // All of them on one screen (SettingsScreen.kt).
+    private var settingsScreen: SettingsScreen? = null
     private fun showSettings() {
-        android.app.AlertDialog.Builder(this).setTitle("Settings")
-            .setItems(arrayOf("Graphics", "Graphics quality", "Camera view", "Sound")) { _, which ->
-                when (which) { 0 -> showGraphics(); 1 -> showQuality(); 2 -> showCameraView(); else -> showSound() }
+        val screen = settingsScreen ?: SettingsScreen(this,
+            prefs = { settingsPrefs() }, cameraView = { cameraViewPref(settingsPrefs()) },
+            apply = { applySettings() }, applySound = { applySound() }, sound = { sfx.play(it) }).also {
+                settingsScreen = it
+                (startScreenView.parent as ViewGroup).addView(it.view, ViewGroup.LayoutParams(-1, -1))
             }
-            .setNegativeButton("Back", null)
-            .show()
+        screen.show()
     }
 
     // Music and effects volume (kept in "rifts_settings", 0..100).
@@ -1218,81 +1658,10 @@ class MainActivity : GameActivity() {
         if (::music.isInitialized) music.volume = p.getInt("music_vol", 60) / 100f
         if (::sfx.isInitialized) sfx.volume = p.getInt("sfx_vol", 100) / 100f
     }
-    private fun showSound() {
-        val p = settingsPrefs()
-        val box = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-        }
-        fun slider(label: String, key: String, def: Int) {
-            val text = TextView(this).apply { textSize = 16f }
-            val bar = SeekBar(this).apply { max = 100; progress = p.getInt(key, def) }
-            fun show() { text.text = "$label: ${bar.progress}%" }
-            show()
-            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, v: Int, user: Boolean) {
-                    show(); p.edit().putInt(key, v).apply(); applySound()
-                    if (key == "sfx_vol" && user && v % 10 == 0) sfx.play("clang")
-                }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
-            })
-            box.addView(text); box.addView(bar)
-        }
-        slider("Music", "music_vol", 60)
-        slider("Effects", "sfx_vol", 100)
-        android.app.AlertDialog.Builder(this).setTitle("Sound").setView(box)
-            .setPositiveButton("Done", null).show()
-    }
-
-    private fun showGraphics() {
-        val p = settingsPrefs()
-        val names = arrayOf("Shadows", "Smooth 60 fps (off: a steady 30, easier on the battery)",
-            "Lower resolution (a little faster, softer: the world drawn at three quarters)")
-        val on = booleanArrayOf(p.getBoolean("shadows", true), p.getBoolean("fps60", true), p.getBoolean("lowres", false))
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Graphics")
-            .setMultiChoiceItems(names, on) { _, which, checked -> on[which] = checked }
-            .setPositiveButton("Done") { _, _ ->
-                p.edit().putBoolean("shadows", on[0]).putBoolean("fps60", on[1]).putBoolean("lowres", on[2]).apply()
-                applySettings()
-            }
-            .setNegativeButton("Back", null)
-            .setNeutralButton("Quality") { _, _ -> showQuality() }
-            .show()
-    }
-
     // The camera view (docs/CAMERA.md): 0 top-down, 1 close third person, 2 first person.
     // Older saves kept only the third-person checkbox ("cam3p").
     private fun cameraViewPref(p: android.content.SharedPreferences) =
         p.getInt("camview", if (p.getBoolean("cam3p", false)) 1 else 0)
-    private fun showCameraView() {
-        val p = settingsPrefs()
-        // Drag the open screen to turn the close views; big moves step out of first person to the shoulder.
-        val names = arrayOf("Top-down", "Close third person (drag to turn)", "First person (drag to look)")
-        var pick = cameraViewPref(p)
-        android.app.AlertDialog.Builder(this).setTitle("Camera view")
-            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
-            .setPositiveButton("Done") { _, _ -> p.edit().putInt("camview", pick).apply(); applySettings() }
-            .setNegativeButton("Back", null)
-            .show()
-    }
-
-    // The graphics quality preset: the heavier features (standing wheat, the farm's detail,
-    // bloom, tone mapping, supersampling) scale with it. Ultra's supersampling is for PCs.
-    private fun showQuality() {
-        val p = settingsPrefs()
-        val names = arrayOf("Low (fastest: no standing wheat, less detail far off)",
-            "Medium (the phone default)", "High (the whole wheat field, more detail far off, bloom)",
-            "Ultra (everything; on a PC, supersampled)")
-        var pick = p.getInt("quality", 1)
-        android.app.AlertDialog.Builder(this).setTitle("Graphics quality")
-            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
-            .setPositiveButton("Done") { _, _ -> p.edit().putInt("quality", pick).apply(); applySettings() }
-            .setNegativeButton("Back", null)
-            .show()
-    }
 
     // How the character fights with a greatsword (docs/WEAPON_STYLES_GREATSWORD.md).
     // Kept on the character (it saves with them); which order teaches which
@@ -1312,7 +1681,7 @@ class MainActivity : GameActivity() {
                 "Kenjutsu: clean stances, committed cuts. Tap for kesa-giri, kiri-age and the thrust; hold to rise to jodan; parry to answer with all three.")
             var pickK = getFightingStyle(5)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: katana")
-                .setSingleChoiceItems(kat, pickK) { _, which -> pickK = which }
+                .kitSingleChoice(kat, pickK) { _, which -> pickK = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(5, pickK) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1323,7 +1692,7 @@ class MainActivity : GameActivity() {
                 "Hand-held ring: close, spinning slashes. Tap to slash and throw at close range; hold to catch a blade in the ring.")
             var pickC = getFightingStyle(9)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: chakram")
-                .setSingleChoiceItems(chk, pickC) { _, which -> pickC = which }
+                .kitSingleChoice(chk, pickC) { _, which -> pickC = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(9, pickC) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1334,7 +1703,7 @@ class MainActivity : GameActivity() {
                 "Thrown axe: tap to throw (three on the belt, picked up after the fight); the third throws on the run.")
             var pickA = if (getFightingStyle(10) == 2) 1 else 0
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: axe")
-                .setSingleChoiceItems(ax, pickA) { _, which -> pickA = which }
+                .kitSingleChoice(ax, pickA) { _, which -> pickA = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(10, if (pickA == 1) 2 else 1) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1352,19 +1721,24 @@ class MainActivity : GameActivity() {
                 "Focus gauntlets: the hands shape the magic (your first spell, or raw force from mana). Tap to cast, then a palm strike; hold to charge a cast; parry to raise a ward.")
             var pickF = getFightingStyle(8)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: fist weapons")
-                .setSingleChoiceItems(fst, pickF) { _, which -> pickF = which }
+                .kitSingleChoice(fst, pickF) { _, which -> pickF = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(8, pickF) }
                 .setNegativeButton("Back", null).show()
+            return
+        }
+        if (kind == 15) {
+            android.app.AlertDialog.Builder(this).setTitle("Mage's staff")
+                .setMessage("Made for casting, never for blows. Tap to cast your quick attack spell (or your best first-level spell), hold to charge it, and parry to strike the ground with it.")
+                .setPositiveButton("OK", null).show()
             return
         }
         if (kind == 12) {
             val stf = arrayOf(
                 "Quarterstaff: strong and simple. Tap for the overhead, the back end and the thrust; hold to take a blow on the haft.",
-                "Bojutsu: spinning, both ends. Tap for the combo, the sweep and the vault; hold to keep the staff spinning.",
-                "Caster's staff: magic from its head (your first spell, or raw force from mana). Tap to cast, then push them back; hold to channel; parry to strike the ground.")
-            var pickT = getFightingStyle(12)
+                "Bojutsu: spinning, both ends. Tap for the combo, the sweep and the vault; hold to keep the staff spinning.")
+            var pickT = if (getFightingStyle(12) == 1) 1 else 0   // (casting is the mage's staff's alone)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: staff")
-                .setSingleChoiceItems(stf, pickT) { _, which -> pickT = which }
+                .kitSingleChoice(stf, pickT) { _, which -> pickT = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(12, pickT) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1375,7 +1749,7 @@ class MainActivity : GameActivity() {
                 "Long and short: sword and dagger. Tap to thrust and stab; hold to trap their weapon; parry with the dagger and strike in the same beat.")
             var pickT = getFightingStyle(6)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: twin blades")
-                .setSingleChoiceItems(tb, pickT) { _, which -> pickT = which }
+                .kitSingleChoice(tb, pickT) { _, which -> pickT = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(6, pickT) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1387,7 +1761,7 @@ class MainActivity : GameActivity() {
                 "Thrown knives: tap to throw, the third a fan of three; hold to draw more from the belt.")
             var pickD = getFightingStyle(7)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: daggers")
-                .setSingleChoiceItems(dg, pickD) { _, which -> pickD = which }
+                .kitSingleChoice(dg, pickD) { _, which -> pickD = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(7, pickD) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1399,7 +1773,7 @@ class MainActivity : GameActivity() {
                 "Armoured half-sword: hold to take the blade in the off hand; then short thrusts that find the gaps in armour, and the murder-stroke.")
             var pickL = getFightingStyle(3)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: longsword")
-                .setSingleChoiceItems(ls, pickL) { _, which -> pickL = which }
+                .kitSingleChoice(ls, pickL) { _, which -> pickL = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(3, pickL) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1411,7 +1785,7 @@ class MainActivity : GameActivity() {
                 "Spear and shield: close, behind a shield (put one on). Tap to stab over it; hold to raise it.")
             var pickS = getFightingStyle(4)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: spear")
-                .setSingleChoiceItems(spear, pickS) { _, which -> pickS = which }
+                .kitSingleChoice(spear, pickS) { _, which -> pickS = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(4, pickS) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1423,7 +1797,7 @@ class MainActivity : GameActivity() {
                 "Kyudo: still and precise. Tap for the full eight-stage shot; hold to raise and draw, let go for a critical.")
             var pickB = getFightingStyle(13)
             android.app.AlertDialog.Builder(this).setTitle("Fighting style: bow")
-                .setSingleChoiceItems(bow, pickB) { _, which -> pickB = which }
+                .kitSingleChoice(bow, pickB) { _, which -> pickB = which }
                 .setPositiveButton("Done") { _, _ -> setFightingStyle(13, pickB) }
                 .setNegativeButton("Back", null).show()
             return
@@ -1435,7 +1809,7 @@ class MainActivity : GameActivity() {
         var pick = getGreatswordStyle()
         android.app.AlertDialog.Builder(this)
             .setTitle("Fighting style: greatsword")
-            .setSingleChoiceItems(names, pick) { _, which -> pick = which }
+            .kitSingleChoice(names, pick) { _, which -> pick = which }
             .setPositiveButton("Done") { _, _ -> setGreatswordStyle(pick) }
             .setNegativeButton("Back", null)
             .show()
@@ -1492,7 +1866,8 @@ class MainActivity : GameActivity() {
             },
             rotate = { creatorRotate(it) },
             closeUp = { creatorCloseUp(it) },
-            begin = { name, origin, attributes, skillNames, skillLevels ->
+            begin = { name, origin, attributes, skillNames, skillLevels, skipLessons ->
+                creatorSkipLessons(skipLessons)
                 creatorFinish(name, origin, attributes, skillNames, skillLevels)
                 // Device tests: `am start ... --es debug_spawn x,z` starts the new
                 // character there (debuggable builds only).
@@ -1503,7 +1878,7 @@ class MainActivity : GameActivity() {
                     intent.getStringExtra("debug_spawn")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }
                         ?.takeIf { it.size == 2 }?.let { debugTeleport(it[0], it[1]) }
                 }
-                Toast.makeText(this, "Welcome, $name!", Toast.LENGTH_LONG).show()
+                UiKit.toast(this, "Welcome, $name!", true)
                 switchUI(UIState.HUD)
             },
             back = { leaveCreator() },
@@ -1561,13 +1936,39 @@ class MainActivity : GameActivity() {
                 hint = "A band battle.", then = { debugBandBattle() }),
             TestMode("Horde", "Endless waves on the steppe, to test fights and frame rate.",
                 hint = "The horde: waves keep coming.", then = { debugGauntlet() }),
+            TestMode("Ultimates: fire", "Cataclysm charged and on its button, then waves. Each kill fills the ring again.",
+                hint = "The ring is full. Tap the lit button by the stick.", then = { debugLive("firespells"); debugLive("ult"); debugGauntlet() }),
+            TestMode("Ultimates: water", "Water's ultimate charged: a wave out and back.",
+                hint = "The ring is full. Tap the lit button by the stick.", then = { debugLive("waterspells"); debugLive("ult"); debugGauntlet() }),
+            TestMode("Ultimates: wind", "Wind's ultimate charged: a cyclone that draws them in.",
+                hint = "The ring is full. Tap the lit button by the stick.", then = { debugLive("windspells"); debugLive("ult"); debugGauntlet() }),
+            TestMode("Ultimates: earth", "Earth's ultimate charged: the ground opens in rings.",
+                hint = "The ring is full. Tap the lit button by the stick.", then = { debugLive("earthspells"); debugLive("ult"); debugGauntlet() }),
             TestMode("Cinematic skills", "Every built cinematic skill learned, four slotted, then waves.",
-                hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugGauntlet() }),
+                hint = "The skill buttons hold cinematic skills.", then = { debugCineSkills(); debugLive("ult"); debugGauntlet() }),
+            TestMode("Magic: fire", "Every fire spell with empty hands: Ember Spark on the attack button, the other four on the skill buttons, then waves.",
+                hint = "Tap ATK to punch fire. The ultimate is by the stick.", then = { debugLive("firespells"); debugGauntlet() }),
+            TestMode("Magic: water", "Every water spell with empty hands: the hands give way and pour forward. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("waterspells"); debugGauntlet() }),
+            TestMode("Magic: wind", "Every wind spell with empty hands: quick, the body whipping round. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("windspells"); debugGauntlet() }),
+            TestMode("Magic: earth", "Every earth spell with empty hands: low and heavy, with a stomp. Then waves.",
+                hint = "Tap ATK to cast. The ultimate is by the stick.", then = { debugLive("earthspells"); debugGauntlet() }),
+            TestMode("Magic: staff", "Fire spells cast from a mage's staff; its ultimate hits everything round you. Then waves.",
+                hint = "Tap ATK to cast, hold it to charge. Let them close in, then use the ultimate by the stick.", then = { debugLive("firespells"); debugEquip("Mage Staff"); debugGauntlet() }),
+            TestMode("Magic: quick attack", "A spell on the attack button, which empties your hands (a staff is the only weapon allowed), then waves.",
+                hint = "Tap ATK to cast. Try to equip a sword.", then = { debugLive("quick Ember Spark"); debugGauntlet() }),
+            TestMode("Magic: staff, collared", "Still collared, with a mage's staff and no magic yet: it stays on your back and you fight with your fists. Then waves.",
+                skip = "a1_break", hint = "The staff is on your back. Tap ATK to punch.", then = { debugEquip("Mage Staff"); debugGauntlet() }),
+            TestMode("Sword: the starting blade", "The one-handed sword with no shield: tap for cut, backhand and lunge, hold for the heavy. Then waves.",
+                hint = "Tap ATK three times for the combo, hold it for the heavy.", then = { debugEquip("Warden's Blade"); debugGauntlet() }),
+            TestMode("Out of the dark", "Waves in the close third-person view: they come out of the dark off to one side. First person does the same.",
+                hint = "Watch to either side. They come out of the dark.", then = { setCameraView(1); debugGauntlet() }),
             TestMode("Weapons and styles", "Every weapon kind in the pack, a greatsword in hand, then waves. Styles are in the pause menu.",
                 hint = "Swap weapons in the pack; styles in the pause menu.", then = { debugEquip("Steel Greatsword"); debugGauntlet() }),
         )),
         TestGroup("Story", "Start the story at any chapter, everything before it done.", listOf(
-            TestMode("Prologue: the very start", "Earth, the boundary fence, with no creator.", skip = "", place = 0),
+            TestMode("Prologue: the very start", "Earth: the opening, its lessons and the controls appearing one by one, with no creator.", skip = "", place = 0),
             TestMode("Six Rounds", "The silo gantry fight.", skip = "p_six_rounds", place = 0),
             TestMode("Silo Seven", "The prologue's dungeon.", skip = "p_silo_seven", place = 0),
             TestMode("Act 1: The Collar", "Waking in the cage on the steppe.", skip = "a1_wake", place = 0),
@@ -1603,7 +2004,20 @@ class MainActivity : GameActivity() {
 
     private fun startTestMode(mode: TestMode) {
         val screen = testScreen ?: return
-        if (!isEngineReady()) { screen.idle("Still loading. Try again in a moment."); return }
+        if (!isEngineReady()) {
+            // Tapped while the world still loads (about ten seconds after launch): wait, then start by
+            // itself. It used to say "try again" in a small line and do nothing - START looked dead.
+            screen.setBusy("Loading the world... ${mode.name} starts by itself when it's ready.")
+            val asked = android.os.SystemClock.uptimeMillis()
+            mapUpdateHandler.post(object : Runnable {
+                override fun run() {
+                    if (isEngineReady()) { startTestMode(mode); return }
+                    if (android.os.SystemClock.uptimeMillis() - asked > 60000) { screen.idle("The world didn't load (see logcat)."); return }
+                    mapUpdateHandler.postDelayed(this, 150)
+                }
+            })
+            return
+        }
         testRun = true   // saveGame writes nothing from here on, until the app is restarted
         Scores.off = true   // nor the leaderboards
         screen.setBusy("Setting up ${mode.name}...")
@@ -1611,7 +2025,9 @@ class MainActivity : GameActivity() {
         testStart(mode.skip, mode.quest, mode.place, mode.x, mode.z)
         // A character made the way the creator makes one, with its defaults, all in one frame.
         creatorBegin()
-        creatorUpdate(1, 0, 0, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
+        // Debuggable builds: `am start ... --ei test_gender 1` makes the test character female.
+        val gender = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getIntExtra("test_gender", 0) else 0
+        creatorUpdate(1, 0, gender, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
         creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
         val h = mapUpdateHandler
         val began = android.os.SystemClock.uptimeMillis()
@@ -1637,7 +2053,7 @@ class MainActivity : GameActivity() {
                     switchUI(UIState.HUD)
                     mode.then?.invoke()
                     screen.hide()
-                    Toast.makeText(this@MainActivity, (if (mode.hint.isEmpty()) mode.name + "." else mode.hint) + " Nothing is saved.", Toast.LENGTH_LONG).show()
+                    UiKit.toast(this@MainActivity, (if (mode.hint.isEmpty()) mode.name + "." else mode.hint) + " Nothing is saved.", true)
                 }, 400)
             }
         })
@@ -1652,9 +2068,9 @@ class MainActivity : GameActivity() {
         // Test runs (no_save) still show the picker; saveGame writes nothing.
         android.app.AlertDialog.Builder(this)
             .setTitle("New character: pick a save slot")
-            .setItems(slotRows()) { _, which ->
+            .kitItems(slotRows()) { _, which ->
                 val slot = which + 1
-                if (!SaveSlots.has(this, slot)) { activeSlot = slot; openCreator(); return@setItems }
+                if (!SaveSlots.has(this, slot)) { activeSlot = slot; openCreator(); return@kitItems }
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Replace slot $slot?")
                     .setMessage(SaveSlots.describe(this, slot) +
@@ -1671,7 +2087,7 @@ class MainActivity : GameActivity() {
         val used = SaveSlots.used(this)
         android.app.AlertDialog.Builder(this)
             .setTitle("Continue: pick a save")
-            .setItems(used.map { SaveSlots.describe(this, it) }.toTypedArray()) { _, which -> continueSavedGame(used[which]) }
+            .kitItems(used.map { SaveSlots.describe(this, it) }.toTypedArray()) { _, which -> continueSavedGame(used[which]) }
             .setNegativeButton("Back", null)
             .show()
     }
@@ -1715,7 +2131,7 @@ class MainActivity : GameActivity() {
         val savedData = SaveSlots.data(this, slot)
         if (savedData != null) {
             loadSerializedCharacterData(savedData)
-            Toast.makeText(this, "Welcome back!", Toast.LENGTH_LONG).show()
+            UiKit.toast(this, "Welcome back!", true)
         }
         switchUI(UIState.HUD)
     }
@@ -1744,19 +2160,38 @@ class MainActivity : GameActivity() {
         startMapUpdates()
 
         setupJoystick(hud.findViewById(R.id.joystick_zone), hud.findViewById(R.id.joystick_knob))
+        // Painted icons in their rings, for what used to be DOD, ROL, TGT, QST and AUTO.
+        fun iconButton(id: Int, icon: Int, label: String) = hud.findViewById<Button>(id).apply {
+            val inset = (5 * resources.displayMetrics.density).toInt()
+            text = ""
+            contentDescription = label
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                resources.getDrawable(R.drawable.circle_button_spell, theme), resources.getDrawable(icon, theme))).apply {
+                setLayerInset(1, inset, inset, inset, inset)
+            }
+        }
+        iconButton(R.id.btn_dodge, R.drawable.act_dodge, "Dodge")
+        iconButton(R.id.btn_roll, R.drawable.act_roll, "Roll")
+        iconButton(R.id.btn_switch_target, R.drawable.hud_target, "Switch target")
+        iconButton(R.id.btn_quests, R.drawable.hud_quests, "Quests")
+        iconButton(R.id.btn_auto_track, R.drawable.hud_auto, "Run to the objective")
         // One button: Attack, or Talk / Open / Mine / Build by what's in reach (ActionButton.kt).
         ActionButton(hud.findViewById(R.id.btn_main_attack),
             target = { interactTarget() },
-            enabled = { currentUIState == UIState.HUD && !isMapFullscreen && !campDialogue.isOpen() },
+            enabled = { currentUIState == UIState.HUD && !isMapFullscreen && !campDialogue.isOpen() && !lootWindow.isOpen() },
             attackDown = { onAttackHold(true) },   // the montante's figure-eight runs while it's held
             attackUp = { ms -> onAttackHold(false); onAttack(ms > 500, ms) },
             attackCancel = { onAttackHold(false) },
-            interact = { kind, source, id -> runInteract(kind, source, id) })
+            interact = { kind, source, id -> runInteract(kind, source, id) },
+            quickSpell = { if (isEngineReady()) getQuickSpell() else "" },
+            spellIcon = { skillIcon(it) })
         
         hud.findViewById<Button>(R.id.btn_spell_1).setOnClickListener { onSpellSlotClicked(0) }
         hud.findViewById<Button>(R.id.btn_spell_2).setOnClickListener { onSpellSlotClicked(1) }
         hud.findViewById<Button>(R.id.btn_spell_3).setOnClickListener { onSpellSlotClicked(2) }
         hud.findViewById<Button>(R.id.btn_spell_4).setOnClickListener { onSpellSlotClicked(3) }
+        hud.findViewById<Button>(R.id.btn_ult_1).setOnClickListener { onSpellSlotClicked(4) }
+        hud.findViewById<Button>(R.id.btn_ult_2).setOnClickListener { onSpellSlotClicked(5) }
 
         hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
@@ -1765,15 +2200,19 @@ class MainActivity : GameActivity() {
         // The lion head opens its menu: the screens that used to sit in a row by the map.
         // The lion head opens the one menu: the HQ's holo table, with the player's own
         // screens in its dock (setupHQ). (The lion's own menu is no longer shown.)
-        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener { sfx.play("coin"); switchUI(UIState.FORTRESS_HQ) }
+        // (Before the story has given you the menu, it opens the pause menu: saving and settings are always in reach.)
+        hud.findViewById<ImageButton>(R.id.btn_open_hq).setOnClickListener {
+            sfx.play("coin")
+            switchUI(if (has(HudUnlock.MENU)) UIState.FORTRESS_HQ else UIState.PAUSED)
+        }
         fun click(id: Int) = { hud.findViewById<View>(id).performClick(); Unit }
         hqDock = listOf(
             HoloTable.DockItem("character", "Character", R.drawable.lion_icon_character) { switchUI(UIState.HUD); click(R.id.btn_open_character)() },
             HoloTable.DockItem("inventory", "Inventory", R.drawable.lion_icon_inventory) { switchUI(UIState.HUD); click(R.id.btn_open_inventory)() },
             HoloTable.DockItem("skills", "Skills", R.drawable.lion_icon_skills) { switchUI(UIState.HUD); click(R.id.btn_open_skills)() },
-            HoloTable.DockItem("forge", "Forge", R.drawable.lion_icon_forge) { switchUI(UIState.HUD); click(R.id.btn_open_forge)() },
+            HoloTable.DockItem("forge", "Forge", R.drawable.lion_icon_forge, { has(HudUnlock.FORGE) }) { switchUI(UIState.HUD); click(R.id.btn_open_forge)() },
             HoloTable.DockItem("quests", "Quests", R.drawable.lion_icon_quests) { openJournal(UIState.FORTRESS_HQ) },
-            HoloTable.DockItem("settlement", "Settlement", R.drawable.lion_icon_hq) { goToSettlement() },
+            HoloTable.DockItem("settlement", "Settlement", R.drawable.lion_icon_hq, { has(HudUnlock.SETTLEMENT) }) { openTownView() },
             HoloTable.DockItem("portal", "Portal", R.drawable.lion_icon_portal, { btnPortal.visibility == View.VISIBLE }) { switchUI(UIState.HUD); click(R.id.btn_portal)() },
             HoloTable.DockItem("pause", "Game Menu", R.drawable.lion_icon_menu) { switchUI(UIState.HUD); click(R.id.btn_open_pause)() },
             HoloTable.DockItem("debug", "Debug", R.drawable.lion_icon_menu, {
@@ -1786,6 +2225,7 @@ class MainActivity : GameActivity() {
             LionMenu.Entry("forge", "FORGE", "Smelt, forge, trade", click(R.id.btn_open_forge)),
             LionMenu.Entry("quests", "QUESTS", "The journal", { openJournal(UIState.HUD) }),
             LionMenu.Entry("hq", "HEADQUARTERS", "War table, research", { switchUI(UIState.FORTRESS_HQ) }),
+            LionMenu.Entry("town", "TOWN VIEW", "Build and upgrade from above", { openTownView() }) { has(HudUnlock.SETTLEMENT) },
             LionMenu.Entry("portal", "PORTAL", "Back to the fight", click(R.id.btn_portal)) { btnPortal.visibility == View.VISIBLE },
             LionMenu.Entry("pause", "GAME MENU", "Settings, save", click(R.id.btn_open_pause)),
             LionMenu.Entry("debug", "DEBUG", "Live systems test panel", { showLiveDebug() }) {
@@ -1797,7 +2237,7 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_quests).setOnClickListener { openJournal(UIState.HUD) }
         hud.findViewById<Button>(R.id.btn_auto_track).setOnClickListener {
             val on = !isAutoTracking()
-            if (on && !setAutoTrack(true)) Toast.makeText(this, "No waypoint to follow. Track a quest in the journal.", Toast.LENGTH_SHORT).show()
+            if (on && !setAutoTrack(true)) UiKit.toast(this, "No waypoint to follow. Track a quest in the journal.")
             else if (!on) setAutoTrack(false)
             refreshAutoButton()
         }
@@ -1852,25 +2292,38 @@ class MainActivity : GameActivity() {
     // Reports the stick as a unit-circle vector (the engine moves the player
     // per frame from the latest value, so it only needs to hear about
     // changes) and slides the knob under the thumb so it reads as a stick.
+    // It follows the one finger that came down on it, by id, until that finger lifts: whatever any other
+    // finger does, the stick is still (see HudRoot).
     private fun setupJoystick(zone: View, knob: View) {
+        zone.isClickable = true   // a control (HudRoot doesn't pass a finger on it to the camera)
+        var thumb = -1
+        fun letGo() {
+            thumb = -1
+            onMove(0f, 0f)
+            knob.translationX = 0f
+            knob.translationY = 0f
+        }
         zone.setOnTouchListener { v, event ->
+            val i = event.actionIndex
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                    val radius = v.width / 2f
-                    var dx = (event.x - radius) / radius
-                    var dy = (event.y - v.height / 2f) / radius
-                    val len = kotlin.math.sqrt(dx * dx + dy * dy)
-                    if (len > 1f) { dx /= len; dy /= len }
-                    onMove(dx, dy)
-                    val knobTravel = radius - knob.width / 2f
-                    knob.translationX = dx * knobTravel
-                    knob.translationY = dy * knobTravel
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    onMove(0f, 0f)
-                    knob.translationX = 0f
-                    knob.translationY = 0f
-                }
+                MotionEvent.ACTION_DOWN -> thumb = event.getPointerId(0)
+                MotionEvent.ACTION_POINTER_DOWN ->
+                    if (thumb < 0 && event.getX(i) >= 0 && event.getY(i) >= 0 && event.getX(i) < v.width && event.getY(i) < v.height)
+                        thumb = event.getPointerId(i)
+                MotionEvent.ACTION_POINTER_UP -> if (event.getPointerId(i) == thumb) letGo()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> letGo()
+            }
+            val at = if (thumb < 0) -1 else event.findPointerIndex(thumb)
+            if (at >= 0) {
+                val radius = v.width / 2f
+                var dx = (event.getX(at) - radius) / radius
+                var dy = (event.getY(at) - v.height / 2f) / radius
+                val len = kotlin.math.sqrt(dx * dx + dy * dy)
+                if (len > 1f) { dx /= len; dy /= len }
+                onMove(dx, dy)
+                val knobTravel = radius - knob.width / 2f
+                knob.translationX = dx * knobTravel
+                knob.translationY = dy * knobTravel
             }
             true
         }
@@ -1883,7 +2336,7 @@ class MainActivity : GameActivity() {
             2 -> mineVein()
             3 -> useNearbyTownPlot()
             4 -> campDialogue.openNpc(200 + id)   // Renderer::kObjectBase: the panel runs it
-            5 -> lootAshPile(id)                  // an ash pile (DIALOGUE_AND_STANDING section 11)
+            5 -> if (openLoot(id)) lootWindow.show()   // what someone left (docs/LOOT.md)
         }
     }
 
@@ -1906,14 +2359,17 @@ class MainActivity : GameActivity() {
         }
     }
 
-    // A HUD spell button shows its spell's icon (the spell's initials until
-    // the icon exists); an empty slot shows its number.
-    private val slotShowing = arrayOfNulls<String>(4)
+    // A HUD spell button shows its spell's icon in its ring; an empty slot shows
+    // a dim engraved star (the screen reader says which slot it is).
+    // Slots 0-3 are the skill buttons, 4-5 the ultimates' (Character::kSkillSlots).
+    private val slotButtonIds = listOf(R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4, R.id.btn_ult_1, R.id.btn_ult_2)
+    private fun slotLabel(slot: Int) = if (slot >= 4) "ultimate button ${slot - 3}" else "slot ${slot + 1}"
+    private val slotShowing = arrayOfNulls<String>(6)
     private fun showSpellInSlot(button: Button, spell: String?, index: Int) {
         if (slotShowing[index] == (spell ?: "")) return
         slotShowing[index] = spell ?: ""
         val icon = spell?.let { skillIcon(it) }
-        val ring = resources.getDrawable(R.drawable.circle_button_spell, theme)
+        val ring = resources.getDrawable(if (index >= 4) R.drawable.circle_button else R.drawable.circle_button_spell, theme)
         if (icon != null) {
             // Ring underneath, the spell's icon inside it.
             button.text = ""
@@ -1923,23 +2379,37 @@ class MainActivity : GameActivity() {
                 setLayerInset(1, inset, inset, inset, inset)
             }
         } else {
-            button.background = ring
-            button.text = spell?.split(" ")?.filter { it.isNotEmpty() }?.take(2)?.joinToString("") { it.take(1) } ?: "S${index + 1}"
+            // No picture: an empty ultimate shows the gold star, an empty skill slot a dim engraved star, and a
+            // spell without its own picture the casting hand (never letters standing in for an icon).
+            val inset = ((if (index >= 4) 9 else 7) * resources.displayMetrics.density).toInt()
+            val mark = when {
+                spell == null && index >= 4 -> R.drawable.hud_ultimate
+                spell == null -> R.drawable.hud_slot_empty
+                else -> R.drawable.act_magic
+            }
+            button.text = ""
+            button.background = android.graphics.drawable.LayerDrawable(arrayOf(ring, resources.getDrawable(mark, theme))).apply {
+                setLayerInset(1, inset, inset, inset, inset)
+            }
         }
+        button.contentDescription = spell ?: if (index >= 4) "Empty ultimate button ${index - 3}" else "Empty skill slot ${index + 1}"
     }
 
     private fun onSpellSlotClicked(index: Int) {
         val equipped = getEquippedSpells() ?: emptyArray()
         // No slots at all: the collar (the engine says "not yet" / "the collar drinks it").
-        if (index < equipped.size || equipped.isEmpty()) {
+        if (equipped.getOrNull(index)?.isNotEmpty() == true || equipped.none { it.isNotEmpty() }) {
             onSpellClicked(index)
+        } else if (index >= 4) {
+            // (beside the stick: a slip of the thumb mustn't open a menu in a fight)
+            UiKit.toast(this, "No ultimate here yet. They're the last attack skill of each element and weapon")
         } else {
             // An empty slot means there's nothing new to equip until a skill
             // tree node is actually invested in, so send the player to the
             // tree picker to do that - not Inventory, which only lets you
             // reorder/equip skills you already know.
             switchUI(UIState.SKILL_CATEGORIES)
-            Toast.makeText(this, "Invest a skill point to unlock a new ability!", Toast.LENGTH_SHORT).show()
+            UiKit.toast(this, "Invest a skill point to unlock a new ability!")
         }
     }
 
@@ -1977,7 +2447,7 @@ class MainActivity : GameActivity() {
                     if (++territoryPollTick >= 40 && currentUIState == UIState.HUD) {
                         territoryPollTick = 0
                         territoryPoll()?.takeIf { it.isNotEmpty() }?.let { lines ->
-                            Toast.makeText(this@MainActivity, lines.joinToString("\n"), Toast.LENGTH_LONG).show()
+                            UiKit.toast(this@MainActivity, lines.joinToString("\n"), true)
                         }
                     }
                     // A defeated leader awaits a verdict (FateSystem.h): asked once back in play.
@@ -1985,7 +2455,7 @@ class MainActivity : GameActivity() {
                     if (fateDialog == null && currentUIState == UIState.HUD && !dungeonScreen.resultShowing() &&
                         !campDialogue.isOpen() && !storySceneWaiting())
                         pendingFate().takeIf { it.isNotEmpty() }?.let { showFateDialog(it) }
-                    if (takeAutoArrived()) Toast.makeText(this@MainActivity, "You've reached the waypoint", Toast.LENGTH_SHORT).show()
+                    if (takeAutoArrived()) UiKit.toast(this@MainActivity, "You've reached the waypoint")
                     refreshAutoButton()
                 }
                 mapUpdateHandler.postDelayed(this, 250)
@@ -2009,13 +2479,28 @@ class MainActivity : GameActivity() {
                 music.want(musicFor())
                 music.tick(0.03f)
                 if (isEngineReady()) takeCineCues()?.forEach { cutIn.cue(it) }
+                if (slotTick % 4 == 0 && isEngineReady()) refreshHud()
                 // The skill buttons follow their slots (a cinematic skill or a spell set from a menu or the engine).
                 if (++slotTick % 15 == 0 && currentUIState == UIState.HUD && isEngineReady()) {
                     val equipped = getEquippedSpells() ?: emptyArray()
-                    listOf(R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4).forEachIndexed { i, id ->
-                        hudView.findViewById<Button>(id)?.let { showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i) }
+                    slotButtonIds.forEachIndexed { i, id ->
+                        hudView.findViewById<Button>(id)?.let {
+                            showSpellInSlot(it, equipped.getOrNull(i)?.takeIf { s -> s.isNotEmpty() }, i)
+                            val filled = equipped.getOrNull(i)?.isNotEmpty() == true
+                            // An empty button shows only once you can fill it.
+                            it.visibility = if (townViewOn) View.GONE   // the town view keeps the fight controls aside
+                                else if (filled || (if (i >= 4) unlocked and HudUnlock.ULTIMATE != 0
+                                else unlocked and HudUnlock.MAGIC != 0 && unlocked and HudUnlock.MENU != 0)) View.VISIBLE else View.INVISIBLE
+                            if (i >= 4) {
+                                val ready = filled && slotReady(i)
+                                it.alpha = if (ready) 1f else 0.5f   // dim: not charged, the wrong weapon, or empty
+                                if (ready != ultLit[i - 4]) { ultLit[i - 4] = ready; lightUltimate(it, ready) }
+                            }
+                        }
                     }
                 }
+                if (slotTick % 15 == 0) ultMeter.visibility =
+                    if (unlocked != -1 && (unlocked and HudUnlock.ULTIMATE != 0 || (4..5).any { slotShowing[it]?.isNotEmpty() == true })) View.VISIBLE else View.INVISIBLE
                 mapUpdateHandler.postDelayed(this, 30)
             }
         })
@@ -2029,6 +2514,22 @@ class MainActivity : GameActivity() {
                 mapUpdateHandler.postDelayed(this, 100)
             }
         })
+    }
+
+    // A charged ultimate: its button swells and settles, over a warm light, until it's used.
+    private val ultLit = BooleanArray(2)
+    private fun lightUltimate(b: Button, on: Boolean) {
+        b.animate().cancel()
+        b.scaleX = 1f; b.scaleY = 1f
+        b.foreground = if (on) UiKit.glow() else null
+        if (!on) return
+        sfx.play("level_up")
+        fun beat(grow: Boolean) {
+            if (!ultLit[if (b.id == R.id.btn_ult_1) 0 else 1]) return
+            val s = if (grow) 1.14f else 1f
+            b.animate().scaleX(s).scaleY(s).setDuration(480).withEndAction { beat(!grow) }.start()
+        }
+        beat(true)
     }
 
     // AUTO glows gold while it's running you to the waypoint.
@@ -2065,12 +2566,12 @@ class MainActivity : GameActivity() {
         if (data.isEmpty()) return   // no character yet: never write an empty save
         if (savesOff) {
             android.util.Log.i("RIFTS", if (quiet) "AUTOSAVE: due (test run, not written)" else "SAVE: pressed (test run, not written)")
-            if (!quiet) Toast.makeText(this, "Saving is off (test run)", Toast.LENGTH_SHORT).show() else showSavedMark()
+            if (!quiet) UiKit.toast(this, "Saving is off (test run)") else showSavedMark()
             return
         }
         SaveSlots.write(this, activeSlot, data, getSaveSummary())
         SaveSlots.writeAccount(this, getAccountData())
-        if (quiet) showSavedMark() else Toast.makeText(this, "Game Saved!", Toast.LENGTH_SHORT).show()
+        if (quiet) showSavedMark() else UiKit.toast(this, "Game Saved!")
     }
 
     // Autosave's small "Saved" under the quest line, fading out.
@@ -2153,7 +2654,14 @@ class MainActivity : GameActivity() {
     private external fun testReady(): Boolean
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String
-    private external fun lootAshPile(serial: Int)
+    private external fun openLoot(serial: Int): Boolean
+    private external fun lootRows(): Array<String>
+    private external fun takeLoot(kind: Int, key: Int)
+    private external fun closeLoot()
+    private external fun hudUnlocks(): Int
+    private external fun tutorialShown(): Int
+    private external fun ultShown(): Int
+    private external fun magicNote(): String
     private external fun soundLoops(): FloatArray?
     private var loopTick = 0
     private external fun npcInRange(npc: Int): Boolean
@@ -2166,7 +2674,72 @@ class MainActivity : GameActivity() {
     private external fun storyDemoEnded(): Boolean
     private external fun storyPanelClosed()
     private external fun onMove(dx: Float, dy: Float)
+    private external fun onLookTouch(action: Int, id: Int, x: Float, y: Float)
+
+    // Debug: a two-finger gesture through the window's views, as real fingers come in (adb's
+    // input can't hold two). Finger 0 pushes the stick right, finger 1 drags the open screen.
+    private fun debugTwoTouch(mode: String) {
+        val stick = hudView?.findViewById<View>(R.id.joystick_zone) ?: return
+        val loc = IntArray(2); stick.getLocationInWindow(loc)
+        val sx = loc[0] + stick.width / 2f; val sy = loc[1] + stick.height / 2f
+        val decor = window.decorView
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val h = android.os.Handler(mainLooper)
+        val useStick = mode != "drag"; val useDrag = mode != "stick"
+        fun send(at: Long, action: Int, pts: List<Triple<Int, Float, Float>>) = h.postAtTime({
+            val props = pts.map { MotionEvent.PointerProperties().apply { id = it.first; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray()
+            val coords = pts.map { MotionEvent.PointerCoords().apply { x = it.second; y = it.third; pressure = 1f; size = 0.05f } }.toTypedArray()
+            val ev = MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), action, pts.size, props, coords, 0, 0, 1f, 1f, 0, 0,
+                android.view.InputDevice.SOURCE_TOUCHSCREEN, 0)
+            decor.dispatchTouchEvent(ev); ev.recycle()
+        }, t0 + at)
+        val a = Triple(0, sx + stick.width * 0.35f, sy)
+        var t = 0L
+        if (mode == "lift" || mode == "relift") {
+            // The thumb lifts first and the camera's finger drags on: the character must stop. "relift"
+            // puts the thumb back for a second while that finger still drags, then lifts it again.
+            val down1 = MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            fun note(at: Long, what: String) = h.postAtTime({ android.util.Log.i("RIFTS", "TWOTOUCH: $what"); debugDump() }, t0 + at)
+            send(t, MotionEvent.ACTION_DOWN, listOf(Triple(0, sx, sy))); t += 50
+            send(t, MotionEvent.ACTION_MOVE, listOf(a)); t += 700
+            var x = 900f
+            send(t, down1, listOf(a, Triple(1, x, 330f))); t += 30
+            repeat(10) { x += 12f; send(t, MotionEvent.ACTION_MOVE, listOf(a, Triple(1, x, 330f))); t += 30 }
+            send(t, MotionEvent.ACTION_POINTER_UP, listOf(a, Triple(1, x, 330f))); t += 600   // the thumb (index 0) lifts
+            note(t, "thumb lifted")
+            repeat(30) { x += 6f; send(t, MotionEvent.ACTION_MOVE, listOf(Triple(1, x, 330f))); t += 50 }
+            note(t, "camera finger dragged on for 1.5 s")
+            if (mode == "relift") {
+                // The same id comes back, and Android lists it first.
+                val both = { listOf(a, Triple(1, x, 330f)) }
+                send(t, MotionEvent.ACTION_POINTER_DOWN, both()); t += 30
+                repeat(20) { x += 4f; send(t, MotionEvent.ACTION_MOVE, both()); t += 50 }
+                note(t, "thumb back on the wheel for 1 s")
+                send(t, MotionEvent.ACTION_POINTER_UP, both()); t += 600
+                note(t, "thumb lifted again")
+                repeat(20) { x -= 6f; send(t, MotionEvent.ACTION_MOVE, listOf(Triple(1, x, 330f))); t += 50 }
+                note(t, "camera finger dragged on for 1 s")
+            }
+            send(t, MotionEvent.ACTION_UP, listOf(Triple(1, x, 330f)))
+            note(t + 500, "all up")
+            return
+        }
+        if (useStick) { send(t, MotionEvent.ACTION_DOWN, listOf(Triple(0, sx, sy))); t += 50; send(t, MotionEvent.ACTION_MOVE, listOf(a)); t += 600 }
+        val bx0 = 1000f; val by = 330f
+        if (useDrag) {
+            val first = if (useStick) listOf(a) else emptyList()
+            val idx = first.size
+            send(t, if (useStick) MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else MotionEvent.ACTION_DOWN,
+                first + Triple(1, bx0, by)); t += 30
+            var x = bx0
+            while (x <= 1450f) { send(t, MotionEvent.ACTION_MOVE, first + Triple(1, x, by)); x += 15f; t += 30 }
+            send(t, if (useStick) MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT) else MotionEvent.ACTION_UP,
+                first + Triple(1, x, by)); t += 30
+        }
+        if (useStick) { t += 800; send(t, MotionEvent.ACTION_UP, listOf(a)) }
+    }
     private external fun setCameraView(view: Int)
+    private external fun setCameraBob(on: Boolean)
     private external fun onAttack(isHeavy: Boolean, durationMs: Long)
     private external fun onAttackHold(down: Boolean)
     private external fun setGreatswordStyle(style: Int)
@@ -2179,13 +2752,20 @@ class MainActivity : GameActivity() {
     private external fun onSwitchTargetClicked()
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
+    private external fun setQuickSpell(name: String): Boolean
+    private external fun getQuickSpell(): String    // what a tap casts now ("" the weapon, or the collar holds it)
+    private external fun getQuickChoice(): String   // as picked
+    private external fun quickSpellBars(index: Int): Boolean   // the pack item can't be worn beside it
     private external fun setSpellSlot(slot: Int, spellName: String): Boolean
     private external fun setWorldPaused(paused: Boolean)
     private external fun getDamagePopups(): FloatArray?
     private external fun getEquippedSpells(): Array<String>?
-    private external fun areSpellSlotsFull(): Boolean
+    private external fun areSpellSlotsFull(name: String): Boolean   // no slot of its sort left
+    private external fun isUltimate(name: String): Boolean
+    private external fun slotReady(slot: Int): Boolean
     private external fun onInitializeCharacter(order: Int, gender: Int)
     private external fun creatorBegin()
+    private external fun creatorSkipLessons(skip: Boolean)
     private external fun creatorCancel()
     private external fun creatorUpdate(order: Int, kit: Int, gender: Int, skin: Int, hair: Int, eyes: Int,
                                        face: Int, hairStyle: Int, height: Float, build: Float, muscle: Float,
@@ -2207,6 +2787,7 @@ class MainActivity : GameActivity() {
     private external fun getSaveSummary(): String
     private external fun loadSerializedCharacterData(data: String)
     private external fun isEngineReady(): Boolean
+    private external fun prefetchModels(assets: android.content.res.AssetManager)
     private external fun getAccountData(): String
     private external fun loadAccountData(data: String)
     private external fun debugLive(cmd: String): String
@@ -2236,9 +2817,9 @@ class MainActivity : GameActivity() {
         setWorldPaused(true)
         fateDialog = android.app.AlertDialog.Builder(this)
             .setTitle("The fate of $name")
-            .setItems(opts.map { label[it] ?: it }.toTypedArray()) { _, which ->
+            .kitItems(opts.map { label[it] ?: it }.toTypedArray()) { _, which ->
                 val r = chooseFate(opts[which])
-                Toast.makeText(this, r.substringAfter("|"), Toast.LENGTH_LONG).show()
+                UiKit.toast(this, r.substringAfter("|"), true)
             }
             .setCancelable(false)
             .setOnDismissListener { fateDialog = null; setWorldPaused(false) }
@@ -2254,8 +2835,8 @@ class MainActivity : GameActivity() {
             "quests" to "Advance unseating quests", "roundtrip" to "Save round trip (no slot written)")
         android.app.AlertDialog.Builder(this)
             .setTitle("Live systems (debug)")
-            .setItems(cmds.map { it.second }.toTypedArray()) { _, which ->
-                Toast.makeText(this, debugLive(cmds[which].first), Toast.LENGTH_SHORT).show()
+            .kitItems(cmds.map { it.second }.toTypedArray()) { _, which ->
+                UiKit.toast(this, debugLive(cmds[which].first))
             }
             .setNegativeButton("Close", null)
             .show()
@@ -2359,11 +2940,16 @@ class MainActivity : GameActivity() {
     private external fun getSettlementSummary(plot: Int): String
     private external fun getSettlementTitle(plot: Int): String
     private external fun getSettlementRows(plot: Int): Array<String>?
+    private external fun getCollarRoom(): Array<String>?
     private external fun getBuildingCard(plot: Int): Array<String>?
     private external fun travelToSettlement(): String
     private external fun nearbyTownPlotLabel(): String
     private external fun settlementAction(action: Int, arg: Int): Boolean
     private external fun nearbyTownPlot(): Int
+    private external fun setTownView(on: Boolean)
+    private external fun turnTownView(quarters: Int)
+    private external fun townViewAvailable(): Boolean
+    private external fun takeTownPick(): Int
     private external fun getMissionsInfoText(): String
     private external fun hireIronMiner()
     private external fun dispatchFirstMission()
@@ -2380,6 +2966,13 @@ class MainActivity : GameActivity() {
     private external fun investAttributePoint(attrName: String)
     private external fun refundAttributePoint(attrName: String): Boolean
     private external fun refundSkillPoint(skillName: String): Boolean
+    // The title tree (TitleTree.h): rows for TitleTreeView, and its three moves.
+    private external fun getTitleTree(): Array<String>?
+    private external fun titleAdd(fam: String, parent: Int, slot: Int, x: Float, y: Float, ang: Float): String
+    private external fun titleTrain(circle: Int, slot: Int): String
+    private external fun titleUnlearn(circle: Int): String
+    private external fun titleWear(circle: Int): String
+    private external fun getNameplate(): String
     private external fun commitPoints()
     private external fun revertPoints()
     private external fun draftPoints(): Int
@@ -2478,12 +3071,12 @@ class MainActivity : GameActivity() {
 
         forgeView.findViewById<Button>(R.id.btn_craft).setOnClickListener {
             if (selectedMetalIndex < 0 || selectedStoneIndex < 0 || selectedWeaponTypeIndex < 0) {
-                Toast.makeText(this, "Select a metal, a mana stone, and a weapon type first", Toast.LENGTH_SHORT).show()
+                UiKit.toast(this, "Select a metal, a mana stone, and a weapon type first")
             } else if (craftWeapon(selectedMetalIndex, selectedStoneIndex, selectedWeaponTypeIndex)) {
-                Toast.makeText(this, "Weapon forged! Check your inventory to equip it.", Toast.LENGTH_SHORT).show()
+                UiKit.toast(this, "Weapon forged! Check your inventory to equip it.")
                 refreshForge()
             } else {
-                Toast.makeText(this, "Not enough materials or gold", Toast.LENGTH_SHORT).show()
+                UiKit.toast(this, "Not enough materials or gold")
             }
         }
 
@@ -2494,17 +3087,17 @@ class MainActivity : GameActivity() {
         fun attempt(accuracy: Float) {
             val result = temperEquippedWeapon(selectedStoneIndex, accuracy)
             if (result.startsWith("1")) sfx.play("level_up")
-            Toast.makeText(this, result.substringAfter("|"), Toast.LENGTH_LONG).show()
+            UiKit.toast(this, result.substringAfter("|"), true)
             refreshForge()
         }
         temperAnvil = ForgeAnvilView(this).apply { visibility = View.GONE; isClickable = true; sound = { sfx.play(it) } }
         forgeView.addView(temperAnvil, FrameLayout.LayoutParams(-1, -1))
         forgeView.findViewById<Button>(R.id.btn_upgrade).setOnClickListener {
             if (selectedStoneIndex < 0) {
-                Toast.makeText(this, "Select a mana stone first", Toast.LENGTH_SHORT).show()
+                UiKit.toast(this, "Select a mana stone first")
             } else {
                 val can = temperEquippedWeapon(selectedStoneIndex, -2f)
-                if (!can.startsWith("1")) Toast.makeText(this, can.substringAfter("|"), Toast.LENGTH_SHORT).show()
+                if (!can.startsWith("1")) UiKit.toast(this, can.substringAfter("|"))
                 else {
                     val done = { blows: FloatArray -> temperAnvil.visibility = View.GONE; attempt(if (blows.isEmpty()) 0f else blows.average().toFloat()) }
                     val spec = ForgeAnvilView.Spec.parse(temperEquippedWeapon(selectedStoneIndex, -3f))
@@ -2513,7 +3106,7 @@ class MainActivity : GameActivity() {
             }
         }
         forgeView.findViewById<Button>(R.id.btn_upgrade_auto).setOnClickListener {
-            if (selectedStoneIndex < 0) Toast.makeText(this, "Select a mana stone first", Toast.LENGTH_SHORT).show()
+            if (selectedStoneIndex < 0) UiKit.toast(this, "Select a mana stone first")
             else attempt(-1f)
         }
 
@@ -2599,12 +3192,9 @@ class MainActivity : GameActivity() {
             btnPortal.visibility = if (canPortal) View.VISIBLE else View.GONE
             
             val equipped = getEquippedSpells() ?: emptyArray()
-            val s1 = findViewById<Button>(R.id.btn_spell_1)
-            val s2 = findViewById<Button>(R.id.btn_spell_2)
-            val s3 = findViewById<Button>(R.id.btn_spell_3)
-            val s4 = findViewById<Button>(R.id.btn_spell_4)
             
-            for ((i, button) in listOf(s1, s2, s3, s4).withIndex()) showSpellInSlot(button, equipped.getOrNull(i)?.takeIf { it.isNotEmpty() }, i)
+            for ((i, id) in slotButtonIds.withIndex())
+                findViewById<Button>(id)?.let { b -> showSpellInSlot(b, equipped.getOrNull(i)?.takeIf { it.isNotEmpty() }, i) }
 
             val dialogue = findViewById<TextView>(R.id.text_dialogue)
             val prefix = when(questStatus) {
@@ -2622,7 +3212,10 @@ class MainActivity : GameActivity() {
     // one place we're guaranteed to see it before that happens.
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+            settingsScreen?.takeIf { it.isOpen() }?.let { it.hide(); return true }
+            if (::lootWindow.isInitialized && lootWindow.isOpen()) { lootWindow.hide(); return true }
             if (::lionMenu.isInitialized && lionMenu.showing()) { lionMenu.hide(); return true }
+            if (::collarRoom.isInitialized && collarRoom.isOpen()) { collarRoom.hide(); return true }
             testScreen?.takeIf { it.view.visibility == View.VISIBLE }?.let { it.back(); return true }
             when (currentUIState) {
                 UIState.INVENTORY, UIState.CHARACTER, UIState.FORTRESS_HQ, UIState.SETTLEMENT, UIState.SKILLS, UIState.DIALOGUE -> {

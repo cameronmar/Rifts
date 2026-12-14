@@ -10,7 +10,7 @@ Character::Character(Order order, Gender gender) : order_(order), gender_(gender
     monsterKills_(0), currentRank_(MilitaryRank::CORPORAL), currentTitleIndex_(-1),
     guildTitle_(GuildTitle::NONE),
     isWardActive_(false), currentWard_(Element::NONE), bladeCharge_(0.0f), accumulatedChargeDamage_(0.0f),
-    ultimateCastThisBattle_(false), currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
+    currentHealth_(100.0f), maxHealth_(100.0f), currentMana_(100.0f), maxMana_(100.0f) {
 
     lastUpdateTimestamp_ = authority().nowSeconds();
     territory_.reset(lastUpdateTimestamp_, authority().config());   // a new campaign
@@ -341,6 +341,7 @@ void Character::initSkillTrees() {
     };
     using namespace SkillTreeData;
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
+    for (const auto& c : HiddenMagic::combos()) addTree(HiddenMagic::nodes(c.element));   // shut until woken (investPoint)
     addTree(kOneHandedTree); addTree(kTwoHandedTree); addTree(kRangedTree); addTree(kShieldTree);
     addTree(kSmithingTree); addTree(kMiningTree); addTree(kLockpickingTree); addTree(kSneakTree);
     addTree(kCartographerTree); addTree(kAppraisalTree); addTree(kAthleticismTree);
@@ -348,16 +349,16 @@ void Character::initSkillTrees() {
     addTree(kEnchantingTree); addTree(kAlterationTree);
 }
 
-void Character::dispatchMission(int missionIndex) {
+bool Character::dispatchMission(int missionIndex) {
     auto missions = ManagementSystem::getAvailableMissions();
-    if (missionIndex >= 0 && missionIndex < missions.size()) {
-        auto m = missions[missionIndex];
-        if ((int)currentRank_ >= m.requiredRank) {
-            long long now = authority().nowSeconds();
-            activeMissions_.push_back({m, now + (long long)m.durationHours * 3600});
-            aout << "MANAGEMENT: Dispatched squad to " << m.name << std::endl;
-        }
-    }
+    if (missionIndex < 0 || missionIndex >= (int) missions.size()) return false;
+    const auto& m = missions[missionIndex];
+    if ((int) currentRank_ < m.requiredRank || (int) activeMissions_.size() >= missionSlots()) return false;
+    for (const auto& am : activeMissions_) if (am.mission.name == m.name) return false;   // that one is already out
+    long long now = authority().nowSeconds();
+    activeMissions_.push_back({m, now + (long long) m.durationHours * 3600});
+    aout << "MANAGEMENT: Dispatched squad to " << m.name << " (" << activeMissions_.size() << "/" << missionSlots() << " out)" << std::endl;
+    return true;
 }
 
 void Character::updateMissions(float deltaTime) {
@@ -383,25 +384,31 @@ void Character::awakenElement(Element e) {
     syncTreeSpells();
     // Your element wakes alone: the starting slots' other elements go.
     equippedSpellNames_.clear();
+    quickSpell_.clear();
     setSpellSlot(0, n.name);
 }
 
 bool Character::equipSpell(const std::string& skillName) {
-    if (areSpellSlotsFull()) return false;
-    if (isSpellEquipped(skillName)) return false;
-    equippedSpellNames_.push_back(skillName);
-    return true;
+    if (skillName.empty() || slotsFullFor(skillName) || isSpellEquipped(skillName)) return false;
+    // Slots keep their places: the first empty one of its sort takes it.
+    for (int i = 0; i < kSlots; ++i) {
+        if (!slotTakes(i, skillName) || (i < (int) equippedSpellNames_.size() && !equippedSpellNames_[i].empty())) continue;
+        if ((int) equippedSpellNames_.size() <= i) equippedSpellNames_.resize(i + 1);
+        equippedSpellNames_[i] = skillName;
+        return true;
+    }
+    return false;
 }
 
 void Character::unequipSpell(const std::string& skillName) {
-    auto it = std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName);
-    if (it != equippedSpellNames_.end()) {
-        equippedSpellNames_.erase(it);
-    }
+    // The slot empties; the others stay where they are (they used to shuffle down a place).
+    if (skillName.empty()) return;
+    for (auto& s : equippedSpellNames_) if (s == skillName) s.clear();
+    while (!equippedSpellNames_.empty() && equippedSpellNames_.back().empty()) equippedSpellNames_.pop_back();
 }
 
 bool Character::isSpellEquipped(const std::string& skillName) const {
-    return std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName) != equippedSpellNames_.end();
+    return !skillName.empty() && std::find(equippedSpellNames_.begin(), equippedSpellNames_.end(), skillName) != equippedSpellNames_.end();
 }
 
 void Character::recalculateStats() {
@@ -432,7 +439,9 @@ void Character::recalculateStats() {
     // Heavy armour needs Constitution; short of it, stamina suffers.
     int needCon = heavyPieces_ * ArmorSystem::kHeavyConPerPiece;
     float shortfall = needCon > 0 ? std::max(0.0f, 1.0f - (float)getAttributeValue(Attribute::CONSTITUTION) / needCon) : 0.0f;
-    maxStamina_ = (100.0f + armorStamina) * (1.0f - ArmorSystem::kMaxStaminaPenalty * shortfall);
+    refreshPerks();
+    if (perks_.has(UtilityPerks::ALT_FEATHERWEIGHT)) shortfall *= 0.5f;   // Alteration's Featherweight
+    maxStamina_ = ((100.0f + armorStamina) * (1.0f - ArmorSystem::kMaxStaminaPenalty * shortfall)) * perks_.staminaMult() + perks_.staminaFlat();
     staminaCostMult_ = 1.0f + ArmorSystem::kMaxCostPenalty * shortfall;
     currentStamina_ = std::min(currentStamina_, maxStamina_);
 
@@ -483,16 +492,16 @@ void Character::recalculateStats() {
     }
 
     defense_ = totalCon * 0.5f + getAttributeValue(Attribute::DEFENSE) * 2.0f + armorDefense;
-    maxHealth_ = (totalCon * 15.0f) * healthMult + hpBonus;
+    maxHealth_ = ((totalCon * 15.0f) * healthMult + hpBonus) * perks_.healthMult();   // Transfiguration's Thick Hide
     maxMana_ = (totalInt_ * 10.0f) + manaBonus;
 }
 
-void Character::addLoot(const DropResult& loot) {
+void Character::addLoot(const DropResult& loot, bool credit) {
     addGold(loot.gold, "loot");
     componentCount_ += loot.componentCount;
     manaStones_[loot.stoneRank] += loot.stoneCount;
     for (auto& item : loot.gear) addItemToInventory(item, "loot");
-    reputation_.addReputation(10);
+    if (credit) reputation_.addReputation(10);
 }
 
 void Character::investPoint(const std::string& name) {
@@ -507,6 +516,9 @@ void Character::investPoint(const std::string& name) {
             if (getSkillLevel(prereq->name) < SkillTreeData::prerequisiteLevelOf(*prereq)) return;
         }
     }
+    // Hidden magic's trees stay shut until both its elements reach Journeyman.
+    if (const auto* c = HiddenMagic::comboOfSkill(name))
+        if (!HiddenMagic::awake(*c, [this](const std::string& n) { return getSkillLevel(n); })) return;
 
     if (skills_[name]->levelUp()) {
         skillPoints_--;
@@ -532,13 +544,76 @@ void Character::checkLightUnlock() {
 
 void Character::castSpell(const Spell& spell) {
     if (canCastSpell(spell)) {
-        currentMana_ -= spell.getManaCost();
-        if (spell.tier == SpellTier::ULTIMATE) ultimateCastThisBattle_ = true;
+        if (spell.tier == SpellTier::ULTIMATE) ultimateReady_ = false;
+        else currentMana_ -= spell.getManaCost();
         aout << "Casting " << spell.name << " (Level " << spell.level << ")!" << std::endl;
     }
 }
 
+// --- Utility perks (UtilityPerks.h) ---------------------------------------
+
+SkillTreeData::RankAt Character::utilityRank(UtilityPerks::Skill s) const {
+    using namespace SkillTreeData;
+    auto lv = [this](const char* n) { return getSkillLevel(n); };
+    switch (s) {
+        case UtilityPerks::MINING:          return rankAt(kMiningTree, lv);
+        case UtilityPerks::APPRAISAL:       return rankAt(kAppraisalTree, lv);
+        case UtilityPerks::ATHLETICISM:     return rankAt(kAthleticismTree, lv);
+        case UtilityPerks::CARTOGRAPHER:    return rankAt(kCartographerTree, lv);
+        case UtilityPerks::SNEAK:           return rankAt(kSneakTree, lv);
+        case UtilityPerks::LOCKPICKING:     return rankAt(kLockpickingTree, lv);
+        case UtilityPerks::SUPPORT:         return rankAt(kSupportTree, lv);
+        case UtilityPerks::SUMMONING:       return rankAt(kSummoningTree, lv);
+        case UtilityPerks::ENCHANTING:      return rankAt(kEnchantingTree, lv);
+        case UtilityPerks::ALTERATION:      return rankAt(kAlterationTree, lv);
+        case UtilityPerks::TRANSFIGURATION: return rankAt(kTransfigurationTree, lv);
+        default:                            return {};
+    }
+}
+
+void Character::refreshPerks() {
+    titleBoost_ = titleTree_.boosts([this](const std::string& n) { return getSkillLevel(n); });
+    UtilityPerks::Set s;
+    SkillTreeData::RankAt r[UtilityPerks::kSkillCount];
+    for (int k = 0; k < UtilityPerks::kSkillCount; ++k) r[k] = utilityRank((UtilityPerks::Skill) k);
+    for (const auto& d : UtilityPerks::all())
+        if (UtilityPerks::held(d, r[d.skill].rank, r[d.skill].level)) s.n[d.effect]++;
+    perks_ = s;
+}
+
+void Character::setInFight(bool f) {
+    if (f && !inFight_) { secondWindUsed_ = aegisUsed_ = reviveUsed_ = vanishUsed_ = false; shield_ = 0.0f; }
+    if (!f && inFight_) shield_ = 0.0f;
+    inFight_ = f;
+}
+
 void Character::takeDamage(float amount) {
+    if (amount <= 0.0f) return;
+    using namespace UtilityPerks;
+    amount *= perks_.hurtMult(lowHealth());                                  // Stoneskin, Beast Aspect
+    if (inFight_) {
+        practise(UtilityPerks::ALTERATION, 0.5f);                            // blows taken change you
+        if (lowHealth()) practise(UtilityPerks::TRANSFIGURATION, 0.5f);      // and the beast wakes near the end
+    }
+    // Sneak's Vanish: once a fight, the blow that would leave you under a fifth misses.
+    if (inFight_ && perks_.has(SNK_VANISH) && !vanishUsed_ && currentHealth_ - amount < 0.2f * maxHealth_) {
+        vanishUsed_ = true;
+        return;
+    }
+    // Support's Aegis: once a fight, dropping below a third raises a shield.
+    if (inFight_ && perks_.aegisShare() > 0.0f && !aegisUsed_ && currentHealth_ - amount < maxHealth_ / 3.0f) {
+        aegisUsed_ = true;
+        shield_ = perks_.aegisShare() * maxHealth_;
+        practise(UtilityPerks::SUPPORT, 10.0f);
+    }
+    float soak = std::min(shield_, amount);
+    shield_ -= soak; amount -= soak;
+    // Support's Second Life: once a fight, a killing blow leaves you at a quarter.
+    if (inFight_ && perks_.has(SUP_REVIVE) && !reviveUsed_ && currentHealth_ - amount <= 0.0f) {
+        reviveUsed_ = true;
+        currentHealth_ = 0.25f * maxHealth_;
+        return;
+    }
     currentHealth_ -= amount;
     if (currentHealth_ < healthFloor_ * maxHealth_) currentHealth_ = healthFloor_ * maxHealth_;
     if (currentHealth_ < 0) currentHealth_ = 0;
@@ -607,8 +682,8 @@ int Character::sellFood(int amount) {
 // forge, the smelter, labour and building can all be tried at once. Hall 2;
 // 2 houses and 2 farms; a Mine Works, Blacksmith, Trader's Hut, Storehouse
 // and Healer's Tent at level 1; 12 people, 4 each farming, mining and
-// building; ore and coal in the stores. The War Room, Training Yard and
-// Collar Wall are left as empty plots to build on.
+// building; ore and coal in the stores. The War Room and Training Yard are
+// left as empty plots to build on (the Collar Room comes with the Hall).
 void Character::debugStartTown() {
     town_.deserialize("2;" + std::to_string(townNow()) + ";80;2,2,2,1,1,1,1,1,0,0,0,1;;0,0,0,0,0,0,0;12;0;4,4,4");
     ores_[MetalType::IRON] += 120;
@@ -627,6 +702,9 @@ void Character::updateTown() {
     for (int i = 0; i < Town::kMetalTiers; ++i) {
         // The mine digs ore, which the smelter turns into bars. Coal is used as it comes.
         if (produced[i] <= 0) continue;
+        // Mining's Foreman and Master Foreman: the town's mine digs more (the part past a whole unit by chance).
+        float more = produced[i] * (perks_.mineForeman() - 1.0f);
+        produced[i] += (int) more + ((rand() % 1000) / 1000.0f < more - (int) more ? 1 : 0);
         if ((MetalType)i == MetalType::COAL) addMetal(MetalType::COAL, produced[i]);
         else ores_[(MetalType)i] += produced[i];
     }
@@ -680,11 +758,29 @@ void Character::update(float deltaTime) {
     updateMissions(deltaTime);
     townTickTimer_ += deltaTime;
     if (townTickTimer_ >= 1.0f) { townTickTimer_ = 0.0f; updateTown(); }
-    float dps = effects_.getTotalDPS();
-    if (dps > 0) takeDamage(dps * deltaTime);
+    perkTimer_ += deltaTime;
+    if (perkTimer_ >= 0.5f) { perkTimer_ = 0.0f; refreshPerks(); }
+    // Burns, bleeds and poisons (Alteration's Ironblood halves them); not a blow, so no Vanish or Aegis.
+    float dps = effects_.getTotalDPS() * perks_.dotMult();
+    if (dps > 0) {
+        currentHealth_ -= dps * deltaTime;
+        if (currentHealth_ < healthFloor_ * maxHealth_) currentHealth_ = healthFloor_ * maxHealth_;
+        if (currentHealth_ < 0) currentHealth_ = 0;
+    }
+    // Support's Mend and Sanctuary, Transfiguration's Regrowth (never brings back the fallen).
+    float heal = perks_.mendPerSec(inFight_) + perks_.regenPerSec();
+    if (heal > 0.0f && currentHealth_ > 0.0f && currentHealth_ < maxHealth_) {
+        currentHealth_ = std::min(maxHealth_, currentHealth_ + heal * maxHealth_ * deltaTime);
+        if (perks_.mendPerSec(inFight_) > 0.0f) practise(UtilityPerks::SUPPORT, 0.3f * deltaTime);
+    }
 
     const float kStaminaRegenPerSecond = 20.0f;
-    currentStamina_ = std::min(maxStamina_, currentStamina_ + kStaminaRegenPerSecond * deltaTime);
+    currentStamina_ = std::min(maxStamina_, currentStamina_ + kStaminaRegenPerSecond * perks_.staminaRegenMult(inFight_) * deltaTime);
+    // Athleticism's Second Wind: once a minute in a fight, stamina refills when it runs dry.
+    if (perks_.has(UtilityPerks::ATH_SECOND_WIND) && inFight_ && !secondWindUsed_ && currentStamina_ < 1.0f) {
+        secondWindUsed_ = true;
+        currentStamina_ = maxStamina_;
+    }
 
     const float kManaRegenPerSecond = 4.0f;
     currentMana_ = std::min(maxMana_, currentMana_ + kManaRegenPerSecond * deltaTime);
@@ -717,7 +813,7 @@ float Character::getBlockChance() const {
     baseBlock = (float)getTreeEffectiveLevel(SkillTreeData::kShieldTree) * 0.05f;
     float gearBonus = 0;
     for (auto const& [slot, item] : equipment_) if (item) gearBonus += item->getStats().blockChanceBonus;
-    return std::min(0.95f, baseBlock + gearBonus);
+    return std::min(0.95f, (baseBlock + gearBonus) * (1.0f + titleBoost("Shield")));   // a title's rank (TitleTree.h)
 }
 
 float Character::getTotalPierce() const {
@@ -813,16 +909,16 @@ void Character::grantOrderSet() {
 void Character::applyStartingKit(StartingKit kit) {
     // Every new character is handed one weapon of each moveset (see the
     // constructor); the kit decides which is in hand, the rest are dropped.
-    static const char* kKitWeapons[] = {"Warden's Blade", "Steel Greatsword", "Hunter's Longbow"};
+    static const char* kKitWeapons[(int) StartingKit::COUNT] = {"Warden's Blade", "Steel Greatsword", "Hunter's Longbow", nullptr, "Mage Staff"};
     auto isKitWeapon = [](const std::shared_ptr<Item>& it) {
         if (!it) return false;
-        for (const char* n : kKitWeapons) if (it->getName() == n) return true;
+        for (const char* n : kKitWeapons) if (n && it->getName() == n) return true;
         return false;
     };
     std::shared_ptr<Item> chosen;
-    int want = (int)kit;
+    const char* want = kit < StartingKit::COUNT ? kKitWeapons[(int) kit] : nullptr;
     auto take = [&](const std::shared_ptr<Item>& it) {
-        if (want < 3 && it && it->getName() == kKitWeapons[want]) chosen = it;
+        if (want && it && it->getName() == want) chosen = it;
     };
     if (auto hand = getEquippedItem(Slot::HAND_R)) {
         take(hand);
@@ -835,7 +931,7 @@ void Character::applyStartingKit(StartingKit kit) {
     // character carries only the kit's weapon and forges the rest from ore
     // (debug builds hand any back through the `equip` test extra).
     static const char* kSamples[] = {"Ash Spear", "Arming Longsword", "Round Shield", "Buckler", "Scutum", "Twin Blades",
-        "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Dane Axe", "Bearded Axe", "Flanged Mace", "Pollaxe",
+        "Fighting Knife", "Caestus", "Focus Gauntlets", "Oak Staff", "Mage Staff", "Dane Axe", "Bearded Axe", "Flanged Mace", "Pollaxe",
         "Great Hammer", "Katana", "Chakram"};
     inventory_.erase(std::remove_if(inventory_.begin(), inventory_.end(), [](const std::shared_ptr<Item>& it) {
         if (!it) return false;
@@ -984,8 +1080,22 @@ void Character::grantWardenSet() {
 void Character::syncTreeSpells() {
     using namespace SkillTreeData;
     struct ElementTree { const std::array<SkillNode, 15>* nodes; Element element; };
-    const ElementTree trees[] = {{&kFireTree, Element::FIRE}, {&kWaterTree, Element::WATER},
-                                 {&kWindTree, Element::WIND}, {&kEarthTree, Element::EARTH}};
+    std::vector<ElementTree> trees = {{&kFireTree, Element::FIRE}, {&kWaterTree, Element::WATER},
+                                      {&kWindTree, Element::WIND}, {&kEarthTree, Element::EARTH}};
+    // Hidden magic (HiddenMagic.h): two elements at Journeyman wake a third, and its tree opens.
+    // Its first offence skill wakes at kWakeLevel, so the bolt is there to cast at once.
+    auto L = [this](const std::string& n) { return getSkillLevel(n); };
+    for (const auto& c : HiddenMagic::combos()) {
+        if (!HiddenMagic::awake(c, L)) continue;
+        const auto& nodes = HiddenMagic::nodes(c.element);
+        if (auto it = skills_.find(nodes[0].name); it != skills_.end() && it->second->getLevel() < HiddenMagic::kWakeLevel)
+            it->second->setLevel(HiddenMagic::kWakeLevel);
+        trees.push_back({&nodes, c.element});
+        if (hiddenKnown_.insert((int) c.element).second) {
+            hiddenNotices_.push_back(std::string(c.name) + "|" + c.about);
+            aout << "!!! HIDDEN MAGIC WOKEN: " << c.name << " !!!" << std::endl;
+        }
+    }
     static const SpellTier kOffensiveTiers[5] = {SpellTier::BULLET, SpellTier::BOLT, SpellTier::SPIKES,
                                                  SpellTier::WAVE, SpellTier::ULTIMATE};
     for (const auto& tree : trees) {
@@ -994,7 +1104,8 @@ void Character::syncTreeSpells() {
             bool ward = node.branch == Branch::DEFENSIVE && node.tier == 0;
             if (!offensive && !ward) continue;
             const SkillNode* prereq = findPrerequisiteNode(node);
-            if (prereq && getSkillLevel(prereq->name) < kPrerequisiteLevel) continue;   // still locked
+            const bool given = tree.element == givenUltimate_ && offensive && node.tier == 4;
+            if (prereq && !given && getSkillLevel(prereq->name) < kPrerequisiteLevel) continue;   // still locked
             // Node level 1..cap -> spell level 1..10.
             int level = 1 + (std::max(1, getSkillLevel(node.name)) - 1) * 9 / std::max(1, kTierCaps[node.tier] - 1);
             Spell* existing = nullptr;
@@ -1011,13 +1122,45 @@ void Character::syncTreeSpells() {
     }
 }
 
+void Character::giveUltimate(Element e) {
+    if (givenUltimate_ == e) return;
+    givenUltimate_ = e;
+    syncTreeSpells();
+    for (int i = kSkillSlots; i < kSlots; ++i)
+        if (i < (int) equippedSpellNames_.size() && !equippedSpellNames_[i].empty()) return;
+    for (const auto& s : spells_[e])
+        if (s.tier == SpellTier::ULTIMATE) { equipSpell(s.name); return; }
+}
+
+std::string Character::bulletSpell() const {
+    for (const auto& n : equippedSpellNames_)
+        if (const Spell* s = findSpellByName(n); s && !s->isWard && s->tier == SpellTier::BULLET) return n;
+    const Spell* best = nullptr;
+    for (const auto& [element, list] : spells_)
+        for (const auto& s : list)
+            if (!s.isWard && s.tier == SpellTier::BULLET && (!best || getSkillLevel(s.name) > getSkillLevel(best->name))) best = &s;
+    return best ? best->name : "";
+}
+
+bool Character::setQuickSpell(const std::string& name) {
+    if (!name.empty()) {
+        const Spell* s = findSpellByName(name);
+        if (!s || s->isWard || s->tier != SpellTier::BULLET) return false;
+        for (Slot slot : {Slot::HAND_R, Slot::HAND_L})
+            if (auto it = getEquippedItem(slot); it && !mageHeld(*it)) unequipToInventory(slot);
+    }
+    quickSpell_ = name;
+    return true;
+}
+
 bool Character::setSpellSlot(int slot, const std::string& spellName) {
     const Cinematic::Def* cine = Cinematic::byName(spellName);
     bool skill = cine && !cine->onAttack && knowsCinematic(cine->id);
-    if (slot < 0 || slot >= 4 || (!findSpellByName(spellName) && !skill)) return false;
+    if (!slotTakes(slot, spellName) || (!findSpellByName(spellName) && !skill)) return false;
     unequipSpell(spellName);
-    if (slot < (int) equippedSpellNames_.size()) equippedSpellNames_[slot] = spellName;
-    else equippedSpellNames_.push_back(spellName);
+    // Into exactly that slot ("slot 4" with one spell slotted went in slot 2 before).
+    if ((int) equippedSpellNames_.size() <= slot) equippedSpellNames_.resize(slot + 1);
+    equippedSpellNames_[slot] = spellName;
     return true;
 }
 
@@ -1061,6 +1204,7 @@ void Character::grantMissingWeaponSamples() {
     add("Caestus", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Focus Gauntlets", Slot::HAND_R, MetalType::STEEL, WeaponType::ONE_HANDED, WeaponKind::FIST);
     add("Oak Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::STAFF);
+    add("Mage Staff", Slot::HAND_R, MetalType::IRON, WeaponType::TWO_HANDED, WeaponKind::MAGE_STAFF);
     // Axes, maces and hammers (09, 10).
     add("Dane Axe", Slot::HAND_R, MetalType::STEEL, WeaponType::TWO_HANDED, WeaponKind::AXE);
     add("Bearded Axe", Slot::HAND_R, MetalType::IRON, WeaponType::ONE_HANDED, WeaponKind::AXE);

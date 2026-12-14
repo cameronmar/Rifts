@@ -16,6 +16,11 @@
 #include <EGL/egl.h>
 #include <map>
 #include <tuple>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <set>
+#include <thread>
 
 namespace {
 
@@ -263,10 +268,17 @@ namespace {
         return tex;
     }
 
-    std::shared_ptr<TextureAsset> loadMaterialTexture(const tinygltf::Model &model, int materialIndex, bool normal) {
+    // Which of a material's images: its colour, its normal map, or its occlusion/roughness/metal map
+    // (glTF metallicRoughnessTexture: roughness in green, metal in blue; occlusion in red when the
+    // material's occlusionTexture is the same image - tools/warden/add_orm.py packs them so).
+    enum class MapKind { Color, Normal, Orm };
+
+    std::shared_ptr<TextureAsset> loadMaterialTexture(const tinygltf::Model &model, int materialIndex, MapKind kind) {
         if (materialIndex < 0 || materialIndex >= (int) model.materials.size()) return nullptr;
         const tinygltf::Material &mat = model.materials[materialIndex];
-        int texIndex = normal ? mat.normalTexture.index : mat.pbrMetallicRoughness.baseColorTexture.index;
+        int texIndex = kind == MapKind::Normal ? mat.normalTexture.index
+                     : kind == MapKind::Orm ? mat.pbrMetallicRoughness.metallicRoughnessTexture.index
+                     : mat.pbrMetallicRoughness.baseColorTexture.index;
         if (texIndex < 0 || texIndex >= (int) model.textures.size()) return nullptr;
         int imgIndex = model.textures[texIndex].source;
         if (imgIndex < 0 || imgIndex >= (int) model.images.size()) return nullptr;
@@ -278,7 +290,7 @@ namespace {
         return sharedTexture(buf.data.data() + bv.byteOffset, bv.byteLength);
     }
 
-    bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
+    bool parseGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
         AAsset *asset = AAssetManager_open(assetManager, assetPath.c_str(), AASSET_MODE_BUFFER);
         if (!asset) {
             aout << "SkeletalModel: failed to open asset " << assetPath << std::endl;
@@ -303,6 +315,41 @@ namespace {
         if (!ok) aout << "SkeletalModel: failed to parse " << assetPath << ": " << err << std::endl;
         return ok;
     }
+
+    // Models parsed ahead on worker threads (SkeletalModel::prefetch): queued, being parsed, or parsed and
+    // waiting to be taken. At most kAhead wait at once, so the parsed copies never pile up in memory.
+    struct Prefetch {
+        std::mutex m;
+        std::condition_variable cv;
+        std::deque<std::string> queue;
+        std::set<std::string> parsing;
+        std::map<std::string, std::unique_ptr<tinygltf::Model>> ready;
+        bool closed = false;
+        AAssetManager *assets = nullptr;
+    };
+    constexpr size_t kAhead = 12;
+    Prefetch &prefetched() { static Prefetch p; return p; }
+
+    bool loadGlb(AAssetManager *assetManager, const std::string &assetPath, tinygltf::Model &outModel) {
+        Prefetch &p = prefetched();
+        {
+            std::unique_lock<std::mutex> lock(p.m);
+            auto q = std::find(p.queue.begin(), p.queue.end(), assetPath);
+            if (q != p.queue.end()) p.queue.erase(q);   // not reached yet: parse it here, now
+            else {
+                p.cv.wait(lock, [&] { return !p.parsing.count(assetPath); });
+                auto it = p.ready.find(assetPath);
+                if (it != p.ready.end()) {
+                    outModel = std::move(*it->second);
+                    p.ready.erase(it);
+                    p.cv.notify_all();   // room for a worker to parse the next
+                    return true;
+                }
+            }
+        }
+        return parseGlb(assetManager, assetPath, outModel);
+    }
+
 
     // Extracts animations[animationIndex] of `model` into an AnimationClip,
     // keyed by node index via nodeToJoint (shared across every clip file for
@@ -452,8 +499,14 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 
     result->indices_ = std::make_shared<const std::vector<Index>>(indices.begin(), indices.end());
 
-    result->texture_ = loadMaterialTexture(model, prim.material, false);
-    result->normalTexture_ = loadMaterialTexture(model, prim.material, true);
+    result->texture_ = loadMaterialTexture(model, prim.material, MapKind::Color);
+    result->normalTexture_ = loadMaterialTexture(model, prim.material, MapKind::Normal);
+    result->ormTexture_ = loadMaterialTexture(model, prim.material, MapKind::Orm);
+    if (result->ormTexture_ && prim.material >= 0 && prim.material < (int) model.materials.size()) {
+        const tinygltf::Material &mat = model.materials[prim.material];
+        result->ormHasOcclusion_ = mat.occlusionTexture.index >= 0
+                && mat.occlusionTexture.index == mat.pbrMetallicRoughness.metallicRoughnessTexture.index;
+    }
     result->ownTexture_ = result->texture_ != nullptr;
     if (!result->texture_) result->texture_ = TextureAsset::createSolidColor(fallbackR, fallbackG, fallbackB);
 
@@ -594,6 +647,7 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
                 std::stable_sort(clip.events.begin(), clip.events.end(),
                                  [](const auto& a, const auto& b) { return a.second < b.second; });
             }
+            clip.polished = ex.IsObject() && ex.Has("polished");
             if (ex.IsObject() && ex.Has("guard") && ex.Get("guard").IsString()) clip.guard = ex.Get("guard").Get<std::string>();
         }
         // Root motion: the skeleton root (joints_[0]) carries the clip's
@@ -632,6 +686,11 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
          << jointCount << " joints, " << result->clips_.size() << " clips)" << std::endl;
 
     return result;
+}
+
+bool SkeletalModel::clipPolished(const std::string &clipName) const {
+    auto it = clips_.find(clipName);
+    return it != clips_.end() && it->second.polished;
 }
 
 float SkeletalModel::clipDuration(const std::string &clipName) const {
@@ -822,12 +881,12 @@ void SkeletalModel::poseSkinMatrices(const std::string &clipName, float timeSeco
     size_t jointCount = joints_.size();
     std::vector<Mat4> localMatrices(jointCount);
 
-    auto findClip = [this](const std::string &name) -> const AnimationClip * {
+    auto clipOf = [this](const std::string &name) -> const AnimationClip * {
         auto it = clips_.find(name);
         return it != clips_.end() ? &it->second : nullptr;
     };
-    const AnimationClip *clip = findClip(clipName);
-    const AnimationClip *fromClip = (fadeWeight > 0.0f && !fadeClip.empty()) ? findClip(fadeClip) : nullptr;
+    const AnimationClip *clip = clipOf(clipName);
+    const AnimationClip *fromClip = (fadeWeight > 0.0f && !fadeClip.empty()) ? clipOf(fadeClip) : nullptr;
 
     // Joint k's local TRS in `c` at `time` (looping), or its bind pose.
     auto samplePose = [this](const AnimationClip *c, size_t k, float time, Vector3 &t, Quaternion &r, Vector3 &s) {
@@ -962,4 +1021,46 @@ Model SkeletalModel::assembleModel(const std::vector<Vector3> &positions, const 
     }
 
     return Model(std::move(outVertices), indices_, texture_);
+}
+
+void SkeletalModel::prefetch(AAssetManager *assetManager, const std::vector<std::string> &paths, int threads) {
+    Prefetch &p = prefetched();
+    {
+        std::lock_guard<std::mutex> lock(p.m);
+        if (p.assets || p.closed) return;   // once, as the app opens
+        p.assets = assetManager;
+        p.queue.assign(paths.begin(), paths.end());
+    }
+    for (int t = 0; t < threads; t++) std::thread([&p] {
+        for (;;) {
+            std::string path;
+            {
+                std::unique_lock<std::mutex> lock(p.m);
+                p.cv.wait(lock, [&] { return p.closed || p.queue.empty() || p.ready.size() + p.parsing.size() < kAhead; });
+                if (p.closed || p.queue.empty()) return;
+                path = p.queue.front();
+                p.queue.pop_front();
+                p.parsing.insert(path);
+            }
+            auto model = std::make_unique<tinygltf::Model>();
+            bool ok = parseGlb(p.assets, path, *model);
+            {
+                std::lock_guard<std::mutex> lock(p.m);
+                p.parsing.erase(path);
+                if (ok && !p.closed) p.ready[path] = std::move(model);
+            }
+            p.cv.notify_all();
+        }
+    }).detach();
+}
+
+void SkeletalModel::endPrefetch() {
+    Prefetch &p = prefetched();
+    std::lock_guard<std::mutex> lock(p.m);
+    p.closed = true;
+    for (const auto &q : p.queue) aout << "SkeletalModel: prefetch never reached " << q << std::endl;
+    for (const auto &r : p.ready) aout << "SkeletalModel: prefetched but never loaded " << r.first << std::endl;
+    p.queue.clear();
+    p.ready.clear();
+    p.cv.notify_all();
 }

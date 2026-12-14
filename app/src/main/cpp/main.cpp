@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include "Renderer.h"
+#include "SkeletalModel.h"
+#include <android/asset_manager_jni.h>
 #include "AndroidOut.h"
 #include <cmath>
 
@@ -253,6 +255,36 @@ Java_com_example_rifts_MainActivity_pollAutosave(JNIEnv *env, jobject thiz) {
     return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->pollAutosave() ? JNI_TRUE : JNI_FALSE;
 }
 
+// As the app opens (MainActivity.onCreate, before there's a surface): the biggest model files start
+// parsing on worker threads, so the engine's load (about 2 s of parsing on the GL thread) overlaps
+// the menus being built. In the order the engine loads them; the player bodies are most of it.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_prefetchModels(JNIEnv *env, jobject thiz, jobject assets) {
+    static jobject keep = env->NewGlobalRef(assets);   // the native manager lives as long as this
+    AAssetManager *am = AAssetManager_fromJava(env, keep);
+    if (!am) return;
+    SkeletalModel::prefetch(am, {
+            "models/game/warden.glb",
+            "models/game/warden_f.glb",
+            "models/game/orc_footsoldier.glb",
+            "models/game/orc_captain.glb",
+            "models/game/sythael.glb",
+            "models/game/werewolf.glb",
+            "models/game/fallen.glb",
+            "models/game/bouda.glb",
+            "models/game/kobold.glb",
+            "models/game/bog_lizard.glb",
+            "models/game/frost_troll.glb",
+            "models/game/lizardman.glb",
+            "models/game/loyalist.glb",
+            "models/game/wolf.glb",
+            "models/game/templar_legs.glb",
+            "models/game/templar_torso.glb",
+            "models/game/templar_forearm_r.glb",
+            "models/game/templar_forearm_l.glb",
+            "models/game/templar_boots.glb"}, 3);
+}
+
 // True once the engine (the Renderer) exists: calls before then are dropped.
 JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_isEngineReady(JNIEnv *env, jobject thiz) {
@@ -275,6 +307,12 @@ Java_com_example_rifts_MainActivity_onMove(JNIEnv *env, jobject thiz, jfloat dx,
         auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
         pRenderer->handleMove(dx, dy);
     }
+}
+
+// A finger on the open screen the HUD passed on (HudRoot): the close view's look drag.
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onLookTouch(JNIEnv *env, jobject thiz, jint action, jint id, jfloat x, jfloat y) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->queueLook(action, id, x, y);
 }
 
 JNIEXPORT void JNICALL
@@ -374,6 +412,32 @@ Java_com_example_rifts_MainActivity_setSpellSlot(JNIEnv *env, jobject thiz, jint
     return ok;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_setQuickSpell(JNIEnv *env, jobject thiz, jstring spell_name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(spell_name, 0);
+    bool ok = reinterpret_cast<Renderer *>(g_pApp->userData)->setQuickSpell(n);
+    env->ReleaseStringUTFChars(spell_name, n);
+    return ok;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_quickSpellBars(JNIEnv *env, jobject thiz, jint index) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->quickSpellBars(index);
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getQuickChoice(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->getQuickChoice() : "";
+    return env->NewStringUTF(s.c_str());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getQuickSpell(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->getQuickSpell() : "";
+    return env->NewStringUTF(s.c_str());
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_toggleSpellEquip(JNIEnv *env, jobject thiz, jstring skill_name) {
     if (g_pApp && g_pApp->userData) {
@@ -399,12 +463,26 @@ Java_com_example_rifts_MainActivity_getEquippedSpells(JNIEnv *env, jobject thiz)
 }
 
 JNIEXPORT jboolean JNICALL
-Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz) {
-    if (g_pApp && g_pApp->userData) {
-        auto *pRenderer = reinterpret_cast<Renderer *>(g_pApp->userData);
-        return pRenderer->areSpellSlotsFull();
-    }
-    return false;
+Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(name, 0);
+    bool full = reinterpret_cast<Renderer *>(g_pApp->userData)->areSpellSlotsFull(n);
+    env->ReleaseStringUTFChars(name, n);
+    return full;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isUltimate(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(name, 0);
+    bool ult = reinterpret_cast<Renderer *>(g_pApp->userData)->isUltimate(n);
+    env->ReleaseStringUTFChars(name, n);
+    return ult;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_slotReady(JNIEnv *env, jobject thiz, jint slot) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->slotReady(slot);
 }
 
 JNIEXPORT jbooleanArray JNICALL
@@ -615,6 +693,14 @@ JNIEXPORT jobjectArray JNICALL
 Java_com_example_rifts_MainActivity_getSettlementRows(JNIEnv *env, jobject thiz, jint plot) {
     std::vector<std::string> rows;
     if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getSettlementRows(plot);
+    return toStringArray(env, rows);
+}
+
+// The Collar Room, a room of the Hall (CollarRoomScreen.kt).
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getCollarRoom(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->getCollarRoom();
     return toStringArray(env, rows);
 }
 
@@ -1146,6 +1232,7 @@ void handle_cmd(android_app *pApp, int32_t cmd) {
                 reinterpret_cast<Renderer *>(pApp->userData)->onSurfaceCreated();
             } else {
                 pApp->userData = new Renderer(pApp);
+                SkeletalModel::endPrefetch();   // anything parsed ahead and never asked for goes
             }
             break;
         case APP_CMD_TERM_WINDOW:
@@ -1255,6 +1342,11 @@ Java_com_example_rifts_MainActivity_creatorFinish(JNIEnv *env, jobject thiz, jst
 }
 
 extern "C" {
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_creatorSkipLessons(JNIEnv *env, jobject thiz, jboolean skip) {
+    Renderer::setSkipLessons(skip);
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugTeleport(JNIEnv *env, jobject thiz, jfloat x, jfloat z) {
     Renderer::debugTeleport(x, z);
@@ -1367,6 +1459,9 @@ JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugCamZoom(JNIEnv *env, jobject thiz, jfloat z) { Renderer::debugCamZoom_.store(std::clamp((float) z, 0.1f, 1.0f)); }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setCameraBob(JNIEnv *env, jobject thiz, jboolean on) { Renderer::cameraBob_.store(on); }
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_setCameraView(JNIEnv *env, jobject thiz, jint view) { Renderer::cameraView_.store(std::clamp((int) view, 0, 2)); }
 
 JNIEXPORT void JNICALL
@@ -1460,11 +1555,56 @@ Java_com_example_rifts_MainActivity_useWorldObject(JNIEnv *env, jobject thiz, ji
     reinterpret_cast<Renderer *>(g_pApp->userData)->requestUseObject(id);
 }
 
-// The action button's LOOT on an ash pile (DIALOGUE_AND_STANDING section 11).
+// The loot window (docs/LOOT.md): opened by the action button's LOOT; not during a fight.
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_openLoot(JNIEnv *env, jobject thiz, jint serial) {
+    return g_pApp && g_pApp->userData && reinterpret_cast<Renderer *>(g_pApp->userData)->openLoot(serial);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_lootRows(JNIEnv *env, jobject thiz) {
+    std::vector<std::string> rows;
+    if (g_pApp && g_pApp->userData) rows = reinterpret_cast<Renderer *>(g_pApp->userData)->lootRows();
+    jclass str = env->FindClass("java/lang/String");
+    jobjectArray a = env->NewObjectArray((jsize) rows.size(), str, nullptr);
+    for (jsize i = 0; i < (jsize) rows.size(); i++) {
+        jstring s = env->NewStringUTF(rows[i].c_str());
+        env->SetObjectArrayElement(a, i, s);
+        env->DeleteLocalRef(s);
+    }
+    return a;
+}
+
 JNIEXPORT void JNICALL
-Java_com_example_rifts_MainActivity_lootAshPile(JNIEnv *env, jobject thiz, jint serial) {
-    if (!g_pApp || !g_pApp->userData) return;
-    reinterpret_cast<Renderer *>(g_pApp->userData)->lootPile(serial);
+Java_com_example_rifts_MainActivity_takeLoot(JNIEnv *env, jobject thiz, jint kind, jint key) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->takeLoot(kind, key);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_closeLoot(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->closeLoot();
+}
+
+// What the HUD may show (HudUnlock), the lesson on now (Tutorial.h) and the ultimate's charge (UltCharge.h).
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_hudUnlocks(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->hudUnlocks() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_tutorialShown(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->tutorialShown() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_ultShown(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->ultShown() : 0;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_magicNote(JNIEnv *env, jobject thiz) {
+    std::string s = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->magicNote() : "";
+    return env->NewStringUTF(s.c_str());
 }
 
 // The one action button (Interact.h): "kind|source|id|name".
@@ -1526,3 +1666,57 @@ Java_com_example_rifts_MainActivity_cinematicState(JNIEnv *env, jobject thiz) {
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_debugRace(JNIEnv *env, jobject thiz, jint race) { gDebugRace.store(race); }
+
+// --- The title tree (TitleTree.h, TitleTreeView.kt) ---
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_getTitleTree(JNIEnv *env, jobject) {
+    auto *r = rendererOrNull();
+    return toStringArray(env, r ? r->getTitleTree() : std::vector<std::string>());
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleAdd(JNIEnv *env, jobject, jstring fam, jint parent, jint slot, jfloat x, jfloat y, jfloat ang) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleAdd(jstr(env, fam), parent, slot, x, y, ang).c_str() : "no|-1|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleTrain(JNIEnv *env, jobject, jint circle, jint slot) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleTrain(circle, slot).c_str() : "no|0|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleUnlearn(JNIEnv *env, jobject, jint circle) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleUnlearn(circle).c_str() : "no|-1|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_titleWear(JNIEnv *env, jobject, jint circle) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->titleWear(circle).c_str() : "no|");
+}
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_getNameplate(JNIEnv *env, jobject) {
+    auto *r = rendererOrNull();
+    return env->NewStringUTF(r ? r->getNameplate().c_str() : "");
+}
+
+// The settlement's town view (docs/SETTLEMENT.md, "The town view"): from above to build,
+// third person to walk. Turning it on lets go of the stick.
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setTownView(JNIEnv *, jobject, jboolean on) {
+    Renderer::townView_.store(on);
+    if (auto *r = rendererOrNull(); r && on) r->handleMove(0.0f, 0.0f);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_turnTownView(JNIEnv *, jobject, jint quarters) {
+    Renderer::townTurns_.fetch_add(quarters);
+}
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_townViewAvailable(JNIEnv *, jobject) {
+    auto *r = rendererOrNull();
+    return r && r->townViewAvailable();
+}
+extern "C" JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_takeTownPick(JNIEnv *, jobject) {
+    auto *r = rendererOrNull();
+    return r ? r->takeTownPick() : -1;
+}
