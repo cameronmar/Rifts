@@ -291,7 +291,7 @@ void Canvas::quad(const Texture& t, Rect r, float u0, float v0, float u1, float 
     if (t.id != curTex_) { flush(); curTex_ = t.id; }
     V a{r.x, r.y, u0, v0, c.r, c.g, c.b, c.a}, b{r.right(), r.y, u1, v0, c.r, c.g, c.b, c.a};
     V d{r.right(), r.bottom(), u1, v1, c.r, c.g, c.b, c.a}, e{r.x, r.bottom(), u0, v1, c.r, c.g, c.b, c.a};
-    verts_.insert(verts_.end(), {a, b, d, a, d, e});
+    emit(a, b, d, e);
 }
 
 void Canvas::quadTurned(const Texture& t, float cx, float cy, float w, float h, float deg, Color c) {
@@ -304,7 +304,24 @@ void Canvas::quadTurned(const Texture& t, float cx, float cy, float w, float h, 
     };
     float hw = w * 0.5f, hh = h * 0.5f;
     V p0 = at(-hw, -hh, 0, 0), p1 = at(hw, -hh, 1, 0), p2 = at(hw, hh, 1, 1), p3 = at(-hw, hh, 0, 1);
-    verts_.insert(verts_.end(), {p0, p1, p2, p0, p2, p3});
+    emit(p0, p1, p2, p3);
+}
+
+// Every quad goes through here: turned about the set point when a turn is on (setTurn), then into the batch.
+void Canvas::emit(V a, V b, V c, V d) {
+    if (turnOn_) {
+        for (V* v : {&a, &b, &c, &d}) {
+            float dx = v->x - turnX_, dy = v->y - turnY_;
+            v->x = turnX_ + dx * turnCos_ - dy * turnSin_;
+            v->y = turnY_ + dx * turnSin_ + dy * turnCos_;
+        }
+    }
+    verts_.insert(verts_.end(), {a, b, c, a, c, d});
+}
+
+void Canvas::setTurn(float cx, float cy, float deg) {
+    float r = deg * 3.14159265f / 180.0f;
+    turnOn_ = deg != 0.0f; turnX_ = cx; turnY_ = cy; turnCos_ = std::cos(r); turnSin_ = std::sin(r);
 }
 
 void Canvas::fill(Rect r, Color c) { quad(white_, r, 0, 0, 1, 1, c); }
@@ -315,7 +332,7 @@ void Canvas::gradient(Rect r, Color a, Color b, bool horizontal) {
     Color tl = a, tr = horizontal ? b : a, br = b, bl = horizontal ? a : b;
     V p0{r.x, r.y, 0.5f, 0.5f, tl.r, tl.g, tl.b, tl.a}, p1{r.right(), r.y, 0.5f, 0.5f, tr.r, tr.g, tr.b, tr.a};
     V p2{r.right(), r.bottom(), 0.5f, 0.5f, br.r, br.g, br.b, br.a}, p3{r.x, r.bottom(), 0.5f, 0.5f, bl.r, bl.g, bl.b, bl.a};
-    verts_.insert(verts_.end(), {p0, p1, p2, p0, p2, p3});
+    emit(p0, p1, p2, p3);
 }
 void Canvas::image(const Texture& t, Rect r, Color c) { quad(t, r, 0, 0, 1, 1, c); }
 

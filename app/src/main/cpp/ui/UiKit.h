@@ -109,10 +109,14 @@ public:
     void text(const Font& f, const std::string& s, float x, float y, float size, Color c, Align a = Align::LEFT);
     void pushClip(Rect r);
     void popClip();
+    // Everything drawn until setTurn(.., 0) is turned deg degrees clockwise about (cx, cy): a tilted banner.
+    void setTurn(float cx, float cy, float deg);
     int width() const { return w_; }
     int height() const { return h_; }
 private:
     struct V { float x, y, u, v; uint8_t r, g, b, a; };
+    void emit(V a, V b, V c, V d);   // one quad (a b c d clockwise), turned if a turn is on
+    bool turnOn_ = false; float turnX_ = 0, turnY_ = 0, turnCos_ = 1, turnSin_ = 0;
     void flush();
     void applyClip();
     GLuint prog_ = 0, vao_ = 0, vbo_ = 0; GLint uScreen_ = -1, uTex_ = -1;

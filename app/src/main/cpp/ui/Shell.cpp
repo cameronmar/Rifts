@@ -111,6 +111,7 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
     }
     ui.drawModal();
     ui.drawToast(dt);
+    if (inGame()) drawCutIn((float) w, (float) h);   // over the toasts: it's gone in under a second
     if (showFps) {
         std::string f = std::to_string((int) std::lround(fps)) + " fps";
         ui.textShadow(f, w - ui.dp(10), ui.dp(6), 12, fps >= 55 ? col::green : fps >= 30 ? col::gold : col::red, Align::RIGHT);
@@ -187,6 +188,36 @@ void Shell::closeAll() {
     ui.focus.clear();
     for (auto& s : stack_) dead_.push_back(std::move(s));
     stack_.clear();
+}
+
+// The cinematic skills' cut-in (CutIn.kt, docs/CINEMATIC.md D): a name shows the banner and a flash, "!" a
+// flash alone. Low on the screen, tilted 6 degrees: in fast from the right, a held beat drifting slowly at
+// the middle, then away to the left. Takes no clicks; the fight goes on under it.
+void Shell::drawCutIn(float W, float H) {
+    for (auto& c : r.takeCineCues()) {
+        bool bang = c == "!";
+        flashAt_ = time; flashA_ = bang ? 0.55f : 0.85f; flashDur_ = bang ? 0.26f : 0.42f;
+        if (!bang) { cutName_ = c; for (auto& ch : cutName_) ch = (char) toupper((unsigned char) ch); cutAt_ = time; }
+    }
+    float ft = (float) (time - flashAt_) / flashDur_;
+    if (ft >= 0 && ft < 1) {   // DecelerateInterpolator: quick to fade, then slow
+        float k = 1.0f - (1.0f - (1.0f - ft) * (1.0f - ft));
+        ui.c.fill({0, 0, W, H}, Color{255, 255, 255, (uint8_t) (255 * flashA_ * k)});
+    }
+    float t = (float) (time - cutAt_);
+    if (t < 0 || t > 0.85f || cutName_.empty()) return;
+    float bandW = ui.dp(560), bandH = ui.dp(86);
+    float mid = (W - bandW) / 2.0f, x, a = 1.0f;
+    if (t < 0.17f) { float u = t / 0.17f; float e = 1.0f - std::pow(1.0f - u, 4.0f); x = W + (mid + ui.dp(20) - W) * e; }
+    else if (t < 0.69f) { float u = (t - 0.17f) / 0.52f; x = mid + ui.dp(20) - ui.dp(40) * u; }
+    else { float u = (t - 0.69f) / 0.16f; float e = u * u * u * u; x = mid - ui.dp(20) + (-bandW - ui.dp(40) - (mid - ui.dp(20))) * e; a = 1.0f - 0.4f * e; }
+    Rect band{x, H - ui.dp(70) - bandH, bandW, bandH};
+    ui.c.setTurn(band.cx(), band.cy(), -6.0f);
+    ui.panel(band, "ui_title_plaque", col::white.alpha(a));
+    float size = 30;
+    while (size > 14 && ui.textWidth(cutName_, size) > bandW - ui.dp(60)) size -= 1;
+    ui.textShadow(cutName_, band.cx(), band.cy() - ui.lineH(size) * 0.45f, size, Color{250, 226, 160, 255}.alpha(a), Align::CENTER);
+    ui.c.setTurn(0, 0, 0);
 }
 
 bool Shell::screenOpen(const char* name) const {
