@@ -1075,6 +1075,11 @@ public:
     const std::map<std::string, std::shared_ptr<Skill>>& getSkills() const { return skills_; }
 
     void takeDamage(float amount);
+    // Guarding (the PC's F, held): every blow taken is cut to at most 1 point.
+    void setGuarding(bool g) { guarding_ = g; }
+    bool guarding() const { return guarding_; }
+    float guarded(float amount) const { return guarding_ ? std::min(amount, 1.0f) : amount; }
+    bool guarding_ = false;
     // A fight that ends before you fall (the First Beating, STORYBOARD.md A1.4b): health
     // never drops below this share while it's set. Not saved; the story sets and clears it.
     void setHealthFloor(float share) { healthFloor_ = share; }

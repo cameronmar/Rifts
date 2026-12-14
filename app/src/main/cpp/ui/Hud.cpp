@@ -156,7 +156,8 @@ void Shell::drawHud() {
     // Dodge, roll, target: small key labels by the cluster once given.
     {
         std::string keys;
-        if (has(HudUnlock::ROLL)) keys += "Space roll   ";
+        keys += "F guard   ";
+        if (has(HudUnlock::ROLL)) keys += "Q roll   ";
         if (has(HudUnlock::DODGE)) keys += "Shift dodge   ";
         if (has(HudUnlock::TARGET)) keys += "Tab target";
         if (!keys.empty()) ui.textShadow(keys, attack.right(), attack.y - atk * 0.5f - sock - ui.dp(36), 10, col::textDim, Align::RIGHT);

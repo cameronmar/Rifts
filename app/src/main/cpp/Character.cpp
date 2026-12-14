@@ -591,6 +591,7 @@ void Character::takeDamage(float amount) {
     if (amount <= 0.0f) return;
     using namespace UtilityPerks;
     amount *= perks_.hurtMult(lowHealth());                                  // Stoneskin, Beast Aspect
+    amount = guarded(amount);                                                // the PC's guard (F held): 1 at most
     if (inFight_) {
         practise(UtilityPerks::ALTERATION, 0.5f);                            // blows taken change you
         if (lowHealth()) practise(UtilityPerks::TRANSFIGURATION, 0.5f);      // and the beast wakes near the end

@@ -45,8 +45,8 @@ the sources: rerun it when new code uses a GL function no other file does.
 
 ## Controls
 
-WASD move, hold the right mouse button to look, wheel zoom, left click or F attack (hold for heavy), 1-4 skills,
-R and T the ultimates, Space roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
+WASD move, hold the right mouse button to look, wheel zoom, left click attack (hold for heavy), 1-4 skills,
+R and T the ultimates, F (held) guard - every blow does 1 point while it's held, for now - Q (or Space) roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
 Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
 frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 

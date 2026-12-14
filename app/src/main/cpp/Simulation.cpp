@@ -1158,7 +1158,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             e.monster.heal(e.monster.getMaxHealth() * 0.05f);
                         }
                         playerHitTimer_ = kHitFlashDuration;
-                        activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+                        activeDamageTexts_.push_back({player_->guarded(result.damage), {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
                         if (dist > 0.001f) {
                             playerVelocity_.x += dx / dist * mv.shove;
                             playerVelocity_.z += dz / dist * mv.shove;
@@ -1182,7 +1182,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             }
                         } else if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
                             triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
-                        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+                        aout << "!!! MONSTER ATTACK! Dealt " << player_->guarded(result.damage) << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
                              << player_->getHealthPercent() << "% !!!" << std::endl;
                     } else {
                         aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
@@ -1384,7 +1384,7 @@ void Simulation::updateEnemyArrows(float deltaTime) {
         player_->takeDamage(dmg);
         playerHitTimer_ = kHitFlashDuration;
         flinchFrom({a.pos.x - a.vel.x, 0.0f, a.pos.z - a.vel.z}, dmg / std::max(1.0f, player_->getMaxHealth()));
-        activeDamageTexts_.push_back({dmg, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+        activeDamageTexts_.push_back({player_->guarded(dmg), {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
         playSfx(SFX_HURT);
         if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
     }
@@ -2147,6 +2147,15 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool wantRoll = rollRequested_.exchange(false);
     bool wantAttack = attackAnimRequested_.exchange(false);
     bool wantParry = parryAnimRequested_.exchange(false);
+    {   // The PC's guard: held, blows do 1 point; pressed, the style's parry motion shows it.
+        bool guard = pcGuard_.load();
+        if (player_) player_->setGuarding(guard);
+        if (guard && !pcGuardWas_ && skel && (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")) {
+            std::string clip = styled() ? gsClip("parry") : "parry";
+            if (skel->hasClip(clip)) { triggerOneShot(playerAnim_, skel, clip); currentMove_ = -1; }
+        }
+        pcGuardWas_ = guard;
+    }
 
     // What the current one-shot allows: roll/attack own the player's
     // movement until they finish (their root motion moves the player), the
@@ -5420,7 +5429,7 @@ void Simulation::applyMonsterAttack() {
         player_->takeDamage(result.damage);
         playerHitTimer_ = kHitFlashDuration;
         flinchFrom(enemyPos_, result.damage / std::max(1.0f, player_->getMaxHealth()));
-        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << " damage. Player HP: "
+        aout << "!!! MONSTER ATTACK! Dealt " << player_->guarded(result.damage) << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
              << player_->getHealthPercent() << "% !!!" << std::endl;
     } else {
         aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;

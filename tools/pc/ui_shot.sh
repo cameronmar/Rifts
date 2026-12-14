@@ -8,7 +8,7 @@
 # Shots (.bmp) are written in OUTDIR and also saved as .png there; the game's log goes to OUTDIR/rifts_log.txt.
 # Verbs: open SCREEN (pause settings inventory character skills journal map smithy forge rankup counter hq
 # territory research board dungeons rifts shop cards style death loot building close), click FX FY (fractions
-# of the window), key esc|i|c|k|j|m|e, choose N, use, newgame N, live CMD, shot FILE, quit. Nothing is saved.
+# of the window), guard 1|0 (F held), keydown K / keyup K (a real key by SDL name: f, q, space), key esc|i|c|k|j|m|e, choose N, use, newgame N, live CMD, shot FILE, quit. Nothing is saved.
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$1; TEST=$2; SCRIPT=$3
 mkdir -p "$OUT"

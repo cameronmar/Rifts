@@ -164,6 +164,7 @@ struct App {
             else if (verb == "heavy") { renderer->handleAttackHold(true); renderer->handleAttackHold(false); renderer->handleAttack(true, 800); }
             else if (verb == "move" && w.size() > 2) renderer->handleMove((float) atof(w[1].c_str()), (float) atof(w[2].c_str()));
             else if (verb == "stop") renderer->handleMove(0, 0);
+            else if (verb == "guard" && w.size() > 1) Renderer::pcGuard_.store(w[1] != "0");   // F held / let go
             else if (verb == "dodge") renderer->handleDodge();
             else if (verb == "roll") renderer->handleRoll();
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
@@ -174,6 +175,10 @@ struct App {
             else if (verb == "newgame") { shell->savesOff = true; shell->newGame(w.size() > 1 ? atoi(w[1].c_str()) : 3); }   // (checks: never saved)
             else if (verb == "open" && w.size() > 1) open(w[1]);
             else if (verb == "key" && w.size() > 1) namedKey(w[1]);
+            else if ((verb == "keydown" || verb == "keyup") && w.size() > 1) {   // a real key, through onKey (keydown f, keyup f)
+                SDL_Scancode sc = SDL_GetScancodeFromName(w[1].c_str());
+                if (sc != SDL_SCANCODE_UNKNOWN) onKey(sc, verb == "keydown", false);
+            }
             else if (verb == "click" && w.size() > 2) {
                 int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh);
                 fakeClicks.emplace_back((float) atof(w[1].c_str()) * ww, (float) atof(w[2].c_str()) * wh);
@@ -246,7 +251,7 @@ struct App {
     void onKey(SDL_Scancode sc, bool down, bool repeat) {
         keys[sc] = down;
         if (!down) {
-            if (sc == SDL_SCANCODE_F) attackUp();
+            if (sc == SDL_SCANCODE_F) Renderer::pcGuard_.store(false);   // the guard drops with the key
             return;
         }
         // The UI's own keys (text fields take everything typed; Enter, Esc, Tab, Backspace, arrows).
@@ -289,11 +294,11 @@ struct App {
             case SDL_SCANCODE_1: case SDL_SCANCODE_2: case SDL_SCANCODE_3: case SDL_SCANCODE_4: spell(sc - SDL_SCANCODE_1); break;
             case SDL_SCANCODE_R: spell(4); break;            // the first ultimate button
             case SDL_SCANCODE_T: spell(5); break;            // the second
-            case SDL_SCANCODE_SPACE: renderer->handleRoll(); break;
+            case SDL_SCANCODE_Q: case SDL_SCANCODE_SPACE: renderer->handleRoll(); break;   // Q rolls (Space too)
             case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: renderer->handleDodge(); break;
             case SDL_SCANCODE_TAB: renderer->handleSwitchTarget(); break;
             case SDL_SCANCODE_E: shell->interact(); break;
-            case SDL_SCANCODE_F: attackDown(); break;
+            case SDL_SCANCODE_F: if (!repeat) Renderer::pcGuard_.store(true); break;   // held: guard, blows do 1 point
             case SDL_SCANCODE_V: {
                 int v = (Renderer::cameraView_.load() + 1) % 3;
                 Renderer::cameraView_.store(v); shell->setSetting("camview", v); shell->saveSettings();
