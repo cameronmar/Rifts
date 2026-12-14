@@ -69,7 +69,7 @@ move('sw_back', [(WC2, 1.48, 2.55)], [2.00], rate=1.25, **SW)
 move('sw_lunge', [(WC2, 2.45, 3.75)], [3.04], rate=1.20, after=0.42, **SW)
 move('sw_heavy', [(WC1, 1.66, 3.20)], [2.45], rate=1.10, after=0.45, **SW)
 # The fourth tap (Cameron, 14 Dec 2026): after the lunge, a flat cut through the middle, bending a little into it.
-move('sw_slice', [(TURN, 0.72, 1.75)], [1.18], rate=1.15, after=0.36, base='sw_cut', bend=(8.0, 0.05, 0.0), **SW)
+move('sw_slice', [(TURN, 0.72, 1.75)], [1.18], rate=1.15, after=0.36, base='sw_cut', bend=(30.0, 0.20, -20.0), **SW)
 
 # --- Greatsword. Montante: big circling diagonals that flow on; zweihander: all the weight, a deep lunge, a
 #     wheel; spadone: a measured passing cut and a turn. ---

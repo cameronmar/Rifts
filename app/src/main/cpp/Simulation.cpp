@@ -2147,12 +2147,32 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool wantRoll = rollRequested_.exchange(false);
     bool wantAttack = attackAnimRequested_.exchange(false);
     bool wantParry = parryAnimRequested_.exchange(false);
-    {   // The PC's guard: held, blows do 1 point; pressed, the style's parry motion shows it.
+    {   // The PC's guard (F): held, blows do 1 point, and the body holds the crossed-forearms guard (guard_x,
+        // tools/warden/guard_pose.py) - into it on the press, held while the key is, let go with it. A blow's
+        // flinch or a parry doesn't break it: the guard comes straight back. Weapons without the clip show the
+        // style's parry motion on the press.
         bool guard = pcGuard_.load();
         if (player_) player_->setGuarding(guard);
-        if (guard && !pcGuardWas_ && skel && (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")) {
+        const std::string& now = playerAnim_.oneShot;
+        bool inGuard = now == "guard_x";
+        if (guard && skel && skel->hasClip("guard_x") && !inGuard &&
+            !isAttackClip(now) && !isDodgeClip(now) && now != "roll") {   // (a swing, dodge or roll finishes first)
+            triggerOneShot(playerAnim_, skel, "guard_x");
+            currentMove_ = -1;
+            if (pcGuardWas_) playerAnim_.oneShotTime = kGuardHoldAt;   // back into it after a flinch: straight to the hold
+        } else if (guard && !pcGuardWas_ && skel && !skel->hasClip("guard_x") && (now.empty() || now == "hit")) {
             std::string clip = styled() ? gsClip("parry") : "parry";
             if (skel->hasClip(clip)) { triggerOneShot(playerAnim_, skel, clip); currentMove_ = -1; }
+        }
+        if (guard && inGuard && playerAnim_.oneShotTime >= kGuardHoldAt) {
+            playerAnim_.oneShotTime = kGuardHoldAt;
+            playerAnim_.oneShotRate = 0.0f;   // held
+        }
+        if (!guard && inGuard) {   // let go: back to the stance
+            beginCrossfade(playerAnim_);
+            playerAnim_.oneShot.clear();
+            playerAnim_.oneShotTime = 0.0f;
+            playerAnim_.oneShotRate = 1.0f;
         }
         pcGuardWas_ = guard;
     }
@@ -2623,6 +2643,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         if (playerAnim_.layered && !current.empty())
             targetSpeed = std::min(targetSpeed, freeMove_ ? runSpeed * layeredRunShare(weaponWeight(current)) : walkSpeed * kLayeredSpeed);
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
+        if (playerAnim_.oneShot == "guard_x") targetSpeed = 0.0f;   // the PC's held guard: standing his ground
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
         float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
@@ -6488,6 +6509,7 @@ float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, f
     // before the snap and the blade whipped through, the blow's own moments unchanged.
     float strength = skel->clipPolished(clip) ? kPolishedSharpen : 1.0f;
     if (strength <= 0.0f) return t;
+    if (clip.rfind("sw_", 0) == 0) return swordWarp(skel, clip, t);
     float open = -1.0f, close = -1.0f;
     for (const auto& e : skel->clipEvents(clip)) {
         if (e.first == "hit_open" && open < 0.0f) open = e.second;
@@ -6513,6 +6535,29 @@ float Simulation::cineWarp(const SkeletalModel* skel, const std::string& clip, f
     const float* Y = Yf[weight];
     float rest = dur - close, k = std::clamp((rest - 0.15f) / 0.3f, 0.0f, 1.0f) * strength, u = (t - close) / rest;
     return close + rest * (u + (monoCurve(X, Y, 3, u) - u) * k);
+}
+
+// The starting sword's moves (Cameron, 15 Dec 2026): "slow at startup, faster in the middle, then slow in
+// recovery". One curve each side of the blow's middle: easing in from a slow start to the blow, the blow the
+// quickest moment, easing out to a slow recovery. The blow's middle stays where it was, so the strike and its
+// damage land when they did; only the pose between moves.
+float Simulation::swordWarp(const SkeletalModel* skel, const std::string& clip, float t) {
+    float open = -1.0f, close = -1.0f;
+    for (const auto& e : skel->clipEvents(clip)) {
+        if (e.first == "hit_open" && open < 0.0f) open = e.second;
+        else if (e.first == "hit_close") close = e.second;
+    }
+    float dur = skel->clipDuration(clip);
+    if (open <= 0.0f || close < open || t <= 0.0f || t >= dur) return t;
+    float mid = 0.5f * (open + close), rest = dur - mid;
+    // f(x) = (1-k) x + k x^p: speed (1-k) at the start, (1-k) + k p at the blow.
+    const float k = kSwordEase, p = 2.6f;
+    if (t < mid) {
+        float x = t / mid;
+        return mid * ((1.0f - k) * x + k * powf(x, p));
+    }
+    float x = (t - mid) / std::max(1e-3f, rest);
+    return mid + rest * (1.0f - ((1.0f - k) * (1.0f - x) + k * powf(1.0f - x, p)));
 }
 
 float Simulation::poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st) {

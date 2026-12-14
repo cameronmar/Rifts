@@ -74,7 +74,7 @@ props (one draw each), the Regal Beasts, water, normal maps.
 People and enemies are drawn with their full pieces within 32 m of the camera on the PC (the phone keeps 9 m,
 `kFigureFullNear` in Renderer.h), and from the overhead camera too. The low-detail (`_lod`) pieces showed
 holes and seams on a big screen: at 1080p a camp NPC's shirt had black holes through it from the usual camera.
-Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B.
+Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B. F held: the crossed-forearms guard (`guard_x`), blows do 1 point.
 The build runs two compile jobs (`NINJA_ARGS="-j 8"` for more): Ninja's default ran clang-cl out of memory.
 
 ## Not yet

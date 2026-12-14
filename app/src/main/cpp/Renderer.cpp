@@ -1189,10 +1189,8 @@ void Renderer::render() {
                     const Vector3& was = swipeTrail_[swipeTrail_.size() - 2].tip;
                     Vector3 vel = {(now.x - was.x) / frameDeltaTime_, (now.y - was.y) / frameDeltaTime_, (now.z - was.z) / frameDeltaTime_};
                     swipeVelocity_ = vel;
-                    // Only the fast part of a swing, not the wind-up.
-                    if (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z > 16.0f) {
-                        spellFx_.swipeSparks(now, vel, swipeColor(), frameDeltaTime_);
-                    }
+                    // (Sparks thrown off the tip every frame of the fast part were dropped 15 Dec 2026: the slash is one
+                    // clean line now, SpellFx's swipe.)
                 }
             }
             // Twin blades: the left blade leaves its own arc (docs/CINEMATIC.md).
@@ -6260,6 +6258,7 @@ namespace {
              {"mag_staff_ground", "stf_cast_ground", true}, {"mag_staff_channel", "stf_cast_channel", true}, {"mag_staff_sweep", "stf_cast_sweep", true}, {"mag_staff_rise", "stf_cast_rise", true}, {"mag_staff_circle", "stf_cast_circle", true}, {"mag_staff_cut", "stf_cast_cut", true}, {"mag_staff_spin", "stf_cast_spin", true}, {"mag_staff_flurry", "stf_cast_flurry", true}, {"mag_staff_thrust", "stf_cast_thrust", true}, {"mag_staff_leap", "stf_cast_leap", true},
              {"hit", "Hit_Reaction_1"},
              {"parry", "Sword_Parry_Backward"},
+             {"guard_x", "guard_x"},   // the PC's held guard: forearms crossed (tools/warden/guard_pose.py)
              {"death", "dying_backwards"},
              // The greatsword's styles (tools/warden/gs_styles.py), under their own names.
              {"gs_walk", "gs_walk"}, {"gs_run", "gs_run"}, {"gs_draw", "gs_draw"}, {"gs_sheathe", "gs_sheathe"},

@@ -1349,7 +1349,7 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
             float u = (DOT + 0.5f) / kCells;
             // A few samples a frame apart would draw a polygon: smooth them
             // into a crescent (Catmull-Rom through the samples).
-            constexpr int kSteps = 4;
+            constexpr int kSteps = 8;
             auto curve = [](const std::vector<Vector3>& p, size_t i, float t) {
                 const Vector3& a = p[i ? i - 1 : 0];
                 const Vector3& b = p[i];
@@ -1362,29 +1362,31 @@ void SpellFx::draw(const float* viewProj, const Vector3& R, const Vector3& U) {
                 return Vector3{at(a.x, b.x, c.x, d.x), at(a.y, b.y, c.y, d.y), at(a.z, b.z, c.z, d.z)};
             };
             size_t rows = (sw.base.size() - 1) * kSteps + 1;
-            // Three bands across the blade's sweep: a soft wash from the
-            // hilt, a brighter body toward the tip, and a hot white edge.
-            struct Band { float from, to, fromAlpha, toAlpha; bool hot; };
-            // (docs/CINEMATIC.md: a broader, hotter edge that runs past the tip.)
-            const Band bands[] = {{0.0f, 0.8f, 0.25f, 0.9f, false},
-                                  {0.8f, 0.96f, 0.9f, 1.0f, false},
-                                  {0.96f, 1.12f, 1.0f, 0.0f, true}};
+            // A clean slash (Cameron, 15 Dec 2026): a thin white line along the path the blade's edge took, widest
+            // and brightest at the blade and drawn to a point behind it, over a faint glow. Bands are measured along
+            // the blade from the tip down (1 = the tip); `width` is the newest row's, tapering to nothing.
+            struct Band { float width, over, alpha; bool hot; };
+            const Band bands[] = {{0.30f, 0.03f, 0.22f, false},    // the glow under the line, the weapon's colour
+                                  {0.09f, 0.012f, 1.0f, true}};    // the white edge itself
             for (const Band& band : bands) {
                 auto first = (GLushort) verts_.size();
                 for (size_t r = 0; r < rows; r++) {
                     size_t i = std::min(r / kSteps, sw.base.size() - 2);
                     float t = (r - i * kSteps) / (float) kSteps;
                     float age = (float) r / (float) (rows - 1);   // 0 oldest .. 1 newest
+                    float taper = age * (2.0f - age);               // a point at the tail, full at the blade
                     Vector3 b = curve(sw.base, i, t), e = curve(sw.tip, i, t);
                     for (int side = 0; side < 2; side++) {
-                        float along = side ? band.to : band.from;
+                        float along = side ? 1.0f + band.over * taper : 1.0f - band.width * taper;
                         FxVertex fv{};
                         fv.pos[0] = b.x + (e.x - b.x) * along;
                         fv.pos[1] = b.y + (e.y - b.y) * along;
                         fv.pos[2] = b.z + (e.z - b.z) * along;
                         fv.uv[0] = u; fv.uv[1] = 0.5f;
                         for (int k = 0; k < 3; k++) fv.color[k] = band.hot ? 1.0f : sw.color.idx[k];
-                        fv.color[3] = sw.color.w * age * age * (side ? band.toAlpha : band.fromAlpha);
+                        // the white edge stays solid along its length and fades only at the very tail
+                        float fade = band.hot ? std::min(1.0f, age * 3.0f) : age * age;
+                        fv.color[3] = sw.color.w * band.alpha * fade * (side || band.hot ? 1.0f : 0.0f);
                         verts_.push_back(fv);
                     }
                 }

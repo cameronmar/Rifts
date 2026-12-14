@@ -164,6 +164,7 @@ struct App {
             else if (verb == "heavy") { renderer->handleAttackHold(true); renderer->handleAttackHold(false); renderer->handleAttack(true, 800); }
             else if (verb == "move" && w.size() > 2) renderer->handleMove((float) atof(w[1].c_str()), (float) atof(w[2].c_str()));
             else if (verb == "stop") renderer->handleMove(0, 0);
+            else if (verb == "zoom" && w.size() > 1) Renderer::debugCamZoom_.store(std::clamp((float) atof(w[1].c_str()), 0.1f, 1.0f));   // as the wheel: 0.1 close .. 1 far
             else if (verb == "guard" && w.size() > 1) Renderer::pcGuard_.store(w[1] != "0");   // F held / let go
             else if (verb == "dodge") renderer->handleDodge();
             else if (verb == "roll") renderer->handleRoll();

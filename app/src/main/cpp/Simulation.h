@@ -366,6 +366,7 @@ protected:
     Vector3 stepDir_{0, 0, 0};
     float stepLeft_ = 0.0f;                            // metres of step-in left
     bool freeMove_ = true;                             // debug: --es live "freemove off" compares the old locked swings
+    static float swordWarp(const SkeletalModel* skel, const std::string& clip, float t);   // the starting sword: slow, quick at the blow, slow
     static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
     static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot

@@ -545,3 +545,16 @@ bending slightly, make the animations of fighting with objects more sharper and 
   the drawn pose's time is moved: the blow, the cancel and damage happen when they did. A swing blends in over
   0.10 s instead of 0.18 (`kSwingCrossfadeSeconds`), and every crossfade is eased (`fadeWeightOf`) instead of linear.
 - **Not phone-tested**; the APK was not rebuilt (no memory free at the time).
+
+**15 Dec, second pass (Cameron: a clean slash line; slow, fast, slow; a held X guard; the fourth cut lower):**
+- **The slash** (SpellFx swipe): one thin white line along the path the blade's edge took, widest at the blade and
+  drawn to a point behind it, over a faint glow in the weapon's colour; 8 curve steps a sample, 0.22 s long. The
+  sparks thrown off the tip every frame of a swing are gone (the hit's own burst stays).
+- **The starting sword's timing** (`Simulation::swordWarp`, `kSwordEase` 0.65): each `sw_` move eases in from a slow
+  start to its quickest at the blow's middle and eases out into a slow recovery (speed 0.35 -> 2.0 -> 0.35). Pose
+  time only: the hits land when they did (PC: the four 0.7-0.85 s apart, `movecheck` 0 wrong).
+- **The PC's held guard** (F): `guard_x` (tools/warden/guard_pose.py) - forearms crossed in an X before the chin,
+  elbows low, the sword standing up out of the right fist, chin tucked, knees a little bent. In over 0.18 s and held
+  at `kGuardHoldAt` while F is down; a flinch doesn't break it; he stands his ground; let go, it blends back out.
+- **`sw_slice` lower:** `bend=(30, 0.20, -20)` - the trunk bowed 30 degrees, hips 20 cm down, the arm raised 20 so
+  the blade still crosses at 0.92 m (an opponent's stomach). His head drops from 1.53 to 1.18 m at the blow.

@@ -125,6 +125,8 @@ namespace {
     // How long clip changes crossfade (see CharacterAnimState::fadeClip).
     constexpr float kAnimCrossfadeSeconds = 0.18f;
     constexpr float kSwingCrossfadeSeconds = 0.10f;   // into a weapon's or a spell's move: sharper than a step's blend
+    constexpr float kGuardHoldAt = 0.20f;             // guard_x: where the PC's held guard stops (its pose is in by 0.18)
+    constexpr float kSwordEase = 0.65f;                // the starting sword's ease in and out (Simulation::swordWarp; 0 = off)
     constexpr float kPolishedSharpen = 0.55f;          // cineWarp's held breath and whip on the performed moves (0 = off)
     // How long a weapon stance takes to ease in or out (see Renderer::easeStance).
     constexpr float kStanceBlendSeconds = 0.2f;
@@ -587,7 +589,7 @@ namespace {
     // a swing's sideways root motion removed.
     constexpr float kSwingSpeedAtMastery = 0.4f;
     constexpr float kSwingSteadyAtMastery = 0.8f;
-    constexpr float kSwipeTrailSeconds = 0.3f;   // (0.24 before docs/CINEMATIC.md)
+    constexpr float kSwipeTrailSeconds = 0.22f;   // a clean line behind the blade (0.3 until 15 Dec 2026)
     constexpr float kCampDrawDistance = 18.0f;
     constexpr float kFigureDrawDistance = 32.0f;   // the den's people, seen down the ravine
     constexpr float kComboGrace = 0.5f;
