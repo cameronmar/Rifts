@@ -389,6 +389,84 @@ void Ui::begin(int w, int h, const Input& input) {
     if (in.pressed) { pressedIn_ = {in.mx, in.my, 0, 0}; pressedAny_ = true; }
     blocked_ = modal_.open;
     time_ += 1.0f / 60.0f;
+
+    // Keyboard / controller focus: last frame's widgets are the ones to move among.
+    navPrev_.swap(navNow_); navNow_.clear();
+    if (in.mx != navMx_ || in.my != navMy_ || in.pressed) navActive_ = false;   // the mouse is back
+    navMx_ = in.mx; navMy_ = in.my;
+    if (navHas_) {   // find the focused widget again (a list may have moved under it)
+        const NavItem* best = nullptr; float bd = 1e9f;
+        for (const auto& it : navPrev_) {
+            if (std::fabs(it.r.w - navFocus_.w) > 1 || std::fabs(it.r.h - navFocus_.h) > 1) continue;
+            float d = std::hypot(it.r.cx() - navFocus_.cx(), it.r.cy() - navFocus_.cy());
+            if (d < bd) { bd = d; best = &it; }
+        }
+        if (best && bd < std::max(navFocus_.w, navFocus_.h) * 0.75f) { navFocus_ = best->r; navScroll_ = best->scroll; }
+        else navHas_ = false;
+    }
+    int dx = (in.right ? 1 : 0) - (in.left ? 1 : 0), dy = (in.downKey ? 1 : 0) - (in.up ? 1 : 0);
+    if ((dx || dy) && focus.empty() && !navPrev_.empty()) navStep(dx, dy);
+    navPress_ = navActive_ && navHas_ && in.enter && focus.empty();
+    if (navPress_) in.enter = false;   // it presses the focused widget, not a screen's Enter-means-OK
+}
+
+void Ui::navStep(int dx, int dy) {
+    bool was = navActive_ && navHas_;
+    navActive_ = true;
+    if (!was) {   // the first press shows where focus is: the top-left widget (or the one it was on)
+        if (navHas_) return;
+        const NavItem* best = nullptr;
+        for (const auto& it : navPrev_)
+            if (!best || it.r.y + it.r.x * 0.25f < best->r.y + best->r.x * 0.25f) best = &it;
+        navFocus_ = best->r; navScroll_ = best->scroll; navHas_ = true;
+        return;
+    }
+    // The nearest widget that way: distance along the arrow, and twice the distance across it.
+    const NavItem* best = nullptr; float bs = 1e9f;
+    float fx = navFocus_.cx(), fy = navFocus_.cy();
+    for (const auto& it : navPrev_) {
+        float ox = it.r.cx() - fx, oy = it.r.cy() - fy;
+        float along = ox * dx + oy * dy, across = std::fabs(dx ? oy : ox);
+        // overlapping rows / columns count as straight ahead
+        bool inLine = dx ? (it.r.y < navFocus_.bottom() && it.r.bottom() > navFocus_.y) : (it.r.x < navFocus_.right() && it.r.right() > navFocus_.x);
+        if (along <= 1) continue;
+        float score = along + (inLine ? 0 : 2 * across + dp(8));
+        if (score < bs) { bs = score; best = &it; }
+    }
+    if (best) { navFocus_ = best->r; navScroll_ = best->scroll; if (onSound) onSound("blip"); }
+}
+
+const Texture& Ui::glow() {
+    if (!glow_.ok()) {
+        const int n = 64;
+        std::vector<uint8_t> px((size_t) n * n * 4, 0);
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++) {
+                float d = std::hypot(x + 0.5f - n / 2.0f, y + 0.5f - n / 2.0f) / (n / 2.0f);
+                float v = std::clamp(1.0f - d, 0.0f, 1.0f); v = v * v;
+                uint8_t* p = &px[((size_t) y * n + x) * 4];
+                p[0] = p[1] = p[2] = (uint8_t) (255 * v);
+            }
+        glow_ = makeTexture(px, n, n);
+    }
+    return glow_;
+}
+
+// Where the focus is: a warm light over the widget and the kit's gold studs at its corners.
+void Ui::drawNav() {
+    if (!navShown()) return;
+    bool here = false;
+    for (const auto& it : navNow_) if (std::fabs(it.r.x - navFocus_.x) < 1 && std::fabs(it.r.y - navFocus_.y) < 1) { here = true; break; }
+    if (!here) return;
+    Rect r = navFocus_;
+    float k = 0.8f + 0.2f * std::sin(time_ * 5.0f);
+    c.image(glow(), Rect::centered(r.cx(), r.cy(), r.w * 1.25f, std::max(r.h * 1.6f, r.w * 0.4f)), Color{255, 205, 110, 255}.alpha(0.32f * k));
+    float st = std::clamp(std::min(r.w, r.h) * 0.32f, dp(10), dp(16)), o = st * 0.3f;
+    const Texture& stud = tex("ui_stud_gold");
+    for (int i = 0; i < 4; i++) {
+        float x = (i & 1) ? r.right() - st + o : r.x - o, y = (i & 2) ? r.bottom() - st + o : r.y - o;
+        c.imageFit(stud, {x, y, st, st}, Color{255, 255, 255, 255}.alpha(k));
+    }
 }
 
 void Ui::end() {
@@ -447,6 +525,15 @@ const Texture& Ui::texRound(const std::string& name) {
 }
 
 bool Ui::clicked(Rect r) const {
+    if (navGather && !blocked_ && r.w > 2 && r.h > 2 && r.w * r.h < 0.45f * width() * height()) {
+        bool dup = false;
+        for (const auto& it : navNow_) if (std::fabs(it.r.x - r.x) < 0.5f && std::fabs(it.r.y - r.y) < 0.5f && std::fabs(it.r.w - r.w) < 0.5f) { dup = true; break; }
+        if (!dup) navNow_.push_back({r, scrollStack_.empty() ? std::string() : scrollStack_.back().id});
+        if (navPress_ && std::fabs(r.x - navFocus_.x) < 1 && std::fabs(r.y - navFocus_.y) < 1 && std::fabs(r.w - navFocus_.w) < 1) {
+            navPress_ = false;
+            return true;
+        }
+    }
     return !blocked_ && in.released && pressedAny_ && r.has(in.mx, in.my) && r.has(pressedIn_.x, pressedIn_.y);
 }
 
@@ -597,6 +684,15 @@ float Ui::beginScroll(const std::string& id, Rect r, float contentH) {
     float& off = scroll_[id];
     float maxOff = std::max(0.0f, contentH - r.h);
     if (hovered(r) && in.wheel != 0) off -= in.wheel * dp(48);
+    // the keyboard's focus in here, off the edge: scroll it into view
+    if (navShown() && navScroll_ == id) {
+        float want = off;
+        if (navFocus_.y < r.y) want = off - (r.y - navFocus_.y) - dp(6);
+        else if (navFocus_.bottom() > r.bottom()) want = off + (navFocus_.bottom() - r.bottom()) + dp(6);
+        want = std::clamp(want, 0.0f, maxOff);
+        navFocus_.y -= want - off;
+        off = want;
+    }
     off = std::clamp(off, 0.0f, maxOff);
     scrollStack_.push_back({id, r, contentH});
     c.pushClip(r);

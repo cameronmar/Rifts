@@ -234,6 +234,14 @@ public:
 
     // Which text field has the keyboard ("" none).
     std::string focus;
+    // Keyboard / controller focus: the arrows (the D-pad) move it among the widgets that take clicks, Enter (A)
+    // presses the one it's on, a scroll area follows it. The Shell turns gathering on only while it draws a
+    // screen or a modal, so the HUD under a menu isn't in the way. The mouse moving hands control back.
+    bool navGather = false;
+    bool navShown() const { return navActive_ && navHas_; }
+    void drawNav();
+    // A soft round light (colour with alpha 0: it adds), made once.
+    const Texture& glow();
     bool blocked_ = false;   // a modal is up: widgets under it don't take the pointer
 private:
     void c_fill(Rect r, Color col) { c.fill(r, col); }
@@ -249,6 +257,15 @@ private:
     struct Modal { bool open = false; std::string title, body, yes, no; std::function<void(bool)> answer; } modal_;
     std::string toast_; float toastLeft_ = 0;
     float time_ = 0;
+    struct NavItem { Rect r; std::string scroll; };
+    mutable std::vector<NavItem> navNow_, navPrev_;
+    Rect navFocus_{0, 0, 0, 0};
+    std::string navScroll_;
+    bool navHas_ = false, navActive_ = false;
+    mutable bool navPress_ = false;
+    float navMx_ = -1, navMy_ = -1;
+    Texture glow_;
+    void navStep(int dx, int dy);
 };
 
 Texture loadTexture(AAssetManager* am, const std::string& path, bool mipmaps = true);

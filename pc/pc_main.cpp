@@ -243,6 +243,19 @@ struct App {
         }
         if (x != lastMoveX || y != lastMoveY) { renderer->handleMove(x, y); lastMoveX = x; lastMoveY = y; }
     }
+    // In the menus the left stick steps the focus too: a push, then a step every 0.22 s while held.
+    double padNavAt = 0; int padNavDir = 0;
+    void padMenuStep() {
+        if (!pad || world()) { padNavDir = 0; return; }
+        float px = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f, py = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+        int dir = 0;
+        if (std::fabs(px) > 0.6f || std::fabs(py) > 0.6f) dir = std::fabs(px) > std::fabs(py) ? (px > 0 ? 2 : 4) : (py > 0 ? 3 : 1);
+        bool step = false;
+        if (dir && dir != padNavDir) { step = true; padNavAt = now() + 0.35; }        // a push: one step, then a wait
+        else if (dir && now() >= padNavAt) { step = true; padNavAt = now() + 0.18; }  // held: it repeats
+        if (step) { if (dir == 1) in.up = true; else if (dir == 3) in.downKey = true; else if (dir == 2) in.right = true; else in.left = true; }
+        padNavDir = dir;
+    }
     void padLookStep(float dt) {
         if (!pad) return;
         float rx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX) / 32767.0f, ry = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY) / 32767.0f;
@@ -331,6 +344,11 @@ struct App {
             if (!down) return;
             if (b == SDL_GAMEPAD_BUTTON_EAST) in.escape = true;
             if (b == SDL_GAMEPAD_BUTTON_SOUTH) in.enter = true;
+            // the D-pad moves the menus' focus (Ui::navStep), as the arrow keys do
+            if (b == SDL_GAMEPAD_BUTTON_DPAD_UP) in.up = true;
+            if (b == SDL_GAMEPAD_BUTTON_DPAD_DOWN) in.downKey = true;
+            if (b == SDL_GAMEPAD_BUTTON_DPAD_LEFT) in.left = true;
+            if (b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT) in.right = true;
             if (shell->talking()) {
                 if (b == SDL_GAMEPAD_BUTTON_WEST) in.typed += '2';
                 if (b == SDL_GAMEPAD_BUTTON_NORTH) in.typed += '3';
@@ -608,6 +626,7 @@ int main(int argc, char** argv) {
         app.runScript();
         app.updateMove();
         app.padLookStep(1.0f / 60.0f);
+        app.padMenuStep();
         if (app.renderer->hasValidSurface()) {
             app.renderer->handleInput();
             app.paceFrame();

@@ -133,7 +133,10 @@ occasional 35-45 ms swap (the driver).
 
 The phone's TutorialView: the lesson panel sits at the bottom left (its own HUD box), with the PC's keys in the wording, gems for lessons done, and the control to press beating. New HUD parts get a 6 s tip as they unlock. Script verbs `lesson <word>` (a tutorialShown word) and `tip <bits>` show them in any test.
 
+## Menus without a mouse
+
+Arrow keys (a controller's D-pad or left stick) move a focus among whatever takes clicks in the screen on top, or in its modal: the nearest widget that way. Enter (A) presses it; Esc (B) is back. The focus wears a warm light and the kit's gold studs at its corners, and a scrolling list follows it. It lives in `Ui::clicked`, so every button, slot, row and custom hit area takes part with no work in the screens; the HUD under a menu doesn't. Moving the mouse hands control back.
+
 ## Not yet
 
-- Keyboard / controller focus in menus: they are driven by the mouse.
 - Quit to title starts a fresh copy of the game (the engine has no way back to an empty world).

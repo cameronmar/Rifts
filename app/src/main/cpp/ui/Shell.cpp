@@ -115,9 +115,10 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
         Screen* s = stack_.back().get();
         // Esc / B: the top screen's onBack says whether it closes.
         if (in.escape && !ui.modalOpen() && ui.focus.empty()) { if (s->onBack(*this)) pop(); }
-        else s->draw(ui, *this);
+        else { ui.navGather = true; s->draw(ui, *this); ui.navGather = false; }
     }
-    ui.drawModal();
+    ui.navGather = true; ui.drawModal(); ui.navGather = false;
+    ui.drawNav();
     ui.drawToast(dt);
     if (inGame()) drawBanner((float) w, (float) h);
     if (inGame()) drawCutIn((float) w, (float) h);   // over the toasts: it's gone in under a second
