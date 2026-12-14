@@ -263,26 +263,7 @@ Java_com_example_rifts_MainActivity_prefetchModels(JNIEnv *env, jobject thiz, jo
     static jobject keep = env->NewGlobalRef(assets);   // the native manager lives as long as this
     AAssetManager *am = AAssetManager_fromJava(env, keep);
     if (!am) return;
-    SkeletalModel::prefetch(am, {
-            "models/game/warden.glb",
-            "models/game/warden_f.glb",
-            "models/game/orc_footsoldier.glb",
-            "models/game/orc_captain.glb",
-            "models/game/sythael.glb",
-            "models/game/werewolf.glb",
-            "models/game/fallen.glb",
-            "models/game/bouda.glb",
-            "models/game/kobold.glb",
-            "models/game/bog_lizard.glb",
-            "models/game/frost_troll.glb",
-            "models/game/lizardman.glb",
-            "models/game/loyalist.glb",
-            "models/game/wolf.glb",
-            "models/game/templar_legs.glb",
-            "models/game/templar_torso.glb",
-            "models/game/templar_forearm_r.glb",
-            "models/game/templar_forearm_l.glb",
-            "models/game/templar_boots.glb"}, 3);
+    SkeletalModel::prefetch(am, SkeletalModel::startupModels(), 3);
 }
 
 // True once the engine (the Renderer) exists: calls before then are dropped.

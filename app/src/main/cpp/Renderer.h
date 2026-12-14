@@ -117,6 +117,9 @@ public:
     // request is applied on the GL thread at the start of the next frame.
     // Static: the creator can open while the renderer is still loading, and
     // its requests wait for it.
+    // Called just before each frame is shown, with the frame still bound: the PC build draws its HUD here
+    // (on the phone the HUD is Kotlin views over the surface, and this stays null).
+    inline static void (*beforeSwap_)(Renderer&) = nullptr;
     static void beginCreator();
     static void cancelCreator();
     // order/kit rebuild the preview (its armour and weapon); looks are live.
@@ -1078,7 +1081,13 @@ private:
     float leftBladeLength() const override;
     void afterPlayerMoved(float deltaTime) override;
     JNIEnv* env_;
-
+public:
+#ifndef __ANDROID__
+    // The PC build's HUD values (updateUI fills them in place of the Kotlin HUD's updateHUD call).
+    struct PcHud { int level = 0, health = 0, mana = 0, stamina = 0; bool died = false; std::string objective, className; };
+    PcHud pcHud_;
+#endif
+private:
     android_app *app_;
     EGLDisplay display_;
     EGLSurface surface_;

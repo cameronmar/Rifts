@@ -218,6 +218,7 @@ void Renderer::render() {
     if (!player_) {
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        if (beforeSwap_) beforeSwap_(*this);
         eglSwapBuffers(display_, surface_);
         return;
     }
@@ -1551,6 +1552,7 @@ void Renderer::render() {
         auto due = lastSwapAt_ + std::chrono::microseconds(30500);
         if (auto now = PerfClock::now(); now < due) std::this_thread::sleep_for(due - now);
     }
+    if (beforeSwap_) beforeSwap_(*this);
     PerfClock::time_point swapStart = PerfClock::now();
     eglSwapBuffers(display_, surface_);
     PerfClock::time_point swapEnd = PerfClock::now();
@@ -2195,6 +2197,7 @@ std::string Renderer::targetCard() {
 
 // The Enemy Cards screen: one row per listed race at this class and level.
 // name|blurb|health|damage|defense|xp|attacks with|hit|heavy|hits to kill|it hits|hits to fall|resists
+#ifdef __ANDROID__
 jobjectArray Renderer::enemyCardRows(JNIEnv* env, int level, int enemyClass) {
     std::vector<std::string> rows;
     MonsterClass mc = (MonsterClass) std::clamp(enemyClass, 0, EnemyCards::kClassCount - 1);
@@ -2225,6 +2228,7 @@ jobjectArray Renderer::enemyCardRows(JNIEnv* env, int level, int enemyClass) {
     }
     return out;
 }
+#endif
 
 std::string Renderer::gearSetOf(const Item& item) {
     // Named sets first; otherwise each armour class wears its order's look.
@@ -2960,18 +2964,22 @@ void Renderer::handleNPCTalk(int npcIndex) {
             // here crashes with "JNI calls without being attached" the
             // first time a Shop/Blacksmith NPC is tapped. Attach this
             // thread properly instead, same as updateUI()/handlePlayerDeath().
+#ifdef __ANDROID__
             JNIEnv *env;
             app_->activity->vm->AttachCurrentThread(&env, nullptr);
             jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
             jmethodID methodID = env->GetMethodID(clazz, "openShopUI", "()V");
             if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+#endif
         } else if (npc.role == NPC::Role::BLACKSMITH) {
             aout << "NPC (" << npc.name << "): OPENING FORGE" << std::endl;
+#ifdef __ANDROID__
             JNIEnv *env;
             app_->activity->vm->AttachCurrentThread(&env, nullptr);
             jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
             jmethodID methodID = env->GetMethodID(clazz, "openForgeUI", "()V");
             if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+#endif
         } else if (npc.role == NPC::Role::HEALER) {
             aout << "NPC (" << npc.name << "): I have restored your vitality." << std::endl;
             player_->restoreAll();
@@ -5430,6 +5438,7 @@ bool Renderer::equipInventoryItem(int index) {
     return player_->equipItemFromInventory(index);
 }
 
+#ifdef __ANDROID__
 jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
     // Polled before character creation too: player_ may be null.
     constexpr int N = MapSystem::GRID_SIZE * MapSystem::GRID_SIZE;
@@ -5441,6 +5450,7 @@ jbooleanArray Renderer::getFogOfWar(JNIEnv* env) {
     env->SetBooleanArrayRegion(result, 0, N, temp.data());
     return result;
 }
+#endif
 
 std::vector<uint8_t> Renderer::mapFog() {
     if (!player_) return {};
@@ -5565,6 +5575,7 @@ std::vector<float> Renderer::compass() {
     return {1, deg, sqrtf(dx * dx + dz * dz), (float) navTargetKind_, north};
 }
 
+#ifdef __ANDROID__
 jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     // Same as getFogOfWar() above: this is polled before player_ exists too.
     if (!player_) return (jobjectArray) env->NewObjectArray(0, env->FindClass("java/lang/String"), env->NewStringUTF(""));
@@ -5599,6 +5610,7 @@ jobjectArray Renderer::getMapEntities(JNIEnv* env) {
     }
     return ret;
 }
+#endif
 
 bool Renderer::handleForgeRequest() {
     if (!inSafePlace()) {
@@ -5906,15 +5918,30 @@ GpuSkinner::Recolor Renderer::playerRecolor(bool forHead) const {
 // openShopUI/openForgeUI native->Java hooks used elsewhere for UI triggers
 // driven from engine state.
 void Renderer::notifyPlayerDied() {
+#ifndef __ANDROID__
+    pcHud_.died = true;   // the PC's HUD says so; the respawn has already happened
+    return;
+#else
     JNIEnv *env;
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
     jclass clazz = env->GetObjectClass(app_->activity->javaGameActivity);
     jmethodID methodID = env->GetMethodID(clazz, "onPlayerDied", "()V");
     if (methodID) env->CallVoidMethod(app_->activity->javaGameActivity, methodID);
+#endif
 }
 
 void Renderer::updateUI() {
     if (!player_) return;
+#ifndef __ANDROID__
+    // The PC has no Kotlin HUD: the same values go to pcHud_ for pc_main's debug HUD.
+    pcHud_.level = player_->getLevel();
+    pcHud_.health = player_->getHealthPercent();
+    pcHud_.mana = player_->getManaPercent();
+    pcHud_.stamina = player_->getStaminaPercent();
+    pcHud_.objective = objectiveText();
+    pcHud_.className = player_->getClassName();
+    return;
+#else
     JNIEnv *env;
     app_->activity->vm->AttachCurrentThread(&env, nullptr);
     setJNIEnv(env);
@@ -5962,6 +5989,7 @@ void Renderer::updateUI() {
     }
 
     app_->activity->vm->DetachCurrentThread();
+#endif
 }
 
 void Renderer::testMagicSystem() {
@@ -8620,6 +8648,7 @@ void Renderer::handleInput() {
             else lookUp(e.id, e.action == 3);
         }
     }
+#ifdef __ANDROID__
     // handle all queued inputs
     auto *inputBuffer = android_app_swap_input_buffers(app_);
     if (!inputBuffer) {
@@ -8669,6 +8698,7 @@ void Renderer::handleInput() {
     }
     // clear the key input count too.
     android_app_clear_key_events(inputBuffer);
+#endif
 }
 
 

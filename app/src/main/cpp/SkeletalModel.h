@@ -160,6 +160,31 @@ public:
     // Only the parse is ahead (no GL); a file load() wants before a worker reaches it is parsed there.
     // endPrefetch(), once the engine is up, drops whatever was never asked for.
     static void prefetch(AAssetManager *assetManager, const std::vector<std::string> &paths, int threads);
+    // The models parsed ahead as the app opens (the phone's prefetchModels, the PC's main), in the order
+    // the engine loads them; the player bodies are most of it.
+    static const std::vector<std::string>& startupModels() {
+        static const std::vector<std::string> kModels = {
+            "models/game/warden.glb",
+            "models/game/warden_f.glb",
+            "models/game/orc_footsoldier.glb",
+            "models/game/orc_captain.glb",
+            "models/game/sythael.glb",
+            "models/game/werewolf.glb",
+            "models/game/fallen.glb",
+            "models/game/bouda.glb",
+            "models/game/kobold.glb",
+            "models/game/bog_lizard.glb",
+            "models/game/frost_troll.glb",
+            "models/game/lizardman.glb",
+            "models/game/loyalist.glb",
+            "models/game/wolf.glb",
+            "models/game/templar_legs.glb",
+            "models/game/templar_torso.glb",
+            "models/game/templar_forearm_r.glb",
+            "models/game/templar_forearm_l.glb",
+            "models/game/templar_boots.glb"};
+        return kModels;
+    }
     static void endPrefetch();
     static std::shared_ptr<SkeletalModel> load(
             AAssetManager *assetManager,

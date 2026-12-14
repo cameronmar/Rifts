@@ -33,3 +33,7 @@ __pycache__/
 /third_party/
 # Copies of the game bodies kept beside a rebuild (git has the old ones).
 /tools/warden/_backup_*/*.glb
+
+# The PC build: its fetched dependencies (tools/pc/fetch_deps.sh) and its output (tools/pc/build.sh)
+/third_party/pc/
+/build-pc/

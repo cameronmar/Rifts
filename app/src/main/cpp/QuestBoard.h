@@ -72,7 +72,14 @@ namespace Board {
         time_t now = (time_t) authority().nowSeconds();
         struct tm lt {};
         localtime_r(&now, &lt);
-        return ((long long) now + lt.tm_gmtoff) / 86400 + offsetDays;
+#ifdef _WIN32
+        // Windows' struct tm has no tm_gmtoff: the zone's offset, and the hour of summer time when it's on.
+        long zone = 0; _get_timezone(&zone);
+        long long gmtOff = -(long long) zone + (lt.tm_isdst > 0 ? 3600 : 0);
+#else
+        long long gmtOff = lt.tm_gmtoff;
+#endif
+        return ((long long) now + gmtOff) / 86400 + offsetDays;
     }
     inline long long weekOf(long long day) { return (day + 3) / 7; }   // 1 Jan 1970 was a Thursday
 

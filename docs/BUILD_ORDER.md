@@ -35,7 +35,7 @@
 | 12 | **Act 2**, plus a simple in-engine placement editor (Dear ImGui) | Zones placed by hand-typed coordinates don't scale past Act 1 |
 | 13 | **Balance:** test boosts off, time-to-kill targets from DIRECTION.md, a cheap early respec | Numbers are placeholders; with a loop to play, they can be tuned against real sessions |
 | **PC build** | | |
-| 14 | **Desktop layer (SDL3):** keyboard, mouse, controller | Steam is the second platform; controller support helps the phone too |
+| 14 | **Desktop layer (SDL3):** keyboard, mouse, controller | Steam is the second platform; controller support helps the phone too. **First cut 14 Dec:** `pc/`, a Windows test build (SDL3 + ANGLE), test modes, keyboard/mouse/controller, text HUD and story dialogue; see docs/PC_BUILD.md |
 | 15 | **In-engine UI** to replace the Android Kotlin menus | Kotlin views don't exist on PC. One UI for both platforms |
 | **Online** (only after the solo game is fun) | | |
 | 16 | **Accounts, cloud saves, Bands, the marketplace** (Nakama) | The first piece that costs server money, and useful before any realtime play |
