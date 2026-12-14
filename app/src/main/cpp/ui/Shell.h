@@ -166,6 +166,9 @@ private:
     std::unique_ptr<Sound> sound_;
     // CutIn.kt: an ultimate's white flash and its name swept across on the plaque (Simulation::cineCue).
     void drawCutIn(float W, float H);
+    // Cinematic.kt: film bars while a scene with camera shots is read, the HUD giving way, the engine's fades.
+    void drawFilm(float W, float H);
+    float bars_ = 0.0f;
     std::string cutName_; double cutAt_ = -100, flashAt_ = -100; float flashA_ = 0, flashDur_ = 0.4f;
     bool menuUp_ = false;   // a screen over the game (menu_open / menu_close)
     std::vector<std::unique_ptr<Screen>> dead_;   // closed this frame (deleted at its end: a screen may close itself)

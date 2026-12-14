@@ -95,7 +95,15 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
 
     ui.begin(w, h, in);
     bool hud = inGame() && !hudHidden && (stack_.empty() || stack_.back()->showsHud());
-    if (hud) drawHud();
+    {   // the film bars ease in and out (the phone's 0.18 a 33 ms tick, at any frame rate)
+        float cine[3]; r.cinematicState(cine);
+        bool showing = inGame() && (stack_.empty() || stack_.back()->showsHud());
+        float want = showing && cine[0] > 0.5f ? 1.0f : 0.0f;
+        bars_ += (want - bars_) * (1.0f - std::pow(0.82f, std::min(dt, 0.1f) / 0.033f));
+        if (std::fabs(want - bars_) < 0.01f) bars_ = want;
+    }
+    if (hud && bars_ < 0.99f) { ui.c.fade = 1.0f - bars_; drawHud(); ui.c.fade = 1.0f; }   // the HUD gives way to the shot
+    if (inGame()) drawFilm((float) w, (float) h);
     if (talking() && (stack_.empty() || stack_.back()->showsHud())) drawDialogue();
     if (testRun_ == TestRun::WAIT_READY || testRun_ == TestRun::SETTLE) {
         // A test sets itself up behind this (the phone keeps its test menu up the same way).
@@ -188,6 +196,17 @@ void Shell::closeAll() {
     ui.focus.clear();
     for (auto& s : stack_) dead_.push_back(std::move(s));
     stack_.clear();
+}
+
+// Cutscenes on screen (Cinematic.kt): the engine's fade (to or from black or white) over the world, the bars
+// over that; the dialogue panel draws after, so the lines stay readable through a fade.
+void Shell::drawFilm(float W, float H) {
+    float cine[3]; r.cinematicState(cine);
+    bool showing = stack_.empty() || stack_.back()->showsHud();
+    float f = showing ? std::clamp(cine[1], 0.0f, 1.0f) : 0.0f;
+    if (f > 0.003f) ui.c.fill({0, 0, W, H}, cine[2] > 0.5f ? Color{255, 255, 255, (uint8_t) (255 * f)} : Color{0, 0, 0, (uint8_t) (255 * f)});
+    float h = std::round(H * 0.11f * bars_);
+    if (h > 0) { ui.c.fill({0, 0, W, h}, Color{0, 0, 0, 255}); ui.c.fill({0, H - h, W, h}, Color{0, 0, 0, 255}); }
 }
 
 // The cinematic skills' cut-in (CutIn.kt, docs/CINEMATIC.md D): a name shows the banner and a flash, "!" a

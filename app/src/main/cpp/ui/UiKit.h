@@ -111,6 +111,8 @@ public:
     void popClip();
     // Everything drawn until setTurn(.., 0) is turned deg degrees clockwise about (cx, cy): a tilted banner.
     void setTurn(float cx, float cy, float deg);
+    // Everything drawn is this opaque (its alpha scaled): the HUD giving way to a cutscene.
+    float fade = 1.0f;
     int width() const { return w_; }
     int height() const { return h_; }
 private:

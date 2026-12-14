@@ -316,6 +316,11 @@ void Canvas::emit(V a, V b, V c, V d) {
             v->y = turnY_ + dx * turnSin_ + dy * turnCos_;
         }
     }
+    if (fade < 0.999f) {
+        for (V* v : {&a, &b, &c, &d}) {
+            v->a = (uint8_t) (v->a * fade);   // (colours are straight: the shader premultiplies)
+        }
+    }
     verts_.insert(verts_.end(), {a, b, c, a, c, d});
 }
 
