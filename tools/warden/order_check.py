@@ -9,6 +9,10 @@ The phone is vertex-bound: the Templar set went from 9 ms a frame to 2.7 ms when
 
 Cameron's rule: every model added to the game is run through reorder_mesh.py, and this check passes.
 
+Small meshes (under 2,000 triangles, e.g. the shadow stand-ins from make_lod.py --shadow) pass on
+ACMR under 0.7 instead: a closed mesh of a few hundred vertices can't bring ATVR near 1 through a
+16-entry cache, and at that size the whole mesh costs fewer vertex runs than one piece of a figure.
+
 Usage: python order_check.py [paths: .glb files or folders, default the game and hero model folders]
           [--limit 1.35] [--all]  (--all: static models too; default skinned only) [--list]
 Exits 1 when a model scores at or over the limit, listing them.
@@ -58,7 +62,7 @@ def main():
     for f in files:
         s = score(f, not show_all)
         if s: rows.append((s[0], s[1], s[2], os.path.relpath(f, ROOT).replace("\\", "/")))
-    bad = [r for r in rows if r[0] >= limit]
+    bad = [r for r in rows if r[0] >= limit and not (r[2] < 2000 and r[1] < 0.7)]
     if rows: print("score  ACMR    tris  model")
     for r in sorted(rows if listing else bad, reverse=True): print("%.2f  %.2f %7d  %s" % r)
     print("order_check: %d models, %d at or over %.2f%s" % (len(rows), len(bad), limit,

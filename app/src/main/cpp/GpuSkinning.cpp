@@ -114,7 +114,9 @@ void main() {
     // the dark hair island beside it in the atlas, a crack along the seam.
     float lodBias = mix(-0.5, -2.5, uHero);
     vec4 c = texture(uTexture, fragUV, lodBias);
-    if (c.a < 0.5) discard;
+    // (No alpha cut-out: no skinned model's texture has one - checked 14 Dec, all 383 are JPEG. A
+    // shader that can discard turns off the Mali GPU's hidden-surface removal: with it, the den's four
+    // Regal Beasts and the figures cost ~5 ms more a frame, 35 fps against 42.)
     float skin = 0.0, eye = 0.0;
     if (uRecolor > 0.5) {
         vec3 m = texture(uRegionMap, fragUV, lodBias).rgb;
@@ -355,6 +357,11 @@ bool GpuSkinner::init() {
     return true;
 }
 
+void GpuSkinner::setShadowStandIn(const SkeletalModel &full, const SkeletalModel *standIn) {
+    if (standIn && standIn->jointCount() == full.jointCount()) shadowStandIns_[&full] = standIn;
+    else shadowStandIns_.erase(&full);
+}
+
 void GpuSkinner::drawShadows(const float *lightVP, const float *invCameraVP, const float *centre, float reach) {
     if (casts_ == 0) return;
     if (!depthProgram_ && program_) {
@@ -572,6 +579,8 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
         c.origin = normOrigin;
         c.scale = normScale;
         c.mask = hideMask;
+        if (!shadowStandIns_.empty())
+            if (auto it = shadowStandIns_.find(&skel); it != shadowStandIns_.end()) { c.skel = it->second; c.mask = 0; }
     }
     glUseProgram(program_);
     Lighting::apply(program_);
@@ -600,7 +609,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
         glUniform3f(uKeyDir_, keyDir_.x, keyDir_.y, keyDir_.z);
         glUniform3f(uFillDir_, fillDir_.x, fillDir_.y, fillDir_.z);
     }
-    glUniform1f(uNormalStrength_, skel.normalTexture() ? 1.0f : 0.0f);
+    glUniform1f(uNormalStrength_, skel.normalTexture() && !debugNoNormal ? 1.0f : 0.0f);
     const bool orm = skel.ormTexture() && ormOn_;
     glUniform1f(uOrm_, orm ? 1.0f : 0.0f);
     glUniform1f(uOrmAO_, orm && skel.ormHasOcclusion() ? 1.0f : 0.0f);

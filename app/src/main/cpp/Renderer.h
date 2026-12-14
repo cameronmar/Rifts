@@ -208,9 +208,21 @@ public:
     inline static std::atomic<bool> settingShadows_{true};
     inline static std::atomic<int> settingSwapInterval_{1};   // 1 = 60 fps, 2 = 30
     // The 3D scene's resolution against the screen's (the HUD is Android views,
-    // always sharp). Settings' "Lower resolution" draws at 0.75: in the den it
-    // took 28 ms frames to 25 (Eden isn't mostly fill-bound), so it's opt-in.
+    // always sharp). Settings' "Lower resolution" draws at 0.75. (On the test phone, a Mali-G52, Eden
+    // is fill-bound since the detailed models: the den ran 35 fps at 1.0 and 60 at 0.5, 14 Dec.)
     inline static std::atomic<float> settingRenderScale_{1.0f};
+    // Auto resolution (14 Dec perf pass): when a scene can't hold 60 fps because the GPU is behind (the
+    // swap waits), the 3D scene is drawn a little smaller (5% steps, down to 0.75), and a step back up is
+    // tried now and then. Off: the screen's own resolution always (Settings, Graphics).
+    inline static std::atomic<bool> settingAutoRes_{true};
+    float autoScale_ = 1.0f;          // the auto resolution's scale (1 = the screen's)
+    float autoHeld_ = 0.0f;           // seconds since it last changed
+    float autoProbeWait_ = 6.0f;      // seconds at a scale before trying the next one up (doubles on a failed try)
+    bool autoProbing_ = false;        // the last change was a try upwards
+    double autoFrameMs_ = 0.0, autoSwapMs_ = 0.0, autoLastMs_ = 0.0;
+    int autoFrames_ = 0;
+    double wallFrameMs_ = 16.7;       // the last frame's real length (no slow motion or pause in it)
+    void autoResolution(double frameMs, double swapMs, float dt);
     inline static std::atomic<float> debugSuperScale_{0.0f};   // debug: the scene's supersampling (0 = by quality)
     inline static std::atomic<bool> debugTerrainAll_{false};   // debug: draw every ground tile ("terraincull off")
     inline static std::atomic<float> debugSoftRing_{0.0f};     // debug: the soft shadow ring's radius, m (0 = by crowd)
@@ -225,6 +237,8 @@ public:
     // Surface pixels to window pixels (taps in, popups out).
     float surfaceToWindow() const { return width_ > 0 && nativeW_ > 0 ? (float) nativeW_ / width_ : 1.0f; }
     int swapInterval_ = 0;
+    std::chrono::steady_clock::time_point lastSwapAt_{};   // when the last frame was handed over (30 fps pacing)
+    bool lastSwapValid_ = false;
     inline static std::atomic<bool> debugForgeKitPending_{false};
     // Test runs: 1 = every rank-up attempt that can fails critically and every auto forging comes out flawed.
     inline static std::atomic<int> debugForgeFate_{0};
@@ -860,6 +874,7 @@ private:
     // models/game/<name>_rig.glb, rigged at wolf size and drawn up to their own heights.
     // regalRig() is null when a beast has no rig shipped: its static model stands in.
     std::map<std::string, std::shared_ptr<SkeletalModel>> regalRigs_;
+    std::vector<std::shared_ptr<SkeletalModel>> regalShadows_;   // their shadow stand-ins
     const SkeletalModel* regalRig(const std::string& name);   // "haska", "ardan", "vell", "bear"
     struct BeastActor { CharacterAnimState anim; float roarIn = -1.0f; };
     std::map<int, BeastActor> beastActors_;   // story people (kBeastNpc + index), placed pieces (place * 1000 + piece)

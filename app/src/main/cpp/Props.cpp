@@ -173,6 +173,15 @@ bool Props::init(AAssetManager* assets) {
             continue;
         }
         const Model& m = *kind.model;
+        {   // The bounding sphere for view culling, in the normalised model's units, round (0, 1, 0).
+            const Vertex* v = m.getVertexData();
+            float r2 = 0.0f;
+            for (size_t i = 0; i < m.getVertexCount(); i++) {
+                float x = v[i].position.x, y = v[i].position.y - 1.0f, z = v[i].position.z;
+                r2 = std::max(r2, x * x + y * y + z * z);
+            }
+            kind.cullRadius = sqrtf(r2);
+        }
         if (kind.building) {
             // The footprint, in the normalised model's units (2 = its height).
             float hx = 0, hz = 0;
@@ -372,6 +381,23 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
     constexpr float kDrawRange = 42.0f;       // further than the camera shows
     constexpr float kBuildingRange = 75.0f;   // buildings stand out on the skyline
     const float sx = eye.x - focus.x, sz = eye.z - focus.z, sl2 = sx * sx + sz * sz;
+    // The view's six planes (rows of the column-major viewProj, normalized): a prop whose bounding
+    // sphere is wholly outside one isn't drawn. (Until 14 Dec everything in range was drawn, behind
+    // the camera too: the close views and the cutscenes paid ~9 ms for the camp's tents and cages.)
+    float planes[6][4];
+    for (int i = 0; i < 3; i++)
+        for (int sgn = 0; sgn < 2; sgn++) {
+            float* pl = planes[i * 2 + sgn];
+            float k = sgn ? -1.0f : 1.0f;
+            for (int c = 0; c < 4; c++) pl[c] = viewProj[c * 4 + 3] + k * viewProj[c * 4 + i];
+            float l = sqrtf(pl[0] * pl[0] + pl[1] * pl[1] + pl[2] * pl[2]);
+            if (l > 1e-6f) for (int c = 0; c < 4; c++) pl[c] /= l;
+        }
+    auto inView = [&](float x, float y, float z, float r) {
+        for (const auto& pl : planes) if (pl[0] * x + pl[1] * y + pl[2] * z + pl[3] < -r) return false;
+        return true;
+    };
+    culled = 0;
     for (int k = 0; k < (int) kinds_.size(); k++) {
         const Kind& kind = kinds_[k];
         if (!kind.model || !kind.vbo || kind.animated) continue;
@@ -394,6 +420,12 @@ void Props::draw(const float* viewProj, Vector3 focus, Vector3 eye) const {
                 continue;   // drawn below, cut down
             float dx = in.x - focus.x, dz = in.z - focus.z;
             if (dx * dx + dz * dz > range * range) continue;
+            {   // its bounding sphere (the model's, measured at load), with half a metre to spare
+                float s = kind.height / 2.0f * in.scale;
+                if (!noCull && !inView(in.x, in.y + s, in.z, kind.cullRadius * s + 0.5f)) {
+                    culled++; continue;
+                }
+            }
             // Cutaway: tall props near the ground line from the focus back
             // towards the camera would cover the player.
             if (kind.height > 2.0f && !noCutaway) {

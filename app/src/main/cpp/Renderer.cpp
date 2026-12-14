@@ -1,3 +1,5 @@
+#include <thread>
+#include <sys/system_properties.h>
 #include "Services.h"
 #include "Renderer.h"
 #include "DungeonHall.h"
@@ -197,7 +199,8 @@ void Renderer::render() {
     const float wallDt = deltaTime;   // runs while the story holds the world (cutscene cameras, fades)
     if (worldPaused_.load()) deltaTime = 0.0f;
     if (story_.paused() && !creatorMode_) deltaTime = 0.0f;   // the world holds while the story is read
-    if (hasLastFrame) frameStats_.frameMs += std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count();
+    wallFrameMs_ = hasLastFrame ? std::chrono::duration<double, std::milli>(frameStart - lastFrameStart).count() : 16.7;
+    if (hasLastFrame) frameStats_.frameMs += wallFrameMs_;
     lastFrameStart = frameStart;
     hasLastFrame = true;
     // Cinematic beats (docs/CINEMATIC.md): the world all but stops for a moment
@@ -845,6 +848,7 @@ void Renderer::render() {
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
         if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
         gpuSkinner_.setMaterialMaps(!(debugGfxOff_.load() & 2048));   // debug gfx 2048: no material maps (A/B)
+        GpuSkinner::debugNoNormal = (debugGfxOff_.load() & 131072) != 0;   // 131072: no normal maps
         if (creatorMode_ && len > 1e-4f) {
             // The creator's portrait light rides with the camera: a key from
             // its upper left and a fill from its right, so the face keeps its
@@ -989,10 +993,10 @@ void Renderer::render() {
             shader_->activate();
         } else if (terrain_.ready()) {
             // Inside silo seven the room is the whole world: no field outside it.
-            if (!indoors()) terrain_.draw(viewProjection);
+            if (!indoors() && !(debugGfxOff_.load() & 32768)) terrain_.draw(viewProjection);   // debug gfx 32768: no ground
             drawSiloInside(viewProjection);
             drawDungeonHall(viewProjection);
-            if (!indoors()) terrain_.drawWater(viewProjection, animClock(frameStart));
+            if (!indoors() && !(debugGfxOff_.load() & 65536)) terrain_.drawWater(viewProjection, animClock(frameStart));   // 65536: no water
             drawFootShadows(viewProjection);
             drawTelegraphs(viewProjection);
             props_.hideFarm = (debugGfxOff_.load() & 64) != 0;
@@ -1002,10 +1006,11 @@ void Renderer::render() {
             Terrain::fineRange = 18.0f - 11.0f * crowd_;               // 18 m; ~7 m (the fight's ring) in a crowd
             props_.rangeScale = 1.0f - 0.38f * crowd_;               // small props 42 -> 26 m, buildings 75 -> 46 m
             props_.noCutaway = townViewOn();
+            props_.noCull = (debugGfxOff_.load() & 1048576) != 0;
             if (townViewOn())   // the town view: out to the screen's corners (its width, and the foreshortened depth)
                 props_.rangeScale = std::max(1.0f, townZoom_ * float(width_) / height_ * 1.15f / 42.0f);
             { static const float kBias[4] = {0.0f, -0.35f, -0.6f, -0.6f}; props_.mipBias = kBias[std::clamp(quality(), 0, 3)]; }
-            if (!indoors()) props_.draw(viewProjection, cameraFocus_, camEye);
+            if (!indoors() && !(debugGfxOff_.load() & 262144)) props_.draw(viewProjection, cameraFocus_, camEye);   // debug gfx 262144: no scenery
             {   // Standing wheat: none on Low, a near ring on Medium, the field on High and Ultra.
                 static const float kWheatRange[4] = {0.0f, 14.0f, 42.0f, 60.0f};
                 float wr = kWheatRange[std::clamp(quality(), 0, 3)] * (1.0f - 0.55f * crowd_);   // (a crowd: less far)
@@ -1270,7 +1275,7 @@ void Renderer::render() {
         if (!creatorMode_) {
             drawPersistent_ = true;
             if (inHall_) { drawVeins(viewProjection); drawAshPiles(viewProjection); }   // underground: the hall's ore and loot only
-            else { drawCamp(viewProjection); drawStory(viewProjection); drawRegalPieces(viewProjection); }
+            else { if (!(debugGfxOff_.load() & 524288)) { drawCamp(viewProjection); drawStory(viewProjection); } if (!(debugGfxOff_.load() & 16384)) drawRegalPieces(viewProjection); }   // debug gfx 524288: no camp or story figures, 16384: no beasts
             drawAshPiles(viewProjection);
             drawPersistent_ = false;
         }
@@ -1526,23 +1531,34 @@ void Renderer::render() {
 
     shadowPass(camEye);
     trimMeshCache();
-    // The town view is a building screen: 30 fps is plenty, and the phone runs cooler for it.
-    if (int want = townViewOn() ? 2 : settingSwapInterval_.load(); want != swapInterval_) {
+    // The town view is a building screen: 30 fps is plenty, and the phone runs cooler for it. So is a
+    // menu that holds the world (it's frozen behind the menu): the Dungeons list drew the den behind
+    // it at full cost, 38 fps on the test phone (14 Dec perf pass).
+    if (int want = townViewOn() || (worldPaused_.load() && !creatorMode_) ? 2 : settingSwapInterval_.load(); want != swapInterval_) {
         eglSwapInterval(display_, want);
         swapInterval_ = want;
+    }
+    // The test phone's driver ignores a swap interval of 2 (14 Dec: a menu asking for 30 fps still ran
+    // at 39), so 30 fps is paced here too: the frame waits until ~30.5 ms after the last one went,
+    // and the swap then lands on the vsync after it.
+    if (swapInterval_ == 2 && lastSwapValid_) {
+        auto due = lastSwapAt_ + std::chrono::microseconds(30500);
+        if (auto now = PerfClock::now(); now < due) std::this_thread::sleep_for(due - now);
     }
     PerfClock::time_point swapStart = PerfClock::now();
     eglSwapBuffers(display_, surface_);
     PerfClock::time_point swapEnd = PerfClock::now();
+    lastSwapAt_ = swapEnd; lastSwapValid_ = true;
     updateUI();
 
+    autoResolution(wallFrameMs_, std::chrono::duration<double, std::milli>(swapEnd - swapStart).count(), (float) std::min(wallFrameMs_, 100.0) / 1000.0f);
     frameStats_.drawMs += std::chrono::duration<double, std::milli>(swapStart - drawStart).count();
     frameStats_.swapMs += std::chrono::duration<double, std::milli>(swapEnd - swapStart).count();
     if (++frameStats_.frames >= 120) {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | scale " << appliedScale_ << (worldPaused_.load() ? " paused" : "") << " swapint " << swapInterval_ << " | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << std::endl;
         frameStats_ = FrameStats{};
     }
@@ -5984,6 +6000,10 @@ void Renderer::onSurfaceCreated() {
     // figure out how many configs there are
     EGLint numConfigs = 0;
     const EGLint *chosenAttribs = msaaAttribs;
+    {   // timing: `adb shell setprop debug.rifts.nomsaa 1` (then restart) draws without MSAA
+        char v[PROP_VALUE_MAX] = {0};
+        if (__system_property_get("debug.rifts.nomsaa", v) > 0 && v[0] == '1') chosenAttribs = attribs;
+    }
     eglChooseConfig(display, chosenAttribs, nullptr, 0, &numConfigs);
     if (numConfigs <= 0) {
         chosenAttribs = attribs;
@@ -6099,6 +6119,8 @@ void Renderer::updateRenderArea() {
         static const float kSuper[4] = {1.0f, 1.0f, 1.2f, 1.5f};   // 28 Nov horde: 24 fps at 1x, 19 at 1.25x, 17 at 1.5x
         float forced = debugSuperScale_.load();
         want = forced > 0.0f ? std::clamp(forced, 1.0f, 2.0f) : kSuper[std::clamp(quality(), 0, 3)];
+        // At the screen's own resolution the auto resolution may draw it smaller (autoResolution).
+        if (want <= 1.01f && settingAutoRes_.load()) want = autoScale_;
     }
     // The character creator draws at 1.5x the screen's resolution and the compositor scales it down
     // (supersampling, 1.5x: 2x fell to 24 fps in the face close-up): its edges and skin come out finer
@@ -7191,6 +7213,15 @@ const SkeletalModel* Renderer::regalRig(const std::string& name) {
                 {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"roar", "roar"}, {"land", "land"},
                  {"taunt", "taunt"}, {"hit", "hit"}, {"attack", "attack"}});
         aout << "STORY: " << name << (rig ? " rigged" : " has no rig: static") << std::endl;
+        if (rig) {
+            // Its shadow from a ~1.5k-triangle stand-in (make_lod.py --shadow), not the 10-13k body:
+            // the four at the den cost ~2 ms a frame in the shadow map (14 Dec perf pass).
+            auto shadow = SkeletalModel::load(am, modelFile(am, name + "_rig_shadow.glb"), "", {});
+            if (shadow) {
+                gpuSkinner_.setShadowStandIn(*rig, shadow.get());
+                regalShadows_.push_back(std::move(shadow));
+            }
+        }
         it = regalRigs_.emplace(name, std::move(rig)).first;
     }
     return it->second.get();
@@ -9973,4 +10004,49 @@ void Renderer::drawWardShield(float dt) {
     }
     wardFlare_ = std::max(0.0f, wardFlare_ - dt * 2.5f);
     spellFx_.wardShield(element, centre, face, ground, wardShow_, std::clamp(wardAge_ / 0.6f, 0.0f, 1.0f), wardFlare_, dt);
+}
+
+
+// --- Auto resolution (14 Dec perf pass) --------------------------------------------------------
+// Fed each frame's time and its swap's wait. A long wait at the swap means the GPU is behind (fill-bound:
+// the test phone's Mali-G52 at the den), and drawing fewer pixels is what helps; a slow frame with a short
+// wait is the CPU's, and a smaller picture wouldn't help. (A GPU timer query was tried first: on the Mali
+// it read twice the frame's time and slowed the frame by itself.)
+void Renderer::autoResolution(double frameMs, double swapMs, float dt) {
+    autoHeld_ += dt;
+    bool applies = settingAutoRes_.load() && !creatorMode_ && !townViewOn() && settingSwapInterval_.load() == 1
+                   && settingRenderScale_.load() >= 0.99f && debugSuperScale_.load() <= 0.0f && quality() <= 1;
+    if (!applies) {
+        if (autoScale_ != 1.0f) aout << "GFX: auto resolution off -> 1" << std::endl;
+        autoScale_ = 1.0f; autoFrames_ = 0; autoFrameMs_ = autoSwapMs_ = 0.0; autoProbing_ = false;
+        return;
+    }
+    if (swapInterval_ != 1) { autoFrames_ = 0; autoFrameMs_ = autoSwapMs_ = 0.0; return; }   // 30 fps for now (a menu): hold
+    if (frameMs > 50.0) return;   // a hitch (loading, a GC pause) says nothing about the scene's cost
+    autoFrameMs_ += frameMs; autoSwapMs_ += swapMs;
+    if (++autoFrames_ < 40) return;   // about two thirds of a second
+    double ms = autoFrameMs_ / autoFrames_, wait = autoSwapMs_ / autoFrames_;
+    autoFrames_ = 0; autoFrameMs_ = autoSwapMs_ = 0.0;
+    autoLastMs_ = ms;
+    float s = autoScale_, next = s;
+    bool slow = ms > 17.8, gpuBound = wait > 4.0;
+    if (slow && gpuBound && s > 0.751f && autoHeld_ > 0.6f) {
+        // A pixel's cost goes with the area: the scale that fits is s * sqrt(budget / ms) (a little
+        // optimistic, as the vertex work doesn't shrink). At least one step.
+        float fit = s * sqrtf(15.5f / (float) ms);
+        next = std::max(0.75f, std::min(s - 0.05f, floorf(fit * 20.0f) / 20.0f));
+        if (autoProbing_) autoProbeWait_ = std::min(autoProbeWait_ * 2.0f, 60.0f);   // the try up failed
+        autoProbing_ = false;
+    } else if (!slow && s < 0.999f && autoHeld_ > autoProbeWait_) {
+        next = std::min(1.0f, s + 0.05f);   // room, perhaps: try the next step up
+        autoProbing_ = true;
+    } else if (!slow && autoProbing_ && autoHeld_ > 2.0f) {
+        autoProbing_ = false;               // the try up held
+        autoProbeWait_ = 6.0f;
+    }
+    if (fabsf(next - s) > 0.001f) {
+        aout << "GFX: auto resolution " << s << " -> " << next << " (" << ms << " ms a frame, swap " << wait << ")" << std::endl;
+        autoScale_ = next;
+        autoHeld_ = 0.0f;
+    }
 }

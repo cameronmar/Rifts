@@ -19,7 +19,12 @@ Since 2026-11-25 the camera's near figures (within Renderer::kFigureFullNear, 5 
 pieces, so a LOD is only seen from further off: the error limit is 3% (--error=E), which takes the
 Meshy heads to ~1.7k triangles and leaves pinholes nobody sees at that distance.
 
-Usage: python make_lod.py <ratio> [--error=E] <piece.glb>...
+--shadow (14 Dec perf pass): <name>_shadow.glb instead, a stand-in drawn only into the sun's shadow
+map. A shadow has no texture, so seams don't matter: -sa collapses straight across them and the Regal
+Beasts went from 10-13k triangles to 1-1.6k (their _lod copies stopped at 0.65-0.91). The engine draws
+it with the full model's bones and normalization (Renderer::regalRig, GpuSkinner::setShadowStandIn).
+
+Usage: python make_lod.py <ratio> [--error=E] [--shadow] <piece.glb>...
    (or, as before, blender -b -P make_lod.py -- <ratio> <piece.glb>...)
 Needs gltfpack 1.x: $GLTFPACK, gltfpack on PATH, or npx (fetches gltfpack@1.2.0).
 """
@@ -90,12 +95,14 @@ def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
     ratio = float(argv[0])
     error = next((a.split("=", 1)[1] for a in argv[1:] if a.startswith("--error=")), "0.03")
+    shadow = "--shadow" in argv
     cmd = gltfpack_cmd()
     for src in [a for a in argv[1:] if not a.startswith("--")]:
-        out = src[:-4] + "_lod.glb"
+        out = src[:-4] + ("_shadow.glb" if shadow else "_lod.glb")
         # -noq: plain floats (the engine reads no quantized attributes); -kn/-km: names and
         # materials kept; -se: how far the surface may move (fraction of the piece's size).
-        r = subprocess.run(cmd + ["-i", src, "-o", out, "-si", str(ratio), "-se", error, "-noq", "-kn", "-km"],
+        flags = ["-sa"] if shadow else ["-se", error]   # (never -sa for a drawn LOD: it shreds the texture)
+        r = subprocess.run(cmd + ["-i", src, "-o", out, "-si", str(ratio)] + flags + ["-noq", "-kn", "-km"],
                            capture_output=True, text=True)
         if r.returncode != 0 or not os.path.exists(out):
             raise SystemExit("make_lod: gltfpack failed on %s:\n%s%s" % (src, r.stdout, r.stderr))

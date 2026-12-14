@@ -17,6 +17,7 @@ class SkeletalModel;
 // after skinning (the cloth sim) keep using SkeletalModel::skinRaw().
 class GpuSkinner {
 public:
+    inline static bool debugNoNormal = false;   // debug gfx 131072: normal maps off (timing)
     // Joints a skeleton may have to use this path (uniform space: 48 mat4 =
     // 192 of the 256 vec4 uniforms GLES 3.0 guarantees).
     static constexpr int kMaxJoints = 48;
@@ -73,6 +74,9 @@ public:
     void setRecording(bool on) { recording_ = on; }
     void drawShadows(const float *lightVP, const float *invCameraVP, const float *centre, float reach);
     void clearShadows() { casts_ = 0; }
+    // A lighter mesh drawn in full's place into the shadow map only (made by make_lod.py --shadow: same
+    // bones, same raw space, no texture). Ignored unless the joint counts match.
+    void setShadowStandIn(const SkeletalModel &full, const SkeletalModel *standIn);
     size_t shadowCasts() const { return casts_; }
 
 private:
@@ -96,6 +100,7 @@ private:
         uint32_t mask = 0;
     };
     std::vector<Cast> castPool_;
+    std::unordered_map<const SkeletalModel *, const SkeletalModel *> shadowStandIns_;
     size_t casts_ = 0;
     bool recording_ = false;
     GLuint depthProgram_ = 0;

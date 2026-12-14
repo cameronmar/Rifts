@@ -35,6 +35,8 @@ public:
     bool hideFarm = false;   // debug timing (--ei gfx 64): the farm pieces off
     float farmRange = 75.0f; // the farm's pieces drawn out to here (the quality preset)
     float mipBias = 0.0f;    // < 0 samples sharper mip levels (the quality preset: higher definition)
+    mutable int culled = 0;
+    bool noCull = false;     // debug gfx 1048576: no view culling  // props out of view last draw (not drawn)
     bool noCutaway = false;  // the town view: nothing stands between the eye and a player to keep clear
     float rangeScale = 1.0f; // < 1 draws props less far (a crowded fight: Renderer::crowd_)
     // Depth only into the shadow map (Shadows.h): every prop within `range`
@@ -60,6 +62,7 @@ private:
         bool walkOn = false;        // a building kind you walk onto (a plot's marker, a field, the yard)
         bool animated = false;      // a Regal Beast: solid and casting its shadow here, drawn rigged by the Renderer
         float halfX = 0.5f, halfZ = 0.5f;
+        float cullRadius = 2.0f;    // bounding sphere round the model's middle, normalised units (2 = its height)
     };
     struct Instance {
         int kind; float x, y, z, yaw, scale;

@@ -21,7 +21,7 @@
 | **Foundation** | | |
 | 1 | **Docs and repo hygiene** | Every later step reads these docs; stale ones (Unreal, the old copy) send work the wrong way |
 | 2 | **Rendering layer** (bgfx or Diligent): spike, report, then migrate on approval | PC needs Vulkan or D3D12 and iOS needs Metal; doing it before more drawing code is written keeps the move small |
-| 3 | **Performance: 60 fps in Eden** | The den runs about 45 and the steppe about 34. Everything after adds drawing, so the headroom comes first |
+| 3 | **Performance: 60 fps in Eden** | The den runs about 45 and the steppe about 34. Everything after adds drawing, so the headroom comes first. **First pass 14 Dec 2026** ([PERFORMANCE.md](PERFORMANCE.md)): den 35 -> 58 fps, Horde 60, the cage close-up 28 -> 46; auto resolution, no skinned discard, beast shadow stand-ins, scenery culling, 30 fps menus |
 | **How it plays and looks** | | |
 | 4 | **Camera rig:** top-down and third person, soft lock-on, off-screen threat markers, attack telegraphs on the ground | Combat feel can't be tuned until the views it's played in exist |
 | 5 | **Combat feel:** hit-stop (40–80 ms), readable wind-ups, enemy roles per race, elite modifiers | Decides more than any other system (DIRECTION.md). Roles: Ironblood plate asks for blunt weapons, shield walls for hooks, archers for gap closers; Bouda drag captives; werewolves go berserk at low health |
