@@ -1080,8 +1080,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 brain.strikeDone = true;
                 triggerOneShot(e.anim, e.skel, "hit");
                 e.hitFlash = kHitFlashDuration;
-                brain.ai = EnemyAI::Recover;
-                brain.timer = kParryStagger;
+                stunFromParry(brain);
                 {
                     // Its blade knocked back past it: it reels (cinematic combat B), a captain less so.
                     int tier = e.monster.getMonsterClass() >= MonsterClass::GENERAL ? 0 : 1;
@@ -1128,8 +1127,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         if (toE > 0.35f) {
                             result.damage = 0;
                             blocked = true;
-                            brain.ai = EnemyAI::Recover;
-                            brain.timer = std::max(brain.timer, 0.8f);
+                            stunFromParry(brain);
+                            if (e.skel && e.skel->hasClip("hit")) triggerOneShot(e.anim, e.skel, "hit");   // it reels
                             aout << "COMBAT: parried" << std::endl;
                             tutorial_.parried(story_.hasFlag("awakened"));
                             legendParry();
@@ -1229,6 +1228,13 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             break;
         }
         case EnemyAI::Recover:
+            if (brain.stun > 0.0f) {
+                // Stunned by a parry: it stands reeling, doesn't turn to follow, and can't strike.
+                brain.stun -= deltaTime;
+                brain.vel = {0, 0, 0};
+                e.moving = e.running = false;
+                if (brain.stun > 0.0f) { brain.timer = std::max(brain.timer, brain.stun); break; }
+            }
             e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             brain.timer -= deltaTime;
             if (brain.timer <= 0.0f && !reacting) brain.ai = EnemyAI::Chase;
@@ -2603,7 +2609,9 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // frame, turned to the facing the action started with - the feet
         // and the body's path stay in sync by construction.
         float nextTime = std::min(playerAnim_.oneShotTime + deltaTime * playerAnim_.oneShotRate, skel->clipDuration(current));
-        Vector3 motion = skel->rootMotion(current, playerAnim_.cine ? cineWarp(skel, current, nextTime) : nextTime);
+        float motionTime = playerAnim_.rollEase && current == "roll" ? rollWarp(skel, nextTime)
+                         : playerAnim_.cine ? cineWarp(skel, current, nextTime) : nextTime;
+        Vector3 motion = skel->rootMotion(current, motionTime);
         float dx = motion.x - rootMotionPrev_.x, dz = motion.z - rootMotionPrev_.z;
         rootMotionPrev_ = motion;
         // Swings: the sideways lurch in the clip steadies with mastery
@@ -6596,8 +6604,26 @@ float Simulation::swordWarp(const SkeletalModel* skel, const std::string& clip, 
     return mid + rest * (x + k / pi * sinf(pi * x));
 }
 
+void Simulation::stunFromParry(EnemyBrain& brain) {
+    // A parry stuns (Cameron, 15 Dec: "at least 1-3 secs"): kParryStunMin to kParryStunMax, at random.
+    brain.ai = EnemyAI::Recover;
+    brain.stun = kParryStunMin + (kParryStunMax - kParryStunMin) * aiRand();
+    brain.timer = std::max(brain.timer, brain.stun);
+    aout << "COMBAT: stunned by the parry for " << brain.stun << " s" << std::endl;
+}
+
+float Simulation::rollWarp(const SkeletalModel* skel, float t) {
+    // One sine over the whole roll (Cameron, 15 Dec): the pose and the body's travel both follow it, so the feet
+    // stay with the ground; the roll still takes as long and goes as far, and the evade window is in real time.
+    float dur = skel ? skel->clipDuration("roll") : 0.0f;
+    if (dur <= 0.0f || t <= 0.0f || t >= dur) return t;
+    const float k = kRollEase, twoPi = 6.2831853f;
+    return t - k * dur / twoPi * sinf(twoPi * t / dur);
+}
+
 float Simulation::poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st) {
     if (st.oneShot.empty()) return st.time;
+    if (st.rollEase && st.oneShot == "roll") return rollWarp(skel, st.oneShotTime);
     return st.cine ? cineWarp(skel, st.oneShot, st.oneShotTime) : st.oneShotTime;
 }
 

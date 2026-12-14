@@ -77,6 +77,18 @@ holes and seams on a big screen: at 1080p a camp NPC's shirt had black holes thr
 Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B. F held: the crossed-forearms guard (`guard_x`, the sword in reverse grip), blows do 1 point, he walks at half speed.
 The build runs two compile jobs (`NINJA_ARGS="-j 8"` for more): Ninja's default ran clang-cl out of memory.
 
+## Steady 60 (15 Dec)
+
+The dip "walking east" was not the east: 30-45 of every 120 frames missed the refresh anywhere, with every stage of
+the frame twice as long on those frames (the scheduler setting the game aside for background work) and the
+occasional 35-45 ms swap (the driver).
+- The game runs above normal priority, with a 1 ms Windows timer (`pcRaisePriority`, pc_platform.cpp).
+- The player's weapon is drawn from its own GPU copy, placed by a matrix (`Renderer::renderPlaced`; `deferHeld_`
+  makes `buildPlacedModel` record the placement instead of copying 3,800 vertices every frame): 0.7-1.5 ms -> ~0.
+- Average draw 8-9 ms -> 4-7 ms; 59-60 fps in each direction at 1080p, a few late frames a window. The PERF line
+  now ends with `slow N worst X (draw, swap)`: frames over 18 ms and the worst of each.
+- Left: the cloak's cloth on the CPU (1-2 ms), the UI (~2 ms), the shadow pass (~1.5 ms).
+
 ## Not yet
 
 - Sound (the phone's Music.kt / Sfx.kt): nothing plays on the PC.

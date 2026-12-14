@@ -61,11 +61,11 @@ set_source_files_properties(${ENGINE}/SkeletalModel.cpp ${ENGINE}/ClothSim.cpp P
 
 target_link_directories(rifts_pc PRIVATE ${DEPS}/SDL3/lib/x64 ${DEPS}/angle)
 if (RIFTS_GL STREQUAL "angle")
-    target_link_libraries(rifts_pc PRIVATE SDL3 libEGL libGLESv2)
+    target_link_libraries(rifts_pc PRIVATE SDL3 libEGL libGLESv2 winmm)
 else()
     # The GL and EGL calls are defined here (pc_gl_native.cpp), not imported from a DLL.
     target_compile_definitions(rifts_pc PRIVATE GL_APICALL= EGLAPI= RIFTS_GL_NATIVE)
-    target_link_libraries(rifts_pc PRIVATE SDL3)
+    target_link_libraries(rifts_pc PRIVATE SDL3 winmm)
 endif()
 set_target_properties(rifts_pc PROPERTIES WIN32_EXECUTABLE ON)   # no console: the log is rifts_log.txt
 

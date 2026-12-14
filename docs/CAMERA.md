@@ -77,3 +77,14 @@ Today's Settings already has the first pieces: Shadows on or off, Smooth 60 fps 
   Settings, Camera view turns it off. Live `camlog on` logs `BOB:`.
 
 Neither the wheel fix nor the bob has been tried on the phone yet.
+
+## Smoothing (15 Dec 2026)
+
+"Camera glitches when animations are being played": logged every frame through combos, rolls and target changes.
+- The lean toward the engaged enemy (35%) was all or nothing: a swing taking up a target moved the focus ~1.4 m
+  at once (14 m/s for a frame). It now eases in and out (`camLeanW_`) and its aim glides between targets
+  (`camLeanAt_`).
+- The turn toward the target started at full speed. Its speed now eases (`camYawVel_`), and stops while the
+  world is held. A drag still turns the close view directly.
+- Measured: camera jerks over two scripted fights 1-4 -> 0.
+

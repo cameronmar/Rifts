@@ -689,8 +689,20 @@ private:
         double frameMs = 0, drawMs = 0, skinMs = 0, swapMs = 0, allyMs = 0;   // allyMs: CPU time drawing allies
         int frames = 0;
         double shadowMs = 0, casters = 0, casterVerts = 0, staticRedraws = 0, crowd = 0;
+        int slow = 0;                    // frames over 18 ms (a missed refresh at 60 Hz)
+        double worstFrame = 0, worstDraw = 0, worstSwap = 0;
     };
     FrameStats frameStats_;
+    // The player's weapon drawn from its own GPU copy, moved by a matrix, instead of a copy of its vertices
+    // built on the CPU every frame (15 Dec perf: ~1 ms a frame for the sword). buildPlacedModel only records
+    // the placement while deferHeld_ is set; renderPlaced draws it.
+    float camYawVel_ = 0.0f;                // the camera's turn, radians a second, eased
+    float camLeanW_ = 0.0f;                 // the camera's lean toward the engaged enemy, eased (0..1)
+    Vector3 camLeanAt_ = {0, 0, 0};          // where it leans toward, from the player, gliding between targets
+    bool deferHeld_ = false;
+    struct HeldPlacement { const Model* weapon = nullptr; float m[16]; } heldPlaced_;
+    void renderPlaced(const SkeletalModel& skel, const float* m, const Model& weapon, const float* viewProj,
+                      Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint);
     // CPU-skins skel in st's current pose (clip or one-shot, crossfaded
     // from the previous pose), timing it into frameStats_.skinMs.
     // With cloth/frame, the posed mesh runs through that ClothSim before

@@ -581,3 +581,10 @@ bending slightly, make the animations of fighting with objects more sharper and 
   `gs_styles.py` gained `lean_head` for this.
 - **Guard higher:** `guard_pose.py` `CHEST_UP` 0.30 -> 0.42: the wrists cross before the mouth and nose, the
   forearms covering the face.
+- **Walk and run swing (15 Dec, 2):** the sword hand moves forward and back with the stock clip's own right-arm swing
+  (`SWING_F` 0.45 of it, keyed every 0.07 s), the blade tipping with it (`PITCH`) so the wrist stays nearly straight
+  (wrist bend 9 walking, 21 running): it no longer looks pinned.
+- **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
+  1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
+  stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.
+

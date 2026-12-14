@@ -71,10 +71,11 @@ namespace {
     constexpr float kOrcReachCos = 0.35f;        // ...and within ~70 deg of its facing
     constexpr float kOrcImpactFraction = 0.5f;   // impact point in an attack clip
     constexpr float kParryWindow = 0.35f;        // seconds before an enemy swing lands that a press parries it
-    constexpr float kParryStagger = 1.6f;        // a parried enemy's recovery before it attacks again
+    constexpr float kParryStunMin = 1.0f, kParryStunMax = 3.0f;   // a parried enemy is stunned this long (Simulation::stunFromParry)
     constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
     constexpr float kChanceAim = 40.0f;          // a waiting enemy facing the player within this many degrees, in reach, swings
+    constexpr float kRollEase = 0.5f;            // the roll: half speed off the mark and getting up, 1.5x through the middle
     constexpr float kHordeClearRadius = 4.0f;    // the Gauntlet starts where nothing solid is this near (Simulation::startHordeMode)
     constexpr float kJoinFightMaxDelay = 0.6f;   // seconds, so a wave doesn't set off in step
     // Bodies on the ground (radius, world units).

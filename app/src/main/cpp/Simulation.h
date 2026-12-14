@@ -340,6 +340,9 @@ protected:
         float stanceWeight = 0.0f;
         // Cinematic timing (docs/CINEMATIC.md): the pose is drawn at cineWarp(oneShotTime).
         bool cine = false;
+        // The player's roll is drawn at rollWarp(oneShotTime): slow off the mark, quick through the middle, slow
+        // getting up (set on the player's state only; the enemies' rolls keep the clip's own timing).
+        bool rollEase = false;
         // Upper-body layering (GAMEPLAY_UPGRADE_1 step 2): a light move started on
         // the run plays on the chest and arms while clip/time keep walking the legs.
         bool layered = false;
@@ -368,6 +371,7 @@ protected:
     bool freeMove_ = true;                             // debug: --es live "freemove off" compares the old locked swings
     static float swordWarp(const SkeletalModel* skel, const std::string& clip, float t);   // the starting sword: slow, quick at the blow, slow
     static float cineWarp(const SkeletalModel* skel, const std::string& clip, float t);
+    static float rollWarp(const SkeletalModel* skel, float t);   // the roll: speed 1-kRollEase at the ends, 1+kRollEase in the middle
     static float poseTimeOf(const SkeletalModel* skel, const CharacterAnimState& st);
     // Eases st's stance toward `want` (empty = none): out while a one-shot
     // plays (attacks and rolls move the arms themselves), back in after, and
@@ -527,6 +531,7 @@ protected:
         float emerge = 0.0f;
         EnemyAI ai = EnemyAI::Idle;
         float timer = 0.0f;
+        float stun = 0.0f;           // seconds left stunned by a parry (stunFromParry)
         int attackVariant = 0;
         bool strikeDone = true;
         float disarmed = 0.0f;   // seconds its weapon is torn aside (zw_hook_pull): half damage
@@ -573,6 +578,7 @@ protected:
         Vector3 rmPrev{0, 0, 0};
         float rmT = 0.0f, rmYaw = 0.0f;
     };
+    void stunFromParry(EnemyBrain& brain);   // a parry stuns it kParryStunMin..kParryStunMax
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
     // rigged orcs total (see spawnMonster()) - and for Horde Mode's
@@ -1209,7 +1215,7 @@ protected:
     bool creatorGsDraw() const;
     float creatorGrabAt() const;     // where in the draw (0..1) the hand takes the weapon
 
-    CharacterAnimState playerAnim_ = [] { CharacterAnimState s; s.cine = true; return s; }();
+    CharacterAnimState playerAnim_ = [] { CharacterAnimState s; s.cine = true; s.rollEase = true; return s; }();
     // Cinematic beats: hit freeze, slow motion on a kill, camera jolt (Renderer::cineScale).
     float hitStop_ = 0.0f, slowMo_ = 0.0f, camShake_ = 0.0f, camPunch_ = 0.0f;
     // A finishing blow's close-up (seconds left): the camera swings in beside the player.

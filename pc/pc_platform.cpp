@@ -73,3 +73,15 @@ bool pcIsDir(const std::string& path) {
 std::string pcExePath() {
     char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, MAX_PATH); return exe;
 }
+
+// The game keeps ahead of the desktop's background work (a sync client, a browser): its frames fit 16.7 ms on
+// average, but a thread the scheduler set aside for a few ms missed the refresh (15 Dec: 30-45 of 120 frames
+// late at 1080p, every stage of the frame twice as long). Above normal, not high: input and the desktop stay
+// responsive. The 1 ms timer makes the pacer's waits wake on time.
+#include <mmsystem.h>
+void pcRaisePriority() {
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    timeBeginPeriod(1);
+}
+

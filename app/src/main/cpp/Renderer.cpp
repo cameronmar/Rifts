@@ -191,6 +191,7 @@ void Renderer::onSurfaceDestroyed() {
     }
 }
 
+
 void Renderer::render() {
     // steady_clock, not system_clock: system_clock can jump (NTP/user clock
     // changes) and millisecond resolution alone quantizes a 16.7ms frame to
@@ -567,10 +568,22 @@ void Renderer::render() {
     float toEnemyX = enemyGroundedPos.x - playerGroundedPos.x;
     float toEnemyZ = enemyGroundedPos.z - playerGroundedPos.z;
     const bool third = thirdPerson();
-    if (state_ == GameState::COMBAT && currentMonster_ && !third &&
-        toEnemyX * toEnemyX + toEnemyZ * toEnemyZ <= kCombatFramingRange * kCombatFramingRange) {
-        camFocus.x += toEnemyX * kCombatFramingLean;
-        camFocus.z += toEnemyZ * kCombatFramingLean;
+    {
+        // The lean comes in and goes out over ~0.4 s, and the point it leans toward glides from one enemy to the
+        // next: it was all or nothing, so the camera lurched as a swing took up a target or the target changed
+        // (15 Dec: "camera glitches when animations are being played").
+        bool lean = state_ == GameState::COMBAT && currentMonster_ && !third &&
+                    toEnemyX * toEnemyX + toEnemyZ * toEnemyZ <= kCombatFramingRange * kCombatFramingRange;
+        float cdt = std::min(wallDt, 0.05f);
+        camLeanW_ += ((lean ? 1.0f : 0.0f) - camLeanW_) * std::min(1.0f, cdt * 5.0f);
+        if (lean) {
+            if (camLeanW_ < 0.02f) camLeanAt_ = {toEnemyX, 0.0f, toEnemyZ};   // from nothing: start where it is
+            float g = std::min(1.0f, cdt * 4.0f);
+            camLeanAt_.x += (toEnemyX - camLeanAt_.x) * g;
+            camLeanAt_.z += (toEnemyZ - camLeanAt_.z) * g;
+        }
+        camFocus.x += camLeanAt_.x * kCombatFramingLean * camLeanW_;
+        camFocus.z += camLeanAt_.z * kCombatFramingLean * camLeanW_;
     }
     // Ease the focus point toward its target instead of snapping, so
     // starting/stopping and the combat lean above glide rather than jolt. Snap on the first frame, while falling, and on
@@ -614,7 +627,16 @@ void Renderer::render() {
         else if (engaged && ex * ex + ez * ez <= kLockOnRange * kLockOnRange && ex * ex + ez * ez > 1.0f) want = atan2f(ex, ez);
         else if (state_ != GameState::COMBAT && !third) want = 0.0f;
         float diff = remainderf(want - camYawRad_, 6.2831853f);
-        camYawRad_ = remainderf(camYawRad_ + diff * std::min(1.0f, kCameraTurnRate * deltaTime), 6.2831853f);
+        // The turn's speed eases in and out (it jumped to full the moment a target was taken up or changed);
+        // a drag turns the view directly, as before.
+        float yawDt = std::min(wallDt, 0.05f);
+        float wantVel = diff * kCameraTurnRate;
+        if (third && orbitHold_ > 0.0f) camYawVel_ = 0.0f;
+        else camYawVel_ += (wantVel - camYawVel_) * std::min(1.0f, yawDt * 6.0f);
+        if (deltaTime <= 0.0f) camYawVel_ = 0.0f;   // the world held (a menu, the story): no drift
+        float stepYaw = camYawVel_ * std::min(deltaTime, 0.05f);
+        if (fabsf(stepYaw) > fabsf(diff)) stepYaw = diff;   // never past it
+        camYawRad_ = remainderf(camYawRad_ + stepYaw, 6.2831853f);
     }
     if (float yaw = debugCamYaw_.exchange(-1000.0f); yaw > -999.0f) {
         camYawRad_ = remainderf(yaw * 3.14159265f / 180.0f, 6.2831853f);
@@ -1157,8 +1179,14 @@ void Renderer::render() {
             if (carbineModel_ && !creatorMode_ && !bowArmed() && story_.hasFlag("has_carbine") && !story_.hasFlag("skarn_has_carbine"))
                 drawCarbine(*pSkel, skinJointMatrices_, "BowBack", viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
             if (bowArmed() && !gsSheathed_) drawBowString(*pSkel, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
-            if (!story_.unarmed() && buildWeaponModel(*pSkel, weapon)) {
-                renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+            heldPlaced_.weapon = nullptr;
+            deferHeld_ = true;
+            bool weaponBuilt = !story_.unarmed() && buildWeaponModel(*pSkel, weapon);
+            deferHeld_ = false;
+            if (weaponBuilt) {
+                if (heldPlaced_.weapon)
+                    renderPlaced(*pSkel, heldPlaced_.m, *heldPlaced_.weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
+                else renderModel(weapon, viewProjection, playerRenderPos, playerRot, drawScale, playerTint);
                 auto held = player_->getEquippedItem(Slot::HAND_R);
                 bladeOut = held && held->getWeaponType() != WeaponType::RANGED;
             }
@@ -1566,12 +1594,19 @@ void Renderer::render() {
     autoResolution(wallFrameMs_, std::chrono::duration<double, std::milli>(swapEnd - swapStart).count(), (float) std::min(wallFrameMs_, 100.0) / 1000.0f);
     frameStats_.drawMs += std::chrono::duration<double, std::milli>(swapStart - drawStart).count();
     frameStats_.swapMs += std::chrono::duration<double, std::milli>(swapEnd - swapStart).count();
+    {
+        double d = std::chrono::duration<double, std::milli>(swapStart - drawStart).count(), sw = std::chrono::duration<double, std::milli>(swapEnd - swapStart).count();
+        if (wallFrameMs_ > 18.0) frameStats_.slow++;
+        frameStats_.worstFrame = std::max(frameStats_.worstFrame, (double) wallFrameMs_);
+        frameStats_.worstDraw = std::max(frameStats_.worstDraw, d);
+        frameStats_.worstSwap = std::max(frameStats_.worstSwap, sw);
+    }
     if (++frameStats_.frames >= 120) {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
              << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | scale " << appliedScale_ << (worldPaused_.load() ? " paused" : "") << " swapint " << swapInterval_ << " | at " << (int) playerPos_.x << "," << (int) playerPos_.z
-             << std::endl;
+             << " | slow " << frameStats_.slow << " worst " << frameStats_.worstFrame << " (draw " << frameStats_.worstDraw << ", swap " << frameStats_.worstSwap << ")" << std::endl;
         frameStats_ = FrameStats{};
     }
 }
@@ -1758,6 +1793,28 @@ bool Renderer::buildHeldModel(const SkeletalModel& skel, const std::vector<float
 void Renderer::buildPlacedModel(const SkeletalModel& skel, const float* m, const Model& weapon, Model& out, Vector3* blade) const {
     Vector3 o = skel.normOrigin();
     float s = skel.normScale();
+    if (deferHeld_) {
+        // Only where it goes (renderPlaced draws it); the blade's line as below.
+        auto& hp = const_cast<HeldPlacement&>(heldPlaced_);
+        hp.weapon = &weapon;
+        std::copy(m, m + 16, hp.m);
+        if (blade) {
+            static std::map<const Model*, float> lens;   // weapons point their blade up +Y: its length, once
+            auto it = lens.find(&weapon);
+            if (it == lens.end()) {
+                float l = 0.0f;
+                for (const auto& v : weapon.vertices()) l = std::max(l, v.position.y);
+                it = lens.emplace(&weapon, l).first;
+            }
+            float bladeLen = it->second;
+            for (int k = 0; k < 2; k++) {
+                float y = bladeLen * (k ? 1.0f : 0.25f);
+                Vector3 raw = {m[4] * y + m[12], m[5] * y + m[13], m[6] * y + m[14]};
+                blade[k] = {(raw.x - o.x) * s, (raw.y - o.y) * s, (raw.z - o.z) * s};
+            }
+        }
+        return;
+    }
     const auto& src = weapon.vertices();
     std::vector<Vertex> verts;
     verts.reserve(src.size());
@@ -2934,6 +2991,36 @@ void Renderer::beginReaction(const Reaction& r, const Vector3& base, float yawDe
     std::copy(R, R + 16, bodyPre_);
     bodyPre_[12] = tx; bodyPre_[13] = ty; bodyPre_[14] = tz;
     bodyPreOn_ = true;
+}
+
+void Renderer::renderPlaced(const SkeletalModel& skel, const float* m, const Model& weapon, const float* viewProj,
+                            Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {
+    // world = placement * (the body's normalisation: scale s about its origin o) * the hand's matrix m
+    float place[16], norm[16], nm[16], modelMatrix[16];
+    placeModel(place, pos, rot, scale);
+    Vector3 o = skel.normOrigin();
+    float s = skel.normScale();
+    float n[16] = {s, 0, 0, 0, 0, s, 0, 0, 0, 0, s, 0, -o.x * s, -o.y * s, -o.z * s, 1};
+    std::copy(n, n + 16, norm);
+    Utility::multiplyMatrices(nm, norm, m);
+    Utility::multiplyMatrices(modelMatrix, place, nm);
+    bool was = drawPersistent_;
+    drawPersistent_ = true;   // the weapon's own model lives on: its GPU copy is made once
+    const MeshCache* mc = cachedMesh(weapon);
+    drawPersistent_ = was;
+    if (!mc) return;
+    float mvp[16], normalMat[9];
+    Utility::multiplyMatrices(mvp, viewProj, modelMatrix);
+    normalMatrixOf(modelMatrix, normalMat);
+    if (shadow_.recording()) shadow_.recordBuffers(mc->vbo, mc->ibo, mc->indexCount, modelMatrix);
+    shader_->activate();
+    Lighting::objectPoints(shader_->program(), true, pos.x, pos.y, pos.z);
+    shader_->setProjectionMatrix(mvp);
+    shader_->setNormalMatrix(normalMat);
+    shader_->setTintColor(tint.r, tint.g, tint.b, tint.a);
+    shader_->setEmissive(0.0f);
+    shader_->drawBuffers(mc->vbo, mc->ibo, mc->indexCount, weapon.getTexture().getTextureID());
+    Lighting::objectPoints(shader_->program(), false);
 }
 
 void Renderer::renderModel(const Model& model, const float* viewProj, Vector3 pos, Vector3 rot, Vector3 scale, Vector4 tint) {

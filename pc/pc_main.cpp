@@ -38,6 +38,7 @@
 bool pcStartProcess(const std::string& commandLine);
 bool pcIsDir(const std::string& path);
 std::string pcExePath();
+void pcRaisePriority();
 // pc_gl_native.cpp or pc_gl_angle.cpp
 void pcGlNativeSetup(int msaaSamples);
 void pcGlNativeSetWindow(SDL_Window* w);
@@ -421,6 +422,7 @@ std::string findAssets(const std::string& exeDir) {
 
 int main(int argc, char** argv) {
     App app; gApp = &app;
+    pcRaisePriority();
     app.platform.app = &app;
     Renderer::msaaSamples_.store(0);   // the window has none: the world's MSAA is the PC's own (pc_gl_native.cpp)
     app.exePath = pcExePath();

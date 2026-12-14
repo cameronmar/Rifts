@@ -39,6 +39,9 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
   - A heavy blow winding up: wary enemies in front step back.
   - A swing's recovery, or stamina under 12%: an opening. Nearby enemies come in at once, ignoring the turn limit.
     Opportunists always do; the others do 30% of the time.
+- **Parried, stunned** (15 Dec 2026). A parry (the timed press or a parrying weapon's window) stuns the enemy for
+  `kParryStunMin`-`kParryStunMax` (1-3 s, at random; `stunFromParry`): it reels, stands, doesn't turn to follow you
+  and can't strike. (Before: 1.6 s or 0.8 s of recovery, turning to face you.)
 - **The chance** (15 Dec 2026). An enemy waiting its turn swings as soon as the player is within its reach and
   within `kChanceAim` (40 degrees) of where it faces: no turn limit, no urge to run down, only the `kSwingGap`
   between two enemies' swings. Not archers, and not one backing off after its own swing.
