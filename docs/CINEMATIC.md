@@ -614,6 +614,12 @@ bending slightly, make the animations of fighting with objects more sharper and 
   twist 33-35, 0 flagged. The walk's blade now hangs down and forward (a relaxed carry); pointing it straight down
   needs the wrist bent past 25 degrees and the forearm wrung to 80-90. Walk hands at -0.505 (-0.46 for her): the arm
   hangs straighter (29-47 degrees) without reaching too far.
+- **The run's arm, over the whole stride (15 Dec, 7):** the run's pose held the hand 0.30 m behind the shoulders
+  with only 0.22 of the stock swing, so the upper arm sat 59-84 degrees behind the trunk every frame (past an easy
+  reach back; the stock Run_03 swings -56..+20) and the leaned trunk made it read as bent backwards. The hand now
+  rides at the stock run's mean (grip 0.29, -0.40, +0.02) with 0.7 of its swing, the blade hanging down by the leg
+  and trailing back as the arm swings back; lean 20 -> 14. Measured: shoulder -51..-4 (her -49..+1), elbows -11..-16 cm
+  (back), wrist 35, twist 87 / 78, 0 flagged. `SW_RUN='{json}'` overrides any RUN key for a search.
 - **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.

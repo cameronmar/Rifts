@@ -25,9 +25,13 @@ G.GUARD_Y, G.TIP_Y = 0.15, 0.82      # sword.glb
 # (pendulum), so the sword sways with the stride instead of being carried.
 WALK = dict(wrist=20.0, lean=3.0, head=0.6, swing_f=0.65, swing_u=0.45, pitch=0.0, sway=-0.9,
             pose=((0.28, -0.505, 0.02), (0.25, -0.85, 0.45)))   # (the blade down and forward, as a relaxed wrist holds it)
-# The run: bent forward, the blade trailing behind the legs (15 Dec, 3).
-RUN = dict(wrist=20.0, lean=20.0, head=0.6, swing_f=0.22, swing_u=0.25, pitch=0.0, sway=0.0,
-           pose=((0.29, -0.36, -0.30), (0.34, 0.16, -0.93)))
+# The run (15 Dec, late: "the sword and arm placement during the full run, its bent backwards unnaturally"): the
+# old pose held the hand 0.30 m behind the shoulders with little swing, so the upper arm sat 60-84 degrees behind
+# the trunk all stride (past a shoulder's easy reach back, and the stock run swings -56..+20).  Now the hand
+# rides at the stock run's own mean, keeping most of its swing (shoulder -51..-4, the elbow pointing back), the
+# blade hanging down beside the leg and trailing back as the arm swings back; a forward lean of 14.
+RUN = dict(wrist=20.0, lean=14.0, head=0.6, swing_f=0.7, swing_u=0.4, pitch=0.0, sway=0.0,
+           pose=((0.29, -0.40, 0.02), (0.25, -0.55, -0.80)))
 WR = 1.0
 KEY_EVERY = 0.07                     # seconds between keys (several to a stride)
 
@@ -69,6 +73,7 @@ def clips(body):
     import os, json
     if 'warden_f' in body.replace('\\', '/').split('/')[-1]: WALK['pose'] = WALK_F_POSE
     if os.environ.get('SW_WALK_POSE'): WALK['pose'] = tuple(tuple(v) for v in json.loads(os.environ['SW_WALK_POSE']))   # (a search)
+    if os.environ.get('SW_RUN'): RUN.update(json.loads(os.environ['SW_RUN']))   # (a search: any RUN keys)
     for name, src, length, c in (('sw_walk', 'Casual_Walk', 4.12, WALK), ('sw_run', 'Run_03', 0.79, RUN)):
         keys, reach = swing(body, src, length, c)
         print('%s: the stock arm swings %.2f m; the sword hand %.2f m' % (name, reach, reach * c['swing_f']))
