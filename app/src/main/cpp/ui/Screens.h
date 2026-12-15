@@ -18,7 +18,8 @@ std::unique_ptr<Screen> makeDeath();                    // death_ui.xml
 std::unique_ptr<Screen> makeFightingStyle();            // MainActivity.showFightingStyle
 std::unique_ptr<Screen> makeInventory();                // InventoryScreen.kt
 std::unique_ptr<Screen> makeCharacter();                // CharacterScreen.kt
-std::unique_ptr<Screen> makeSkills();                   // skill categories + SkillWebView + TitleTreeView + tree view
+// view: 0 titles, 1 all skills (the ring), 2 the list; tree: a tree to open close up in all skills ("Fire", "Smithing"...)
+std::unique_ptr<Screen> makeSkills(int view = 0, const std::string& tree = "");                   // skill categories + SkillWebView + TitleTreeView + tree view
 std::unique_ptr<Screen> makeJournal();                  // QuestJournalScreen.kt
 std::unique_ptr<Screen> makeMap();                      // MiniMapView.kt, full screen
 void drawMiniMap(Ui& ui, Shell& sh, Rect frame);        // MiniMapView.kt, docked (the HUD's)

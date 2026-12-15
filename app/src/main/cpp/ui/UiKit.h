@@ -249,6 +249,9 @@ public:
     // presses the one it's on, a scroll area follows it. The Shell turns gathering on only while it draws a
     // screen or a modal, so the HUD under a menu isn't in the way. The mouse moving hands control back.
     bool navGather = false;
+    // A screen that turns left/right itself (the skills carousel) sets this each frame it wants the arrows:
+    // the next frame's left/right then don't move the focus.
+    bool navSkipX = false;
     bool navShown() const { return navActive_ && navHas_; }
     void drawNav();
     // A soft round light (colour with alpha 0: it adds), made once.

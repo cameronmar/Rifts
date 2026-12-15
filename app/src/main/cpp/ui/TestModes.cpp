@@ -10,6 +10,36 @@ namespace ui {
 
 namespace {
 void live(Shell& sh, const std::string& c) { aout << "TEST: live " << c << " -> " << sh.r.debugLive(c) << std::endl; }
+
+// Points spread over the skill trees, committed, so the skills screen has something to show: the first skill of
+// every other tree to 5 (opening the next), and Fire's offensive line two further.
+void spreadSkills(Shell& sh) {
+    const char* trees[] = {"Fire", "Water", "Wind", "Earth", "One-Handed", "Two-Handed", "Ranged", "Shield", "Smithing", "Mining",
+                           "Lock picking", "Sneak", "Cartographer", "Appraisal", "Athleticism", "Transfiguration", "Support",
+                           "Summoning", "Enchanting", "Alteration"};
+    int k = 0;
+    for (const char* t : trees) {
+        bool fire = std::string(t) == "Fire";
+        if (k++ % 2 && !fire) continue;
+        for (auto& line : sh.r.getTreeInfo(t)) {
+            // name|level|cap|branch|tier|...
+            size_t a = line.find('|');
+            if (a == std::string::npos) continue;
+            std::string name = line.substr(0, a);
+            int f[4] = {0, 0, 0, 0};
+            size_t p = a + 1;
+            for (int i = 0; i < 4 && p != std::string::npos; i++) {
+                f[i] = atoi(line.c_str() + p);
+                p = line.find('|', p);
+                if (p != std::string::npos) p++;
+            }
+            int branch = f[2], tier = f[3];
+            int want = tier == 0 ? 5 : fire && branch == 0 && tier <= 2 ? 5 : 0;
+            for (int i = 0; i < want; i++) sh.r.investSkillPoint(name);
+        }
+    }
+    sh.r.commitPoints();
+}
 }
 
 std::vector<TestGroup> testGroups() {
@@ -120,6 +150,27 @@ std::vector<TestGroup> testGroups() {
         story("The Pens (offered)", "Mother Vell's raid, before you take it.", "a1_pens");
         TestMode m = mode("Act 1 done", "Free roam at the den with Act 1 finished, and a gift kit for the camp's people.");
         m.hint = "Act 1 done. Talk to anyone (E)."; m.then = [](Shell& sh) { live(sh, "giftkit"); }; t.modes.push_back(m);
+        g.push_back(t);
+    }
+    {
+        TestGroup t{"Display", "The menus and how they show: the skills screen's ring of trees, its close view, titles, the list, the HUD's boxes.", {}};
+        TestMode m = mode("All skills: the ring", "Every skill tree a heading on a turning ring. Arrow keys, the wheel, a drag or the tabs turn it; click the front one.");
+        m.hint = "The ring of skill trees. K opens it again."; m.then = [](Shell& sh) { sh.push(makeSkills(1)); }; t.modes.push_back(m);
+        m = mode("All skills: well along", "The ring with points in half the trees: stars lit, bars part full, the next skill named on each heading.");
+        m.hint = "Points in half the trees. K opens the skills again.";
+        m.then = [](Shell& sh) { spreadSkills(sh); sh.push(makeSkills(1)); }; t.modes.push_back(m);
+        m = mode("All skills: a tree close up", "Fire opened close up: its three lines, a skill chosen, what it gives and what comes next. Esc or BACK to the ring.");
+        m.hint = "Fire, close up. Esc goes back to the ring.";
+        m.then = [](Shell& sh) { spreadSkills(sh); sh.push(makeSkills(1, "Fire")); }; t.modes.push_back(m);
+        m = mode("All skills: a craft close up", "Smithing at its cap, close up: a single line, every rank mastered, its perks.");
+        m.place = 1; m.x = -116; m.z = -16; m.town = 2; m.hint = "Smithing, close up.";
+        m.then = [](Shell& sh) { live(sh, "mastersmith"); sh.push(makeSkills(1, "Smithing")); }; t.modes.push_back(m);
+        m = mode("Titles", "The title tree: choose a first skill, train its placeholders, grow branches.");
+        m.hint = "The title tree."; m.then = [](Shell& sh) { sh.push(makeSkills(0)); }; t.modes.push_back(m);
+        m = mode("Skill list", "The plain list of the skills outside the trees.");
+        m.hint = "The skill list."; m.then = [](Shell& sh) { sh.push(makeSkills(2)); }; t.modes.push_back(m);
+        m = mode("HUD boxes", "The HUD with its containers outlined, to check nothing overlaps (F4 turns them off and on).");
+        m.hint = "F4 hides the outlines."; m.then = [](Shell& sh) { sh.hudBoxes = true; }; t.modes.push_back(m);
         g.push_back(t);
     }
     {

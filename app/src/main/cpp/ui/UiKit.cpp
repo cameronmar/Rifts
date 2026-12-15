@@ -407,6 +407,8 @@ void Ui::begin(int w, int h, const Input& input) {
         else navHas_ = false;
     }
     int dx = (in.right ? 1 : 0) - (in.left ? 1 : 0), dy = (in.downKey ? 1 : 0) - (in.up ? 1 : 0);
+    if (navSkipX) dx = 0;
+    navSkipX = false;
     if ((dx || dy) && focus.empty() && !navPrev_.empty()) navStep(dx, dy);
     navPress_ = navActive_ && navHas_ && in.enter && focus.empty();
     if (navPress_) in.enter = false;   // it presses the focused widget, not a screen's Enter-means-OK

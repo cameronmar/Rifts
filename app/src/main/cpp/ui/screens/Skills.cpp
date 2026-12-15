@@ -6,8 +6,9 @@
 //  - TITLES (the default): the title tree (TitleTree.h). Title circles, each with the three placeholders
 //    that keep its title; a placeholder grows a new circle further out. The side panel trains, grows,
 //    wears and unlearns.
-//  - ALL SKILLS: every skill tree on one web (each chain a spoke from the centre; categories side by side),
-//    a card for the chosen skill: invest, take back, free XP, equip a spell to a button, quick attack.
+//  - ALL SKILLS: every skill tree a heading on a turning ring, about five in sight (magic, weapons, utility).
+//    Click the front one and it opens close up: its lines bottom to top, and a panel for the chosen skill:
+//    invest, take back, free XP, equip a spell to a button, quick attack, what it gives, what comes next.
 //  - LIST: the old flat list of the skills outside the trees, a point into each.
 // Points spent are a draft until COMMIT; leaving with a draft asks to keep or undo it.
 //
@@ -183,7 +184,7 @@ struct Gfx {
 };
 
 // A picture as a disc of radius r (SkillWebView.drawIconDisc): row strips cut to the circle.
-void iconDisc(Ui& ui, const Texture& t, float cx, float cy, float r, int alpha = 255) {
+void iconDiscC(Ui& ui, const Texture& t, float cx, float cy, float r, Color c) {
     if (!t.ok() || r < 1) return;
     int rows = std::clamp((int) r, 6, 48);
     float h = 2 * r / rows;
@@ -192,9 +193,10 @@ void iconDisc(Ui& ui, const Texture& t, float cx, float cy, float r, int alpha =
         float hc = std::sqrt(std::max(0.0f, r * r - (ym - cy) * (ym - cy)));
         if (hc < 0.3f) continue;
         float u0 = (cx - hc - (cx - r)) / (2 * r), u1 = (cx + hc - (cx - r)) / (2 * r);
-        ui.c.quad(t, {cx - hc, y0, 2 * hc, h + 0.35f}, u0, (float) i / rows, u1, (float) (i + 1) / rows, withA(col::white, alpha));
+        ui.c.quad(t, {cx - hc, y0, 2 * hc, h + 0.35f}, u0, (float) i / rows, u1, (float) (i + 1) / rows, c);
     }
 }
+void iconDisc(Ui& ui, const Texture& t, float cx, float cy, float r, int alpha = 255) { iconDiscC(ui, t, cx, cy, r, withA(col::white, alpha)); }
 
 void sprite(Ui& ui, const std::string& name, float x, float y, float size, int alpha = 255) {
     ui.c.image(ui.tex(name), Rect::centered(x, y, size, size), withA(col::white, alpha));
@@ -240,7 +242,7 @@ struct Pointer {
     }
 };
 
-// ------------------------------------------------------------------ the skill web (SkillWebView)
+// ------------------------------------------------------------------ all skills: the ring of trees
 
 struct Node {
     std::string tree, category, name;
@@ -248,20 +250,37 @@ struct Node {
     bool unlocked = false;
     std::string tierName;
     bool isSpell = false;
-    float x = 0, y = 0;
     int slot = -1;
     bool mastered() const { return level >= cap; }
 };
-struct Category { std::string name; Color color; std::vector<std::vector<Node>> chains; float from = 0, to = 0; };
+// One heading on the ring: a skill tree (an element's three lines, a weapon's or a craft's one).
+struct Tree {
+    std::string id, group;
+    Color color;
+    bool element = false;
+    std::vector<std::vector<Node>> chains;
+    int levels = 0, caps = 0, mastered = 0, nodes = 0, maxTier = 0;
+    std::string next;   // the first skill that can take a point: lowest rank, first line ("" none)
+};
 
 const std::pair<const char*, uint32_t> kElements[] = {{"Fire", 0xFFE8572A}, {"Water", 0xFF3A8EE6}, {"Wind", 0xFF7FD1B9}, {"Earth", 0xFFB08A5A}};
 const char* kWeapons[] = {"One-Handed", "Two-Handed", "Ranged", "Shield"};
 const char* kUtility[] = {"Smithing", "Mining", "Lock picking", "Sneak", "Cartographer", "Appraisal", "Athleticism", "Transfiguration",
                           "Support", "Summoning", "Enchanting", "Alteration"};
 const char* kBranchNames[] = {"Offensive", "Defensive", "Passive"};
+const char* kGroups[] = {"Magic", "Weapons", "Utility"};
 
-constexpr float kRingBase = 330, kRingStep = 120, kHubR = 200, kEmblemR = 70, kNodeR = 30;
+std::string upper(std::string s) { std::transform(s.begin(), s.end(), s.begin(), ::toupper); return s; }
+std::string lower(std::string s) { std::transform(s.begin(), s.end(), s.begin(), ::tolower); return s; }
+Color shade(Color c, float k) { return rgb((int) (c.r * k), (int) (c.g * k), (int) (c.b * k), c.a); }
+// A text size (px) shrunk until s fits maxW.
+float fitPx(Ui& ui, const std::string& s, float px, float maxW) {
+    float w = ui.font.width(s, px);
+    return w > maxW && w > 0 ? px * maxW / w : px;
+}
+constexpr float kNodeR = 30;   // a skill's socket radius the stud sizes were drawn for
 
+void spriteC(Ui& ui, const std::string& name, float x, float y, float size, Color c) { ui.c.image(ui.tex(name), Rect::centered(x, y, size, size), c); }
 // ------------------------------------------------------------------ the title tree (TitleTreeView)
 
 struct TSlot { int index; std::string trackId, label; int have, need; std::string next; int cat; bool branched; };
@@ -283,12 +302,16 @@ float rad(float deg) { return deg * kPi / 180.0f; }
 
 class Skills : public Screen {
 public:
+    Skills(int view, std::string tree) : openOnStart_(std::move(tree)) {
+        mode_ = view == 1 ? Mode::WEB : view == 2 ? Mode::LIST : Mode::TITLES;
+    }
     ~Skills() override { g_.free(); }
     const char* name() const override { return "skills"; }
 
     bool onBack(Shell& sh) override {
         if (asking_) { asking_ = false; return false; }   // STAY
         if (mode_ == Mode::LIST) { mode_ = Mode::WEB; refresh(sh); return false; }
+        if (mode_ == Mode::WEB && open_ >= 0) { closeTree(); return false; }
         if (titleSide_ && mode_ == Mode::TITLES) { closeSide(); return false; }
         if (sh.r.draftPoints() > 0) { asking_ = true; return false; }
         return true;
@@ -298,6 +321,11 @@ public:
         g_.make();
         if (!loaded_ || (refreshIn_ -= sh.dt) <= 0) { refresh(sh); loaded_ = true; refreshIn_ = 1.0f; }
         W_ = (float) ui.width(); H_ = (float) ui.height();
+        if (!openOnStart_.empty()) {   // a test mode's tree, opened at once (the ring turned to it underneath)
+            for (int i = 0; i < (int) trees_.size(); i++)
+                if (trees_[i].id == openOnStart_) { rot_ = (float) i; target_ = i; openTree(sh, i); zoom_ = 1; }
+            openOnStart_.clear();
+        }
         now_ = sh.time;
         ui.c.fill({0, 0, W_, H_}, Color::hex(0xFF0B0C11));
         ui.backdrop(1.0f);
@@ -307,13 +335,13 @@ public:
         blocked_.clear();
         if (mode_ == Mode::LIST) drawList(ui, sh);
         else {
-            if (mode_ == Mode::TITLES) drawTitleTree(ui); else drawWeb(ui);
+            if (mode_ == Mode::TITLES) drawTitleTree(ui); else drawAllSkills(ui, sh);
             drawHeader(ui, sh);
             if (closed_) return;
-            if (mode_ == Mode::TITLES) drawTitleOverlay(ui, sh); else drawCard(ui, sh);
+            if (mode_ == Mode::TITLES) drawTitleOverlay(ui, sh);
             // The pointer over the view (after the panels, so they take their own clicks).
             ptr_.update(ui, now_, blocked_);
-            if (mode_ == Mode::TITLES) titleInput(ui); else webInput(ui);
+            if (mode_ == Mode::TITLES) titleInput(ui); else ringInput(ui, sh);
         }
         ui.blocked_ = wasBlocked;
         if (asking_) drawAsk(ui, sh);
@@ -321,6 +349,7 @@ public:
 
 private:
     enum class Mode { TITLES, WEB, LIST } mode_ = Mode::TITLES;
+    std::string openOnStart_;
     Gfx g_;
     bool loaded_ = false, closed_ = false, asking_ = false;
     float refreshIn_ = 0, W_ = 0, H_ = 0;
@@ -330,12 +359,14 @@ private:
     std::string header_;
     int pending_ = 0;
 
-    // --- web state
-    std::vector<Category> cats_;
+    // --- all skills state
+    std::vector<Tree> trees_;
     std::string selected_;
-    float webScale_ = 1;   // px per web unit
-    float webPanX_ = 0, webPanY_ = 0;
-    bool webFitted_ = false;
+    float rot_ = 0;        // the ring's turn, in headings (runs past the ends: wrapped when drawn)
+    int target_ = 0;       // where it's easing to
+    int open_ = -1;        // the tree opened close up (-1: the ring)
+    int shown_ = -1;       // the tree the close view draws (stays while it fades out)
+    float zoom_ = 0;       // 0 the ring .. 1 the close view
     struct Card {
         std::string kind, status, sub, perks, cineSlot;
         bool ult = false, canQuick = false, onQuick = false, slots = false;
@@ -383,25 +414,38 @@ private:
             }
             return out;
         };
-        cats_.clear();
+        trees_.clear();
+        auto add = [&](const std::string& id, const std::string& group, Color color, bool element, std::vector<std::vector<Node>> chains) {
+            Tree t{id, group, color, element, {}};
+            for (auto& ch : chains) {
+                if (ch.empty()) continue;
+                std::sort(ch.begin(), ch.end(), [](const Node& x, const Node& y) { return x.tier < y.tier; });
+                t.chains.push_back(std::move(ch));
+            }
+            for (auto& ch : t.chains)
+                for (auto& n : ch) {
+                    t.levels += std::min(n.level, n.cap); t.caps += n.cap; t.nodes++;
+                    if (n.mastered()) t.mastered++;
+                    t.maxTier = std::max(t.maxTier, n.tier);
+                }
+            // what's next: the lowest open skill not yet mastered, first line first
+            int best = 1 << 30;
+            for (auto& ch : t.chains)
+                for (auto& n : ch)
+                    if (n.unlocked && !n.mastered() && n.tier < best) { best = n.tier; t.next = n.name; }
+            if (!t.chains.empty()) trees_.push_back(std::move(t));
+        };
         for (auto& [tree, colour] : kElements) {
-            Category c{tree, Color::hex(colour), {}};
             std::map<int, std::vector<Node>> byBranch;
             for (auto& n : treeNodes(tree, tree, true)) byBranch[n.branch].push_back(n);
-            for (auto& [b, v] : byBranch) c.chains.push_back(v);
-            cats_.push_back(std::move(c));
+            std::vector<std::vector<Node>> chains;
+            for (auto& [b, v] : byBranch) chains.push_back(v);
+            add(tree, "Magic", Color::hex(colour), true, std::move(chains));
         }
-        {
-            Category c{"Weapons", Color::hex(0xFFC8CCD4), {}};
-            for (auto* t : kWeapons) c.chains.push_back(treeNodes(t, "Weapons", false));
-            cats_.push_back(std::move(c));
-        }
-        {
-            Category c{"Utility", Color::hex(0xFFE3B85C), {}};
-            for (auto* t : kUtility) c.chains.push_back(treeNodes(t, "Utility", false));
-            cats_.push_back(std::move(c));
-        }
-        layoutWeb();
+        for (auto* t : kWeapons) add(t, "Weapons", Color::hex(0xFFC8CCD4), false, {treeNodes(t, "Weapons", false)});
+        for (auto* t : kUtility) add(t, "Utility", Color::hex(0xFFE3B85C), false, {treeNodes(t, "Utility", false)});
+        if (open_ >= (int) trees_.size()) open_ = -1;
+        if (shown_ >= (int) trees_.size()) shown_ = -1;
         if (!findNode(selected_)) selected_.clear();
         makeCard(sh);
         refreshTitles(sh);
@@ -410,29 +454,9 @@ private:
         for (auto& row : r.getSkillsInfo()) listRows_.push_back(split(row, '|'));
     }
 
-    void layoutWeb() {
-        // One equal slice of the circle per chain, categories side by side.
-        int total = 0;
-        for (auto& c : cats_) total += (int) c.chains.size();
-        total = std::max(1, total);
-        float step = 2 * kPi / total;
-        float a = -kPi / 2 - step * (cats_.empty() ? 1 : (float) cats_[0].chains.size()) / 2 + step / 2;
-        for (auto& cat : cats_) {
-            cat.from = a - step / 2;
-            for (auto& chain : cat.chains) {
-                for (auto& n : chain) {
-                    float r = kRingBase + n.tier * kRingStep;
-                    n.x = std::cos(a) * r; n.y = std::sin(a) * r;
-                }
-                a += step;
-            }
-            cat.to = a - step / 2;
-        }
-    }
-
     const Node* findNode(const std::string& name) const {
         if (name.empty()) return nullptr;
-        for (auto& c : cats_) for (auto& ch : c.chains) for (auto& n : ch) if (n.name == name) return &n;
+        for (auto& t : trees_) for (auto& ch : t.chains) for (auto& n : ch) if (n.name == name) return &n;
         return nullptr;
     }
 
@@ -457,7 +481,7 @@ private:
                 std::string text = p[3];
                 if (text.rfind("Technique. ", 0) == 0) text = text.substr(11);
                 if (!perks.empty()) perks += "\n";
-                perks += (p[4] == "1" ? "\xE2\x98\x85 " : "") + (p[1] == "1" ? std::string("On reaching") : "Lv " + p[1]) + "  " + p[2] + ": " + text;
+                perks += (p[4] == "1" ? "* " : "") + (p[1] == "1" ? std::string("On reaching") : "Lv " + p[1]) + "  " + p[2] + ": " + text;
             }
         }
         // A weapon rank: the cinematic skill its 5th level opens (CinematicSkills.h).
@@ -468,7 +492,7 @@ private:
                 if (c[1] == "0" && c[3] == "1") card_.cineSlot = c[0];
                 std::string how = c[1] == "1" ? "strikes from the attack button" : "goes on a skill button";
                 if (c[2] != "1") cineLine = "Cinematic skill at level 5: " + c[0] + " (still to come)";
-                else if (c[3] == "1") cineLine = "\xE2\x98\x85 Cinematic skill: " + c[0] + ", " + how + ". " + c[4] +
+                else if (c[3] == "1") cineLine = "* Cinematic skill: " + c[0] + ", " + how + ". " + c[4] +
                                                  (card_.cineSlot.empty() ? "" : "\nPick a slot below to put it on a skill button.");
                 else cineLine = "At level 5: " + c[0] + ", a cinematic skill that " + how + ". " + c[4];
             }
@@ -514,10 +538,13 @@ private:
         ui.panel(bar, "ui_title_plaque");
         bool titles = mode_ == Mode::TITLES;
         float tx = bar.x + ui.dp(44);   // clear of the plaque's scrollwork
-        float tw = ui.textShadow(titles ? "TITLES" : "SKILL WEB", tx, bar.cy() - ui.lineH(20) * 0.45f, 20, col::gold);
+        bool close = !titles && open_ >= 0 && open_ < (int) trees_.size();
+        std::string heading = titles ? "TITLES" : close ? upper(trees_[open_].id) : "ALL SKILLS";
+        float tw = ui.textShadow(heading, tx, bar.cy() - ui.lineH(20) * 0.45f, 20, col::gold);
         float bh = ui.dp(40), by = bar.cy() - bh * 0.5f, x = bar.right() - ui.dp(16);
         auto place = [&](float w) { x -= w; Rect r{x, by, w, bh}; x -= ui.dp(8); return r; };
         Rect closeR = place(ui.dp(96)), listR = place(ui.dp(76)), toggleR = place(ui.dp(124));
+        Rect backR = close ? place(ui.dp(86)) : Rect{};
         Rect commitR = pending_ > 0 ? place(ui.dp(110)) : Rect{};
         // the points: "Level · XP · points" (the web) or "n skill points" (the titles), and the draft
         std::string pts = titles ? std::to_string(points_) + " skill point" + (points_ == 1 ? "" : "s") : header_;
@@ -536,6 +563,7 @@ private:
             if (mode_ == Mode::WEB) titleSide_ = false;
             refresh(sh);
         }
+        if (close && ui.button(backR, "BACK")) closeTree();
         if (ui.button(listR, "LIST")) { mode_ = Mode::LIST; refresh(sh); }
         if (ui.button(closeR, "CLOSE")) leave(sh);
     }
@@ -565,86 +593,285 @@ private:
         }
     }
 
-    // ================================================================ the web
+    // ================================================================ all skills: the ring
+    //
+    // Every tree is a heading on a slowly turning ring, about five in sight: the one in front large and lit, the
+    // others smaller and darker towards the sides. Turn it with the arrows, the wheel, a drag or the side
+    // headings; click the front one (or Enter) and it opens up close: that tree's lines bottom to top, and a
+    // panel for the chosen skill with what it gives and what comes after it.
 
-    float wsx(float x) const { return W_ * 0.5f + webPanX_ + x * webScale_; }
-    float wsy(float y) const { return H_ * 0.5f + webPanY_ + y * webScale_; }
+    int wrapIdx(int i) const { int n = std::max(1, (int) trees_.size()); return ((i % n) + n) % n; }
+    int frontIdx() const { return wrapIdx((int) std::lround(rot_)); }
+    float ringStep() const { return rad(31); }
+    float ringR() const { return W_ * 0.47f; }
+    static float smooth(float t) { t = std::clamp(t, 0.0f, 1.0f); return t * t * (3 - 2 * t); }
 
-    void fitWeb(Ui& ui) {
-        // The whole web in view, centred in the space under the header bar.
-        float header = ui.dp(70), outer = kRingBase + 5 * kRingStep + kNodeR * 2;
-        webScale_ = std::min(W_, H_ - header) / (2 * outer);
-        webPanX_ = 0; webPanY_ = header / 2;
-        webFitted_ = true;
+    // Turn the ring so tree i comes to the front the short way round.
+    void turnTo(int i) {
+        int n = (int) trees_.size();
+        if (!n) return;
+        int d = wrapIdx(i - target_);
+        if (d > n / 2) d -= n;
+        target_ += d;
     }
 
-    void drawWeb(Ui& ui) {
-        if (!webFitted_) fitWeb(ui);
-        float s = webScale_, cx = wsx(0), cy = wsy(0);
-        // Tier rings - the web's spiral threads: fine gold wire, faint so the spokes lead.
-        float rw = std::max(1.5f, 1.6f * s);
-        for (int t = 0; t <= 5; t++) g_.wire(ui, Gfx::arc(cx, cy, (kRingBase + t * kRingStep) * s, 0, 2 * kPi), rw, Gfx::Metal::GOLD, 80);
-        g_.wire(ui, Gfx::arc(cx, cy, kHubR * s, 0, 2 * kPi), rw, Gfx::Metal::GOLD, 110);
-        // Category arcs, just inside the first ring: a gold channel with the category's colour laid in.
-        float arcR = kHubR * s;
-        for (auto& cat : cats_) {
-            float gap = 0.035f;
-            auto pts = Gfx::arc(cx, cy, arcR, cat.from + gap, cat.to - gap);
-            float w = std::max(3.0f, 6.0f * s);
-            g_.wire(ui, pts, w, Gfx::Metal::GOLD, 255);
-            g_.enamel(ui, pts, cat.color, w * 0.42f, 220);
-        }
-        // Spokes: every chain straight out from the emblem through its nodes.
-        for (auto& cat : cats_)
-            for (auto& chain : cat.chains) {
-                std::vector<const Node*> sorted;
-                for (auto& n : chain) sorted.push_back(&n);
-                std::sort(sorted.begin(), sorted.end(), [](const Node* a, const Node* b) { return a->tier < b->tier; });
-                if (sorted.empty()) continue;
-                const Node* f = sorted[0];
-                float len = std::max(1.0f, std::hypot(f->x, f->y));
-                spoke(ui, wsx(f->x / len * kEmblemR), wsy(f->y / len * kEmblemR), wsx(f->x), wsy(f->y), cat.color, f->unlocked, s);
-                for (size_t i = 1; i < sorted.size(); i++)
-                    spoke(ui, wsx(sorted[i - 1]->x), wsy(sorted[i - 1]->y), wsx(sorted[i]->x), wsy(sorted[i]->y), cat.color, sorted[i]->unlocked, s);
-            }
-        // Centre emblem: the socket ring under the picture.
-        sprite(ui, "ui_socket_ring", cx, cy, 2 * kEmblemR * s);
-        const Texture& emblem = ui.tex("icons/skills/center_emblem.png");
-        if (emblem.ok()) iconDisc(ui, emblem, cx, cy, 54 * s);
-        else textAt(ui, "RIFTS", cx, cy + 9 * s, 26 * s, col::gold);
-        // Category labels, on a small steel tab over the middle of each arc, the element's picture in a socket.
-        for (auto& cat : cats_) {
-            float mid = (cat.from + cat.to) / 2;
-            float lx = wsx(std::cos(mid) * (kHubR + 46)), ly = wsy(std::sin(mid) * (kHubR + 46));
-            float size = std::max(ui.dp(8), 17 * s);
-            std::string label = cat.name;
-            std::transform(label.begin(), label.end(), label.begin(), ::toupper);
-            float w = ui.font.width(label, size) / 2 + 8 * s;
-            std::string lower = cat.name;
-            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-            const Texture& icon = ui.tex("icons/skills/element_" + lower + ".png");
-            float iconR = icon.ok() ? 11 * s : 0;
-            Rect tab{lx - w - iconR * 2 - 10 * s, ly - 17 * s, (w + 10 * s) + (w + iconR * 2 + 10 * s), 30 * s};
-            ui.c.nine(ui.nine("ui_tab_small"), tab, std::min(ui.s * 0.5f, tab.h / 40.0f));
-            if (icon.ok()) {
-                sprite(ui, "ui_socket_ring", lx - w - iconR + 2 * s, ly - 2 * s, iconR * 2.5f);
-                iconDisc(ui, icon, lx - w - iconR + 2 * s, ly - 2 * s, iconR * 0.85f);
-            }
-            textAt(ui, label, lx, ly + 4 * s + size * 0.3f, size, withA(cat.color, 255));
-        }
-        // Nodes.
-        for (auto& cat : cats_) {
-            std::string lower = cat.name;
-            std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
-            for (auto& chain : cat.chains) for (auto& n : chain) drawNode(ui, n, cat.color, s, lower);
-        }
-        // The hint, when no card is up.
-        if (selected_.empty())
-            ui.textShadow("Drag to explore  \xC2\xB7  wheel or double-click to zoom  \xC2\xB7  click a skill", W_ * 0.5f, H_ - ui.dp(12) - ui.lineH(11), 11,
-                          col::textDim, Align::CENTER);
+    void openTree(Shell& sh, int i) {
+        if (i < 0 || i >= (int) trees_.size()) return;
+        open_ = shown_ = i;
+        turnTo(i);
+        const Tree& t = trees_[i];
+        selected_ = !t.next.empty() ? t.next : !t.chains.empty() && !t.chains[0].empty() ? t.chains[0][0].name : "";
+        makeCard(sh);
+    }
+    void closeTree() { open_ = -1; selected_.clear(); }
+
+    void drawAllSkills(Ui& ui, Shell& sh) {
+        if (trees_.empty()) return;
+        // The ring eases to where it's turned (not while it's being dragged); the close view zooms in and out.
+        bool dragging = ptr_.down && ptr_.moved && open_ < 0;
+        if (!dragging) rot_ += (target_ - rot_) * std::min(1.0f, sh.dt * 11.0f);
+        zoom_ = std::clamp(zoom_ + (open_ >= 0 ? 1 : -1) * sh.dt / 0.32f, 0.0f, 1.0f);
+        float e = smooth(zoom_), base = ui.c.fade;
+        if (e < 0.999f) { ui.c.fade = base * (1 - e); drawRing(ui, sh, e); }
+        if (e > 0.001f && shown_ >= 0 && shown_ < (int) trees_.size()) { ui.c.fade = base * e; drawTree(ui, sh, e); }
+        ui.c.fade = base;
     }
 
-    // A spoke: gold wire with the category's colour inlaid once it's open; locked, plain steel wire.
+    struct RingHit { Rect r; int i; float d; };
+    std::vector<RingHit> ringHits_;
+
+    void drawRing(Ui& ui, Shell& sh, float e) {
+        int n = (int) trees_.size();
+        bool live = open_ < 0;
+        float top = ui.dp(76), bottom = H_ - ui.dp(62);
+        float cx = W_ * 0.5f, cy = (top + bottom) * 0.5f;
+        float cardH = std::min({bottom - top - ui.dp(14), ui.dp(440), W_ * 0.25f / 0.64f});
+        float cardW = cardH * 0.64f;
+        float R = ringR() * (1 + e * 0.9f), step = ringStep();
+        // A faint floor ellipse the headings stand on.
+        auto floor = Gfx::arc(0, 0, 100, 0, 2 * kPi);
+        for (auto& p : floor) { p.first = cx + p.first * 0.01f * R * 1.02f; p.second = cy + cardH * 0.5f + p.second * 0.01f * ui.dp(16); }
+        g_.wire(ui, floor, std::max(1.5f, ui.dp(1.2f)), Gfx::Metal::GOLD, 70);
+        // Back to front.
+        struct Item { int i; float d, z; };
+        std::vector<Item> items;
+        for (int i = 0; i < n; i++) {
+            float d = std::fmod((float) i - rot_, (float) n);
+            if (d < -n * 0.5f) d += n;
+            if (d >= n * 0.5f) d -= n;
+            if (std::fabs(d) > 2.8f) continue;
+            items.push_back({i, d, std::cos(d * step)});
+        }
+        std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.z < b.z; });
+        ringHits_.clear();
+        float base = ui.c.fade;
+        for (auto& it : items) {
+            float a = it.d * step, ad = std::fabs(it.d);
+            float k = 0.52f + 0.48f * it.z;
+            bool front = ad < 0.5f;
+            if (front) k *= 1 + e * 0.35f;
+            float alpha = std::clamp((2.8f - ad) / 0.8f, 0.0f, 1.0f);
+            float light = std::clamp(1.0f - ad * 0.28f, 0.35f, 1.0f);
+            Rect r = Rect::centered(cx + std::sin(a) * R, cy - (1 - it.z) * ui.dp(22) + (1 - k) * cardH * 0.18f, cardW * k, cardH * k);
+            ui.c.fade = base * alpha;
+            drawHeading(ui, trees_[it.i], r, light, front);
+            if (alpha > 0.4f) ringHits_.push_back({r, it.i, it.d});
+        }
+        ui.c.fade = base;
+
+        // The groups along the bottom: the front heading's lit; click one to turn to its first tree.
+        int fg = 0;
+        for (int g = 0; g < 3; g++) if (trees_[frontIdx()].group == kGroups[g]) fg = g;
+        float tw = ui.dp(118), th = ui.dp(32), gap = ui.dp(8), tx = cx - (3 * tw + 2 * gap) * 0.5f, ty = H_ - ui.dp(58);
+        for (int g = 0; g < 3; g++) {
+            Rect tr{tx + g * (tw + gap), ty, tw, th};
+            blocked_.push_back(tr);
+            if (ui.tab(tr, upper(kGroups[g]), g == fg) && live)
+                for (int i = 0; i < n; i++) if (trees_[i].group == kGroups[g]) { turnTo(i); break; }
+        }
+        // Turn one either way, beside the groups.
+        float aw = ui.dp(58);
+        Rect leftA{tx - gap * 2 - aw, ty, aw, th}, rightA{tx + 3 * tw + 4 * gap, ty, aw, th};
+        blocked_.push_back(leftA); blocked_.push_back(rightA);
+        if (ui.button(leftA, "<", ButtonStyle{"ui_tab", "ui_tab_pressed", col::goldLight, 18}) && live) target_--;
+        if (ui.button(rightA, ">", ButtonStyle{"ui_tab", "ui_tab_pressed", col::goldLight, 18}) && live) target_++;
+        ui.textShadow("Arrow keys, the wheel or a drag turn it  \xC2\xB7  click the front tree to open it", cx, H_ - ui.dp(20), 10,
+                      col::textDim, Align::CENTER);
+        (void) sh;
+    }
+
+    // A heading: the tree's emblem, its name, a little constellation of its skills, how far along it is and what's next.
+    void drawHeading(Ui& ui, const Tree& t, Rect r, float light, bool front) {
+        float u = r.h / 440.0f;   // the card is designed 440 high
+        Color tint = shade(col::white, light);
+        if (front) g_.glowAt(ui, r.cx(), r.cy(), r.w * 0.85f, t.color, 70);
+        ui.c.nine(ui.nine(front ? "ui_box_lit" : "ui_panel_frame"), r, std::min(ui.s * 0.5f, r.h / 300.0f), tint);
+        float cx = r.cx(), y = r.y + 34 * u;
+        // the group, in the tree's colour
+        textAt(ui, upper(t.group), cx, y + 12 * u, 13 * u, shade(lighter(t.color, 30), light));
+        y += 22 * u;
+        // the emblem in its socket, the tree's light behind it
+        float er = r.w * 0.21f, ey = y + er;
+        bool done = t.caps > 0 && t.levels >= t.caps;
+        g_.glowAt(ui, cx, ey, er * 1.55f, t.color, (int) ((front ? 190 : 120) * light));
+        spriteC(ui, done ? "ui_badge_lit" : "ui_socket_ring", cx, ey, er * 2.1f, tint);
+        const Texture* icon = &treeIcon(ui, t);
+        if (icon->ok()) iconDiscC(ui, *icon, cx, ey, er * 0.78f, tint);
+        y = ey + er + 18 * u;
+        // the name
+        std::string name = upper(t.id);
+        float np = fitPx(ui, name, 30 * u, r.w - 44 * u);
+        textAt(ui, name, cx, y + np * 0.75f, np, shade(col::goldLight, light));
+        y += 38 * u;
+        // the constellation: a column per line, a star per skill, bottom to top
+        float boxH = 84 * u, boxW = r.w - 70 * u;
+        int nc = (int) t.chains.size();
+        float rows = (float) std::max(1, t.maxTier);
+        for (int c = 0; c < nc; c++) {
+            float x = r.x + 35 * u + boxW * (c + 0.5f) / nc;
+            auto pos = [&](const Node& nd) { return y + boxH - boxH * nd.tier / rows; };
+            for (size_t i = 1; i < t.chains[c].size(); i++)
+                g_.seg(ui, x, pos(t.chains[c][i - 1]), x, pos(t.chains[c][i]), std::max(1.0f, 2.2f * u),
+                       withA(t.chains[c][i].level > 0 ? shade(t.color, light) : shade(rgb(120, 124, 136), light), 200), false);
+            for (auto& nd : t.chains[c]) {
+                // a star for each skill begun; it shines once it's at 5 (the next one open) or mastered
+                bool lit = nd.level > 0, shines = nd.level >= 5 || nd.mastered();
+                if (shines) g_.glowAt(ui, x, pos(nd), (nd.mastered() ? 15 : 11) * u, t.color, (int) (220 * light));
+                spriteC(ui, lit ? "ui_star" : "ui_star_empty", x, pos(nd), (shines ? 18 : lit ? 13 : 12) * u, withA(tint, shines ? 255 : lit ? 150 : 140));
+            }
+        }
+        y += boxH + 20 * u;
+        // how far along
+        float frac = t.caps > 0 ? (float) t.levels / t.caps : 0;
+        Rect bar{r.x + 34 * u, y, r.w - 68 * u, 9 * u};
+        ui.c.fill(bar, rgb(10, 10, 14, 200));
+        ui.c.fill({bar.x, bar.y, bar.w * frac, bar.h}, shade(t.color, light));
+        ui.c.fill({bar.x, bar.y, bar.w * frac, bar.h * 0.35f}, withA(lighter(t.color, 70), 120));
+        y += 26 * u;
+        std::string prog = std::to_string(t.levels) + " / " + std::to_string(t.caps) + " points  \xC2\xB7  " + std::to_string(t.mastered) + " of " +
+                           std::to_string(t.nodes) + " mastered";
+        float pp = fitPx(ui, prog, 15 * u, r.w - 50 * u);
+        textAt(ui, prog, cx, y + pp * 0.4f, pp, shade(col::text, light));
+        y += 26 * u;
+        std::string next = done ? "Mastered" : !t.next.empty() ? "Next: " + t.next : "Locked";
+        float xp = fitPx(ui, next, 16 * u, r.w - 50 * u);
+        textAt(ui, next, cx, y + xp * 0.4f, xp, shade(done ? col::gold : col::goldLight, light));
+        if (front) {
+            float p = 0.6f + 0.4f * pulse();
+            textAt(ui, "CLICK TO OPEN", cx, r.bottom() - 22 * u, 13 * u, withA(col::gold, (int) (255 * p)));
+        }
+    }
+
+    const Texture& treeIcon(Ui& ui, const Tree& t) {
+        if (t.element) return ui.tex("icons/skills/element_" + lower(t.id) + ".png");
+        if (!t.chains.empty() && !t.chains[0].empty()) {
+            const Texture& f = skillIcon(ui, t.chains[0][0].name);
+            if (f.ok()) return f;
+        }
+        return ui.tex(t.group == "Weapons" ? "icon_sword" : "ui_anvil");
+    }
+
+    void ringInput(Ui& ui, Shell& sh) {
+        if (asking_ || open_ >= 0 || zoom_ > 0.5f || trees_.empty()) return;
+        ui.navSkipX = true;   // the arrows turn the ring
+        if (ui.in.left) target_--;
+        if (ui.in.right) target_++;
+        if (ptr_.wheel != 0) target_ += ptr_.wheel > 0 ? -1 : 1;
+        if (ptr_.panX != 0) {
+            rot_ -= ptr_.panX / (ringR() * std::sin(ringStep()));
+            target_ = (int) std::lround(rot_);
+        }
+        if (ui.in.enter && !ui.navShown()) { openTree(sh, frontIdx()); return; }
+        if (ptr_.tap)
+            for (auto it = ringHits_.rbegin(); it != ringHits_.rend(); ++it)   // the nearest heading under the pointer
+                if (it->r.has(ui.in.mx, ui.in.my)) {
+                    if (std::fabs(it->d) < 0.5f) openTree(sh, it->i);
+                    else turnTo(it->i);
+                    break;
+                }
+    }
+
+    // ================================================================ all skills: one tree, close up
+
+    void drawTree(Ui& ui, Shell& sh, float e) {
+        const Tree& t = trees_[shown_];
+        bool live = open_ >= 0;
+        float top = ui.dp(76), pad = ui.dp(10), slide = (1 - e) * ui.dp(30);
+        Rect left{pad, top + slide, W_ * 0.57f - pad * 1.5f, H_ - top - pad};
+        Rect right{left.right() + pad, top + slide, W_ - left.right() - 2 * pad, left.h};
+        blocked_.push_back(left); blocked_.push_back(right);
+        ui.panel(left, "ui_panel_frame");
+        Rect in = ui.content(left);
+
+        // The tree's title: its emblem, name, group and progress.
+        float er = ui.dp(20), ex = in.x + er + ui.dp(2), ey = in.y + er;
+        g_.glowAt(ui, ex, ey, er * 1.6f, t.color, 170);
+        sprite(ui, "ui_socket_ring", ex, ey, er * 2.1f);
+        const Texture& icon = treeIcon(ui, t);
+        if (icon.ok()) iconDisc(ui, icon, ex, ey, er * 0.78f);
+        float nx = ex + er + ui.dp(10);
+        ui.text(upper(t.id), nx, in.y + ui.dp(1), 17, col::goldLight);
+        ui.text(t.group + "  \xC2\xB7  " + std::to_string(t.levels) + " / " + std::to_string(t.caps) + " points  \xC2\xB7  " +
+                    std::to_string(t.mastered) + " of " + std::to_string(t.nodes) + " mastered",
+                nx, in.y + ui.dp(1) + ui.lineH(17), 10, col::textDim);
+
+        // The lines: a column each, rank 1 at the bottom, rising.
+        float gy0 = in.y + er * 2 + ui.dp(10), gy1 = in.bottom() - ui.dp(2);
+        int nc = std::max(1, (int) t.chains.size());
+        float colW = in.w / nc;
+        if (t.chains.size() > 1) {
+            for (int c = 0; c < nc; c++) {
+                int b = t.chains[c].empty() ? c : std::clamp(t.chains[c][0].branch, 0, 2);
+                ui.text(upper(kBranchNames[b]), in.x + colW * (c + 0.5f), gy0, 10, withA(lighter(t.color, 40), 255), Align::CENTER);
+            }
+            gy0 += ui.lineH(10) + ui.dp(4);
+        }
+        int rows = t.maxTier + 1;
+        float rowH = (gy1 - gy0) / rows;
+        float r = std::min({ui.dp(22), rowH * 0.38f, colW * 0.17f});
+        auto nodeXY = [&](int c, const Node& n) {
+            float colX = in.x + colW * c;
+            float x = t.chains.size() > 1 ? colX + std::max(r + ui.dp(8), colW * 0.2f) : colX + colW * 0.36f;
+            float y = gy1 - rowH * (n.tier + 0.5f);
+            return std::make_pair(x, y);
+        };
+        // the wires first, under the sockets
+        for (int c = 0; c < (int) t.chains.size(); c++) {
+            auto& ch = t.chains[c];
+            for (size_t i = 1; i < ch.size(); i++) {
+                auto [x0, y0] = nodeXY(c, ch[i - 1]);
+                auto [x1, y1] = nodeXY(c, ch[i]);
+                spoke(ui, x0, y0 - r, x1, y1 + r, t.color, ch[i].unlocked, r / 30.0f);
+            }
+        }
+        std::string pick;
+        float pl = pulse();
+        for (int c = 0; c < (int) t.chains.size(); c++)
+            for (auto& n : t.chains[c]) {
+                auto [x, y] = nodeXY(c, n);
+                // the skill that can take a point next breathes in the tree's colour
+                if (n.name == t.next && n.name != selected_) g_.glowAt(ui, x, y, r * (1.5f + 0.25f * pl), t.color, (int) (90 + 110 * pl));
+                drawNode(ui, n, t.color, x, y, r, lower(t.id));
+                // its name and level beside it
+                float tx = x + r + ui.dp(7), tw = in.x + colW * (c + 1) - ui.dp(4) - tx;
+                if (t.chains.size() == 1) tw = std::min(tw, ui.dp(220));
+                Color nameC = n.name == selected_ ? col::gold : n.unlocked ? col::goldLight : Color::hex(0xFF8F8A80);
+                auto lines = ui.font.wrap(n.name, ui.dp(10.5f), tw);
+                if (lines.size() > 2) lines.resize(2);
+                float lh = ui.lineH(10.5f), ty = y - (lines.size() * lh + ui.lineH(9)) * 0.5f;
+                for (auto& l : lines) { ui.text(l, tx, ty, 10.5f, nameC); ty += lh; }
+                std::string lv = n.mastered() ? "Mastered" : !n.unlocked ? "Locked" : "Lv " + std::to_string(n.level) + " / " + std::to_string(n.cap);
+                std::string full = lv + "  \xC2\xB7  " + n.tierName;
+                ui.text(ui.textWidth(full, 9) <= tw ? full : lv, tx, ty, 9, n.mastered() ? col::gold : col::textDim);
+                Rect hit{x - r, y - std::max(r, rowH * 0.45f), (tx + tw) - (x - r), 2 * std::max(r, rowH * 0.45f)};
+                if (live && ui.clicked(hit)) pick = n.name;
+            }
+        if (!pick.empty() && pick != selected_) { selected_ = pick; selectPending_ = true; }
+
+        drawDetail(ui, sh, right, live);
+    }
+
+    // A line between two skills: gold wire with the tree's colour inlaid once the upper one is open; locked, steel.
     void spoke(Ui& ui, float x0, float y0, float x1, float y1, Color c, bool unlocked, float s) {
         float w = std::max(2.5f, (unlocked ? 4.5f : 3.0f) * s);
         g_.line(ui, x0, y0, x1, y1, w, unlocked ? Gfx::Metal::GOLD : Gfx::Metal::STEEL, unlocked ? 255 : 200);
@@ -658,11 +885,10 @@ private:
         return ui.tex("icons/skills/" + slug("Grand Master " + name.substr(10)) + ".png");
     }
 
-    void drawNode(Ui& ui, const Node& n, Color color, float s, const std::string& element) {
-        float x = wsx(n.x), y = wsy(n.y), r = kNodeR * s;
-        if (x < -r * 2 || y < -r * 2 || x > W_ + r * 2 || y > H_ + r * 2) return;
-        // The chosen node: a light in its category's colour behind it.
-        if (n.name == selected_) g_.glowAt(ui, x, y, r * 1.6f, color, 230);
+    void drawNode(Ui& ui, const Node& n, Color color, float x, float y, float r, const std::string& element) {
+        float s = r / kNodeR;
+        // The chosen node: a light in its tree's colour behind it.
+        if (n.name == selected_) g_.glowAt(ui, x, y, r * 1.7f, color, 240);
         // A mastered node sits in the lit gold socket.
         sprite(ui, n.mastered() ? "ui_badge_lit" : "ui_socket_ring", x, y, 2 * r, n.unlocked ? 255 : 120);
         // No picture of its own: its element's (or the dim engraved star), never letters.
@@ -670,10 +896,6 @@ private:
         if (!icon->ok()) icon = &ui.tex("icons/skills/element_" + element + ".png");
         if (icon->ok()) iconDisc(ui, *icon, x, y, r * 0.74f, n.unlocked ? 255 : 90);
         else sprite(ui, "hud_slot_empty", x, y, r * 1.48f, n.unlocked ? 255 : 90);
-        // Level under the node once it's readable.
-        if (s > 0.55f * ui.s)
-            textAt(ui, std::to_string(n.level) + "/" + std::to_string(n.cap), x, y + r + 14 * s, 12 * s,
-                   n.unlocked ? col::text : Color::hex(0x80B0AAA0));
         if (n.slot >= 0) {
             // Which button it's on, struck into a gold stud (a spell slot 1-4; U1, U2 on a steel stud).
             float bx = x + r * 0.72f, by = y - r * 0.72f;
@@ -686,136 +908,135 @@ private:
         }
     }
 
-    void webZoom(float fx, float fy, float factor) {
-        float ns = std::clamp(webScale_ * factor, minWeb_ * 0.55f, minWeb_ * 5.5f);
-        float f = ns / webScale_;
-        // Keep the web point under the pointer fixed.
-        webPanX_ = (fx - W_ / 2) - (fx - W_ / 2 - webPanX_) * f;
-        webPanY_ = (fy - H_ / 2) - (fy - H_ / 2 - webPanY_) * f;
-        webScale_ = ns;
-        clampWeb();
-    }
-    void clampWeb() {
-        float limit = (kRingBase + 4 * kRingStep) * webScale_;
-        webPanX_ = std::clamp(webPanX_, -limit, limit);
-        webPanY_ = std::clamp(webPanY_, -limit, limit);
-    }
-    float minWeb_ = 0.3f;
-
-    void webInput(Ui& ui) {
-        float outer = kRingBase + 5 * kRingStep + kNodeR * 2;
-        minWeb_ = std::min(W_, H_ - ui.dp(70)) / (2 * outer);
-        if (ptr_.panX != 0 || ptr_.panY != 0) { webPanX_ += ptr_.panX; webPanY_ += ptr_.panY; clampWeb(); }
-        if (ptr_.wheel != 0) webZoom(ui.in.mx, ui.in.my, std::pow(1.2f, ptr_.wheel));
-        if (ptr_.doubleTap) webZoom(ui.in.mx, ui.in.my, webScale_ < minWeb_ * 2.5f ? 1.8f : 0.5f);
-        if (ptr_.tap) {
-            // the nearest node within reach
-            const Node* best = nullptr;
-            float bestD = kNodeR * webScale_ * 1.3f;
-            for (auto& c : cats_) for (auto& ch : c.chains) for (auto& n : ch) {
-                float d = std::hypot(wsx(n.x) - ui.in.mx, wsy(n.y) - ui.in.my);
-                if (d < bestD) { bestD = d; best = &n; }
-            }
-            selected_ = best ? best->name : "";
-            selectPending_ = true;
-        }
-    }
     bool selectPending_ = false;
 
-    // The card for the chosen skill (skill_web_card).
-    void drawCard(Ui& ui, Shell& sh) {
-        if (selectPending_) { selectPending_ = false; makeCard(sh); }
+    // The chosen skill (skill_web_card, stood on end): invest, take back, free XP, equip, quick attack; what it
+    // gives; and what comes after it in its line.
+    void drawDetail(Ui& ui, Shell& sh, Rect panel, bool live) {
+        if (selectPending_ && live) { selectPending_ = false; makeCard(sh); }
+        ui.panel(panel, "ui_panel_frame");
+        Rect in = ui.content(panel);
         const Node* n = findNode(selected_);
-        if (!n) return;
-        float cw = std::min(W_ - ui.dp(20), ui.dp(560)), pad = ui.dp(10);
-        float innerW = cw - 2 * pad - ui.dp(8);
-        float perksH = card_.perks.empty() ? 0 : ui.font.wrap(card_.perks, ui.dp(10), innerW - ui.dp(4)).size() * (ui.lineH(10) + ui.dp(1)) + ui.dp(6);
-        // a newline in the perks counts as a line too (wrap keeps them)
-        float h = 2 * pad + ui.dp(64) + (card_.slots ? ui.dp(44) : 0) + perksH + ui.dp(8);
-        h = std::min(h, H_ - ui.dp(90));
-        Rect card{W_ * 0.5f - cw * 0.5f, H_ - ui.dp(10) - h, cw, h};
-        blocked_.push_back(card);
-        ui.panel(card, "ui_panel_small");
-        Rect in = card.inset(pad + ui.dp(4), pad);
-        // Row 1: the picture, the name and what it is, the buttons.
-        Rect iconR{in.x, in.y, ui.dp(64), ui.dp(64)};
-        sprite(ui, "ui_socket_ring", iconR.cx(), iconR.cy(), iconR.w);
-        const Texture& icon = skillIcon(ui, n->name);
-        if (icon.ok()) ui.c.imageFit(icon, iconR.inset(ui.dp(12)));
-        float bx = in.right(), bh = ui.dp(46), by = in.y + ui.dp(9);
-        Rect investR{bx - ui.dp(110), by, ui.dp(110), bh};
-        Rect refundR{investR.x - ui.dp(10) - bh, by, bh, bh};
-        bool showFree = card_.freeXp > 0;
-        Rect freeR{refundR.x - ui.dp(10) - ui.dp(96), by, ui.dp(96), bh};
-        float textX = iconR.right() + ui.dp(12), textW = (showFree ? freeR.x : refundR.x) - ui.dp(10) - textX;
-        ui.text(n->name, textX, in.y + ui.dp(2), 16, col::goldLight);
-        float ty = in.y + ui.dp(2) + ui.lineH(16);
-        auto subLines = ui.font.wrap(card_.sub, ui.dp(11), textW);
-        if (subLines.size() > 2) subLines.resize(2);
-        for (auto& l : subLines) { ui.text(l, textX, ty, 11, col::textDim); ty += ui.lineH(11); }
-        ui.bar({textX, ty + ui.dp(4), textW, ui.dp(8)}, n->xp / 100.0f, Color::hex(0xFF2F6FD8));
+        if (!n) { ui.textBox("Click a skill to see it here.", in, 12, col::textDim, Align::CENTER); return; }
+        bool wasBlocked = ui.blocked_;
+        if (!live) ui.blocked_ = true;   // fading out: drawn, not pressed
 
-        if (showFree) {
+        // The picture, the name and what it is.
+        Rect iconR{in.x, in.y, ui.dp(52), ui.dp(52)};
+        sprite(ui, n->mastered() ? "ui_badge_lit" : "ui_socket_ring", iconR.cx(), iconR.cy(), iconR.w);
+        const Texture& icon = skillIcon(ui, n->name);
+        if (icon.ok()) iconDisc(ui, icon, iconR.cx(), iconR.cy(), iconR.w * 0.36f);
+        float textX = iconR.right() + ui.dp(10), textW = in.right() - textX;
+        float ty = in.y;
+        for (auto& l : ui.font.wrap(n->name, ui.dp(15), textW)) { ui.text(l, textX, ty, 15, col::goldLight); ty += ui.lineH(15); }
+        auto subLines = ui.font.wrap(card_.sub, ui.dp(10), textW);
+        if (subLines.size() > 3) subLines.resize(3);
+        for (auto& l : subLines) { ui.text(l, textX, ty, 10, col::textDim); ty += ui.lineH(10); }
+        float y = std::max(iconR.bottom(), ty) + ui.dp(6);
+        ui.bar({in.x, y, in.w, ui.dp(7)}, n->xp / 100.0f, Color::hex(0xFF2F6FD8));
+        y += ui.dp(14);
+
+        // INVEST, take a point back, free XP.
+        float bh = ui.dp(38);
+        Rect investR{in.right() - ui.dp(100), y, ui.dp(100), bh};
+        Rect refundR{investR.x - ui.dp(8) - bh, y, bh, bh};
+        Rect freeR{refundR.x - ui.dp(8) - ui.dp(86), y, ui.dp(86), bh};
+        if (card_.freeXp > 0) {
             bool ok = n->unlocked && !n->mastered();
-            if (ui.button(freeR, "FREE XP", ButtonStyle{"ui_button_steel", "ui_button_steel_pressed", col::goldLight, 14}, ok)) {
+            if (ui.button(freeR, "FREE XP", ButtonStyle{"ui_button_steel", "ui_button_steel_pressed", col::goldLight, 12}, ok)) {
                 if (!sh.r.spendFreeXp(n->name)) sh.toast("No free XP to pour in, or this skill can't take it yet");
-                refresh(sh); return;
+                ui.blocked_ = wasBlocked; refresh(sh); return;
             }
         }
         {   // take a point back: the steel button with the gold minus
             bool ok = card_.draft > 0;
             bool held = ok && ui.in.down && refundR.has(ui.in.mx, ui.in.my);
             ui.panel(refundR, held ? "ui_button_steel_pressed" : "ui_button_steel", ok ? col::white : Color{255, 255, 255, 90});
-            ui.c.imageFit(ui.tex("ui_minus"), Rect::centered(refundR.cx(), refundR.cy(), ui.dp(18), ui.dp(18)), ok ? col::white : Color{255, 255, 255, 90});
+            ui.c.imageFit(ui.tex("ui_minus"), Rect::centered(refundR.cx(), refundR.cy(), ui.dp(16), ui.dp(16)), ok ? col::white : Color{255, 255, 255, 90});
             if (ui.clicked(refundR)) {
                 if (!sh.r.refundSkillPoint(n->name))
                     sh.toast(std::string("Only points spent since your last commit can be taken back") +
                              (card_.draft > 0 ? " - and not while a later skill stands on this one" : ""));
-                refresh(sh); return;
+                ui.blocked_ = wasBlocked; refresh(sh); return;
             }
         }
-        if (ui.button(investR, "INVEST", ButtonStyle{"ui_button_gold_small", "ui_button_gold_small_pressed", col::text, 15}, n->unlocked && !n->mastered())) {
+        if (ui.button(investR, "INVEST", ButtonStyle{"ui_button_gold_small", "ui_button_gold_small_pressed", col::text, 14}, n->unlocked && !n->mastered())) {
             sh.r.investSkillPoint(n->name);
-            refresh(sh); return;
+            ui.blocked_ = wasBlocked; refresh(sh); return;
         }
-        float y = in.y + ui.dp(64) + ui.dp(6);
-        // Row 2: equip to a button (spells, and a weapon rank's cinematic skill), the quick attack.
+        y += bh + ui.dp(8);
+
+        // Equip to a button (spells, and a weapon rank's cinematic skill); the quick attack on its own row.
         if (card_.slots) {
-            ui.text("EQUIP TO", in.x, y + ui.dp(19) - ui.lineH(10) * 0.45f, 10, col::textDim);
-            float sx = in.x + ui.textWidth("EQUIP TO", 10) + ui.dp(6);
+            ui.text("EQUIP TO", in.x, y + ui.dp(17) - ui.lineH(10) * 0.45f, 10, col::textDim);
+            float sx = in.x + ui.textWidth("EQUIP TO", 10) + ui.dp(6), sz = ui.dp(34);
             for (int i = card_.ult ? 4 : 0; i < (card_.ult ? 6 : 4); i++) {
-                Rect b{sx, y, ui.dp(38), ui.dp(38)};
+                Rect b{sx, y, sz, sz};
                 bool held = ui.in.down && b.has(ui.in.mx, ui.in.my);
                 ui.c.imageFit(ui.tex(card_.ult ? (held ? "ui_action_button_pressed" : "ui_action_button") : (held ? "ui_socket_ring_pressed" : "ui_socket_ring")), b,
                               ui.hovered(b) ? Color{255, 245, 225, 255} : col::white);
                 std::string lab = i >= 4 ? "U" + std::to_string(i - 3) : std::to_string(i + 1);
                 ui.textShadow(lab, b.cx(), b.cy() - ui.lineH(11) * 0.45f, 11, col::goldLight, Align::CENTER);
-                if (ui.clicked(b)) { equip(sh, *n, i); return; }
-                sx += ui.dp(44);
+                if (ui.clicked(b)) { ui.blocked_ = wasBlocked; equip(sh, *n, i); return; }
+                sx += sz + ui.dp(5);
             }
+            y += sz + ui.dp(6);
             if (card_.canQuick) {
-                Rect q{sx + ui.dp(8), y, ui.dp(38), ui.dp(38)};
+                Rect q{in.x, y, sz, sz};
                 bool held = ui.in.down && q.has(ui.in.mx, ui.in.my);
                 ui.c.imageFit(ui.tex(card_.onQuick ? (held ? "ui_action_button_pressed" : "ui_action_button") : (held ? "ui_socket_ring_pressed" : "ui_socket_ring")), q,
                               ui.hovered(q) ? Color{255, 245, 225, 255} : col::white);
-                ui.c.imageFit(ui.tex("act_attack"), q.inset(ui.dp(7)));
+                ui.c.imageFit(ui.tex("act_attack"), q.inset(ui.dp(6)));
                 std::string lab = card_.onQuick ? "ON QUICK ATTACK (click to remove)" : "QUICK ATTACK";
-                ui.text(lab, q.right() + ui.dp(5), q.cy() - ui.lineH(10) * 0.45f, 10, col::textDim);
-                if (ui.clicked(q)) { quick(sh, *n); return; }
+                ui.text(lab, q.right() + ui.dp(6), q.cy() - ui.lineH(10) * 0.45f, 10, col::textDim);
+                if (ui.clicked(q)) { ui.blocked_ = wasBlocked; quick(sh, *n); return; }
+                y += sz + ui.dp(6);
             }
-            y += ui.dp(44);
         }
-        // Row 3: what it gives.
-        if (!card_.perks.empty()) {
-            ui.c.pushClip({in.x, y, in.w, card.bottom() - pad - y});
-            for (auto& l : ui.font.wrap(card_.perks, ui.dp(10), innerW - ui.dp(4))) {
-                ui.text(l, in.x + ui.dp(4), y + ui.dp(4), 10, col::text);
-                y += ui.lineH(10) + ui.dp(1);
-            }
-            ui.c.popClip();
-        }
-    }
 
+        // What it gives, then what comes after it in its line: scrolled if it runs long.
+        const Tree* t = nullptr;
+        for (auto& tr : trees_) if (tr.id == n->tree) t = &tr;
+        std::vector<const Node*> after;
+        if (t)
+            for (auto& ch : t->chains)
+                for (auto& m : ch)
+                    if (m.branch == n->branch && m.tier > n->tier && m.category == n->category) after.push_back(&m);
+        std::sort(after.begin(), after.end(), [](const Node* a, const Node* b) { return a->tier < b->tier; });
+        float w = in.w - ui.dp(6);
+        auto perkLines = card_.perks.empty() ? std::vector<std::string>() : ui.font.wrap(card_.perks, ui.dp(10), w);
+        float rowH = ui.dp(34);
+        float contentH = (perkLines.empty() ? 0 : ui.lineH(10) + ui.dp(4) + perkLines.size() * (ui.lineH(10) + ui.dp(1)) + ui.dp(8)) +
+                         ui.lineH(10) + ui.dp(4) + std::max<size_t>(after.size(), 1) * rowH;
+        Rect area{in.x, y, in.w, in.bottom() - y};
+        if (area.h < ui.dp(20)) { ui.blocked_ = wasBlocked; return; }
+        float off = ui.beginScroll("skill_detail", area, contentH);
+        float cy = area.y - off;
+        if (!perkLines.empty()) {
+            ui.text("WHAT IT GIVES", area.x, cy, 10, col::gold); cy += ui.lineH(10) + ui.dp(4);
+            for (auto& l : perkLines) { ui.text(l, area.x + ui.dp(2), cy, 10, col::text); cy += ui.lineH(10) + ui.dp(1); }
+            cy += ui.dp(8);
+        }
+        ui.text("COMING UP IN THIS LINE", area.x, cy, 10, col::gold); cy += ui.lineH(10) + ui.dp(4);
+        if (after.empty()) ui.text("Nothing more: this is the line's last skill.", area.x + ui.dp(2), cy + ui.dp(4), 10, col::textDim);
+        std::string pick;
+        for (auto* m : after) {
+            Rect row{area.x, cy, area.w, rowH - ui.dp(3)};
+            if (ui.row(row, false) && area.has(ui.in.mx, ui.in.my)) pick = m->name;
+            float rr = ui.dp(12);
+            sprite(ui, m->mastered() ? "ui_badge_lit" : "ui_socket_ring", row.x + rr + ui.dp(4), row.cy(), 2 * rr, m->unlocked ? 255 : 140);
+            const Texture& mi = skillIcon(ui, m->name);
+            if (mi.ok()) iconDisc(ui, mi, row.x + rr + ui.dp(4), row.cy(), rr * 0.74f, m->unlocked ? 255 : 110);
+            float lx = row.x + 2 * rr + ui.dp(12);
+            ui.text(m->name, lx, row.y + ui.dp(2), 11, m->unlocked ? col::goldLight : col::text);
+            std::string st = m->mastered() ? "Mastered" : m->unlocked ? "Lv " + std::to_string(m->level) + " / " + std::to_string(m->cap) : "Locked";
+            ui.text(m->tierName + "  \xC2\xB7  " + st, lx, row.y + ui.dp(2) + ui.lineH(11), 9, col::textDim);
+            cy += rowH;
+        }
+        ui.endScroll();
+        ui.blocked_ = wasBlocked;
+        if (!pick.empty() && live) { selected_ = pick; selectPending_ = true; }
+    }
     void equip(Shell& sh, const Node& n, int i) {
         std::string name = card_.cineSlot.empty() ? n.name : card_.cineSlot;   // a weapon rank's cinematic skill, or the spell itself
         if (sh.r.setSpellSlot(i, name)) {
@@ -1222,7 +1443,7 @@ private:
         Rect closeR{top.right() - ui.dp(16) - ui.dp(96), top.cy() - ui.dp(20), ui.dp(96), ui.dp(40)};
         if (ui.button(closeR, "CLOSE")) { leave(sh); return; }
         Rect backR{closeR.x - ui.dp(8) - ui.dp(150), closeR.y, ui.dp(150), ui.dp(40)};
-        if (ui.button(backR, "SKILL WEB")) { mode_ = Mode::WEB; refresh(sh); return; }
+        if (ui.button(backR, "ALL SKILLS")) { mode_ = Mode::WEB; refresh(sh); return; }
 
         Rect body{page.x, top.bottom() + ui.dp(8), page.w, page.bottom() - top.bottom() - ui.dp(8)};
         float tabsW = ui.dp(150);
@@ -1260,6 +1481,6 @@ private:
 
 }  // namespace
 
-std::unique_ptr<Screen> makeSkills() { return std::make_unique<Skills>(); }
+std::unique_ptr<Screen> makeSkills(int view, const std::string& tree) { return std::make_unique<Skills>(view, tree); }
 
 }  // namespace ui
