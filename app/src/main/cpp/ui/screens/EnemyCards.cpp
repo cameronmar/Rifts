@@ -1,7 +1,7 @@
 // The Enemy Cards screen (EnemyCardsScreen.kt): each listed enemy at a chosen class and level, with what the
 // player's blows do to it and what its blows do to the player. The rows are Renderer::enemyCardRows's, made
 // here (that one returns a Java array, and is Android only): name|blurb|health|damage|defense|xp|attacks
-// with|hit|heavy|hits to kill|it hits|hits to fall|resists.
+// with|hit|heavy|hits to kill|it hits|hits to fall|resists|boss|race (its portrait: icons/enemies, tools/ui/enemy_portraits.py).
 #include "../Screens.h"
 
 #include "EnemyCards.h"
@@ -44,7 +44,7 @@ std::vector<std::string> cardRows(Renderer& r, int level, int enemyClass) {
         snprintf(nums, sizeof nums, "%d|%d|%d|%d|%s|%d|%d|%d|%d|%d", (int) card.health, (int) std::round(card.damage), (int) std::round(card.defense), (int) card.xp,
                  EnemyCards::elementName(race.attack), (int) std::round(hit), (int) std::round(heavy), (int) std::ceil(card.health / std::max(hit, 1.0f)),
                  (int) std::round(taken), (int) std::ceil(player->getMaxHealth() / std::max(taken, 1.0f)));
-        rows.push_back((race.boss ? race.name : race.name + " " + EnemyCards::className(mc)) + "|" + race.blurb + "|" + nums + "|" + resists);
+        rows.push_back((race.boss ? race.name : race.name + " " + EnemyCards::className(mc)) + "|" + race.blurb + "|" + nums + "|" + resists + "|" + (race.boss ? "1" : "0") + "|" + race.name);
     }
     return rows;
 }
@@ -101,7 +101,7 @@ public:
         float w = list.w - ui.dp(10);
         for (auto& row : rows_) {
             auto f = splitBar(row);
-            if (f.size() < 13) continue;
+            if (f.size() < 15) continue;
             // The name and what it's like; then its numbers in columns that line up from card to card:
             // what it is on the left, what your blows and its own come to on the right.
             struct Cell { std::string label, value, note; float share; Color c; };
@@ -109,21 +109,36 @@ public:
                                    {"XP", f[5], "", 0.10f, col::text},
                                    {"You hit for", f[7], "heavy " + f[8] + "  \xC2\xB7  " + f[9] + (f[9] == "1" ? " hit" : " hits") + " to kill", 0.27f, col::goldLight},
                                    {"It hits you for", f[10], f[11] + (f[11] == "1" ? " hit" : " hits") + " to fall", 0.23f, Color::hex(0xFFFF9A86)}};
-            float pad = ui.dp(14), inner = w - 2 * pad;
+            float pad = ui.dp(14), face = ui.dp(64), left = pad + face + ui.dp(2), inner = w - left - pad;   // (its portrait down the left)
             float spellH = f[12].empty() ? 0 : ui.font.wrap("Spell damage: " + f[12], ui.dp(11), inner).size() * ui.lineH(11) + ui.dp(3);
             float h = ui.dp(8) + ui.lineH(14) + ui.dp(5) + ui.lineH(10) + ui.lineH(16) + spellH + ui.dp(8);
+            h = std::max(h, face + ui.dp(14));
             Rect card{list.x, y, w, h};
             ui.panel(card, "ui_box");
+            {
+                Rect pr{card.x + ui.dp(8), card.cy() - face * 0.5f, face, face};
+                std::string slug;
+                for (char ch : f[14]) slug += ch == ' ' ? '_' : (char) tolower((unsigned char) ch);
+                ui.panel(pr, "ui_slot_small");
+                const Texture& art = ui.tex("icons/enemies/" + slug + ".png");
+                if (art.ok()) ui.c.image(art, pr.inset(ui.dp(4)));
+                else ui.c.imageFit(ui.tex("ui_skull"), pr.inset(ui.dp(14)));
+            }
             float cy = card.y + ui.dp(8);
-            float nw = ui.text(f[0], card.x + pad, cy, 14, col::gold);
+            float nw = ui.text(f[0], card.x + left, cy, 14, col::gold);
+            if (f[13] == "1") {   // a boss is as strong whatever class is picked: say so, or its numbers look wrong beside the others
+                float bw = ui.textWidth("BOSS", 10) + ui.dp(8);
+                ui.keyChip("BOSS", card.x + left + nw + ui.dp(8) + bw * 0.5f, cy + ui.lineH(14) * 0.46f, 10, Color::hex(0xFFFF9A86));
+                nw += bw + ui.dp(8);
+            }
             if (!f[1].empty()) {
                 std::string about = f[1];
-                float room = card.right() - pad - (card.x + pad + nw + ui.dp(12));
+                float room = card.right() - pad - (card.x + left + nw + ui.dp(12));
                 while (about.size() > 4 && ui.textWidth(about, 11) > room) about = about.substr(0, about.size() - 4) + "...";
-                ui.text(about, card.x + pad + nw + ui.dp(12), cy + ui.dp(3), 11, col::textDim);
+                ui.text(about, card.x + left + nw + ui.dp(12), cy + ui.dp(3), 11, col::textDim);
             }
             cy += ui.lineH(14) + ui.dp(5);
-            float cx = card.x + pad;
+            float cx = card.x + left;
             for (auto& cell : cells) {
                 ui.text(cell.label, cx, cy, 10, col::textDim);
                 Ui::Prose plain(ui);
@@ -132,7 +147,7 @@ public:
                 cx += inner * cell.share;
             }
             cy += ui.lineH(10) + ui.lineH(16);
-            if (spellH > 0) ui.textBox("Spell damage: " + f[12], {card.x + pad, cy + ui.dp(3), inner, 0}, 11, col::textDim);
+            if (spellH > 0) ui.textBox("Spell damage: " + f[12], {card.x + left, cy + ui.dp(3), inner, 0}, 11, col::textDim);
             y += h + ui.dp(6);
         }
         if (rows_.empty()) ui.text("No character yet.", list.cx(), list.y + ui.dp(20), 13, col::textDim, Align::CENTER);

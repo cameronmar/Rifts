@@ -9,6 +9,9 @@
 
 #include "Renderer.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace ui {
 
 namespace {
@@ -58,15 +61,20 @@ public:
             bool on = (int) i == selected_, locked = at(f, 2) == "1";
             Rect r{view.x, y, w, 50 * dp};
             box(ui, r, on, true);
-            float x = r.x + 16 * dp;
-            if (locked) { ui.c.imageFit(ui.tex("act_locked"), {x, r.cy() - 13 * dp, 26 * dp, 26 * dp}); x += 36 * dp; }
+            // Its picture in a slot (dimmed under a padlock when your rank doesn't reach it yet), its name, its price:
+            // red when you can't pay it.
+            Rect pic{r.x + 8 * dp, r.cy() - 19 * dp, 38 * dp, 38 * dp};
+            picture(ui, sh, pic, at(f, 0), locked);
+            if (locked) ui.c.imageFit(ui.tex("act_locked"), Rect::centered(pic.cx(), pic.cy(), 24 * dp, 24 * dp));
+            float x = pic.right() + 10 * dp;
             std::string price = at(f, 1) + "g";
+            bool dear = atoi(at(f, 1).c_str()) > gold_;
             float pw = ui.textWidth(price, 13);
-            textMid(ui, ellipsize(ui, at(f, 0), 14, r.right() - 12 * dp - pw - 8 * dp - x), x, r.cy(), 14, on ? col::goldLight : col::text);
-            textMid(ui, price, r.right() - 12 * dp, r.cy(), 13, col::goldLight, Align::RIGHT);
+            textMid(ui, ellipsize(ui, at(f, 0), 14, r.right() - 12 * dp - pw - 8 * dp - x), x, r.cy(), 14, locked ? col::textDim : on ? col::goldLight : col::text);
+            textMid(ui, price, r.right() - 12 * dp, r.cy(), 13, dear ? kDear : col::goldLight, Align::RIGHT);
             if (ui.clicked(r) && vis) {
                 selected_ = (int) i;
-                details_ = at(f, 0) + "\n" + at(f, 1) + " gold - " + replaceAll(at(f, 3), "\n", " ");
+                compare_ = sh.r.shopCompare(kind_, selected_);
             }
             y += r.h + 6 * dp;
         }
@@ -79,14 +87,59 @@ public:
         float bh = 52 * dp;
         Rect buyR{ac.x, ac.bottom() - bh, ac.w, bh};
         Rect text{ac.x + 12 * dp, ac.y + 12 * dp, ac.w - 24 * dp, buyR.y - ac.y - 24 * dp};
-        std::string d = details_.empty() ? "Select an item to see details" : details_;
-        float th = linesH(ui, d, 12, text.w);
-        ui.c.pushClip(text);
-        drawLines(ui, d, text.x, text.cy() - th / 2, text.w, 12, col::text, 0, Align::CENTER);
-        ui.c.popClip();
-        if (ui.button(buyR, "BUY ITEM", ButtonStyle{"ui_button_gold", "ui_button_gold_pressed", col::gold, 15}) && selected_ >= 0) {
+        bool picked = selected_ >= 0 && selected_ < (int) items_.size();
+        bool barred = false, dear = false;
+        if (!picked) {
+            std::string d = "Select an item to see what it does";
+            float th = linesH(ui, d, 12, text.w);
+            drawLines(ui, d, text.x, text.cy() - th / 2, text.w, 12, col::textDim, 0, Align::CENTER);
+        } else {
+            auto& f = items_[selected_];
+            barred = at(f, 2) == "1"; dear = atoi(at(f, 1).c_str()) > gold_;
+            float off2 = ui.beginScroll("shop_detail", text, detailH_), y2 = text.y - off2;
+            Rect pic{text.x, y2, 64 * dp, 64 * dp};
+            picture(ui, sh, pic, at(f, 0), false);
+            float tx = pic.right() + 12 * dp, tw2 = text.right() - tx, ty2 = y2;
+            for (auto& l : ui.font.wrap(at(f, 0), 15 * dp, tw2)) { ui.text(l, tx, ty2, 15, col::goldLight); ty2 += ui.lineH(15); }
+            ui.text(at(f, 1) + " gold", tx, ty2 + 2 * dp, 12, dear ? kDear : col::gold);
+            y2 = std::max(pic.bottom(), ty2 + ui.lineH(12) + 2 * dp) + 10 * dp;
+            y2 += ui.textBox(replaceAll(at(f, 3), "\n", " "), {text.x, y2, text.w, 0}, 12, col::text);
+            int held = holding(sh, at(f, 0));
+            if (held >= 0) y2 += ui.textBox("You have " + std::to_string(held) + ".", {text.x, y2 + 4 * dp, text.w, 0}, 12, col::textDim) + 4 * dp;
+            if (!compare_.empty()) {   // against what you wear there: yours, this one, and the difference
+                y2 += 12 * dp;
+                const std::string& mine = compare_[0];
+                ui.text(mine.empty() ? "NOTHING WORN THERE NOW" : "AGAINST WHAT YOU WEAR", text.x, y2, 11, col::gold);
+                y2 += ui.lineH(11);
+                if (!mine.empty()) { ui.text(ellipsize(ui, mine, 11, text.w), text.x, y2, 11, col::textDim); y2 += ui.lineH(11); }
+                y2 += 4 * dp;
+                for (size_t i = 1; i < compare_.size(); i++) {
+                    Row c = splitRow(compare_[i]);
+                    float now = (float) atof(at(c, 1).c_str()), was = (float) atof(at(c, 2).c_str());
+                    bool pct = at(c, 3) == "1";
+                    auto show = [&](float v) {
+                        char b[32];
+                        if (pct) snprintf(b, sizeof b, "%d%%", (int) std::lround(v * 100));
+                        else if (std::fabs(v - std::round(v)) < 0.05f) snprintf(b, sizeof b, "%d", (int) std::lround(v));
+                        else snprintf(b, sizeof b, "%.1f", v);
+                        return std::string(b);
+                    };
+                    float diff = now - was, rx = text.right() - 8 * dp;
+                    ui.text(at(c, 0), text.x, y2, 12, col::text);
+                    if (std::fabs(diff) > 0.0005f) ui.text((diff > 0 ? "+" : "-") + show(std::fabs(diff)), rx, y2, 12, diff > 0 ? Color{120, 210, 110, 255} : Color{235, 115, 100, 255}, Align::RIGHT);
+                    else ui.text("same", rx, y2, 12, col::textDim, Align::RIGHT);
+                    ui.text(mine.empty() ? show(now) : show(was) + "  >  " + show(now), rx - 48 * dp, y2, 12, col::goldLight, Align::RIGHT);
+                    y2 += ui.lineH(12) + 2 * dp;
+                }
+            }
+            ui.endScroll();
+            detailH_ = y2 + off2 - text.y;
+        }
+        // The button says why when it won't.
+        const char* label = barred ? "RANK TOO LOW" : dear ? "NOT ENOUGH GOLD" : "BUY ITEM";
+        if (ui.button(buyR, label, ButtonStyle{"ui_button_gold", "ui_button_gold_pressed", col::gold, 15}, picked && !barred && !dear) && picked) {
             switch (sh.r.buyShopItem(kind_, selected_)) {
-                case 0: sh.toast("Item Purchased!"); selected_ = -1; details_.clear(); refresh(sh); break;
+                case 0: sh.toast("Item Purchased!"); refresh(sh); if (selected_ >= 0) compare_ = sh.r.shopCompare(kind_, selected_); break;
                 case 1: sh.toast("Not enough gold!"); break;
                 case 2: sh.toast("Your rank is too low for that yet"); break;
             }
@@ -94,17 +147,40 @@ public:
     }
 
 private:
+    static constexpr Color kDear{235, 115, 100, 255};   // more than you have
+
+    static Row splitRow(const std::string& s) {
+        Row out; size_t a = 0;
+        for (;;) { size_t b = s.find('|', a); out.push_back(s.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) return out; a = b + 1; }
+    }
+    // An item's picture in a slot of the kit's.
+    static void picture(Ui& ui, Shell& sh, Rect r, const std::string& name, bool dim) {
+        ui.panel(r, "ui_slot_small");
+        std::string icon = sh.itemIcon(name);
+        if (!icon.empty()) ui.c.imageFit(ui.tex(icon), r.inset(r.w * 0.1f), dim ? Color{255, 255, 255, 80} : col::white);
+    }
+    // How many of a metal or a mana stone you hold (-1: not something counted).
+    static int holding(Shell& sh, const std::string& name) {
+        std::vector<std::string> rows; std::string key;
+        if (name.size() > 6 && name.compare(name.size() - 6, 6, " Ingot") == 0) { rows = sh.r.getForgeMaterialsInfo(); key = name.substr(0, name.size() - 6); }
+        else if (name.rfind("Mana Stone (", 0) == 0) { rows = sh.r.getForgeStonesInfo(); key = name.substr(12, name.size() - 13); }
+        for (auto& r : rows) { Row f = splitRow(r); if (at(f, 0) == key) return atoi(at(f, 1).c_str()); }
+        return -1;
+    }
+
     void refresh(Shell& sh) {
         queriedAt_ = sh.time;
         items_ = rowsOf(sh.r.getShopItems(kind_));
         header_ = sh.r.getShopHeader(kind_);
         gold_ = sh.r.getPlayerGold();
-        if (selected_ >= (int) items_.size()) { selected_ = -1; details_.clear(); }
+        if (selected_ >= (int) items_.size()) { selected_ = -1; compare_.clear(); }
     }
 
     int kind_ = 1, selected_ = -1, gold_ = 0;
     std::vector<Row> items_;
-    std::string header_, details_;
+    std::string header_;
+    std::vector<std::string> compare_;   // Renderer::shopCompare for what's picked
+    float detailH_ = 0;
     double queriedAt_ = -10;
     float contentH_ = 0;
 };

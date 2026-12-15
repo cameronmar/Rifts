@@ -124,6 +124,16 @@ public:
         return std::max(1, (int)(item.basePrice * (1.0f - d) * f * c.perks().buyMult()));   // Appraisal's Haggle
     }
 
+    // The piece a row sells, as it goes in the pack (null: not gear). Also what the shop's comparison reads.
+    static std::shared_ptr<Item> makeGear(const ShopItem& item) {
+        if (item.grant == ShopItem::Grant::WEAPON)
+            return SmithingSystem::createGear(item.name, Slot::HAND_R, item.metal, 1, stoneForMetal(item.metal), item.weapon);
+        if (item.grant != ShopItem::Grant::ARMOUR) return nullptr;
+        auto it = SmithingSystem::createGear(item.name, item.slot, item.metal, 1, stoneForMetal(item.metal));
+        it->setArmorClass(item.armorClass);
+        return it;
+    }
+
     enum class BuyResult { OK, NO_GOLD, LOCKED, BAD_INDEX };
     static BuyResult buy(ShopKind kind, int index, Character& c) {
         auto s = stock(kind, c);
@@ -137,16 +147,8 @@ public:
             case ShopItem::Grant::STONE:   c.grantManaStone(item.stone, 1); break;
             case ShopItem::Grant::METAL:   c.addMetal(item.metal, 1); break;
             case ShopItem::Grant::MAP:     c.getMap().revealAll(); break;
-            case ShopItem::Grant::ARMOUR: {
-                auto it = SmithingSystem::createGear(item.name, item.slot, item.metal, 1, stoneForMetal(item.metal));
-                it->setArmorClass(item.armorClass);
-                c.addItemToInventory(it);
-                break;
-            }
-            case ShopItem::Grant::WEAPON:
-                c.addItemToInventory(SmithingSystem::createGear(item.name, Slot::HAND_R, item.metal, 1,
-                                                                stoneForMetal(item.metal), item.weapon));
-                break;
+            case ShopItem::Grant::ARMOUR:
+            case ShopItem::Grant::WEAPON:  c.addItemToInventory(makeGear(item)); break;
         }
         return BuyResult::OK;
     }

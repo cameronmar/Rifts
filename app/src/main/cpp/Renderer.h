@@ -363,6 +363,9 @@ public:
     int buyShopItem(int kind, int index);
     // e.g. "Quartermaster of the Wardens - 10% off (Sergeant)"
     std::string getShopHeader(int kind);
+    // A shop row against what's worn in its place: the worn piece's name ("" nothing), then "label|new|worn|percent" a
+    // line. Empty when the row isn't gear.
+    std::vector<std::string> shopCompare(int kind, int index);
 
     std::string getMinesInfoText();
 

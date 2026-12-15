@@ -3207,6 +3207,32 @@ int Renderer::buyShopItem(int kind, int index) {
     return (int) result;
 }
 
+std::vector<std::string> Renderer::shopCompare(int kind, int index) {
+    if (!player_) return {};
+    auto stock = ShopSystem::stock((ShopKind) kind, *player_);
+    if (index < 0 || index >= (int) stock.size()) return {};
+    auto gear = ShopSystem::makeGear(stock[index]);
+    if (!gear) return {};
+    auto worn = player_->getEquippedItem(gear->getSlot());
+    const ItemStats none{}, &n = gear->getStats();
+    const ItemStats& w = worn ? worn->getStats() : none;
+    std::vector<std::string> out = {worn ? worn->getName() : ""};
+    auto row = [&](const char* label, float a, float b, bool pct = false) {
+        if (fabsf(a) < 0.001f && fabsf(b) < 0.001f) return;
+        char t[96];
+        snprintf(t, sizeof t, "%s|%.3f|%.3f|%d", label, a, b, pct ? 1 : 0);
+        out.push_back(t);
+    };
+    bool hand = gear->getSlot() == Slot::HAND_R || gear->getSlot() == Slot::HAND_L;
+    if (hand) row("Damage", n.rawDamage, worn ? w.rawDamage : 0);   // (only what's in hand strikes)
+    else row("Defence", n.defense, worn ? w.defense : 0);   // (a weapon's own isn't in the armour total)
+    row("Attack", n.attack, worn ? w.attack : 0);
+    row("Intelligence", n.intelligence, worn ? w.intelligence : 0);
+    row("Constitution", n.constitution, worn ? w.constitution : 0);
+    row("Block", n.blockChanceBonus, worn ? w.blockChanceBonus : 0, true);
+    return out;
+}
+
 std::string Renderer::getShopHeader(int kind) {
     if (!player_) return "";
     std::stringstream ss;

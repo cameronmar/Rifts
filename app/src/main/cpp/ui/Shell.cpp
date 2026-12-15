@@ -614,6 +614,18 @@ std::string Shell::itemIcon(const std::string& name) {
     for (const char* g : {"Iron ", "Steel ", "Orichalcum ", "Titanium ", "Adamantium "})
         if (name.rfind(g, 0) == 0) { ungraded = name.substr(strlen(g)); break; }
     std::vector<std::string> c = {slug(name), slug(ungraded)};
+    // The same thing under another name: a bar of metal, the zone's map, a warden's piece ("warden_s_..."), one picture
+    // for both hands.
+    if (name.size() > 6 && name.compare(name.size() - 6, 6, " Ingot") == 0) { std::string bar = "ui/icons/bar_" + slug(name.substr(0, name.size() - 6)) + ".png"; if (ui.tex(bar).ok()) return iconCache_[name] = bar; }
+    if (name.rfind("Zone Map", 0) == 0) return iconCache_[name] = "lion_icon_quests";
+    {
+        std::string s = c[1];
+        for (const char* tail : {"_left", "_right"})
+            if (s.size() > strlen(tail) && s.compare(s.size() - strlen(tail), strlen(tail), tail) == 0) s.resize(s.size() - strlen(tail));
+        std::vector<std::string> more = {s};
+        if (s.rfind("warden_", 0) == 0 && s.rfind("warden_s_", 0) != 0) more.push_back("warden_s_" + s.substr(7));
+        for (auto& m : more) if (m != c[0] && m != c[1] && ui.tex("icons/items/" + m + ".png").ok()) { if (!ui.tex("icons/items/" + c[0] + ".png").ok() && !ui.tex("icons/items/" + c[1] + ".png").ok()) return iconCache_[name] = "icons/items/" + m + ".png"; }
+    }
     if (name.find("Stone") != std::string::npos) c.push_back("mana_stone");
     else if (name.find("Potion") != std::string::npos) c.push_back("health_potion");
     else if (name.find("Iron") != std::string::npos) c.push_back("iron_ingot");
