@@ -16,15 +16,17 @@ from glbio import Glb
 
 G.GUARD_Y, G.TIP_Y = 0.15, 0.82      # sword.glb
 
-WALK_LEAN, RUN_LEAN = 11.0, 10.0     # degrees forward (on top of each clip's own: the run already leans into it)
+WALK_LEAN, RUN_LEAN = 26.0, 20.0     # degrees forward (on top of each clip's own: the run already leans into it)
 HEAD_UP = 0.6                        # the neck turns back this share of it, so he looks ahead, not at the ground
 WR = 1.0
-SWING_F, SWING_U = 0.45, 0.35        # the share of the stock arm's swing (forward/back, up/down) the sword hand keeps
+SWING_F, SWING_U = 0.22, 0.25        # the share of the stock arm's swing (forward/back, up/down) the sword hand keeps
 KEY_EVERY = 0.07                     # seconds between keys (several to a stride)
-PITCH = 3.0                          # the blade tips with the swing (per metre of it), so the wrist stays straight
+PITCH = 0.0                          # (the forward carry tipped the blade with the swing; trailing, it stays level)
 # (grip: right, up, forward from between the shoulders; blade way)
-WALK = ((0.30, -0.44, 0.18), (0.42, -0.34, 0.84))    # out from the right hip, point forward, out and a little down
-RUN = ((0.30, -0.40, 0.06), (0.55, -0.50, 0.67))     # a little further back, the point lower and wider
+# Cameron, 15 Dec (night): "a bit bent forward and sword raised up behind his body towards his legs at the back":
+# the hand behind the right hip, the blade trailing back past the legs, lifted off them and a little out.
+WALK = ((0.27, -0.42, -0.20), (0.30, 0.16, -0.94))
+RUN = ((0.29, -0.36, -0.30), (0.34, 0.16, -0.93))     # the arm further back on the run, the blade higher
 
 
 

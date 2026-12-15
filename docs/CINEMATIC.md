@@ -584,6 +584,12 @@ bending slightly, make the animations of fighting with objects more sharper and 
 - **Walk and run swing (15 Dec, 2):** the sword hand moves forward and back with the stock clip's own right-arm swing
   (`SWING_F` 0.45 of it, keyed every 0.07 s), the blade tipping with it (`PITCH`) so the wrist stays nearly straight
   (wrist bend 9 walking, 21 running): it no longer looks pinned.
+- **Walk and run, trailing blade (15 Dec, 3):** Cameron: "a bit bent forward and sword raised up behind his body
+  towards his legs at the back". `sw_walk.py`: the trunk leans 26 degrees walking, 20 on the run's own (the neck
+  still turns 60% back, so he looks ahead); the sword hand sits behind the right hip (further back on the run) and
+  the blade trails back past the legs, lifted off them and a little out (at least 0.25 m clear of the body). The
+  hand keeps 0.22 of the stock arm swing; `PITCH` is 0 (the forward carry's tip-with-the-swing turned the trailing
+  blade up to the shoulder). Both bodies, 0 flagged.
 - **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.
