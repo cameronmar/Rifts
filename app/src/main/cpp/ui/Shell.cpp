@@ -358,6 +358,7 @@ void Shell::closeTalk() {
 }
 
 void Shell::drawDialogue() {
+    Ui::Prose plain(ui);
     if (reply_.size() < 2) return;
     float W = (float) ui.width(), H = (float) ui.height();
     auto [name, f] = fields(reply_[0]);
@@ -383,7 +384,7 @@ void Shell::drawDialogue() {
     Rect p{(W - pw) * 0.5f, H - ph - ui.dp(16), pw, ph};
     ui.panel(p);
     float y = p.y + pad;
-    ui.text(name, p.x + pad, y, 16, band.empty() ? col::gold : bandColour(band));
+    { float keep = ui.font.smallBelow; ui.font.smallBelow = 0; ui.text(name, p.x + pad, y, 16, band.empty() ? col::gold : bandColour(band)); ui.font.smallBelow = keep; }   // (the name in Cinzel)
     y += ui.lineH(16) + ui.dp(6);
     for (auto& l : lines) { ui.text(l, p.x + pad, y, lineSize, col::text); y += lh; }
     y += ui.dp(14);

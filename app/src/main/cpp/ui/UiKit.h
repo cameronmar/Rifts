@@ -85,6 +85,11 @@ public:
     const Glyph* glyph(uint32_t cp) const;
     Texture atlas;
     float bakeSize = 48.0f, ascent = 0;
+    // The plain face for reading (Fira Sans): text under smallBelow px is measured and drawn in it, on this
+    // font's baseline, so a caller asks for a size and gets the face that's readable at it.
+    const Font* small = nullptr;
+    float smallBelow = 0, smallScale = 1.0f;
+    bool usesSmall(float size) const { return small && size < smallBelow; }
 private:
     std::unordered_map<uint32_t, Glyph> glyphs_;
 };
@@ -109,6 +114,8 @@ public:
     void text(const Font& f, const std::string& s, float x, float y, float size, Color c, Align a = Align::LEFT);
     void pushClip(Rect r);
     void popClip();
+    // A filled slice of a disc, clockwise from the top: from..to in turns (0..1). A cooldown's sweep.
+    void pie(float cx, float cy, float r, float from, float to, Color c);
     // Everything drawn until setTurn(.., 0) is turned deg degrees clockwise about (cx, cy): a tilted banner.
     void setTurn(float cx, float cy, float deg);
     // Everything drawn is this opaque (its alpha scaled): the HUD giving way to a cutscene.
@@ -170,7 +177,14 @@ public:
     float s = 1.6f;                   // px per dp
     float dp(float v) const { return v * s; }
     Canvas c;
-    Font font;
+    Font font;       // Cinzel: titles, names, buttons
+    Font body;       // Fira Sans: everything small, and sentences (Font::small)
+    // While one of these lives, all text is in the plain face: for sentences at any size.
+    struct Prose {
+        Ui& ui; float keep;
+        explicit Prose(Ui& u) : ui(u), keep(u.font.smallBelow) { u.font.smallBelow = 1e9f; }
+        ~Prose() { ui.font.smallBelow = keep; }
+    };
     Input in;
     int width() const { return c.width(); }
     int height() const { return c.height(); }
@@ -195,6 +209,8 @@ public:
     void plaque(Rect r, const std::string& title, const std::string& sub = "", float titleDp = 30);
     // Text with a dark drop shadow, for over the world.
     float textShadow(const std::string& s, float x, float y, float sizeDp, Color c = col::text, Align a = Align::LEFT);
+    // A key's name on a small dark plate, centred on (cx, cy): readable over any ground. Returns its width.
+    float keyChip(const std::string& key, float cx, float cy, float sizeDp = 11, Color c = col::goldLight);
     // A close (X) button in a panel's top right corner; true when clicked.
     bool closeButton(Rect panel);
     // A dp-sized label; returns its width in px.

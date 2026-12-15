@@ -158,6 +158,7 @@ const Font::Glyph* Font::glyph(uint32_t cp) const {
 }
 
 float Font::width(const std::string& s, float size) const {
+    if (usesSmall(size)) return small->width(s, size * smallScale);
     float k = size / bakeSize, w = 0;
     for (size_t i = 0; i < s.size();) { if (const Glyph* g = glyph(nextCodepoint(s, i))) w += g->advance * k; }
     return w;
@@ -331,6 +332,19 @@ void Canvas::setTurn(float cx, float cy, float deg) {
     turnOn_ = deg != 0.0f; turnX_ = cx; turnY_ = cy; turnCos_ = std::cos(r); turnSin_ = std::sin(r);
 }
 
+void Canvas::pie(float cx, float cy, float r, float from, float to, Color c) {
+    if (to <= from || r <= 0 || c.a == 0) return;
+    if (white_.id != curTex_) { flush(); curTex_ = white_.id; }
+    int n = std::max(1, (int) std::ceil((to - from) * 32.0f));   // pairs of slivers
+    auto at = [&](float t) {
+        float a = t * 6.2831853f;
+        return V{cx + std::sin(a) * r, cy - std::cos(a) * r, 0.5f, 0.5f, c.r, c.g, c.b, c.a};
+    };
+    V mid{cx, cy, 0.5f, 0.5f, c.r, c.g, c.b, c.a};
+    float step = (to - from) / n;
+    for (int i = 0; i < n; i++) emit(mid, at(from + i * step), at(from + (i + 0.5f) * step), at(from + (i + 1) * step));
+}
+
 void Canvas::fill(Rect r, Color c) { quad(white_, r, 0, 0, 1, 1, c); }
 
 void Canvas::gradient(Rect r, Color a, Color b, bool horizontal) {
@@ -366,12 +380,14 @@ void Canvas::nine(const NinePatch& n, Rect r, float scale, Color c) {
 void Canvas::text(const Font& f, const std::string& s, float x, float y, float size, Color c, Align a) {
     if (!f.atlas.ok() || s.empty()) return;
     if (a != Align::LEFT) { float w = f.width(s, size); x -= a == Align::CENTER ? w * 0.5f : w; }
-    float k = size / f.bakeSize, base = y + f.ascent * k;
+    float k = size / f.bakeSize, base = std::round(y + f.ascent * k);
     x = std::round(x);
+    const Font& face = f.usesSmall(size) ? *f.small : f;
+    if (&face != &f) k = size * f.smallScale / face.bakeSize;
     for (size_t i = 0; i < s.size();) {
-        const Font::Glyph* g = f.glyph(nextCodepoint(s, i));
+        const Font::Glyph* g = face.glyph(nextCodepoint(s, i));
         if (!g) continue;
-        if (g->x1 > g->x0) quad(f.atlas, {x + g->x0 * k, base + g->y0 * k, (g->x1 - g->x0) * k, (g->y1 - g->y0) * k}, g->u0, g->v0, g->u1, g->v1, c);
+        if (g->x1 > g->x0) quad(face.atlas, {x + g->x0 * k, base + g->y0 * k, (g->x1 - g->x0) * k, (g->y1 - g->y0) * k}, g->u0, g->v0, g->u1, g->v1, c);
         x += g->advance * k;
     }
 }
@@ -381,12 +397,15 @@ void Canvas::text(const Font& f, const std::string& s, float x, float y, float s
 bool Ui::init(AAssetManager* am) {
     am_ = am;
     c.init();
+    body.bakeSize = 32.0f;   // (twice that in the atlas: every glyph fits)
+    if (body.load(am, "ui/fonts/firasans.ttf")) { font.small = &body; font.smallScale = 1.04f; }
     return font.load(am, "ui/fonts/cinzel.ttf");
 }
 
 void Ui::begin(int w, int h, const Input& input) {
     in = input;
     overWidget = false;
+    font.smallBelow = dp(12.6f);   // 12 dp and under reads in the plain face
     c.begin(w, h);
     if (in.pressed) { pressedIn_ = {in.mx, in.my, 0, 0}; pressedAny_ = true; }
     blocked_ = modal_.open;
@@ -587,6 +606,15 @@ float Ui::textShadow(const std::string& str, float x, float y, float sizeDp, Col
     return font.width(str, dp(sizeDp));
 }
 
+float Ui::keyChip(const std::string& key, float cx, float cy, float sizeDp, Color col) {
+    float h = lineH(sizeDp), w = std::max(h, textWidth(key, sizeDp) + dp(8));
+    Rect r = Rect::centered(std::round(cx), std::round(cy), w, h);
+    c.fill(r, Color{8, 9, 14, 215});
+    c.fill({r.x, r.bottom() - dp(1), r.w, dp(1)}, Color{227, 184, 92, 150});
+    text(key, r.cx(), r.cy() - lineH(sizeDp) * 0.46f, sizeDp, col, Align::CENTER);
+    return w;
+}
+
 bool Ui::closeButton(Rect p) {
     Rect r{p.right() - dp(46), p.y + dp(8), dp(38), dp(38)};
     bool held = !blocked_ && in.down && r.has(in.mx, in.my);
@@ -600,6 +628,7 @@ float Ui::text(const std::string& str, float x, float y, float sizeDp, Color col
 }
 
 float Ui::textBox(const std::string& str, Rect r, float sizeDp, Color col, Align a) {
+    Prose plain(*this);   // sentences
     float size = dp(sizeDp), lh = font.lineHeight(size), y = r.y;
     for (const auto& line : font.wrap(str, size, r.w)) {
         float x = a == Align::LEFT ? r.x : a == Align::CENTER ? r.cx() : r.right();
@@ -642,8 +671,8 @@ void Ui::bar(Rect r, float frac, Color fill, const std::string& label) {
     c.fill({in2.x, in2.y, in2.w * std::clamp(frac, 0.0f, 1.0f), in2.h}, fill);
     c.fill({in2.x, in2.y, in2.w * std::clamp(frac, 0.0f, 1.0f), in2.h * 0.4f}, Color{255, 255, 255, 40});
     if (!label.empty()) {
-        float size = std::min(13.0f, r.h / s * 0.62f);
-        text(label, r.cx(), r.cy() - lineH(size) * 0.42f, size, col::text, Align::CENTER);
+        float size = std::min(12.5f, r.h / s * 0.8f);
+        textShadow(label, r.cx(), r.cy() - lineH(size) * 0.46f, size, col::white, Align::CENTER);
     }
 }
 
@@ -764,6 +793,7 @@ void Ui::drawToast(float dt) {
     if (toastLeft_ <= 0) return;
     toastLeft_ -= dt;
     float a = std::clamp(toastLeft_ / 0.4f, 0.0f, 1.0f);
+    Prose plain(*this);
     Rect area = toastArea;
     toastArea = {};   // (the HUD sets it again next frame)
     float w = std::min(area.w > 0 ? area.w : (float) width() - dp(40), textWidth(toast_, 14) + dp(50));

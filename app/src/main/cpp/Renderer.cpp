@@ -2561,18 +2561,24 @@ void Renderer::drawTelegraphs(const float* viewProj) {
     if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty()) return;
     if (!telegraphQuad_) {
         // A wedge 110 degrees wide along +z from the centre, with a bright rim.
-        constexpr int S = 128;
+        // Read on any ground: a dark line outside, a pale rim inside it, a red fill kept thin so two
+        // overlapping swings still show their own edges.
+        constexpr int S = 256;
+        auto paint = [](uint8_t* p, float edge, float hub) {   // edge: how far inside the shape (radii)
+            float cover = smooth01(0.0f, 0.012f, edge) * hub;
+            float lit = smooth01(0.022f, 0.032f, edge) * (1.0f - smooth01(0.062f, 0.08f, edge));
+            float fill = smooth01(0.062f, 0.08f, edge);
+            float r = 30 + 225 * lit + 195 * fill, g = 6 + 214 * lit + 24 * fill, b = 4 + 166 * lit + 16 * fill;
+            p[0] = (uint8_t) std::min(255.0f, r); p[1] = (uint8_t) std::min(255.0f, g); p[2] = (uint8_t) std::min(255.0f, b);
+            p[3] = (uint8_t) (cover * (1.0f - 0.52f * fill) * 255.0f);
+        };
         constexpr float kHalfAngle = 55.0f * 3.14159265f / 180.0f;
         std::vector<uint8_t> px(S * S * 4, 0);
         for (int y = 0; y < S; y++)
             for (int x = 0; x < S; x++) {
                 float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
                 float r = sqrtf(dx * dx + dz * dz), a = fabsf(atan2f(dx, dz));
-                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * (1.0f - smooth01(kHalfAngle - 0.04f, kHalfAngle, a)) * smooth01(0.08f, 0.16f, r);
-                float rim = std::max(smooth01(0.86f, 0.95f, r), smooth01(kHalfAngle - 0.14f, kHalfAngle - 0.03f, a));
-                uint8_t* p = &px[(y * S + x) * 4];
-                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
-                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+                paint(&px[(y * S + x) * 4], std::min(1.0f - r, (kHalfAngle - a) * r), smooth01(0.08f, 0.16f, r));
             }
         telegraphQuad_ = flatQuad(px, S);
         // A slam's: a full disc with a bright rim.
@@ -2580,11 +2586,7 @@ void Renderer::drawTelegraphs(const float* viewProj) {
             for (int x = 0; x < S; x++) {
                 float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
                 float r = sqrtf(dx * dx + dz * dz);
-                float inside = (1.0f - smooth01(0.96f, 1.0f, r)) * smooth01(0.08f, 0.16f, r);
-                float rim = smooth01(0.86f, 0.95f, r);
-                uint8_t* p = &px[(y * S + x) * 4];
-                p[0] = 255; p[1] = (uint8_t) (70 + 60 * rim); p[2] = 40;
-                p[3] = (uint8_t) (inside * (0.45f + 0.55f * rim) * 255.0f);
+                paint(&px[(y * S + x) * 4], 1.0f - r, smooth01(0.08f, 0.16f, r));
             }
         telegraphRing_ = flatQuad(px, S);
     }
@@ -2606,8 +2608,8 @@ void Renderer::drawTelegraphs(const float* viewProj) {
         if (dx * dx + dz * dz > 30.0f * 30.0f) continue;
         // The reach, faint; then the swing filling it, bright in its last moments (the parry).
         float late = smooth01(0.75f, 0.95f, t.windup);
-        wedge(t, t.reach, 0.22f + 0.2f * late);
-        wedge(t, t.reach * std::max(0.15f, t.windup), 0.45f + 0.45f * late);
+        wedge(t, t.reach, 0.5f + 0.3f * late);
+        wedge(t, t.reach * std::max(0.15f, t.windup), 0.55f + 0.45f * late);
     }
     shader_->setEmissive(0.0f);
     shader_->setTintColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -3157,6 +3159,20 @@ bool Renderer::slotReady(int slot) const {
     if (const Cinematic::Def* c = Cinematic::byName(names[slot])) return canShow(c->id) && (c->rank == 4 ? (ultShown_.load() >> 16 & 1) != 0 : cineCool_[c->id] <= 0.0f);
     const Spell* s = player_->findSpellByName(names[slot]);
     return s && !(storyBoundTo_ && story_.magicHeld()) && player_->canCastSpell(*s);
+}
+
+Renderer::SlotWait Renderer::slotWait(int slot) const {
+    SlotWait w;
+    if (!player_) return w;
+    auto names = player_->getEquippedSpells();
+    if (slot < 0 || slot >= (int) names.size() || names[slot].empty()) return w;
+    if (const Cinematic::Def* c = Cinematic::byName(names[slot])) {
+        if (c->rank != 4) { w.left = cineCool_[c->id]; w.total = c->cooldown; }   // (an ultimate waits on kills)
+        return w;
+    }
+    const Spell* s = player_->findSpellByName(names[slot]);
+    w.noMana = s && s->tier != SpellTier::ULTIMATE && !player_->canCastSpell(*s);
+    return w;
 }
 
 std::vector<std::string> Renderer::getKnownSpellNames() {
@@ -6052,6 +6068,12 @@ void Renderer::updateUI() {
     pcHud_.health = player_->getHealthPercent();
     pcHud_.mana = player_->getManaPercent();
     pcHud_.stamina = player_->getStaminaPercent();
+    pcHud_.hpMax = (int) std::lround(player_->getMaxHealth());
+    pcHud_.hp = std::clamp((int) std::ceil(player_->getHealth()), 0, pcHud_.hpMax);
+    pcHud_.mpMax = (int) std::lround(player_->getMaxMana());
+    pcHud_.mp = (int) std::lround(player_->getMaxMana() * pcHud_.mana / 100.0f);
+    pcHud_.spMax = (int) std::lround(player_->getMaxStamina());
+    pcHud_.sp = (int) std::lround(player_->getMaxStamina() * pcHud_.stamina / 100.0f);
     pcHud_.objective = objectiveText();
     pcHud_.className = player_->getClassName();
     pcHud_.orderName = player_->getOrderName();
@@ -9145,6 +9167,11 @@ std::string Renderer::debugLive(const std::string& cmd) {
              std::to_string(back.getInventory().size()) + " -> " + std::to_string(again.getInventory().size());
         aout << "QUICKSAVE: " << o << std::endl;
         return o;
+    }
+    if (cmd.rfind("hp ", 0) == 0 && player_) {   // "hp 20": health at that percent, to see the HUD's warnings
+        player_->restoreAll();
+        player_->takeDamage(player_->getMaxHealth() * (1.0f - std::clamp(atoi(cmd.c_str() + 3), 1, 100) / 100.0f));
+        return "Health " + std::to_string(player_->getHealthPercent()) + "%";
     }
     if (cmd == "nomana on" || cmd == "nomana off") { debugNoMana_.store(cmd == "nomana on"); return cmd; }
     if (cmd == "ultsave" && player_) {   // a save from before the ultimate buttons: an ultimate on a skill button moves to one

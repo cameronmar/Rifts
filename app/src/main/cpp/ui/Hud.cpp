@@ -72,7 +72,8 @@ void Shell::drawHud() {
     const NinePatch& plateArt = ui.nine("ui_hud_plate");
     float plateH = ui.dp(96);
     float plateK = plateArt.ok() ? plateH / plateArt.tex.h : 1.0f;   // screen px per source px
-    bx.status = {m, m, ui.dp(270), plateH};
+    const float chipH = ui.lineH(11) + ui.dp(4);   // who you are, on its own strip under the plate (the scrollwork hid it)
+    bx.status = {m, m, ui.dp(270), plateH + chipH};
     // Top right: the compass and the docked map; the menu keys under them, wrapping in the same width.
     float mapS = ui.dp(112), dialW = ui.dp(64);
     bx.nav = {W - m - mapS - gap - dialW, m, mapS + gap + dialW, mapS};
@@ -96,7 +97,7 @@ void Shell::drawHud() {
     bx.ults = has(HudUnlock::ULTIMATE) ? Rect{bx.combat.x - gap - (2 * sock + ui.dp(8)), H - m - sock - ui.dp(10) - ui.lineH(10), 2 * sock + ui.dp(8), sock + ui.dp(10) + ui.lineH(10)}
                                        : Rect{bx.combat.x, H - m, 0, 0};
     // The key hints: one line over the combat box, as wide as the right column allows.
-    bx.keys = {bx.menu.x, bx.combat.y - gap - ui.lineH(10), W - m - bx.menu.x, ui.lineH(10)};
+    bx.keys = {bx.menu.x, bx.combat.y - gap - ui.lineH(11) - ui.dp(4), W - m - bx.menu.x, ui.lineH(11) + ui.dp(4)};
     // Top centre: the target card, in what's left between the plate and the map.
     bx.target = {bx.status.right() + gap, m, bx.nav.x - gap - (bx.status.right() + gap), ui.dp(58)};
     // Left, under the plate: the quest line and its buttons, down to the E plate's row.
@@ -114,19 +115,46 @@ void Shell::drawHud() {
     drawLesson(bx.lesson, !talking() && !townOn_);
 
     // ---------------------------------------------------------------- status: the plate, level, bars
+    // Danger first, under everything: the screen's edges redden below 30% health, beating faster as it falls,
+    // and flash once for each blow taken.
     {
-        Rect plate = bx.status;
+        static int hpWas = -1; static double hurtAt = -10;
+        if (hpWas >= 0 && p.hp < hpWas) hurtAt = time;
+        hpWas = p.hp;
+        float f = p.hpMax > 0 ? (float) p.hp / p.hpMax : 1.0f;
+        float low = f < 0.3f ? 0.45f + 0.55f * (0.3f - f) / 0.3f : 0.0f;
+        static float beat = 0;
+        beat += dt * (4.0f + 5.0f * low);
+        if (beat > 6.2831853f) beat -= 6.2831853f;
+        float a = low * (0.62f + 0.38f * std::sin(beat)) + 0.35f * std::clamp(1.0f - (float) (time - hurtAt) / 0.35f, 0.0f, 1.0f);
+        if (a > 0.01f && !townOn_) {
+            Color in{190, 16, 10, (uint8_t) (160 * std::min(1.0f, a))}, out{190, 16, 10, 0};
+            float ex = W * 0.13f, ey = H * 0.17f;
+            ui.c.gradient({0, 0, ex, H}, in, out, true); ui.c.gradient({W - ex, 0, ex, H}, out, in, true);
+            ui.c.gradient({0, 0, W, ey}, in, out); ui.c.gradient({0, H - ey, W, ey}, out, in);
+        }
+    }
+    {
+        Rect plate = bx.status.top(plateH);
         ui.c.nine(plateArt, plate, plateK);
         Rect in{plate.x + plateArt.px0 * plateK, plate.y + plateArt.py0 * plateK,
                 plate.w - (plateArt.px0 + plateArt.px1) * plateK, plate.h - (plateArt.py0 + plateArt.py1) * plateK};
-        std::string lv = "LV. " + std::to_string(p.level) + (p.rank.empty() ? "" : " (" + p.rank + ")");
-        ui.textShadow(lv, in.x, in.y, 11, col::gold);
-        if (!p.className.empty()) ui.text(p.className, in.right(), in.y + ui.dp(1), 8, col::textDim, Align::RIGHT);
+        {
+            std::string who = p.rank;
+            if (!p.className.empty()) who += (who.empty() ? "" : "  \xC2\xB7  ") + p.className;
+            std::string lv = "Level " + std::to_string(p.level);
+            float lw = ui.textWidth(lv, 11), gw = who.empty() ? 0 : ui.dp(8);
+            Rect chip{in.x - ui.dp(6), plate.bottom(), lw + gw + ui.textWidth(who, 11) + ui.dp(16), chipH};
+            ui.c.fill(chip, Color{8, 9, 14, 190});
+            float cy = chip.y + ui.dp(2);
+            ui.text(lv, chip.x + ui.dp(8), cy, 11, col::gold);
+            if (!who.empty()) ui.text(who, chip.x + ui.dp(8) + lw + gw, cy, 11, col::text);
+        }
         float top = in.y + ui.lineH(11) + ui.dp(1);
         float bh = std::min(ui.dp(13), (in.bottom() - top - ui.dp(4)) / 3.0f);
-        ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, Color::hex(0xFFC8483A), std::to_string(p.health) + "%");
-        ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, Color::hex(0xFF4A78D8), std::to_string(p.mana) + "%");
-        ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.stamina) + "%");
+        ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, Color::hex(0xFFC8483A), std::to_string(p.hp) + " / " + std::to_string(p.hpMax));
+        ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, Color::hex(0xFF4A78D8), std::to_string(p.mp) + " / " + std::to_string(p.mpMax));
+        ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.sp) + " / " + std::to_string(p.spMax));
         // The lion is the HQ button (the phone's btn_open_hq): the holo table once the menu is given, else the pause menu.
         Rect lion{plate.x, plate.y, plateArt.px0 * plateK, plate.h};
         if (ui.clicked(lion)) { if (has(HudUnlock::MENU)) push(makeHq()); else key(Key::MENU); return; }
@@ -186,7 +214,7 @@ void Shell::drawHud() {
     Rect mini{bx.nav.right() - mapS, bx.nav.y, mapS, mapS};
     drawMiniMap(ui, *this, mini);
     if (ui.clicked(mini)) key(Key::MAP);
-    ui.textShadow("M", mini.right() - ui.dp(10), mini.bottom() - ui.lineH(9) - ui.dp(6), 9, col::goldLight, Align::RIGHT);
+    ui.keyChip("M", mini.right() - ui.dp(14), mini.bottom() - ui.dp(13), 10);
     {
         // QuestCompassView: the dial turned so its N is north, the needle eased to the bearing, how far under it;
         // with nothing to point at the dial dims and a steel stud sits on the hub.
@@ -253,19 +281,37 @@ void Shell::drawHud() {
         std::string quick = r.getQuickSpell();
         ui.c.imageFit(ui.tex(quick.empty() ? "act_attack" : "act_magic"), ar.inset(ar.w * 0.26f));
     }
-    ui.textShadow("LMB", attack.cx(), attack.bottom() - ui.dp(4), 9, col::goldLight, Align::CENTER);
+    ui.keyChip("LMB", attack.cx(), attack.bottom() - ui.dp(1), 10);
     auto drawSocket = [&](Rect rr, int slot, const char* keyName) {
         std::string spell = slot < (int) spells.size() ? spells[slot] : "";
         ui.c.imageFit(ui.tex("ui_socket_ring"), rr);
         bool ready = !spell.empty() && r.slotReady(slot);
-        Color tint = spell.empty() || ready ? col::white : Color{110, 110, 110, 220};
+        Renderer::SlotWait wait = r.slotWait(slot);
+        bool cooling = wait.left > 0.05f && wait.total > 0;
+        // Cooling: the sweep says so, over the icon only a little dimmed. Short of mana: blue and dim.
+        Color tint = spell.empty() ? Color{255, 255, 255, 120} : ready ? col::white : cooling ? Color{190, 190, 190, 255}
+                   : wait.noMana ? Color{70, 90, 170, 235} : Color{110, 110, 110, 220};
         if (!spell.empty()) {
             // The spell's picture cut round to fill the ring's dark face (texRound), every one the same size.
             const Texture& icon = ui.texRound("icons/skills/" + skillSlug(spell) + ".png");
             if (icon.ok()) ui.c.image(icon, Rect::centered(rr.cx(), rr.cy(), rr.w * 0.6f, rr.w * 0.6f), tint);
             else ui.c.imageFit(ui.tex("act_magic"), rr.inset(rr.w * 0.24f), tint);
-        } else ui.c.imageFit(ui.tex(slot >= 4 ? "hud_ultimate" : "hud_slot_empty"), rr.inset(rr.w * 0.2f), tint);
-        ui.textShadow(keyName, rr.right() - ui.dp(2), rr.bottom() - ui.lineH(11) + ui.dp(2), 11, col::goldLight, Align::RIGHT);
+        } else ui.c.imageFit(ui.tex("hud_slot_empty"), rr.inset(rr.w * 0.2f), tint);   // (an empty ultimate's sunburst looked ready)
+        static bool wasCooling[6] = {}; static double backAt[6] = {-10, -10, -10, -10, -10, -10};
+        if (slot >= 0 && slot < 6) {
+            if (wasCooling[slot] && !cooling) backAt[slot] = time;
+            wasCooling[slot] = cooling;
+            float back = 1.0f - (float) (time - backAt[slot]) / 0.45f;
+            if (back > 0 && back <= 1) ui.c.image(ui.glow(), Rect::centered(rr.cx(), rr.cy(), rr.w * 1.7f, rr.w * 1.7f), Color{255, 215, 130, 255}.alpha(back));
+        }
+        if (cooling) {
+            ui.c.pie(rr.cx(), rr.cy(), rr.w * 0.31f, 1.0f - std::clamp(wait.left / wait.total, 0.0f, 1.0f), 1.0f, Color{4, 5, 10, 190});
+            char left[16];
+            if (wait.left < 1.0f) snprintf(left, sizeof left, "%.1f", wait.left); else snprintf(left, sizeof left, "%d", (int) std::ceil(wait.left));
+            Ui::Prose plain(ui);
+            ui.textShadow(left, rr.cx(), rr.cy() - ui.lineH(17) * 0.46f, 17, col::white, Align::CENTER);
+        } else if (wait.noMana) ui.textShadow("mana", rr.cx(), rr.cy() - ui.lineH(11) * 0.46f, 11, Color::hex(0xFFBFD4FF), Align::CENTER);
+        ui.keyChip(keyName, rr.right() - ui.dp(5), rr.bottom() - ui.dp(5), 11);
     };
     if (has(HudUnlock::MAGIC) || !spells.empty()) {
         // An arc round the attack button, as the phone's cluster: 1 left, 2 upper left, 3 up, 4 above.
@@ -297,16 +343,28 @@ void Shell::drawHud() {
 
     // ---------------------------------------------------------------- keys: guard, roll, dodge, target, once given
     {
-        std::string keys = "F guard";
-        if (has(HudUnlock::ROLL)) keys += "   Q roll";
-        if (has(HudUnlock::DODGE)) keys += "   Shift dodge";
-        if (has(HudUnlock::TARGET)) keys += "   Tab target";
-        float size = 10;
-        while (size > 7 && ui.textWidth(keys, size) > bx.keys.w - ui.dp(8)) size -= 0.5f;
+        std::vector<std::pair<std::string, std::string>> keys = {{"F", "Guard"}};
+        if (has(HudUnlock::ROLL)) keys.push_back({"Q", "Roll"});
+        if (has(HudUnlock::DODGE)) keys.push_back({"Shift", "Dodge"});
+        if (has(HudUnlock::TARGET)) keys.push_back({"Tab", "Target"});
+        auto wide = [&](float sz) {
+            float w = ui.dp(10) + (keys.size() - 1) * ui.dp(8);
+            for (auto& [k, what] : keys) w += ui.textWidth(k, sz) + ui.dp(3) + ui.textWidth(what, sz);
+            return w;
+        };
+        float size = 11;
+        while (size > 8 && wide(size) > bx.keys.w) size -= 0.5f;
         // The dodge and roll lessons: the line lights gold and beats (the PC's controls there are keys).
         bool lit = pulseWhat_ == 3 || pulseWhat_ == 4;
         float ps = lit ? pulseScale(pulseWhat_) : 1.0f;
-        ui.textShadow(keys, bx.keys.right() - ui.dp(4), bx.keys.y - (ps - 1) * ui.lineH(size) * 0.5f, size * ps, lit ? col::goldLight : col::textDim, Align::RIGHT);
+        float w = wide(size * ps), h = bx.keys.h * ps;
+        Rect strip{bx.keys.right() - w, bx.keys.cy() - h * 0.5f, w, h};
+        ui.c.fill(strip, lit ? Color{70, 48, 12, 225} : Color{8, 9, 14, 190});
+        float kx = strip.x + ui.dp(5), ky = strip.cy() - ui.lineH(size * ps) * 0.46f;
+        for (auto& [k, what] : keys) {
+            kx += ui.text(k, kx, ky, size * ps, col::gold) + ui.dp(3);
+            kx += ui.text(what, kx, ky, size * ps, lit ? col::goldLight : col::text) + ui.dp(8);
+        }
     }
 
     }   // (the fight's groups)
@@ -345,7 +403,7 @@ void Shell::drawHud() {
             key(keys[items[i].what]);
             return;
         }
-        if (*items[i].label) ui.textShadow(items[i].label, rr.cx(), rr.bottom() - ui.dp(2), 9, glow ? Color::hex(0xFFFFE8A0) : col::goldLight, Align::CENTER);
+        if (*items[i].label) ui.keyChip(items[i].label, rr.cx(), rr.bottom() + ui.dp(2), 10, glow ? Color::hex(0xFFFFE8A0) : col::goldLight);
     }
 
     // F4: the containers' outlines, to check the layout.

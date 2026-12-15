@@ -541,6 +541,9 @@ public:
     bool setQuickSpell(const std::string& name) { return player_ && player_->setQuickSpell(name); }
     bool areSpellSlotsFull(const std::string& name);   // no slot of its sort left (ultimates have their own two)
     bool isUltimate(const std::string& name) const { return player_ && player_->isUltimate(name); }
+    // Why a button waits: seconds of cooldown left (and its whole length), or too little mana.
+    struct SlotWait { float left = 0, total = 0; bool noMana = false; };
+    SlotWait slotWait(int slot) const;
     bool slotReady(int slot) const;   // what's on a button could be used now (its cooldown, mana, weapon; not whether there's a foe)
 
 
@@ -1112,6 +1115,7 @@ public:
     // What updateUI() sends the Kotlin HUD, and the engine's calls to open Kotlin screens, for the PC's in-engine UI.
     struct PcHud {
         int level = 0, health = 0, mana = 0, stamina = 0, questStatus = 0;
+        int hp = 0, hpMax = 0, mp = 0, mpMax = 0, sp = 0, spMax = 0;   // the bars' numbers
         bool died = false, canPortal = false, openShop = false, openForge = false;
         std::string objective, className, orderName, rank, title;
     };
