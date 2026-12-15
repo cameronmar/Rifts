@@ -189,6 +189,7 @@ struct App {
             else if (verb == "shot" && w.size() > 1) pendingShot = w[1];
             else if (verb == "choose" && w.size() > 1) shell->choose(atoi(w[1].c_str()) - 1);
             else if (verb == "use") shell->interact();
+            else if (verb == "continue") { shell->savesOff = true; shell->continueGame(w.size() > 1 ? atoi(w[1].c_str()) : 1); }   // a save, never written back
             else if (verb == "newgame") { shell->savesOff = true; shell->newGame(w.size() > 1 ? atoi(w[1].c_str()) : 3); }   // (checks: never saved)
             else if (verb == "open" && w.size() > 1) open(w[1]);
             else if (verb == "key" && w.size() > 1) namedKey(w[1]);

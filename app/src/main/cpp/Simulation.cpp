@@ -2728,6 +2728,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool swLoco = !gsOut && skel && movesetInHand() == ONE_HANDED_SET && skel->hasClip("sw_walk");
     playerAnim_.walkClip = gsOut ? gsClip("walk") : swLoco ? "sw_walk" : "walk";
     playerAnim_.runClip = gsOut ? gsClip("run") : swLoco ? "sw_run" : "run";
+    {   // which walk plays, when it changes (a check for the weapon's own walk)
+        static std::string lastWalk;
+        if (playerAnim_.walkClip != lastWalk) { lastWalk = playerAnim_.walkClip; aout << "ANIM: walk " << lastWalk << " (moveset " << movesetInHand() << ")" << std::endl; }
+    }
     advanceAnimState(playerAnim_, skel, moving, running, deltaTime, playbackRate);
     // Footsteps: two a locomotion cycle, by the ground underfoot (the walk and
     // run clips plant a foot near the start and the middle of their loop).

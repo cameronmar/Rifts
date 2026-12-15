@@ -1846,6 +1846,9 @@ void Renderer::buildPlacedModel(const SkeletalModel& skel, const float* m, const
 
 std::string Renderer::playerStanceName() const {
     if (styled()) return {};
+    // The sword's own walk and run carry the blade themselves (trailing behind him, sw_walk.py): the held
+    // one_handed arm pose over them put the sword back out in front (15 Dec). It eases back in when he stops.
+    if (playerAnim_.oneShot.empty() && (playerAnim_.clip == "sw_walk" || playerAnim_.clip == "sw_run")) return {};
     switch (heldWeaponType()) {
         case WeaponType::ONE_HANDED: return "one_handed";
         case WeaponType::TWO_HANDED: return "two_handed";
