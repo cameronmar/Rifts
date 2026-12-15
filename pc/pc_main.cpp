@@ -411,7 +411,7 @@ App* gApp = nullptr;
 void PcPlatform::relaunch(const std::string& args) {
     // The new copy waits for this one to close before it loads anything (--after), and opens where this window is.
     std::string cmd = "\"" + app->exePath + "\" " + args + " --after " + std::to_string(pcProcessId());
-    if (!fullscreen()) {
+    if (!fullscreen() && !(SDL_GetWindowFlags(app->window) & SDL_WINDOW_MAXIMIZED)) {   // (maximized: the new one maximizes too)
         int w, h, x, y;
         SDL_GetWindowSize(app->window, &w, &h); SDL_GetWindowPosition(app->window, &x, &y);
         cmd += " --size " + std::to_string(w) + "x" + std::to_string(h) + " --pos " + std::to_string(x) + "," + std::to_string(y);
@@ -471,7 +471,7 @@ int main(int argc, char** argv) {
     Renderer::msaaSamples_.store(0);   // the window has none: the world's MSAA is the PC's own (pc_gl_native.cpp)
     app.exePath = pcExePath();
     std::string exeDir = app.exePath.substr(0, app.exePath.find_last_of("\\/"));
-    int winW = 1600, winH = 900, winX = INT_MIN, winY = INT_MIN; bool fullscreen = false, list = false;
+    int winW = 1600, winH = 900, winX = INT_MIN, winY = INT_MIN; bool fullscreen = false, list = false, sizeGiven = false;
     std::string scriptArg, menuShot, relaunchArgs;
     bool noSave = false, mute = false;
     for (int i = 1; i < argc; i++) {
@@ -483,7 +483,7 @@ int main(int argc, char** argv) {
         else if (a == "--vsync") app.platform.vsyncArg = atoi(next().c_str());   // 0 off, 1 on, -1 adaptive
         else if (a == "--scale") app.platform.scaleArg = (float) atof(next().c_str());
         else if (a == "--msaa") app.platform.msaaArg = atoi(next().c_str());
-        else if (a == "--size") { auto s = next(); sscanf(s.c_str(), "%dx%d", &winW, &winH); }
+        else if (a == "--size") { auto s = next(); sscanf(s.c_str(), "%dx%d", &winW, &winH); sizeGiven = true; }
         else if (a == "--pos") { auto s = next(); sscanf(s.c_str(), "%d,%d", &winX, &winY); }
         else if (a == "--after") pcWaitForProcess(strtoul(next().c_str(), nullptr, 10), 20000);   // a relaunch: the old copy closes first
         else if (a == "--fullscreen") fullscreen = true;
@@ -528,10 +528,27 @@ int main(int argc, char** argv) {
 #else
     const SDL_WindowFlags glFlag = 0;
 #endif
+    // No --size: the screen's own size. The window opens maximized over the usable area (the taskbar stays),
+    // so it never hangs off a smaller or scaled screen (a fixed 1600x900 did, 15 Dec).
+    bool maximize = false;
+    if (!sizeGiven) {
+        SDL_Rect ub;
+        if (SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &ub) && ub.w > 0 && ub.h > 0) {
+            winW = ub.w; winH = ub.h;
+            maximize = true;
+        }
+    }
     app.window = SDL_CreateWindow("Rifts", winW, winH,
-                                  glFlag | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0));
+                                  glFlag | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (fullscreen ? SDL_WINDOW_FULLSCREEN : 0)
+                                  | (maximize && !fullscreen ? SDL_WINDOW_MAXIMIZED : 0));
     if (!app.window) { aout << "SDL_CreateWindow failed: " << SDL_GetError() << std::endl; return 1; }
     if (winX != INT_MIN && !fullscreen) SDL_SetWindowPosition(app.window, winX, winY);
+    {
+        SDL_Rect db{}; SDL_GetDisplayBounds(SDL_GetPrimaryDisplay(), &db);
+        int pw, ph; SDL_GetWindowSizeInPixels(app.window, &pw, &ph);
+        aout << "PC: display " << db.w << "x" << db.h << " scale " << SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay())
+             << ", window " << pw << "x" << ph << " px (density " << SDL_GetWindowPixelDensity(app.window) << ")" << std::endl;
+    }
     pcGlNativeSetWindow(app.window);
     app.density = SDL_GetWindowPixelDensity(app.window);
     void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(app.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);

@@ -352,8 +352,17 @@ void Shell::drawDialogue() {
     for (size_t i = 2; i < reply_.size(); i++) opts.push_back(fields(reply_[i]));
     bool isList = opts.size() > 1 || std::any_of(opts.begin(), opts.end(), [](auto& o) { return !o.second.empty(); });
 
-    float pw = std::min(W - ui.dp(40), ui.dp(620)), pad = ui.dp(22);
-    float lineSize = 14, lh = ui.lineH(lineSize);
+    // As wide as its words need, between a readable minimum and about half the screen: one short line
+    // in a box across the whole screen stretched the frame (15 Dec).
+    float pad = ui.dp(22), lineSize = 14, lh = ui.lineH(lineSize);
+    float need = std::max(ui.textWidth(reply_[1], lineSize), ui.textWidth(name, 16));
+    for (auto& [text, of] : opts) {
+        std::string tag = field(of, "tag"), lock = field(of, "lock");
+        need = std::max(need, ui.textWidth(text, 13) + (tag.empty() ? 0 : ui.textWidth("[" + tag + "] ", 13))
+                               + (hasField(of, "lock") ? ui.textWidth("   " + lock, 11) + ui.dp(18) : 0) + ui.dp(44));
+    }
+    float maxW = std::min(W - ui.dp(40), std::max(ui.dp(420), std::min(ui.dp(560), W * 0.5f)));
+    float pw = std::clamp(need + 2 * pad, std::min(ui.dp(380), maxW), maxW);
     auto lines = ui.font.wrap(reply_[1], ui.dp(lineSize), pw - 2 * pad);
     float optH = ui.dp(36), gap = ui.dp(4);
     float ph = pad + ui.lineH(16) + ui.dp(6) + lines.size() * lh + ui.dp(14) + (isList ? opts.size() * (optH + gap) : optH) + pad;
