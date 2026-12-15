@@ -5,6 +5,8 @@
 #include "Renderer.h"
 #include "Tutorial.h"
 
+#include <algorithm>
+
 namespace ui {
 
 namespace {
@@ -18,41 +20,58 @@ public:
         int unlocks = sh.r.hudUnlocks();
         bool all = sh.savesOff;   // test runs have every menu
         auto has = [&](int bit) { return all || (unlocks & bit) != 0; };
-        struct Item { const char* label; int bit; int id; };
-        static const Item kItems[] = {
-            {"INVENTORY", HudUnlock::MENU, 1}, {"CHARACTER", HudUnlock::MENU, 2}, {"SKILLS", HudUnlock::MENU, 3},
-            {"JOURNAL", HudUnlock::QUESTS, 4}, {"MAP", 0, 5}, {"FIGHTING STYLE", HudUnlock::MENU, 6},
-            {"ENEMY CARDS", HudUnlock::TARGET, 7}, {"DUNGEONS", HudUnlock::DUNGEONS, 8}, {"THE BOARD", HudUnlock::COMMAND, 9},
-            {"HEADQUARTERS", HudUnlock::COMMAND, 10}, {"SETTINGS", 0, 11}, {"SAVE", 0, 12}};
-        std::vector<const Item*> items;
-        for (auto& it : kItems) if (it.bit == 0 || has(it.bit)) items.push_back(&it);
-
-        int cols = items.size() > 8 ? 3 : items.size() > 4 ? 2 : 1;
-        float cw = ui.dp(cols == 3 ? 230 : 280), bh = ui.dp(42), gap = ui.dp(7);
-        int rows = (int) ((items.size() + cols - 1) / cols);
-        float totalW = cols * cw + (cols - 1) * ui.dp(14);
-        float totalH = ui.dp(82) + ui.dp(58) + rows * (bh + gap) + ui.dp(10) + (bh + gap);
-        float x0 = W * 0.5f - totalW * 0.5f, y = std::max(ui.dp(8), H * 0.5f - totalH * 0.5f);
-        ui.plaque({W * 0.5f - ui.dp(150), y, ui.dp(300), ui.dp(72)}, "PAUSED", "", 28);
-        y += ui.dp(82);
-        if (ui.button({W * 0.5f - totalW * 0.5f, y, totalW, ui.dp(50)}, "RESUME", goldButton())) { sh.pop(); return; }
-        y += ui.dp(58);
-        for (size_t i = 0; i < items.size(); i++) {
-            int c = (int) (i % cols), rr = (int) (i / cols);
-            Rect r{x0 + c * (cw + ui.dp(14)), y + rr * (bh + gap), cw, bh};
-            if (ui.button(r, items[i]->label)) { open(items[i]->id, sh, ui); return; }
+        // Three groups, each a column under its name: you, the world, the game itself. A group with nothing
+        // given yet isn't there. The key that opens a screen from the game is on its button.
+        struct Item { const char* label; int bit; int id; const char* key; };
+        struct Group { const char* title; std::vector<Item> items; };
+        Group groups[] = {
+            {"CHARACTER", {{"INVENTORY", HudUnlock::MENU, 1, "I"}, {"CHARACTER", HudUnlock::MENU, 2, "C"}, {"SKILLS", HudUnlock::MENU, 3, "K"},
+                           {"FIGHTING STYLE", HudUnlock::MENU, 6, ""}}},
+            {"WORLD", {{"MAP", 0, 5, "M"}, {"JOURNAL", HudUnlock::QUESTS, 4, "J"}, {"ENEMY CARDS", HudUnlock::TARGET, 7, ""},
+                       {"DUNGEONS", HudUnlock::DUNGEONS, 8, ""}, {"THE BOARD", HudUnlock::COMMAND, 9, ""}, {"HEADQUARTERS", HudUnlock::COMMAND, 10, ""}}},
+            {"GAME", {{"SAVE", 0, 12, ""}, {"SETTINGS", 0, 11, ""}, {"QUIT TO TITLE", 0, 13, ""}, {"QUIT GAME", 0, 14, ""}}}};
+        std::vector<Group*> shown;
+        size_t rows = 0;
+        for (auto& g : groups) {
+            g.items.erase(std::remove_if(g.items.begin(), g.items.end(), [&](const Item& it) { return it.bit != 0 && !has(it.bit); }), g.items.end());
+            if (!g.items.empty()) { shown.push_back(&g); rows = std::max(rows, g.items.size()); }
         }
-        y += rows * (bh + gap) + ui.dp(10);
-        if (ui.button({W * 0.5f - totalW * 0.5f, y, totalW * 0.5f - ui.dp(5), bh}, "QUIT TO TITLE")) {
+
+        float colGap = ui.dp(20), bh = ui.dp(40), gap = ui.dp(6), headH = ui.dp(26);
+        float cw = std::min(ui.dp(230), (W - ui.dp(40) - (shown.size() - 1) * colGap) / shown.size());
+        float totalW = shown.size() * cw + (shown.size() - 1) * colGap;
+        float totalH = ui.dp(70) + ui.dp(60) + headH + rows * (bh + gap);
+        float x0 = W * 0.5f - totalW * 0.5f, y = std::max(ui.dp(8), H * 0.5f - totalH * 0.5f);
+        ui.plaque({W * 0.5f - ui.dp(150), y, ui.dp(300), ui.dp(62)}, "PAUSED", "", 26);
+        y += ui.dp(70);
+        if (ui.button({W * 0.5f - ui.dp(150), y, ui.dp(300), ui.dp(46)}, "RESUME", goldButton())) { sh.pop(); return; }
+        y += ui.dp(60);
+        int hit = 0;
+        for (size_t g = 0; g < shown.size(); g++) {
+            float x = x0 + g * (cw + colGap);
+            float tw = ui.textWidth(shown[g]->title, 13), mid = y + ui.lineH(13) * 0.5f, side = (cw - tw) * 0.5f - ui.dp(12);
+            ui.textShadow(shown[g]->title, x + cw * 0.5f, y, 13, col::gold, Align::CENTER);
+            if (side > 0) {   // a gold rule either side of the name, fading out to the column's edges
+                ui.c.gradient({x, mid, side, ui.dp(1)}, col::gold.alpha(0), col::gold.alpha(0.7f), true);
+                ui.c.gradient({x + cw - side, mid, side, ui.dp(1)}, col::gold.alpha(0.7f), col::gold.alpha(0), true);
+            }
+            float by = y + headH;
+            for (auto& it : shown[g]->items) {
+                Rect r{x, by, cw, bh};
+                if (ui.button(r, it.label)) hit = it.id;
+                if (it.key[0]) ui.keyChip(it.key, r.right() - ui.dp(34), r.cy(), 10);
+                by += bh + gap;
+            }
+        }
+        if (hit == 13) {
             Shell* shp = &sh;
             ui.confirm("Quit to the title?", sh.savesOff ? "Nothing from a test run is saved." : "The game saves first.",
                        [shp](bool yes) { if (yes) shp->quitToTitle(); }, "Quit", "Back");
-        }
-        if (ui.button({W * 0.5f + ui.dp(5), y, totalW * 0.5f - ui.dp(5), bh}, "QUIT GAME")) {
+        } else if (hit == 14) {
             Shell* shp = &sh;
             ui.confirm("Quit the game?", sh.savesOff ? "Nothing from a test run is saved." : "The game saves first.",
                        [shp](bool yes) { if (yes) { shp->saveGame(true); shp->plat.quit(); } }, "Quit", "Back");
-        }
+        } else if (hit) open(hit, sh, ui);
     }
 private:
     void open(int id, Shell& sh, Ui&) {

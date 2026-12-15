@@ -10,6 +10,7 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ui {
 
@@ -58,6 +59,10 @@ struct Entry {
     bool open() const { return status == 1 || status == 2; }
 };
 
+// Someone here with a ! or a ? (the map's own marks): work not taken yet, which the HUD's line and the compass may
+// already be sending you to.
+struct Caller { std::string name; int mark = 0; float x = 0, z = 0; int metres = 0; bool next = false; };
+
 std::string progressLine(const Objective& o) {
     return o.required > 1 ? o.label + "  " + std::to_string(o.progress) + "/" + std::to_string(o.required) : o.label;
 }
@@ -97,8 +102,9 @@ public:
         } else {
             for (auto it = entries_.rbegin(); it != entries_.rend(); ++it) if (!it->open()) shown.push_back(&*it);
         }
-        if (std::none_of(shown.begin(), shown.end(), [&](const Entry* e) { return e->id == selected_; }))
-            selected_ = shown.empty() ? "" : shown[0]->id;
+        bool known = std::any_of(shown.begin(), shown.end(), [&](const Entry* e) { return e->id == selected_; });
+        if (!showDone_) for (auto& c : callers_) known = known || "@" + c.name == selected_;
+        if (!known) selected_ = !shown.empty() ? shown[0]->id : !showDone_ && !callers_.empty() ? "@" + callers_[0].name : "";
 
         Rect body{page.x, top.bottom() + ui.dp(8), page.w, page.bottom() - top.bottom() - ui.dp(8)};
         float leftW = (body.w - ui.dp(10)) / 2.35f;
@@ -108,7 +114,10 @@ public:
         drawList(ui, ui.content(left), shown);
         const Entry* sel = nullptr;
         for (auto* e : shown) if (e->id == selected_) sel = e;
-        drawDetail(ui, sh, ui.content(right), sel);
+        const Caller* who = nullptr;
+        if (!showDone_) for (auto& c : callers_) if ("@" + c.name == selected_) who = &c;
+        if (who) drawCaller(ui, sh, ui.content(right), *who);
+        else drawDetail(ui, sh, ui.content(right), sel);
     }
 
 private:
@@ -128,6 +137,35 @@ private:
             e.offer = f[9]; e.ending = f[10];
             entries_.push_back(std::move(e));
         }
+        // Who here has something for you, the one the HUD names first, then the nearest.
+        callers_.clear();
+        float px = 0, pz = 0, qx = 1e9f, qz = 1e9f;
+        auto num = [](const std::string& s) { return (float) atof(s.c_str()); };
+        for (const auto& row : sh.r.mapMarkers()) {
+            auto m = split(row, '|');
+            if (m.size() < 3) continue;
+            if (m[0] == "P") { px = num(m[1]); pz = num(m[2]); }
+            else if (m[0] == "Q") { qx = num(m[1]); qz = num(m[2]); }
+            else if (m[0] == "N" && m.size() > 4 && (m[4] == "1" || m[4] == "2")) callers_.push_back({m[3], toInt(m[4], 1), num(m[1]), num(m[2])});
+        }
+        for (auto& c : callers_) {
+            c.metres = (int) std::lround(std::hypot(c.x - px, c.z - pz));
+            c.next = std::hypot(c.x - qx, c.z - qz) < 0.5f;
+        }
+        std::stable_sort(callers_.begin(), callers_.end(), [](const Caller& a, const Caller& b) { return a.next != b.next ? a.next : a.metres < b.metres; });
+    }
+
+    static std::string away(const Caller& c) { return c.metres < 4 ? "Right here" : std::to_string(c.metres) + " m away"; }
+
+    void drawCaller(Ui& ui, Shell& sh, Rect area, const Caller& c) {
+        float x = area.x + ui.dp(14), w = area.w - ui.dp(28), y = area.y + ui.dp(10);
+        y += ui.textBox((c.mark == 2 ? "Return to " : "Talk to ") + c.name, {x, y, w, 0}, 17, col::goldLight);
+        y += ui.textBox("Not in your journal yet  \xC2\xB7  " + away(c), {x, y, w, 0}, 11, col::textDim);
+        y += ui.dp(8);
+        y += ui.textBox(c.mark == 2 ? c.name + " is waiting to hear from you." : c.name + " has something for you. Talk to them to add it to your journal.", {x, y, w, 0}, 12, col::text);
+        if (c.next) y += ui.dp(4) + ui.textBox("Your compass points there now. AUTO, under the quest line, walks you over.", {x, y + ui.dp(4), w, 0}, 12, col::text);
+        y += ui.dp(14);
+        if (ui.button({x, y, w, ui.dp(40)}, "SHOW ON THE MAP", ButtonStyle{"ui_button_gold_small", "ui_button_gold_small_pressed", col::text, 12})) sh.push(makeMapAt(c.x, c.z));
     }
 
     std::string summary(const Entry& e) const {
@@ -144,9 +182,9 @@ private:
     void drawList(Ui& ui, Rect area, const std::vector<const Entry*>& shown) {
         float off = ui.beginScroll("journal_list", area, listH_);
         float y = area.y - off, x = area.x + ui.dp(6), w = area.w - ui.dp(12);
-        if (shown.empty()) {
+        if (shown.empty() && (showDone_ || callers_.empty())) {
             y += ui.dp(14);
-            y += ui.textBox(showDone_ ? "Nothing finished yet." : "No open quests. Look for a ! over someone's head.",
+            y += ui.textBox(showDone_ ? "Nothing finished yet." : "No open quests, and no one here has work for you. Look for a ! over someone's head.",
                             {area.x + ui.dp(14), y, area.w - ui.dp(28), 0}, 12, col::textDim);
         }
         std::string lastGroup;
@@ -175,6 +213,25 @@ private:
             ui.text(ellipsize(ui, e->title, 13, card.right() - ui.dp(12) - tx), tx, ty, 13, sel ? col::goldLight : col::gold);
             ui.text(ellipsize(ui, summary(*e), 11, card.w - ui.dp(24)), card.x + ui.dp(12), ty + ui.lineH(13), 11, col::textDim);
             y += h;
+        }
+        if (!showDone_ && !callers_.empty()) {   // not taken yet: who to talk to
+            y += ui.dp(10);
+            ui.text("WAITING TO TALK TO YOU", area.x + ui.dp(12), y, 10, col::goldDim);
+            y += ui.lineH(10) + ui.dp(2);
+            for (auto& c : callers_) {
+                y += ui.dp(3);
+                float h = ui.dp(14) + ui.lineH(13) + ui.lineH(11);
+                Rect card{x, y, w, h};
+                bool sel = selected_ == "@" + c.name;
+                ui.panel(card, sel ? "ui_box_lit" : "ui_box");
+                if (ui.hovered(card) && !sel) ui.c.fill(card.inset(ui.dp(3)), Color{227, 184, 92, 22});
+                if (ui.clicked(card)) selected_ = "@" + c.name;
+                float tx = card.x + ui.dp(12), ty = card.y + ui.dp(7);
+                ui.c.imageFit(ui.tex(c.mark == 2 ? "map_quest_done" : "map_quest_new"), {tx, ty + ui.lineH(13) * 0.5f - ui.dp(8), ui.dp(16), ui.dp(16)});
+                ui.text(ellipsize(ui, (c.mark == 2 ? "Return to " : "Talk to ") + c.name, 13, card.right() - ui.dp(33) - tx), tx + ui.dp(21), ty, 13, sel ? col::goldLight : col::gold);
+                ui.text(away(c) + (c.next ? "  \xC2\xB7  on your compass" : ""), card.x + ui.dp(12), ty + ui.lineH(13), 11, col::textDim);
+                y += h;
+            }
         }
         y += ui.dp(10);
         ui.endScroll();
@@ -261,6 +318,7 @@ private:
     }
 
     std::vector<Entry> entries_;
+    std::vector<Caller> callers_;
     bool showDone_ = false;
     std::string selected_;
     float refreshIn_ = 0, listH_ = 0, detailH_ = 0;

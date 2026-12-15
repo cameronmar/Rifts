@@ -22,6 +22,7 @@ std::unique_ptr<Screen> makeCharacter();                // CharacterScreen.kt
 std::unique_ptr<Screen> makeSkills(int view = 0, const std::string& tree = "");                   // skill categories + SkillWebView + TitleTreeView + tree view
 std::unique_ptr<Screen> makeJournal();                  // QuestJournalScreen.kt
 std::unique_ptr<Screen> makeMap();                      // MiniMapView.kt, full screen
+std::unique_ptr<Screen> makeMapAt(float x, float z);    // the same, opened close in on a spot (the journal's SHOW ON THE MAP)
 void drawMiniMap(Ui& ui, Shell& sh, Rect frame);        // MiniMapView.kt, docked (the HUD's)
 // A picture turned deg degrees clockwise about its centre, size px across (Map.cpp).
 void rotatedSprite(Ui& ui, const Texture& t, float cx, float cy, float size, float deg, Color tint);
