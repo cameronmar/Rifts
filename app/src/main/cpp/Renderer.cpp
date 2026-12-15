@@ -1979,6 +1979,9 @@ void Renderer::updatePlayerHands(float deltaTime) {
             if (clip.rfind("mag_fire_", 0) == 0) mix(kHandFist, 1.0f);   // fire is punched
             else if (isCastClip(clip)) mix(kHandOpen, 1.0f);
         }
+        // The sword's walk and run: the free hand relaxed and half closed, a little firmer on the run (the run's
+        // loose hand splayed its fingers wide; Cameron, 15 Dec: "fix the hand form").
+        if (h == 1 && (clip == "sw_walk" || clip == "sw_run")) mix(kHandFist, clip == "sw_run" ? 0.55f : 0.35f);
         if (h == 0 && heldWeaponType() == WeaponType::NONE && clip.rfind("mag_", 0) == 0)
             mix(clip.rfind("mag_fire_", 0) == 0 ? kHandFist : kHandOpen, 1.0f);   // (nothing in the right hand: it casts too)
         if (h == drawingHand && reachOpen > 0.0f) {

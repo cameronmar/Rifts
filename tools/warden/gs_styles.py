@@ -585,7 +585,23 @@ class Rig:
             u = unit(u * math.cos(pick) + v0 * math.sin(pick))
         e2 = s + n * a + u * h
         Wua = self.W[self.index[ua]].copy()
-        Wua[:3, :3] = rot_between(e - s, e2 - s) @ Wua[:3, :3]
+        hax = getattr(self, 'hinge_axes', {}).get(side) if getattr(self, 'hinge_on', False) else None
+        nb = np.cross(e2 - s, w2 - e2)
+        if hax is not None and np.linalg.norm(nb) > 1e-4:
+            # `hinge`: the upper arm turned about its own line so the elbow bends about its natural axis (the one
+            # the stock walk's elbow bends about), never sideways or backwards (Cameron, 15 Dec: "the arm, it's
+            # bending backwards unnaturally"). Without it only the swing is set and the twist is whatever it was.
+            norms = np.linalg.norm(Wua[:3, :3], axis=0)
+            R0 = Wua[:3, :3] / norms
+            a_l = unit(R0.T @ (e - s))
+            h_l = unit(hax - (hax @ a_l) * a_l)
+            a_w = unit(e2 - s)
+            h_w = unit(nb - (nb @ a_w) * a_w)
+            Bl = np.stack([a_l, h_l, np.cross(a_l, h_l)], 1)
+            Bw = np.stack([a_w, h_w, np.cross(a_w, h_w)], 1)
+            Wua[:3, :3] = (Bw @ Bl.T) * norms
+        else:
+            Wua[:3, :3] = rot_between(e - s, e2 - s) @ Wua[:3, :3]
         self.set_world(ua, Wua)
         e, w = self.pos(fa), self.pos(hd)
         Wfa = self.W[self.index[fa]].copy()
@@ -921,7 +937,25 @@ def choose_edges(rig, spec, frames, vel, keyed_edge, sock, sock_l, mode):
     return out
 
 
+def hinge_axes(rig, clip='Casual_Walk', length=4.12):
+    """Each elbow's bend axis in its upper arm's own frame, as the stock walk bends it (the mean over a loop)."""
+    out = {}
+    for side in ('Right', 'Left'):
+        acc = np.zeros(3)
+        for t in np.linspace(0, length, 16, endpoint=False):
+            rig.set_local(rig.local(clip, t)); rig.solve()
+            s_, e_, w_ = rig.pos(side + 'Arm'), rig.pos(side + 'ForeArm'), rig.pos(side + 'Hand')
+            R = rig.W[rig.index[side + 'Arm']][:3, :3]; R = R / np.linalg.norm(R, axis=0)
+            acc += R.T @ np.cross(e_ - s_, w_ - e_)
+        out[side] = unit(acc)
+    return out
+
+
 def build(rig, spec, sock, sock_l):
+
+    rig.hinge_on = bool(spec.get('hinge'))
+    if rig.hinge_on and not hasattr(rig, 'hinge_axes'):
+        rig.hinge_axes = hinge_axes(rig)
     length = spec['length']
     times = np.arange(0.0, length + 1e-4, 1.0 / FPS)
     if times[-1] < length - 1e-4: times = np.append(times, length)

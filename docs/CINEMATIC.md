@@ -596,6 +596,15 @@ bending slightly, make the animations of fighting with objects more sharper and 
   arm's swing (forward/back) and 0.45 up/down, and the tip trails the swing (`sway` -0.9 per metre), so the sword sways
   like a pendulum. The female body has its own grip (`WALK_F_POSE`: shorter arm; the blade a little more forward so
   her wrist isn't wrung). Both 0 flagged, 6-7 cm clear of the body.
+- **Elbows and hands (15 Dec, 5):** Cameron: "the arm, it's bending backwards unnaturally". The arm IK put the
+  elbow anywhere round the shoulder-wrist line and set only the upper arm's swing, so the elbow's hinge pointed
+  sideways in sw_walk and backwards for most of sw_run (measured in the upper arm's frame: the stock walk bends about
+  +x every frame; sw_run bent about -x 70-110 degrees). `gs_styles.py` gained `hinge` (opt-in per clip; sw_walk and
+  sw_run only, so other weapons are unchanged): the upper arm is turned about its own line so the elbow bends about
+  the axis the stock walk's elbow bends about (`hinge_axes`). Now +x every frame, both bodies. The walk's pose was
+  searched again under it (wrist 37/33 degrees, was 76; twist under 90): hand at -0.49 (-0.43 for her), the blade
+  down and a little forward. In the engine the free hand is half closed during sw_walk/sw_run (0.35 / 0.55 of a fist)
+  instead of the run's splayed loose hand.
 - **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.
