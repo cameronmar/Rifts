@@ -271,6 +271,7 @@ void Canvas::applyClip() {
 
 void Canvas::pushClip(Rect r) {
     flush();
+    r.x += offX_;   // (kept in screen coordinates)
     if (!clips_.empty()) {   // inside the one already there
         Rect p = clips_.back();
         float x0 = std::max(r.x, p.x), y0 = std::max(r.y, p.y), x1 = std::min(r.right(), p.right()), y1 = std::min(r.bottom(), p.bottom());
@@ -316,6 +317,7 @@ void Canvas::emit(V a, V b, V c, V d) {
             v->y = turnY_ + dx * turnSin_ + dy * turnCos_;
         }
     }
+    if (offX_ != 0.0f) for (V* v : {&a, &b, &c, &d}) v->x += offX_;
     if (fade < 0.999f) {
         for (V* v : {&a, &b, &c, &d}) {
             v->a = (uint8_t) (v->a * fade);   // (colours are straight: the shader premultiplies)
@@ -526,10 +528,11 @@ const Texture& Ui::texRound(const std::string& name) {
 
 bool Ui::clicked(Rect r) const {
     if (navGather && !blocked_ && r.w > 2 && r.h > 2 && r.w * r.h < 0.45f * width() * height()) {
+        Rect s = r; s.x += c.frameX();   // (focus lives in screen coordinates: a frame comes and goes within a frame's drawing)
         bool dup = false;
-        for (const auto& it : navNow_) if (std::fabs(it.r.x - r.x) < 0.5f && std::fabs(it.r.y - r.y) < 0.5f && std::fabs(it.r.w - r.w) < 0.5f) { dup = true; break; }
-        if (!dup) navNow_.push_back({r, scrollStack_.empty() ? std::string() : scrollStack_.back().id});
-        if (navPress_ && std::fabs(r.x - navFocus_.x) < 1 && std::fabs(r.y - navFocus_.y) < 1 && std::fabs(r.w - navFocus_.w) < 1) {
+        for (const auto& it : navNow_) if (std::fabs(it.r.x - s.x) < 0.5f && std::fabs(it.r.y - s.y) < 0.5f && std::fabs(it.r.w - s.w) < 0.5f) { dup = true; break; }
+        if (!dup) navNow_.push_back({s, scrollStack_.empty() ? std::string() : scrollStack_.back().id});
+        if (navPress_ && std::fabs(s.x - navFocus_.x) < 1 && std::fabs(s.y - navFocus_.y) < 1 && std::fabs(s.w - navFocus_.w) < 1) {
             navPress_ = false;
             return true;
         }
@@ -545,13 +548,26 @@ Rect Ui::content(Rect r, const char* n) {
     return {r.x + np.px0 * k, r.y + np.py0 * k, r.w - (np.px0 + np.px1) * k, r.h - (np.py0 + np.py1) * k};
 }
 
+void Ui::setFrame(float x, int w) {
+    c.setFrame(x, w);
+    in.mx -= x; pressedIn_.x -= x;
+}
+void Ui::clearFrame() {
+    float x = c.frameX();
+    c.clearFrame();
+    in.mx += x; pressedIn_.x += x;
+}
+
 void Ui::backdrop(float a) {
-    float W = (float) width(), H = (float) height();
+    // (the whole window, even inside a frame)
+    float x0 = -c.frameX();
+    float W = (float) c.fullWidth(), H = (float) height();
+    auto R = [&](float x, float y, float w, float h) { return Rect{x0 + x, y, w, h}; };
     // #E61A1F2C at the top third, #F00D1018 round it, #FA05060A at the edges (a radial gradient, in bands).
-    c.gradient({0, 0, W, H * 0.3f}, Color{14, 17, 25, (uint8_t) (235 * a)}, Color{26, 31, 44, (uint8_t) (230 * a)});
-    c.gradient({0, H * 0.3f, W, H * 0.7f}, Color{26, 31, 44, (uint8_t) (230 * a)}, Color{5, 6, 10, (uint8_t) (250 * a)});
-    c.gradient({0, 0, W * 0.25f, H}, Color{0, 0, 0, (uint8_t) (110 * a)}, Color{0, 0, 0, 0}, true);
-    c.gradient({W * 0.75f, 0, W * 0.25f, H}, Color{0, 0, 0, 0}, Color{0, 0, 0, (uint8_t) (110 * a)}, true);
+    c.gradient(R(0, 0, W, H * 0.3f), Color{14, 17, 25, (uint8_t) (235 * a)}, Color{26, 31, 44, (uint8_t) (230 * a)});
+    c.gradient(R(0, H * 0.3f, W, H * 0.7f), Color{26, 31, 44, (uint8_t) (230 * a)}, Color{5, 6, 10, (uint8_t) (250 * a)});
+    c.gradient(R(0, 0, W * 0.25f, H), Color{0, 0, 0, (uint8_t) (110 * a)}, Color{0, 0, 0, 0}, true);
+    c.gradient(R(W * 0.75f, 0, W * 0.25f, H), Color{0, 0, 0, 0}, Color{0, 0, 0, (uint8_t) (110 * a)}, true);
 }
 
 void Ui::plaque(Rect r, const std::string& title, const std::string& sub, float titleDp) {
@@ -686,7 +702,7 @@ float Ui::beginScroll(const std::string& id, Rect r, float contentH) {
     if (hovered(r) && in.wheel != 0) off -= in.wheel * dp(48);
     // the keyboard's focus in here, off the edge: scroll it into view
     if (navShown() && navScroll_ == id) {
-        float want = off;
+        float want = off;   // (only heights compared: the frame's shift doesn't matter)
         if (navFocus_.y < r.y) want = off - (r.y - navFocus_.y) - dp(6);
         else if (navFocus_.bottom() > r.bottom()) want = off + (navFocus_.bottom() - r.bottom()) + dp(6);
         want = std::clamp(want, 0.0f, maxOff);

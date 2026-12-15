@@ -16,11 +16,15 @@ public:
         ui.backdrop();
         float W = (float) ui.width(), H = (float) ui.height();
         float cw = ui.dp(340);
-        float y = H * 0.5f - ui.dp(205);
-        ui.plaque({W * 0.5f - cw * 0.5f, y, cw, ui.dp(110)}, "RIFTS", "Children of Sanctum", 46);
-        y += ui.dp(126);
         bool any = false;
         for (int s = 1; s <= Shell::kSlots; s++) any |= sh.slotUsed(s);
+        // The plaque and the buttons centred on their own height (from a fixed offset QUIT ran off the bottom of a
+        // short window: 446 dp on a 450 dp screen, 15 Dec).
+        int rows = any ? 5 : 4;   // after PLAY
+        float total = ui.dp(110 + 16 + 52 + 8) + rows * ui.dp(44 + 8) - ui.dp(8);
+        float y = std::max(ui.dp(8), (H - total) * 0.5f);
+        ui.plaque({W * 0.5f - cw * 0.5f, y, cw, ui.dp(110)}, "RIFTS", "Children of Sanctum", 46);
+        y += ui.dp(126);
         auto row = [&](const char* label, bool primary) {
             Rect r{W * 0.5f - cw * 0.5f, y, cw, ui.dp(primary ? 52 : 44)};
             y += r.h + ui.dp(8);

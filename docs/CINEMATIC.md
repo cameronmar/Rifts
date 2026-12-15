@@ -605,6 +605,15 @@ bending slightly, make the animations of fighting with objects more sharper and 
   searched again under it (wrist 37/33 degrees, was 76; twist under 90): hand at -0.49 (-0.43 for her), the blade
   down and a little forward. In the engine the free hand is half closed during sw_walk/sw_run (0.35 / 0.55 of a fist)
   instead of the run's splayed loose hand.
+- **Elbows, properly (15 Dec, 6):** the hinge fix above made the elbow bend about the right axis but the solver still
+  chose an elbow position IN FRONT of the arm (the whole arm turned round): measured from the body, the elbow stuck
+  out +6..+11 cm forward walking and +11..+16 running, where the stock walk's points back (-1..-3) and the run's
+  (-9..-17). With `hinge` the elbow is now placed back and out from the shoulder-wrist line (no wrist-led search),
+  and a clip's own wrist limit (`wrist`=(20, 35) for both) lets the blade follow a relaxed wrist instead of the wrist
+  bending to the keyed blade. Result, both bodies: elbows -5..-14 cm (back) every frame, wrists 34-35 degrees, walk
+  twist 33-35, 0 flagged. The walk's blade now hangs down and forward (a relaxed carry); pointing it straight down
+  needs the wrist bent past 25 degrees and the forearm wrung to 80-90. Walk hands at -0.505 (-0.46 for her): the arm
+  hangs straighter (29-47 degrees) without reaching too far.
 - **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.

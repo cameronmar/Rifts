@@ -652,9 +652,10 @@ def unbend(rig, side, share=1.0):
     """Eases a wrist bent too far back toward its forearm (29 Nov 2026: keyed blades had forced wrists
     to 100-160 deg). Returns True if it moved."""
     swing, _ = rig.swing_twist(side)
-    if swing <= WRIST_EASE: return False
-    span = WRIST_MOST - WRIST_EASE
-    want = WRIST_EASE + span * (1.0 - math.exp(-(swing - WRIST_EASE) / span))
+    ease, most = getattr(rig, 'wrist_limits', None) or (WRIST_EASE, WRIST_MOST)   # (a clip's own: spec 'wrist')
+    if swing <= ease: return False
+    span = most - ease
+    want = ease + span * (1.0 - math.exp(-(swing - ease) / span))
     h = rig.index[side + 'Hand']
     axis = unit(rig.base[h][0])
     P = rig.W[rig.parent[h]][:3, :3]; P = P / np.linalg.norm(P, axis=0)
@@ -954,6 +955,7 @@ def hinge_axes(rig, clip='Casual_Walk', length=4.12):
 def build(rig, spec, sock, sock_l):
 
     rig.hinge_on = bool(spec.get('hinge'))
+    rig.wrist_limits = spec.get('wrist')   # (ease, most) deg: a relaxed carry keeps its wrist near straight
     if rig.hinge_on and not hasattr(rig, 'hinge_axes'):
         rig.hinge_axes = hinge_axes(rig)
     length = spec['length']
@@ -1120,7 +1122,13 @@ def build(rig, spec, sock, sock_l):
             if not okl: GLi[:3, 3] = mid + (GLi[:3, 3] - mid) * 0.97
             report['pulls'] += 1
         # Elbows: out and down; the left elbow tucks in when the hand is on the ricasso.
-        e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
+        if spec.get('hinge'):
+            # The elbow where a relaxed arm's goes - back and out from the shoulder-wrist line - not wherever the
+            # wrist bends least: that search put it in front of the arm in sw_walk/sw_run (+6..+16 cm forward,
+            # the stock walk -1..-3, the run -9..-17), which reads as the elbow bent the wrong way (15 Dec).
+            e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.30 - FWD * 0.70 - UP * 0.15)
+        else:
+            e1 = rig.arm('Right', G @ np.linalg.inv(sock), rig.pos('RightArm') + RIGHT * 0.35 - UP * 0.6 - FWD * 0.1, UP, elbows)
         # Signed clips' wrists have a limit: past it the weapon follows the hand, and the left hand the
         # weapon. (Not a draw or a sheathe: the weapon must meet its sheath.)
         limit = spec.get('signed') and not spec.get('edge_lock') and not spec.get('ahead')

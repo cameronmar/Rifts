@@ -1,6 +1,7 @@
 #include "Shell.h"
 #include "Screens.h"
 
+#include <cstring>
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -115,7 +116,20 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
         Screen* s = stack_.back().get();
         // Esc / B: the top screen's onBack says whether it closes.
         if (in.escape && !ui.modalOpen() && ui.focus.empty()) { if (s->onBack(*this)) pop(); }
-        else { ui.navGather = true; s->draw(ui, *this); ui.navGather = false; }
+        else {
+            // A menu on a wide window keeps to 16:10 in the middle (its backdrop still fills the window): laid out
+            // edge to edge, the phone's screens stretched across a PC monitor (Cameron, 15 Dec). Screens drawn over
+            // the live scene (the creator, the forge, the HQ table, buildings) keep the whole window.
+            static const char* kFramed[] = {"pause", "settings", "death", "notyet", "inventory", "character", "skills",
+                                            "journal", "board", "cards", "dungeons", "stage_result", "research", "shop",
+                                            "territory", "title", "slots", "tests"};
+            bool framed = std::any_of(std::begin(kFramed), std::end(kFramed), [&](const char* n) { return std::strcmp(n, s->name()) == 0; });
+            float fw = std::min((float) w, std::floor(h * 1.6f));
+            framed = framed && fw < w - 2;
+            if (framed) ui.setFrame(std::floor((w - fw) * 0.5f), (int) fw);
+            ui.navGather = true; s->draw(ui, *this); ui.navGather = false;
+            if (framed) ui.clearFrame();
+        }
     }
     ui.navGather = true; ui.drawModal(); ui.navGather = false;
     ui.drawNav();

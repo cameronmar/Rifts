@@ -113,9 +113,16 @@ public:
     void setTurn(float cx, float cy, float deg);
     // Everything drawn is this opaque (its alpha scaled): the HUD giving way to a cutscene.
     float fade = 1.0f;
-    int width() const { return w_; }
+    int width() const { return frameW_ > 0 ? frameW_ : w_; }
     int height() const { return h_; }
+    // A frame: everything drawn until clearFrame() is laid out in a w-wide canvas whose left edge is x on the
+    // screen (a menu kept to sensible proportions on a wide window). Clips are given in frame coordinates too.
+    void setFrame(float x, int w) { flush(); offX_ = x; frameW_ = w; }
+    void clearFrame() { flush(); offX_ = 0; frameW_ = 0; }
+    float frameX() const { return offX_; }
+    int fullWidth() const { return w_; }
 private:
+    float offX_ = 0; int frameW_ = 0;
     struct V { float x, y, u, v; uint8_t r, g, b, a; };
     void emit(V a, V b, V c, V d);   // one quad (a b c d clockwise), turned if a turn is on
     bool turnOn_ = false; float turnX_ = 0, turnY_ = 0, turnCos_ = 1, turnSin_ = 0;
@@ -181,7 +188,7 @@ public:
     void panel(Rect r, const char* nine = "ui_panel_frame", Color c = col::white);
     // Where content sits inside a nine-patch drawn at r (its padding, from the .9 border).
     Rect content(Rect r, const char* nine = "ui_panel_frame");
-    void dim(Color c = col::shade) { c_fill(Rect{0, 0, (float) width(), (float) height()}, c); }
+    void dim(Color col = col::shade) { c_fill(Rect{-c.frameX(), 0, (float) c.fullWidth(), (float) height()}, col); }   // (the whole window)
     // screen_backdrop_ornate: the menus' night-blue vignette, the world faint behind it.
     void backdrop(float alpha = 1.0f);
     // header_banner (ui_title_plaque): a title and a line under it, centred in r.
@@ -234,6 +241,10 @@ public:
 
     // Which text field has the keyboard ("" none).
     std::string focus;
+    // A menu laid out in a centred frame (Canvas::setFrame); the pointer moves into it too. Backdrops and
+    // dimming still cover the whole window.
+    void setFrame(float x, int w);
+    void clearFrame();
     // Keyboard / controller focus: the arrows (the D-pad) move it among the widgets that take clicks, Enter (A)
     // presses the one it's on, a scroll area follows it. The Shell turns gathering on only while it draws a
     // screen or a modal, so the HUD under a menu isn't in the way. The mouse moving hands control back.

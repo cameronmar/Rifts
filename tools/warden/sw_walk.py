@@ -23,10 +23,10 @@ G.GUARD_Y, G.TIP_Y = 0.15, 0.82      # sword.glb
 # (a stock walk's own posture and 3 degrees), the arm hanging easy at his side with the blade pointing down, a little
 # out from the leg and forward; the hand keeps most of the stock arm's swing, and the tip trails the swing
 # (pendulum), so the sword sways with the stride instead of being carried.
-WALK = dict(lean=3.0, head=0.6, swing_f=0.65, swing_u=0.45, pitch=0.0, sway=-0.9,
-            pose=((0.28, -0.49, 0.04), (0.25, -0.85, 0.45)))   # (searched with `hinge`: wrist 37, twist 88)
+WALK = dict(wrist=20.0, lean=3.0, head=0.6, swing_f=0.65, swing_u=0.45, pitch=0.0, sway=-0.9,
+            pose=((0.28, -0.505, 0.02), (0.25, -0.85, 0.45)))   # (the blade down and forward, as a relaxed wrist holds it)
 # The run: bent forward, the blade trailing behind the legs (15 Dec, 3).
-RUN = dict(lean=20.0, head=0.6, swing_f=0.22, swing_u=0.25, pitch=0.0, sway=0.0,
+RUN = dict(wrist=20.0, lean=20.0, head=0.6, swing_f=0.22, swing_u=0.25, pitch=0.0, sway=0.0,
            pose=((0.29, -0.36, -0.30), (0.34, 0.16, -0.93)))
 WR = 1.0
 KEY_EVERY = 0.07                     # seconds between keys (several to a stride)
@@ -61,7 +61,7 @@ def swing(body, src, length, c):
 
 
 # The female body's arm is shorter: the same hand point is out of its reach (pulls, the wrist wrung 180).
-WALK_F_POSE = ((0.26, -0.43, 0.04), (0.25, -0.85, 0.45))   # (searched: wrist 33, twist 86)
+WALK_F_POSE = ((0.26, -0.46, 0.02), (0.25, -0.85, 0.45))   # (her shorter arm: no pulls, elbow bend 34-37)
 
 
 def clips(body):
@@ -73,7 +73,7 @@ def clips(body):
         keys, reach = swing(body, src, length, c)
         print('%s: the stock arm swings %.2f m; the sword hand %.2f m' % (name, reach, reach * c['swing_f']))
         out.append(dict(name=name, src=[(src, 0.0, length, 1.0)], length=length, keys=keys, wr=[(0, WR)], wl=[(0, 0.0)],
-                        lean=[(0, c['lean'])], signed=True, loop=True, no_match=True, lean_head=c['head'], hinge=True))
+                        lean=[(0, c['lean'])], signed=True, loop=True, no_match=True, lean_head=c['head'], hinge=True, wrist=(c['wrist'], c['wrist'] + 15.0) if c.get('wrist') else None))
     return out
 
 

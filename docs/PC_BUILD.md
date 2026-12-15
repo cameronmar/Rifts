@@ -133,6 +133,15 @@ occasional 35-45 ms swap (the driver).
 
 The phone's TutorialView: the lesson panel sits at the bottom left (its own HUD box), with the PC's keys in the wording, gems for lessons done, and the control to press beating. New HUD parts get a 6 s tip as they unlock. Script verbs `lesson <word>` (a tutorialShown word) and `tip <bits>` show them in any test.
 
+## Menus on a wide window
+
+The phone's screens fill the screen edge to edge; on a PC monitor that stretched them. Menu screens (pause, settings,
+inventory, character, skills, journal, board, cards, dungeons, research, shop, territory, title, slots, tests) are
+laid out in a centred frame of at most 16:10 (`Ui::setFrame`: the canvas shifts every quad and clip, the pointer
+moves into it); their backdrop and dimming still cover the window. Screens over the live scene (creator, forge,
+HQ table, buildings, map, loot) keep the whole window. The window opens maximized at the screen's size; the
+dialogue box fits its words. The title's buttons are centred on their own height (QUIT ran off a 991 px window).
+
 ## Menus without a mouse
 
 Arrow keys (a controller's D-pad or left stick) move a focus among whatever takes clicks in the screen on top, or in its modal: the nearest widget that way. Enter (A) presses it; Esc (B) is back. The focus wears a warm light and the kit's gold studs at its corners, and a scrolling list follows it. It lives in `Ui::clicked`, so every button, slot, row and custom hit area takes part with no work in the screens; the HUD under a menu doesn't. Moving the mouse hands control back.
