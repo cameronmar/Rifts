@@ -590,6 +590,12 @@ bending slightly, make the animations of fighting with objects more sharper and 
   the blade trails back past the legs, lifted off them and a little out (at least 0.25 m clear of the body). The
   hand keeps 0.22 of the stock arm swing; `PITCH` is 0 (the forward carry's tip-with-the-swing turned the trailing
   blade up to the shoulder). Both bodies, 0 flagged.
+- **Walk redone, natural (15 Dec, 4):** Cameron: "walk naturally with the sword pointed down with fluid movement" (the
+  walk only; the run keeps its trailing blade). `sw_walk.py` WALK: lean 3 degrees (the stock walk's posture), the arm
+  hanging at his side, the blade pointing down, out from the leg and a little forward; the hand keeps 0.65 of the stock
+  arm's swing (forward/back) and 0.45 up/down, and the tip trails the swing (`sway` -0.9 per metre), so the sword sways
+  like a pendulum. The female body has its own grip (`WALK_F_POSE`: shorter arm; the blade a little more forward so
+  her wrist isn't wrung). Both 0 flagged, 6-7 cm clear of the body.
 - **The roll** (`Simulation::rollWarp`, `kRollEase` 0.5): one sine over the whole roll, speed 0.5 off the mark,
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.

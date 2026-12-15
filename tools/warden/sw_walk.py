@@ -16,24 +16,26 @@ from glbio import Glb
 
 G.GUARD_Y, G.TIP_Y = 0.15, 0.82      # sword.glb
 
-WALK_LEAN, RUN_LEAN = 26.0, 20.0     # degrees forward (on top of each clip's own: the run already leans into it)
-HEAD_UP = 0.6                        # the neck turns back this share of it, so he looks ahead, not at the ground
+# Per clip: (lean deg, head-up share, swing forward share, swing up share, blade tip-up per metre of swing,
+#            blade tip-forward per metre of swing, (grip, blade way)).  Grip: right, up, forward from between the
+#            shoulders; blade way the same axes.
+# The walk (Cameron, 15 Dec night: "walk naturally with the sword pointed down with fluid movement"): upright
+# (a stock walk's own posture and 3 degrees), the arm hanging easy at his side with the blade pointing down, a little
+# out from the leg and forward; the hand keeps most of the stock arm's swing, and the tip trails the swing
+# (pendulum), so the sword sways with the stride instead of being carried.
+WALK = dict(lean=3.0, head=0.6, swing_f=0.65, swing_u=0.45, pitch=0.0, sway=-0.9,
+            pose=((0.28, -0.46, 0.04), (0.27, -0.94, 0.14)))
+# The run: bent forward, the blade trailing behind the legs (15 Dec, 3).
+RUN = dict(lean=20.0, head=0.6, swing_f=0.22, swing_u=0.25, pitch=0.0, sway=0.0,
+           pose=((0.29, -0.36, -0.30), (0.34, 0.16, -0.93)))
 WR = 1.0
-SWING_F, SWING_U = 0.22, 0.25        # the share of the stock arm's swing (forward/back, up/down) the sword hand keeps
 KEY_EVERY = 0.07                     # seconds between keys (several to a stride)
-PITCH = 0.0                          # (the forward carry tipped the blade with the swing; trailing, it stays level)
-# (grip: right, up, forward from between the shoulders; blade way)
-# Cameron, 15 Dec (night): "a bit bent forward and sword raised up behind his body towards his legs at the back":
-# the hand behind the right hip, the blade trailing back past the legs, lifted off them and a little out.
-WALK = ((0.27, -0.42, -0.20), (0.30, 0.16, -0.94))
-RUN = ((0.29, -0.36, -0.30), (0.34, 0.16, -0.93))     # the arm further back on the run, the blade higher
 
 
-
-def swing(body, src, length, base):
+def swing(body, src, length, c):
     """Keys for the sword hand over one loop: the pose, moved forward and back with the stock clip's own right-arm
-    swing (from between the shoulders, along the way he faces), so the arm still swings in step with the legs
-    (Cameron, 15 Dec: the pinned hand looked stiff)."""
+    swing (from between the shoulders, along the way he faces), so the arm still swings in step with the legs;
+    the blade tips up (pitch) and forward (sway) with the hand's travel."""
     rig = G.Rig(Glb(body))
     offs = []
     n = max(8, int(round(length / KEY_EVERY)))
@@ -48,23 +50,28 @@ def swing(body, src, length, base):
         h = rig.pos('RightHand') - mid
         offs.append((float(h @ fwd), float(h[1])))
     mf = sum(o[0] for o in offs) / len(offs); mu = sum(o[1] for o in offs) / len(offs)
-    (g, b) = base
+    (g, b) = c['pose']
     keys = []
     for t, (f, u) in zip(ts, offs):
-        d = SWING_F * (f - mf)
-        blade = np.array([b[0], b[1] + PITCH * d, b[2]]); blade = tuple(float(x) for x in blade / np.linalg.norm(blade))
-        keys.append(k(t, ((g[0], g[1] + SWING_U * (u - mu), g[2] + d), blade)))
+        d = c['swing_f'] * (f - mf)
+        blade = np.array([b[0], b[1] + c['pitch'] * d, b[2] + c['sway'] * d]); blade = tuple(float(x) for x in blade / np.linalg.norm(blade))
+        keys.append(k(t, ((g[0], g[1] + c['swing_u'] * (u - mu), g[2] + d), blade)))
     keys[-1] = (length,) + keys[0][1:]                  # the loop closes on its first key
     return keys, max(o[0] for o in offs) - min(o[0] for o in offs)
 
 
+# The female body's arm is shorter: the same hand point is out of its reach (pulls, the wrist wrung 180).
+WALK_F_POSE = ((0.26, -0.40, 0.04), (0.27, -0.94, 0.25))   # (the blade a little more forward: her wrist untwisted)
+
+
 def clips(body):
     out = []
-    for name, src, length, pose, lean in (('sw_walk', 'Casual_Walk', 4.12, WALK, WALK_LEAN), ('sw_run', 'Run_03', 0.79, RUN, RUN_LEAN)):
-        keys, reach = swing(body, src, length, pose)
-        print('%s: the stock arm swings %.2f m; the sword hand %.2f m' % (name, reach, reach * SWING_F))
+    if 'warden_f' in body.replace('\\', '/').split('/')[-1]: WALK['pose'] = WALK_F_POSE
+    for name, src, length, c in (('sw_walk', 'Casual_Walk', 4.12, WALK), ('sw_run', 'Run_03', 0.79, RUN)):
+        keys, reach = swing(body, src, length, c)
+        print('%s: the stock arm swings %.2f m; the sword hand %.2f m' % (name, reach, reach * c['swing_f']))
         out.append(dict(name=name, src=[(src, 0.0, length, 1.0)], length=length, keys=keys, wr=[(0, WR)], wl=[(0, 0.0)],
-                        lean=[(0, lean)], signed=True, loop=True, no_match=True, lean_head=HEAD_UP))
+                        lean=[(0, c['lean'])], signed=True, loop=True, no_match=True, lean_head=c['head']))
     return out
 
 
