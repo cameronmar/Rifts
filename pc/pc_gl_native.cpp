@@ -17,19 +17,21 @@ void* pcGlProc(const char* name) { return (void*) SDL_GL_GetProcAddress(name); }
 namespace {
 SDL_Window* gWindow = nullptr;
 SDL_GLContext gContext = nullptr;
+bool gFxaa = false;        // smooth edges in the finished picture (pcSetMsaa(1)), instead of MSAA
 int gSamples = 0;          // MSAA of the world's framebuffer (the window itself has none)
 float gScale = 1.0f;       // the world drawn at this fraction of the window's pixels, then scaled up (the player's setting)
 float gEngineScale = 1.0f; // times the engine's own (auto resolution; the creator's 1.5x supersampling)
 
 // The world's own framebuffer: drawn at gScale with gSamples, resolved, then stretched onto the window.
 // Unused (the window is drawn into directly) at full size with no MSAA.
-struct Target { GLuint fbo = 0, color = 0, depth = 0, resolveFbo = 0, resolveColor = 0; int w = 0, h = 0, samples = 0; } gT;
+struct Target { GLuint fbo = 0, color = 0, depth = 0, resolveFbo = 0, resolveColor = 0, tex = 0; int w = 0, h = 0, samples = 0; } gT;   // tex: the colour, when FXAA reads it
 
 void destroyTarget() {
     if (gT.fbo) glDeleteFramebuffers(1, &gT.fbo);
     if (gT.resolveFbo) glDeleteFramebuffers(1, &gT.resolveFbo);
     GLuint rbs[3] = {gT.color, gT.depth, gT.resolveColor};
     glDeleteRenderbuffers(3, rbs);
+    if (gT.tex) glDeleteTextures(1, &gT.tex);
     gT = {};
 }
 
@@ -47,6 +49,83 @@ GLuint renderbuffer(int samples, GLenum format, int w, int h) {
     else glRenderbufferStorage(GL_RENDERBUFFER, format, w, h);
     return rb;
 }
+
+// FXAA (after Timothy Lottes' console version): where the brightness changes sharply, average along the edge.
+// Drawn straight to the window, so it does the scaling too; the HUD comes after and stays sharp.
+struct Fxaa { GLuint program = 0, vao = 0; GLint texel = -1, tex = -1; bool failed = false; } gF;
+const char* kFxaaVertex = R"(#version 300 es
+out highp vec2 uv;
+void main() {
+    vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);   // one triangle over the window
+    uv = p * 0.5 + 0.5;
+    gl_Position = vec4(p, 0.0, 1.0);
+}
+)";
+const char* kFxaaFragment = R"(#version 300 es
+precision highp float;
+in highp vec2 uv;
+uniform sampler2D uTex;
+uniform vec2 uTexel;
+out vec4 outColor;
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+void main() {
+    vec3 m = texture(uTex, uv).rgb;
+    float lm = luma(m);
+    float nw = luma(texture(uTex, uv + vec2(-0.5, 0.5) * uTexel).rgb), ne = luma(texture(uTex, uv + vec2(0.5, 0.5) * uTexel).rgb);
+    float sw = luma(texture(uTex, uv + vec2(-0.5, -0.5) * uTexel).rgb), se = luma(texture(uTex, uv + vec2(0.5, -0.5) * uTexel).rgb);
+    float lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
+    if (hi - lo < max(0.04, hi * 0.125)) { outColor = vec4(m, 1.0); return; }   // no edge here: untouched
+    vec2 dir = vec2((sw + se) - (nw + ne), (se + ne) - (sw + nw));   // along the edge
+    float reduce = max((nw + ne + sw + se) * 0.03125, 0.0078125);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), vec2(-8.0), vec2(8.0)) * uTexel;
+    vec3 a = 0.5 * (texture(uTex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uTex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uTex, uv - dir * 0.5).rgb + texture(uTex, uv + dir * 0.5).rgb);
+    float lb = luma(b);
+    outColor = vec4(lb < lo || lb > hi ? a : b, 1.0);
+}
+)";
+bool fxaaReady() {
+    if (gF.program) return true;
+    if (gF.failed) return false;
+    gF.failed = true;
+    GLuint p = glCreateProgram();
+    const GLenum kinds[2] = {GL_VERTEX_SHADER, GL_FRAGMENT_SHADER};
+    const char* src[2] = {kFxaaVertex, kFxaaFragment};
+    for (int i = 0; i < 2; i++) {
+        GLuint s = glCreateShader(kinds[i]);
+        glShaderSource(s, 1, &src[i], nullptr); glCompileShader(s);
+        GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) { char log[512] = ""; glGetShaderInfoLog(s, sizeof log, nullptr, log); SDL_Log("PC: FXAA shader: %s", log); }
+        glAttachShader(p, s); glDeleteShader(s);
+    }
+    glLinkProgram(p);
+    GLint ok = 0; glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) { SDL_Log("PC: FXAA unavailable"); glDeleteProgram(p); return false; }
+    gF.program = p; gF.texel = glGetUniformLocation(p, "uTexel"); gF.tex = glGetUniformLocation(p, "uTex");
+    glGenVertexArrays(1, &gF.vao);   // empty: the corners come from gl_VertexID
+    gF.failed = false;
+    return true;
+}
+void drawFxaa(int ww, int wh) {
+    GLint prog, vao, active, tex, vp[4];
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prog); glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &active); glGetIntegerv(GL_VIEWPORT, vp);
+    GLboolean depth = glIsEnabled(GL_DEPTH_TEST), blend = glIsEnabled(GL_BLEND), cull = glIsEnabled(GL_CULL_FACE), scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glActiveTexture(GL_TEXTURE0); glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_CULL_FACE); glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, ww, wh);
+    glUseProgram(gF.program); glBindVertexArray(gF.vao);
+    glBindTexture(GL_TEXTURE_2D, gT.tex);
+    glUniform1i(gF.tex, 0); glUniform2f(gF.texel, 1.0f / gT.w, 1.0f / gT.h);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, (GLuint) tex); glActiveTexture((GLenum) active);
+    glUseProgram((GLuint) prog); glBindVertexArray((GLuint) vao); glViewport(vp[0], vp[1], vp[2], vp[3]);
+    if (depth) glEnable(GL_DEPTH_TEST);
+    if (blend) glEnable(GL_BLEND);
+    if (cull) glEnable(GL_CULL_FACE);
+    if (scissor) glEnable(GL_SCISSOR_TEST);
+}
 }  // namespace
 
 namespace {
@@ -60,7 +139,8 @@ void applyInterval() {
 void pcSetVsync(int mode) { gVsync = mode; if (gContext) applyInterval(); }
 int pcVsync() { return gVsync; }
 
-void pcSetMsaa(int samples) { gSamples = samples > 1 ? std::min(samples, 8) : 0; }
+// 0 none, 1 FXAA, 2/4/8 MSAA.
+void pcSetMsaa(int samples) { gFxaa = samples == 1; gSamples = samples > 1 ? std::min(samples, 8) : 0; }
 void pcSetRenderScale(float scale) { gScale = std::clamp(scale, 0.4f, 2.0f); }
 float pcRenderScale() { return gScale; }
 float pcSceneScale() { return std::clamp(gScale * gEngineScale, 0.4f, 2.0f); }
@@ -69,20 +149,32 @@ void pcSetEngineScale(float scale) { gEngineScale = std::clamp(scale, 0.4f, 2.0f
 // Before the engine draws a frame: the world's framebuffer, made or remade to the size and MSAA wanted.
 void pcBeginFrame() {
     int w, h; sceneSize(w, h);
-    if (fabsf(gScale * gEngineScale - 1.0f) < 0.001f && gSamples == 0) {
+    const bool fxaa = gFxaa && fxaaReady();
+    if (fabsf(gScale * gEngineScale - 1.0f) < 0.001f && gSamples == 0 && !fxaa) {
         if (gT.fbo) destroyTarget();
         gSceneFramebuffer = 0;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, w, h);
         return;
     }
-    if (!gT.fbo || gT.w != w || gT.h != h || gT.samples != gSamples) {
+    if (!gT.fbo || gT.w != w || gT.h != h || gT.samples != gSamples || (gT.tex != 0) != fxaa) {
         destroyTarget();
         gT.w = w; gT.h = h; gT.samples = gSamples;
         glGenFramebuffers(1, &gT.fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, gT.fbo);
-        gT.color = renderbuffer(gSamples, GL_RGBA8, w, h);
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, gT.color);
+        if (fxaa) {
+            GLint was; glGetIntegerv(GL_TEXTURE_BINDING_2D, &was);
+            glGenTextures(1, &gT.tex);
+            glBindTexture(GL_TEXTURE_2D, gT.tex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gT.tex, 0);
+            glBindTexture(GL_TEXTURE_2D, (GLuint) was);
+        } else {
+            gT.color = renderbuffer(gSamples, GL_RGBA8, w, h);
+            glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, gT.color);
+        }
         gT.depth = renderbuffer(gSamples, GL_DEPTH_COMPONENT24, w, h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, gT.depth);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) SDL_Log("PC: the world's framebuffer is incomplete");
@@ -93,7 +185,7 @@ void pcBeginFrame() {
             glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, gT.resolveColor);
         }
         glBindRenderbuffer(GL_RENDERBUFFER, 0);
-        SDL_Log("PC: world drawn at %dx%d, MSAA %d", w, h, gSamples);
+        SDL_Log("PC: world drawn at %dx%d, %s %d", w, h, fxaa ? "FXAA" : "MSAA", fxaa ? 1 : gSamples);
     }
     gSceneFramebuffer = gT.fbo;
     glBindFramebuffer(GL_FRAMEBUFFER, gT.fbo);
@@ -104,6 +196,7 @@ void pcBeginFrame() {
 void pcEndScene() {
     if (!gSceneFramebuffer) return;
     int ww, wh; SDL_GetWindowSizeInPixels(gWindow, &ww, &wh);
+    if (gT.tex) { drawFxaa(ww, wh); return; }
     GLuint src = gT.fbo;
     bool sameSize = gT.w == ww && gT.h == wh;
     if (gT.samples > 1 && !sameSize) {

@@ -202,6 +202,8 @@ public:
     inline static std::atomic<int> settingQuality_{1};
     inline static std::atomic<int> msaaSamples_{4};   // read when the surface is made (0 or 1: none)
     static int quality() { return settingQuality_.load(); }
+    inline static std::atomic<bool> settingRim_{false};          // a lit edge round fighters (PC Settings; the phone leaves it off)
+    inline static std::atomic<bool> settingColourBlind_{false};  // telegraphs and enemies' edges in colours that don't lean on red
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
     // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band
     // battles are top-down whatever is picked. Drags on the open screen orbit it.
@@ -1176,6 +1178,9 @@ private:
     void drawTelegraphs(const float* viewProj);
     void drawThreatMarkers(const float* viewProj);
     std::unique_ptr<Model> telegraphQuad_, telegraphRing_, markerQuad_;
+    bool telegraphCb_ = false;   // the colours they were painted in
+    enum class Rim { NONE, PLAYER, FRIEND, ENEMY };
+    void setRim(Rim who);   // the lit edge on the figures drawn next
 public:
     std::vector<float> getDamagePopups() {
         std::lock_guard<std::mutex> lock(popupMutex_);

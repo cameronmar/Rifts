@@ -205,7 +205,7 @@ void sprite(Ui& ui, const std::string& name, float x, float y, float size, int a
 // Text by its baseline, at a size in px (the Android views' drawText).
 void textAt(Ui& ui, const std::string& s, float x, float baseline, float sizePx, Color c, Align a = Align::CENTER) {
     if (sizePx < 4.5f || s.empty()) return;
-    float top = baseline - ui.font.ascent * sizePx / ui.font.bakeSize;
+    float top = baseline - ui.font.rise(sizePx);
     ui.c.text(ui.font, s, x, top, sizePx, c, a);
 }
 

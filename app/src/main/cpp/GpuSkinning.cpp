@@ -75,6 +75,8 @@ uniform vec4 uTintColor;
 uniform float uEmissive;
 // Camera's forward direction in world space, for the rim light.
 uniform vec3 uViewDir;
+// A fighter's lit edge (Renderer::setRim): its colour, black for none.
+uniform vec3 uRim;
 // Creator close-ups: 1 = a portrait light (a key from the camera's upper
 // left, a cool fill from the other side, a highlight), 0 = the world's
 // soft light below. uKeyDir / uFillDir are world-space directions to the lights.
@@ -137,6 +139,9 @@ void main() {
     // darks so its folds and plates still read (close-ups keep them deep).
     c.rgb = mix(c.rgb, sqrt(c.rgb), 0.35 * (1.0 - uHero));
     vec3 n = normalize(fragNormal);
+    // The lit edge, off the modelled surface (the normal map would break it into speckle), strongest on
+    // what faces up: heads, shoulders, backs. Not multiplied by the texture, so dark armour gets it too.
+    float edge = smoothstep(0.42, 0.92, 1.0 - clamp(dot(n, -uViewDir), 0.0, 1.0)) * clamp(0.45 + 0.55 * n.y, 0.0, 1.0);
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
         vec3 b = cross(n, t) * fragTangent.w;
@@ -239,7 +244,7 @@ void main() {
         heroLight = heroLight - over + over / (1.0 + 1.6 * over);
         lighting = mix(lighting, heroLight, uHero);
     }
-    vec3 lit = finish(c.rgb * lighting + spec, 1.0 - uHero);
+    vec3 lit = finish(c.rgb * lighting + spec + uRim * edge, 1.0 - uHero);
     float fade = uFadeW > 0.0 ? smoothstep(uFadeY, uFadeY + uFadeW, fragBindY) : 1.0;
     outColor = vec4(mix(lit, c.rgb, uEmissive) * uTintColor.rgb, c.a * uTintColor.a * fade);
 }
@@ -335,6 +340,7 @@ bool GpuSkinner::init() {
     uTint_ = glGetUniformLocation(p, "uTintColor");
     uEmissive_ = glGetUniformLocation(p, "uEmissive");
     uViewDir_ = glGetUniformLocation(p, "uViewDir");
+    uRim_ = glGetUniformLocation(p, "uRim");
     uHero_ = glGetUniformLocation(p, "uHero");
     uGrain_ = glGetUniformLocation(p, "uGrain");
     uFadeY_ = glGetUniformLocation(p, "uFadeY");
@@ -601,6 +607,7 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     glUniform4f(uTint_, tint.r, tint.g, tint.b, tint.a);
     if (uEmissive_ != -1) glUniform1f(uEmissive_, emissive);
     if (uViewDir_ != -1) glUniform3f(uViewDir_, viewDir_.x, viewDir_.y, viewDir_.z);
+    if (uRim_ != -1) glUniform3f(uRim_, rim_.x, rim_.y, rim_.z);
     if (uHero_ != -1) {
         glUniform1f(uHero_, hero_);
         glUniform1f(uGrain_, grain_);

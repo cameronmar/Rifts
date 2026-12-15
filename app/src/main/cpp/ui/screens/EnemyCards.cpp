@@ -143,7 +143,11 @@ public:
                 ui.text(cell.label, cx, cy, 10, col::textDim);
                 Ui::Prose plain(ui);
                 float vw = ui.text(cell.value, cx, cy + ui.lineH(10), 15, cell.c);
-                if (!cell.note.empty()) ui.text(cell.note, cx + vw + ui.dp(6), cy + ui.lineH(10) + ui.dp(4), 11, col::textDim);
+                if (!cell.note.empty()) {
+                    float room = inner * cell.share - vw - ui.dp(12), full = ui.textWidth(cell.note, 11);   // (large text: it shrinks to its column)
+                    float nx = cx + vw + ui.dp(6), k = full > room ? std::max(0.7f, room / full) : 1.0f;
+                    ui.c.text(ui.font, cell.note, nx, cy + ui.lineH(10) + ui.dp(4) + (1 - k) * ui.lineH(11) * 0.8f, ui.dp(11) * k, col::textDim);
+                }
                 cx += inner * cell.share;
             }
             cy += ui.lineH(10) + ui.lineH(16);

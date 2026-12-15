@@ -150,7 +150,7 @@ private:
             ui.text(a.name, c.x, ty, 13, col::text);
             float vx = minus.x - ui.dp(8);
             ui.text(a.value, vx, ty, 13, col::goldLight, Align::RIGHT);
-            if (a.added > 0) ui.text("+" + std::to_string(a.added), vx - ui.dp(40), ty + ui.dp(1), 11, Color{120, 210, 110, 255}, Align::RIGHT);
+            if (a.added > 0) ui.text("+" + std::to_string(a.added), vx - ui.dp(40), ty + ui.dp(1), 11, col::up, Align::RIGHT);
             if (signButton(ui, minus, false, a.added > 0)) { sh.r.refundAttributePoint(a.name); changed = true; }
             if (signButton(ui, plus, true, points_ > 0)) { sh.r.investAttributePoint(a.name); changed = true; }
             y += rh;

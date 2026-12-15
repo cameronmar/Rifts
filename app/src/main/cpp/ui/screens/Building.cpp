@@ -300,7 +300,7 @@ private:
             y += ui.lineH(9);
             ui.text(fit(ui, k[3], 14, tw), x, y, 14, enough ? col::goldLight : col::text);
             y += ui.lineH(14);
-            ui.text(fit(ui, sub, 10, tw), x, y, 10, enough ? col::textDim : Color{230, 110, 90, 255});
+            ui.text(fit(ui, sub, 10, tw), x, y, 10, enough ? col::textDim : col::down);
         }
     }
 

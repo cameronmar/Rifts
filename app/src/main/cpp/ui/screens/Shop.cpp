@@ -71,7 +71,7 @@ public:
             bool dear = atoi(at(f, 1).c_str()) > gold_;
             float pw = ui.textWidth(price, 13);
             textMid(ui, ellipsize(ui, at(f, 0), 14, r.right() - 12 * dp - pw - 8 * dp - x), x, r.cy(), 14, locked ? col::textDim : on ? col::goldLight : col::text);
-            textMid(ui, price, r.right() - 12 * dp, r.cy(), 13, dear ? kDear : col::goldLight, Align::RIGHT);
+            textMid(ui, price, r.right() - 12 * dp, r.cy(), 13, dear ? col::down : col::goldLight, Align::RIGHT);
             if (ui.clicked(r) && vis) {
                 selected_ = (int) i;
                 compare_ = sh.r.shopCompare(kind_, selected_);
@@ -101,7 +101,7 @@ public:
             picture(ui, sh, pic, at(f, 0), false);
             float tx = pic.right() + 12 * dp, tw2 = text.right() - tx, ty2 = y2;
             for (auto& l : ui.font.wrap(at(f, 0), 15 * dp, tw2)) { ui.text(l, tx, ty2, 15, col::goldLight); ty2 += ui.lineH(15); }
-            ui.text(at(f, 1) + " gold", tx, ty2 + 2 * dp, 12, dear ? kDear : col::gold);
+            ui.text(at(f, 1) + " gold", tx, ty2 + 2 * dp, 12, dear ? col::down : col::gold);
             y2 = std::max(pic.bottom(), ty2 + ui.lineH(12) + 2 * dp) + 10 * dp;
             y2 += ui.textBox(replaceAll(at(f, 3), "\n", " "), {text.x, y2, text.w, 0}, 12, col::text);
             int held = holding(sh, at(f, 0));
@@ -126,7 +126,7 @@ public:
                     };
                     float diff = now - was, rx = text.right() - 8 * dp;
                     ui.text(at(c, 0), text.x, y2, 12, col::text);
-                    if (std::fabs(diff) > 0.0005f) ui.text((diff > 0 ? "+" : "-") + show(std::fabs(diff)), rx, y2, 12, diff > 0 ? Color{120, 210, 110, 255} : Color{235, 115, 100, 255}, Align::RIGHT);
+                    if (std::fabs(diff) > 0.0005f) ui.text((diff > 0 ? "+" : "-") + show(std::fabs(diff)), rx, y2, 12, diff > 0 ? col::up : col::down, Align::RIGHT);
                     else ui.text("same", rx, y2, 12, col::textDim, Align::RIGHT);
                     ui.text(mine.empty() ? show(now) : show(was) + "  >  " + show(now), rx - 48 * dp, y2, 12, col::goldLight, Align::RIGHT);
                     y2 += ui.lineH(12) + 2 * dp;
@@ -147,8 +147,6 @@ public:
     }
 
 private:
-    static constexpr Color kDear{235, 115, 100, 255};   // more than you have
-
     static Row splitRow(const std::string& s) {
         Row out; size_t a = 0;
         for (;;) { size_t b = s.find('|', a); out.push_back(s.substr(a, b == std::string::npos ? b : b - a)); if (b == std::string::npos) return out; a = b + 1; }

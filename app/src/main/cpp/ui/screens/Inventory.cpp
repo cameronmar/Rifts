@@ -343,7 +343,7 @@ private:
                 float d = v - was;
                 if (std::fabs(d) > 0.0005f) {
                     std::string ds = std::string("  ") + (d > 0 ? "+" : "-") + show(std::fabs(d));
-                    rx -= ui.text(ds, rx, y + ui.dp(1), 11, d > 0 ? Color{120, 210, 110, 255} : Color{220, 100, 90, 255}, Align::RIGHT);
+                    rx -= ui.text(ds, rx, y + ui.dp(1), 11, d > 0 ? col::up : col::down, Align::RIGHT);
                 }
             }
             ui.text(show(v), rx, y, 12, col::goldLight, Align::RIGHT);
@@ -382,7 +382,8 @@ private:
             auto f = splitBar(r);
             if (f[0] == "T" && f.size() >= 3) {
                 y += ui.dp(1);
-                ui.text(f[1], body.x, y, 11, col::text);
+                float lw = ui.text(f[1], body.x, y, 11, col::text);
+                if (lw + ui.dp(8) + ui.textWidth(f[2], 11) > w) y += ui.lineH(11);   // (large text: the figure under its name)
                 ui.text(f[2], body.x + w, y, 11, col::goldLight, Align::RIGHT);
                 y += ui.lineH(11) + ui.dp(1);
             } else if (f[0] == "F" && f.size() >= 2) fx.push_back(f);
@@ -397,7 +398,7 @@ private:
             bool warn = !s.empty() && s[0] == '!';
             if (warn) s = s.substr(1);
             y += ui.dp(2);
-            y += ui.textBox("\xE2\x80\xA2  " + s, {body.x, y, w, 0}, 10, warn ? Color{220, 110, 90, 255} : col::text);
+            y += ui.textBox("\xE2\x80\xA2  " + s, {body.x, y, w, 0}, 10, warn ? col::down : col::text);
             y += ui.dp(2);
         }
         std::string ranks;

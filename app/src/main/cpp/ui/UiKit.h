@@ -53,7 +53,20 @@ inline const Color gold = Color::hex(0xFFE3B85C), goldLight = Color::hex(0xFFF4D
 inline const Color text = Color::hex(0xFFEDE6D6), textDim = Color::hex(0xFFB0AAA0), white = Color::hex(0xFFFFFFFF);
 inline const Color backdrop = Color::hex(0xE60A0A0E), panel = Color::hex(0xF01B1B24), panelLight = Color::hex(0xF0262632);
 inline const Color hqCyan = Color::hex(0xFF4DD8FF), hqCyanDim = Color::hex(0xFF1A6E85), hqText = Color::hex(0xFFDFF6FF), hqTextDim = Color::hex(0xFF7FA8B8);
-inline const Color green = Color::hex(0xFF7FD67A), amber = Color::hex(0xFFF0A93C), red = Color::hex(0xFFE5534B);
+// Colours that carry a meaning: these change with Settings > Colours (setColourBlind), so use them rather than a
+// red or green of a screen's own. up / down: a number better or worse (and a price you can't pay).
+inline Color green = Color::hex(0xFF7FD67A), amber = Color::hex(0xFFF0A93C), red = Color::hex(0xFFE5534B);
+inline Color up{120, 210, 110, 255}, down{235, 115, 100, 255}, hurt{255, 90, 70, 255}, danger{190, 16, 10, 255};
+inline Color hp = Color::hex(0xFFC8483A), mp = Color::hex(0xFF4A78D8), sp = Color::hex(0xFF5FB25A);
+// Red against green becomes orange against blue, which every common kind of colour blindness can tell apart.
+inline void setColourBlind(bool on) {
+    green = Color::hex(on ? 0xFF6CC3F5 : 0xFF7FD67A); amber = Color::hex(on ? 0xFFF0E04A : 0xFFF0A93C); red = Color::hex(on ? 0xFFFF8A3D : 0xFFE5534B);
+    up = on ? Color{108, 195, 245, 255} : Color{120, 210, 110, 255};
+    down = on ? Color{255, 150, 70, 255} : Color{235, 115, 100, 255};
+    hurt = on ? Color{255, 130, 40, 255} : Color{255, 90, 70, 255};
+    danger = on ? Color{205, 100, 0, 255} : Color{190, 16, 10, 255};
+    hp = Color::hex(on ? 0xFFD9661F : 0xFFC8483A); mp = Color::hex(on ? 0xFF3F6BE0 : 0xFF4A78D8); sp = Color::hex(on ? 0xFF5FA89A : 0xFF5FB25A);
+}
 inline const Color mercy = Color::hex(0xFF6FB8FF), iron = Color::hex(0xFFE0485A), locked = Color::hex(0xFF6E6A64), tagGold = Color::hex(0xFFB89A5E);
 inline const Color black = Color::hex(0xFF000000), shade = Color::hex(0xB0000000);
 }
@@ -79,7 +92,17 @@ public:
     bool load(AAssetManager* am, const char* path);
     // The width of a line at a size in px (no wrapping).
     float width(const std::string& s, float size) const;
-    float lineHeight(float size) const { return size * 1.25f; }
+    float lineHeight(float size) const { return size * scaleOf(size) * 1.25f; }
+    // From a line's top to its baseline.
+    float rise(float size) const { return ascent * size * scaleOf(size) / bakeSize; }
+    // The player's text size (Settings): all of it on text of 13 dp and under, easing off to none at 26 dp -
+    // titles are big enough, and have no room. unit: px per dp.
+    float textScale = 1.0f, unit = 1.0f;
+    float scaleOf(float size) const {
+        if (textScale == 1.0f) return 1.0f;
+        float k = (26.0f - size / unit) / 13.0f;
+        return 1.0f + (textScale - 1.0f) * (k < 0 ? 0.0f : k > 1 ? 1.0f : k);
+    }
     // Breaks text into lines no wider than maxW.
     std::vector<std::string> wrap(const std::string& s, float size, float maxW) const;
     struct Glyph { float x0, y0, x1, y1, u0, v0, u1, v1, advance; };

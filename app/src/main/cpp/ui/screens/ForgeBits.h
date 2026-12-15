@@ -110,7 +110,7 @@ inline float textMid(Ui& ui, const std::string& s, float x, float cy, float size
 }
 // Text on a baseline (Android's Canvas.drawText), with a drop shadow.
 inline void textBaseline(Ui& ui, const std::string& s, float x, float base, float sizeDp, Color c, Align a = Align::CENTER) {
-    float top = base - ui.font.ascent * ui.dp(sizeDp) / ui.font.bakeSize;
+    float top = base - ui.font.rise(ui.dp(sizeDp));
     ui.textShadow(s, x, top, sizeDp, c, a);
 }
 // One line, cut with an ellipsis to fit.

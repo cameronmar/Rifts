@@ -52,6 +52,8 @@ public:
     void setNormalMatrix(const float *m3) { std::copy(m3, m3 + 9, normalMat_); }
     // The camera's forward direction (world space, normalized), for the rim light.
     void setViewDir(Vector3 d) { viewDir_ = d; }
+    // A coloured edge where the figure turns away from the camera ({0,0,0}: none), on the figures drawn next.
+    void setRim(Vector3 c) { rim_ = c; }
     // Portrait light for close-ups (the character creator): amount 0..1 blends
     // it over the world light; key and fill are unit world-space directions
     // towards the lights.
@@ -110,7 +112,8 @@ private:
     GLint aPosition_ = -1, aUV_ = -1, aNormal_ = -1, aTangent_ = -1, aJoints_ = -1, aWeights_ = -1;
     GLint uNormalMat_ = -1;
     float normalMat_[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
-    GLint uViewDir_ = -1;
+    GLint uViewDir_ = -1, uRim_ = -1;
+    Vector3 rim_ = {0, 0, 0};
     GLint uHero_ = -1, uKeyDir_ = -1, uFillDir_ = -1, uGrain_ = -1, uFadeY_ = -1, uFadeW_ = -1;
     Vector3 viewDir_ = {0, -0.5f, -0.85f};
     float hero_ = 0.0f;

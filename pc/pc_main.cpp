@@ -203,6 +203,7 @@ struct App {
             }
             else if (verb == "vsync" && w.size() > 1) pcSetVsync(atoi(w[1].c_str()));
             else if (verb == "msaa" && w.size() > 1) pcSetMsaa(atoi(w[1].c_str()));
+            else if (verb == "set" && w.size() > 2) { shell->setSetting(w[1], atoi(w[2].c_str())); shell->applySettings(); }   // a setting, this run only
             else if (verb == "scale" && w.size() > 1) pcSetRenderScale((float) atof(w[1].c_str()));
             else if (verb == "gfx" && w.size() > 1) Renderer::debugGfxOff_.store(atoi(w[1].c_str()));   // the phone's --ei gfx bits
             else if (verb == "quit") platform.quit();

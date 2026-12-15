@@ -158,8 +158,9 @@ const Font::Glyph* Font::glyph(uint32_t cp) const {
 }
 
 float Font::width(const std::string& s, float size) const {
-    if (usesSmall(size)) return small->width(s, size * smallScale);
-    float k = size / bakeSize, w = 0;
+    const float z = size * scaleOf(size);
+    if (usesSmall(size)) return small->width(s, z * smallScale);
+    float k = z / bakeSize, w = 0;
     for (size_t i = 0; i < s.size();) { if (const Glyph* g = glyph(nextCodepoint(s, i))) w += g->advance * k; }
     return w;
 }
@@ -380,10 +381,11 @@ void Canvas::nine(const NinePatch& n, Rect r, float scale, Color c) {
 void Canvas::text(const Font& f, const std::string& s, float x, float y, float size, Color c, Align a) {
     if (!f.atlas.ok() || s.empty()) return;
     if (a != Align::LEFT) { float w = f.width(s, size); x -= a == Align::CENTER ? w * 0.5f : w; }
-    float k = size / f.bakeSize, base = std::round(y + f.ascent * k);
+    const float z = size * f.scaleOf(size);
+    float k = z / f.bakeSize, base = std::round(y + f.ascent * k);
     x = std::round(x);
     const Font& face = f.usesSmall(size) ? *f.small : f;
-    if (&face != &f) k = size * f.smallScale / face.bakeSize;
+    if (&face != &f) k = z * f.smallScale / face.bakeSize;
     for (size_t i = 0; i < s.size();) {
         const Font::Glyph* g = face.glyph(nextCodepoint(s, i));
         if (!g) continue;
@@ -405,6 +407,7 @@ bool Ui::init(AAssetManager* am) {
 void Ui::begin(int w, int h, const Input& input) {
     in = input;
     overWidget = false;
+    font.unit = s;
     font.smallBelow = dp(12.6f);   // 12 dp and under reads in the plain face
     c.begin(w, h);
     if (in.pressed) { pressedIn_ = {in.mx, in.my, 0, 0}; pressedAny_ = true; }
@@ -646,8 +649,11 @@ bool Ui::button(Rect r, const std::string& label, const ButtonStyle& st, bool en
     Color tint = !enabled ? Color{150, 150, 150, 200} : hovered(r) && !held ? Color{255, 248, 235, 255} : col::white;
     c.nine(nine(held ? st.pressed : st.normal), r, s * 0.5f, tint);
     float size = st.textSize;
+    const float keep = font.smallBelow;
+    if (font.textScale > 1.0f && !font.usesSmall(dp(size))) font.smallBelow = 0;   // larger text: a label that shrinks keeps its face
     while (size > 9 && textWidth(label, size) > r.w - dp(16)) size -= 1;   // a long label shrinks to fit
     textShadow(label, r.cx(), r.cy() - lineH(size) * 0.42f + (held ? dp(1) : 0), size, enabled ? st.text : col::locked, Align::CENTER);
+    font.smallBelow = keep;
     return pressSound(enabled && clicked(r));
 }
 

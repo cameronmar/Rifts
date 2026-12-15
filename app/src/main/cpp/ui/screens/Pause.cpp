@@ -117,12 +117,19 @@ public:
         yl = choice(ui, sh, lx, yl, colW, "Detail", "quality", 1,
                     {{"Low", "Fastest. Less detail far off."}, {"Medium", "Balanced."}, {"High", "More detail far off, and glowing light."},
                      {"Ultra", "Everything. For a strong graphics card."}});
-        yl = choice(ui, sh, lx, yl, colW, "Anti-aliasing", "msaa", 0,
-                    {{"Off", "Fastest. Integrated graphics want this."}, {"2x", "Smoother edges."}, {"4x", "Smooth edges. Costs the most."}},
-                    {0, 2, 4});
+        yl = choice(ui, sh, lx, yl, colW, "Anti-aliasing", "msaa", 1,
+                    {{"Off", "Fastest."}, {"Smooth", "FXAA: softens jagged edges in the finished picture. Costs very little."},
+                     {"2x", "MSAA: smoother edges, at a cost."}, {"4x", "MSAA: the smoothest edges. Costs the most."}},
+                    {0, 1, 2, 4});
+        yl = choice(ui, sh, lx, yl, colW, "Text size", "textsize", 0,
+                    {{"Normal", "As designed."}, {"Large", "Small text a little bigger."}, {"Largest", "Small text a quarter bigger. Long names may be cut short."}});
+        yl = choice(ui, sh, lx, yl, colW, "Colours", "colours", 0,
+                    {{"Standard", "Green for better, red for worse and for danger."},
+                     {"Colour-blind", "Blue for better, orange for worse, and enemy swings marked in violet."}});
         yr = toggles(ui, sh, rx, yr, colW, "Display",
                      {{"Shadows", "", "shadows", 1}, {"Automatic resolution", "Draws the world a little smaller when the frame rate drops.", "autores", 1},
-                      {"Lower resolution", "Softer, and faster.", "lowres", 0}, {"Camera bob", "A slight sway as you move.", "cambob", 1},
+                      {"Lower resolution", "Softer, and faster.", "lowres", 0}, {"Light round fighters", "A bright edge that lifts you and your enemies off the ground.", "rim", 1},
+                      {"Camera bob", "A slight sway as you move.", "cambob", 1},
                       {"Vertical sync", "Off is smoother on most PCs (frames are paced to the screen anyway).", "vsync", 0},
                       {"Show frame rate", "", "showfps", 0}});
         {   // the window

@@ -128,7 +128,7 @@ void Shell::drawHud() {
         if (beat > 6.2831853f) beat -= 6.2831853f;
         float a = low * (0.62f + 0.38f * std::sin(beat)) + 0.35f * std::clamp(1.0f - (float) (time - hurtAt) / 0.35f, 0.0f, 1.0f);
         if (a > 0.01f && !townOn_) {
-            Color in{190, 16, 10, (uint8_t) (160 * std::min(1.0f, a))}, out{190, 16, 10, 0};
+            Color in = col::danger.alpha(0.63f * std::min(1.0f, a)), out = col::danger.alpha(0);
             float ex = W * 0.13f, ey = H * 0.17f;
             ui.c.gradient({0, 0, ex, H}, in, out, true); ui.c.gradient({W - ex, 0, ex, H}, out, in, true);
             ui.c.gradient({0, 0, W, ey}, in, out); ui.c.gradient({0, H - ey, W, ey}, out, in);
@@ -152,9 +152,9 @@ void Shell::drawHud() {
         }
         float top = in.y + ui.lineH(11) + ui.dp(1);
         float bh = std::min(ui.dp(13), (in.bottom() - top - ui.dp(4)) / 3.0f);
-        ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, Color::hex(0xFFC8483A), std::to_string(p.hp) + " / " + std::to_string(p.hpMax));
-        ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, Color::hex(0xFF4A78D8), std::to_string(p.mp) + " / " + std::to_string(p.mpMax));
-        ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, Color::hex(0xFF5FB25A), std::to_string(p.sp) + " / " + std::to_string(p.spMax));
+        ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, col::hp, std::to_string(p.hp) + " / " + std::to_string(p.hpMax));
+        ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, col::mp, std::to_string(p.mp) + " / " + std::to_string(p.mpMax));
+        ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, col::sp, std::to_string(p.sp) + " / " + std::to_string(p.spMax));
         // The lion is the HQ button (the phone's btn_open_hq): the holo table once the menu is given, else the pause menu.
         Rect lion{plate.x, plate.y, plateArt.px0 * plateK, plate.h};
         if (ui.clicked(lion)) { if (has(HudUnlock::MENU)) push(makeHq()); else key(Key::MENU); return; }
@@ -198,7 +198,7 @@ void Shell::drawHud() {
         Rect tc = Rect::centered(bx.target.cx(), bx.target.cy(), std::min(ui.dp(300), bx.target.w), bx.target.h);
         ui.panel(tc, "ui_panel_small");
         ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, col::goldLight, Align::CENTER);
-        ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, Color::hex(0xFFC8483A));
+        ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, col::hp);
         ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
     }
     // In the target's place on the town's ground: TOWN VIEW (WALK while up), and ROTATE beside it while up.
@@ -260,7 +260,7 @@ void Shell::drawHud() {
         float pop = age < 0.15f ? 0.75f + age / 0.15f * 0.35f : 1.1f - (age - 0.15f) * 0.15f;
         std::string t = dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
                                                                                                                 : std::to_string(std::max(1, (int) dmg));
-        Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? Color{255, 90, 70, 255} : Color{255, 214, 120, 255};
+        Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : Color{255, 214, 120, 255};
         float size = (dmg < 0 ? 15.0f : 20.0f) * pop;
         Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
         for (int tries = 0; tries < 6; tries++) {

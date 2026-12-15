@@ -45,9 +45,9 @@ bool hasField(const std::vector<std::pair<std::string, std::string>>& f, const c
     return false;
 }
 Color bandColour(const std::string& b) {
-    if (b == "G") return Color::hex(0xFF7FD67A);
-    if (b == "A") return Color::hex(0xFFF0A93C);
-    if (b == "R") return Color::hex(0xFFE5534B);
+    if (b == "G") return col::green;
+    if (b == "A") return col::amber;
+    if (b == "R") return col::red;
     return col::text;
 }
 std::string slug(const std::string& name) {
@@ -548,8 +548,13 @@ void Shell::applySettings() {
     Renderer::settingQuality_.store(std::clamp(setting("quality", 1), 0, 3));
     Renderer::cameraView_.store(std::clamp(setting("camview", 0), 0, 2));
     Renderer::cameraBob_.store(setting("cambob", 1) != 0);
+    Renderer::settingRim_.store(setting("rim", 1) != 0);
+    const bool cb = setting("colours", 0) != 0;
+    Renderer::settingColourBlind_.store(cb);
+    col::setColourBlind(cb);
+    { static const float kText[3] = {1.0f, 1.12f, 1.25f}; ui.font.textScale = kText[std::clamp(setting("textsize", 0), 0, 2)]; }
     showFps = setting("showfps", 0) != 0;
-    plat.applyDisplay(setting("msaa", 0), setting("scale", 100) / 100.0f, setting("vsync", 0), setting("fpscap", -1));
+    plat.applyDisplay(setting("msaa", 1), setting("scale", 100) / 100.0f, setting("vsync", 0), setting("fpscap", -1));
 }
 
 // ------------------------------------------------------------------ test modes

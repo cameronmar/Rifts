@@ -881,6 +881,7 @@ void Renderer::render() {
     {
         Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
+        setRim(Rim::FRIEND);
         if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
         gpuSkinner_.setMaterialMaps(!(debugGfxOff_.load() & 2048));   // debug gfx 2048: no material maps (A/B)
         GpuSkinner::debugNoNormal = (debugGfxOff_.load() & 131072) != 0;   // 131072: no normal maps
@@ -1066,6 +1067,7 @@ void Renderer::render() {
         gpuSkinner_.setRecording(casting);
 
         // 2. Draw Player (Always visible in both states)
+        setRim(Rim::PLAYER);
         Vector3 playerRot = {0, playerYawDeg_, 0};
         Vector3 playerScale = {0.8f, 1.5f, 0.5f}; // only used by the no-rig fallback cubes below
         Vector3 playerRenderPos = playerGroundedPos; // computed above, also drives the camera follow
@@ -1338,6 +1340,7 @@ void Renderer::render() {
 
                 Vector3 enemyBasePos = {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z), enemyPos_.z};
                 Vector3 enemyRot = {0, enemyYawDeg_, 0};
+                setRim(Rim::ENEMY);
 
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
@@ -1390,6 +1393,7 @@ void Renderer::render() {
             // active target - see spawnMonster()). Same rigged/animated Orc
             // model as currentMonster_ (falling back to the static mesh only
             // if the rig failed to load), race-tinted, flashing when hit.
+            setRim(Rim::ENEMY);
             for (const auto& squadMember : squadMonsters_) {
                 if (cutInHides(squadMember.pos) || unseen(squadMember.brain)) continue;   // in the cut-in's way, or still in the dark
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
@@ -1441,6 +1445,7 @@ void Renderer::render() {
             // mages in plain clothes, a little violet.
             // (debug gfx bits for timing: 8 no ally weapons, 16 no ally gear or heads, 32 no allies)
             const int allyOff = debugGfxOff_.load();
+            setRim(Rim::FRIEND);
             auto allyStart = std::chrono::steady_clock::now();
             // The three nearest the player in full dress; the rest in torso and
             // legs only (each piece is a draw, and seven fully dressed allies
@@ -2557,18 +2562,34 @@ namespace {
     float smooth01(float a, float b, float x) { float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3 - 2 * t); }
 }
 
+void Renderer::setRim(Rim who) {
+    if (!settingRim_.load() || creatorMode_) who = Rim::NONE;
+    switch (who) {
+        case Rim::PLAYER: gpuSkinner_.setRim({0.78f, 0.92f, 1.12f}); break;
+        case Rim::FRIEND: gpuSkinner_.setRim({0.24f, 0.30f, 0.36f}); break;
+        case Rim::ENEMY:
+            if (settingColourBlind_.load()) gpuSkinner_.setRim({0.66f, 0.46f, 0.10f});
+            else gpuSkinner_.setRim({0.66f, 0.30f, 0.12f});
+            break;
+        default: gpuSkinner_.setRim({0, 0, 0});
+    }
+}
+
 void Renderer::drawTelegraphs(const float* viewProj) {
     if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty()) return;
-    if (!telegraphQuad_) {
+    const bool cb = settingColourBlind_.load();
+    if (!telegraphQuad_ || telegraphCb_ != cb) {
+        telegraphCb_ = cb;
         // A wedge 110 degrees wide along +z from the centre, with a bright rim.
         // Read on any ground: a dark line outside, a pale rim inside it, a red fill kept thin so two
         // overlapping swings still show their own edges.
         constexpr int S = 256;
-        auto paint = [](uint8_t* p, float edge, float hub) {   // edge: how far inside the shape (radii)
+        auto paint = [cb](uint8_t* p, float edge, float hub) {   // edge: how far inside the shape (radii)
             float cover = smooth01(0.0f, 0.012f, edge) * hub;
             float lit = smooth01(0.022f, 0.032f, edge) * (1.0f - smooth01(0.062f, 0.08f, edge));
             float fill = smooth01(0.062f, 0.08f, edge);
             float r = 30 + 225 * lit + 195 * fill, g = 6 + 214 * lit + 24 * fill, b = 4 + 166 * lit + 16 * fill;
+            if (cb) { r = 14 + 241 * lit + 96 * fill; g = 6 + 239 * lit + 44 * fill; b = 30 + 225 * lit + 225 * fill; }   // violet on grass and earth
             p[0] = (uint8_t) std::min(255.0f, r); p[1] = (uint8_t) std::min(255.0f, g); p[2] = (uint8_t) std::min(255.0f, b);
             p[3] = (uint8_t) (cover * (1.0f - 0.52f * fill) * 255.0f);
         };
@@ -7569,6 +7590,8 @@ std::vector<Renderer::CampGuard> Renderer::campGuards(int i) const {
 // those of the waves still to come.
 void Renderer::drawCampGuards(const float* viewProj) {
     if (!campsOpen()) return;
+    setRim(Rim::ENEMY);
+    struct Back { Renderer& r; ~Back() { r.setRim(Rim::FRIEND); } } back{*this};
     for (int i = 0; i < Slavers::count(); ++i) {
         if (!player_->camps().held(i)) continue;
         const Slavers::Site& s = Slavers::sites()[i];
