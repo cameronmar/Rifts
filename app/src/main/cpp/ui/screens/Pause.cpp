@@ -84,7 +84,7 @@ public:
         Rect p = Rect::centered(W * 0.5f, H * 0.5f, std::min(W - ui.dp(30), ui.dp(860)), std::min(H - ui.dp(20), ui.dp(470)));
         ui.panel(p);
         ui.text("Settings", p.x + ui.dp(26), p.y + ui.dp(18), 20, col::gold);
-        if (ui.closeButton(p)) { close(sh); return; }
+        if (ui.backButton({p.x, p.y + ui.dp(10), p.w - ui.dp(16), ui.dp(42)})) { close(sh); return; }
         Rect body{p.x + ui.dp(24), p.y + ui.dp(58), p.w - ui.dp(48), p.h - ui.dp(76)};
         float off = ui.beginScroll("settings", body, contentH_);
         float colW = (body.w - ui.dp(20)) * 0.5f;

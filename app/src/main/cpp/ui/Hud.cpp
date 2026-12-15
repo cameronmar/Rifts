@@ -252,6 +252,7 @@ void Shell::drawHud() {
     // ---------------------------------------------------------------- damage numbers and the target's nameplate (in the world)
     float k = plat.sceneToWindow();
     auto pops = r.getDamagePopups();
+    std::vector<Rect> said;   // where words already are: the next one steps up clear of them
     for (size_t i = 0; i + 4 < pops.size(); i += 5) {
         float x = pops[i] * k, y = pops[i + 1] * k, dmg = pops[i + 2], age = pops[i + 3];
         bool onPlayer = pops[i + 4] > 0.5f;
@@ -261,13 +262,24 @@ void Shell::drawHud() {
                                                                                                                 : std::to_string(std::max(1, (int) dmg));
         Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? Color{255, 90, 70, 255} : Color{255, 214, 120, 255};
         float size = (dmg < 0 ? 15.0f : 20.0f) * pop;
-        ui.textShadow(t, x, y - ui.lineH(size) * 0.8f, size, c.alpha(alpha), Align::CENTER);
+        Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
+        for (int tries = 0; tries < 6; tries++) {
+            const Rect* hit = nullptr;
+            for (auto& o : said) if (at.x < o.right() && o.x < at.right() && at.y < o.bottom() && o.y < at.bottom()) { hit = &o; break; }
+            if (!hit) break;
+            at.y = hit->y - at.h - 1;
+        }
+        said.push_back(at);
+        ui.textShadow(t, x, at.cy() - ui.lineH(size) * 0.5f, size, c.alpha(alpha), Align::CENTER);
     }
     auto np = splitBar(r.getNameplate());
-    if (np.size() >= 3) {
+    // Your own name gives way in a fight, when the numbers over your head matter more.
+    static float nameShown = 1.0f;
+    nameShown = std::clamp(nameShown + (card.size() >= 7 || !pops.empty() ? -dt / 0.2f : dt / 0.8f), 0.0f, 1.0f);
+    if (np.size() >= 3 && nameShown > 0.01f) {
         float x = (float) atof(np[0].c_str()) * k, y = (float) atof(np[1].c_str()) * k;
-        ui.textShadow(np[2], x, y - ui.lineH(13), 13, col::text, Align::CENTER);
-        if (np.size() > 3 && !np[3].empty()) ui.textShadow(np[3], x, y - ui.lineH(13) * 2.0f, 11, col::goldLight, Align::CENTER);
+        ui.textShadow(np[2], x, y - ui.lineH(13), 13, col::text.alpha(nameShown), Align::CENTER);
+        if (np.size() > 3 && !np[3].empty()) ui.textShadow(np[3], x, y - ui.lineH(13) * 2.0f, 11, col::goldLight.alpha(nameShown), Align::CENTER);
     }
 
     // ---------------------------------------------------------------- combat, ults, keys: the fight's (not in the town view)

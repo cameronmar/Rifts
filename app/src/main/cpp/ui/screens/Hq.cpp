@@ -240,8 +240,7 @@ private:
         float sx = x + tw + ui.dp(14);
         if (close.x - ui.dp(28) - gw - sx > ui.dp(40))
             ui.text("Warden Command", sx, r.cy() - ui.lineH(12) * 0.45f, 12, col::textDim);
-        ButtonStyle st = steelButton(); st.textSize = 14;
-        if (ui.button(close, "CLOSE", st)) sh.closeAll();
+        if (ui.backButton({close.x, r.y, close.w + ui.dp(8), r.h})) sh.pop();   // (as Esc: to the game, or the pause menu it came from)
     }
 
     // The station's panel on the right: its title, what it is, and its action. True if the screen changed.
@@ -260,10 +259,10 @@ private:
         float bh = action_.empty() ? 0 : ui.dp(46) + ui.dp(8);
         Rect body{in.x, in.y + ui.lineH(17) + ui.dp(8), in.w, in.h - ui.lineH(17) - ui.dp(8) - bh};
         float size = 13, lh = ui.lineH(size) + ui.dp(3);   // lineSpacingExtra 3dp
-        auto lines = ui.font.wrap(content_, ui.dp(size), body.w - ui.dp(8));
+        auto lines = [&] { Ui::Prose plain(ui); return ui.font.wrap(content_, ui.dp(size), body.w - ui.dp(8)); }();
         float off = ui.beginScroll("hq_panel_" + selected_, body, lines.size() * lh);
         float y = body.y - off;
-        for (auto& l : lines) { ui.text(l, body.x, y, size, col::text.alpha(a)); y += lh; }
+        { Ui::Prose plain(ui); for (auto& l : lines) { ui.text(l, body.x, y, size, col::text.alpha(a)); y += lh; } }
         ui.endScroll();
         if (!action_.empty()) {
             ButtonStyle bs = smallGold(); bs.text = col::text; bs.textSize = 14;

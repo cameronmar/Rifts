@@ -59,7 +59,7 @@ public:
         // The gold plate along the top.
         float tx = topBar(ui, top, "THE SMITHY");
         textMid(ui, "Choose where to go", tx + 16 * dp, top.cy(), 12, col::text);
-        if (ui.button({top.right() - 8 * dp - 92 * dp, top.cy() - 19 * dp, 92 * dp, 38 * dp}, "LEAVE", fantasy(11))) { sh.pop(); return; }
+        if (ui.button({top.right() - 8 * dp - 92 * dp, top.cy() - 19 * dp, 92 * dp, 38 * dp}, "BACK", fantasy(11))) { sh.pop(); return; }
 
         if (smelter_) drawSmelter(ui, sh, {30 * dp, 58 * dp, 470 * dp, H - 72 * dp});
     }

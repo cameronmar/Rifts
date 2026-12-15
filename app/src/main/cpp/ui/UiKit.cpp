@@ -412,7 +412,7 @@ void Ui::begin(int w, int h, const Input& input) {
     time_ += 1.0f / 60.0f;
 
     // Keyboard / controller focus: last frame's widgets are the ones to move among.
-    navPrev_.swap(navNow_); navNow_.clear();
+    navPrev_.swap(navNow_); navNow_.clear(); words_.clear();
     if (in.mx != navMx_ || in.my != navMy_ || in.pressed) navActive_ = false;   // the mouse is back
     navMx_ = in.mx; navMy_ = in.my;
     if (navHas_) {   // find the focused widget again (a list may have moved under it)
@@ -603,7 +603,9 @@ float Ui::textShadow(const std::string& str, float x, float y, float sizeDp, Col
     float o = std::max(1.0f, dp(1.2f));
     c.text(font, str, x + o, y + o, dp(sizeDp), Color{0, 0, 0, (uint8_t) (col.a * 0.8f)}, a);
     c.text(font, str, x, y, dp(sizeDp), col, a);
-    return font.width(str, dp(sizeDp));
+    float w = font.width(str, dp(sizeDp));
+    note(x, y, w, lineH(sizeDp), a);
+    return w;
 }
 
 float Ui::keyChip(const std::string& key, float cx, float cy, float sizeDp, Color col) {
@@ -615,16 +617,16 @@ float Ui::keyChip(const std::string& key, float cx, float cy, float sizeDp, Colo
     return w;
 }
 
-bool Ui::closeButton(Rect p) {
-    Rect r{p.right() - dp(46), p.y + dp(8), dp(38), dp(38)};
-    bool held = !blocked_ && in.down && r.has(in.mx, in.my);
-    c.imageFit(tex(held ? "ui_close_button_pressed" : "ui_close_button"), r, hovered(r) ? Color{255, 245, 225, 255} : col::white);
-    return clicked(r);
+bool Ui::backButton(Rect bar) {
+    ButtonStyle st = goldButton(); st.text = col::text; st.textSize = 12;
+    return button(backRect(bar), "BACK", st);
 }
 
 float Ui::text(const std::string& str, float x, float y, float sizeDp, Color col, Align a) {
     c.text(font, str, x, y, dp(sizeDp), col, a);
-    return font.width(str, dp(sizeDp));
+    float w = font.width(str, dp(sizeDp));
+    note(x, y, w, lineH(sizeDp), a);
+    return w;
 }
 
 float Ui::textBox(const std::string& str, Rect r, float sizeDp, Color col, Align a) {
@@ -633,6 +635,7 @@ float Ui::textBox(const std::string& str, Rect r, float sizeDp, Color col, Align
     for (const auto& line : font.wrap(str, size, r.w)) {
         float x = a == Align::LEFT ? r.x : a == Align::CENTER ? r.cx() : r.right();
         c.text(font, line, x, y, size, col, a);
+        note(x, y, font.width(line, size), lh, a);
         y += lh;
     }
     return y - r.y;
@@ -787,7 +790,7 @@ void Ui::drawModal() {
     if (two && (button({p.cx() - dp(8) - bw, by, bw, bh}, modal_.no) || in.escape)) { finish(false); return; }
 }
 
-void Ui::toast(const std::string& msg, float secs) { toast_ = msg; toastLeft_ = secs; }
+void Ui::toast(const std::string& msg, float secs) { toast_ = msg; toastLeft_ = secs; toastAt_ = {}; }
 
 void Ui::drawToast(float dt) {
     if (toastLeft_ <= 0) return;
@@ -796,15 +799,35 @@ void Ui::drawToast(float dt) {
     Prose plain(*this);
     Rect area = toastArea;
     toastArea = {};   // (the HUD sets it again next frame)
-    float w = std::min(area.w > 0 ? area.w : (float) width() - dp(40), textWidth(toast_, 14) + dp(50));
-    float h = lineH(14) * font.wrap(toast_, dp(14), w - dp(40)).size() + dp(22);
+    const float size = area.w > 0 || navNow_.empty() ? 14.0f : 12.0f, py = size > 13 ? 11.0f : 7.0f;   // (smaller over a menu)
+    float w = std::min(area.w > 0 ? area.w : (float) width() - dp(40), textWidth(toast_, size) + dp(50));
+    float h = lineH(size) * font.wrap(toast_, dp(size), w - dp(40)).size() + dp(2 * py);
     Rect r = Rect::centered(width() * 0.5f, height() * 0.8f, w, h);
     if (area.w > 0) {   // in its box: as near the middle as fits, on the box's bottom edge
         r.x = std::clamp(width() * 0.5f - w * 0.5f, area.x, area.right() - w);
         r.y = area.bottom() - h;
     }
+    else if (!navNow_.empty()) {
+        // Over a menu: the place nearest the usual one that covers nothing to press (what took clicks this frame).
+        auto lap = [](Rect q, Rect o) {
+            float w2 = std::min(q.right(), o.right()) - std::max(q.x, o.x), h2 = std::min(q.bottom(), o.bottom()) - std::max(q.y, o.y);
+            return w2 > 0 && h2 > 0 ? w2 * h2 : 0.0f;
+        };
+        auto covered = [&](Rect q) { float sum = 0; for (const auto& it : navNow_) sum += lap(q, it.r); return sum; };
+        auto hides = [&](Rect q) { float sum = 0; for (const auto& o : words_) sum += lap(q, o); return sum; };   // words: better not, but before a button
+        if (toastAt_.w != r.w || toastAt_.h != r.h || covered(toastAt_) + hides(toastAt_) > 0) {
+            float best = 1e18f; Rect home = r;
+            for (int i = 0; i <= 24; i++)
+                for (float fx : {0.5f, 0.0f, 1.0f, 0.25f, 0.75f}) {
+                    Rect q{dp(8) + fx * (width() - dp(16) - r.w), dp(6) + i / 24.0f * (height() - dp(12) - r.h), r.w, r.h};
+                    float cost = covered(q) * 1000.0f + hides(q) * 3.0f + std::fabs(q.x - home.x) * 0.6f + std::fabs(q.y - home.y);
+                    if (cost < best) { best = cost; toastAt_ = q; }
+                }
+        }
+        r = toastAt_;
+    }
     c.nine(nine("ui_panel_small"), r, s * 0.5f, col::white.alpha(a));
-    textBox(toast_, r.inset(dp(20), dp(11)), 14, col::text.alpha(a), Align::CENTER);
+    textBox(toast_, r.inset(dp(20), dp(py)), size, col::text.alpha(a), Align::CENTER);
 }
 
 }  // namespace ui

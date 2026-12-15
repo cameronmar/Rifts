@@ -75,16 +75,19 @@ public:
         Rect top{page.x, page.y, page.w, ui.dp(40)};
         ui.panel(top, "ui_tab_gold");
         ui.text("INVENTORY", top.x + ui.dp(16), top.cy() - ui.lineH(14) * 0.42f, 14, col::gold);
-        Rect closeB{top.right() - ui.dp(6) - ui.dp(80), top.cy() - ui.dp(16), ui.dp(80), ui.dp(32)};
+        Rect closeB = ui.backRect(top);
         Rect saveB{closeB.x - ui.dp(4) - ui.dp(70), closeB.y, ui.dp(70), ui.dp(32)};
         float hx = top.x + ui.dp(16) + ui.textWidth("INVENTORY", 14) + ui.dp(14);
-        ui.c.pushClip({hx, top.y, saveB.x - hx - ui.dp(6), top.h});
-        ui.text(header_, hx, top.cy() - ui.lineH(11) * 0.42f, 11, col::goldLight);
-        ui.c.popClip();
+        {   // gold and metals, the stones under them: shrunk a little before anything is cut
+            float room = saveB.x - hx - ui.dp(8), size = 11;
+            while (size > 8 && std::max(ui.textWidth(header_, size), ui.textWidth(stones_, size)) > room) size -= 0.5f;
+            float lh = ui.lineH(size) * 0.92f, y = top.cy() - (stones_.empty() ? lh : 2 * lh) * 0.5f;
+            ui.text(header_, hx, y, size, col::goldLight);
+            if (!stones_.empty()) ui.text(stones_, hx, y + lh, size, col::text);
+        }
         ButtonStyle small = steelButton(); small.textSize = 11;
         if (ui.button(saveB, "SAVE", small)) sh.saveGame(false);
-        ButtonStyle gold = goldButton(); gold.textSize = 11; gold.text = col::text;
-        if (ui.button(closeB, "CLOSE", gold)) { sh.pop(); return; }
+        if (ui.backButton(top)) { sh.pop(); return; }
 
         Rect body{page.x, top.bottom() + ui.dp(6), page.w, page.bottom() - top.bottom() - ui.dp(6)};
         float unit = (body.w - ui.dp(16)) / 3.3f;
@@ -152,9 +155,10 @@ private:
             auto f = splitBar(m);
             if (f.size() > 1 && std::atoi(f[1].c_str()) > 0) out += dot + f[0] + " " + f[1];
         }
+        stones_.clear();
         for (auto& m : sh.r.getForgeStonesInfo()) {
             auto f = splitBar(m);
-            if (f.size() > 1 && std::atoi(f[1].c_str()) > 0) out += dot + f[0] + " stone " + f[1];
+            if (f.size() > 1 && std::atoi(f[1].c_str()) > 0) stones_ += (stones_.empty() ? "Mana stones:  " : dot) + f[0] + " " + f[1];
         }
         return out;
     }
@@ -407,7 +411,7 @@ private:
     std::vector<Gear> items_;
     Gear picked_;
     bool hasPick_ = false;
-    std::string pickedSpell_, note_, header_, hover_;
+    std::string pickedSpell_, note_, header_, stones_, hover_;
     int filter_ = 0;
     float packH_ = 0, cardH_ = 0;
     bool first_ = true;

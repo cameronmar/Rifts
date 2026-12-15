@@ -38,9 +38,10 @@ public:
         ui.panel(top, "ui_tab_gold");
         ui.text("CHARACTER", top.x + ui.dp(16), top.cy() - ui.lineH(14) * 0.42f, 14, col::gold);
         float wx = top.x + ui.dp(16) + ui.textWidth("CHARACTER", 14) + ui.dp(14);
-        ui.c.pushClip({wx, top.y, top.right() - ui.dp(16) - wx, top.h});
+        ui.c.pushClip({wx, top.y, ui.backRect(top).x - ui.dp(8) - wx, top.h});
         ui.text(who_, wx, top.cy() - ui.lineH(11) * 0.42f, 11, col::text);
         ui.c.popClip();
+        if (ui.backButton(top)) { close(sh); return; }
 
         Rect body{page.x, top.bottom() + ui.dp(6), page.w, page.bottom() - top.bottom() - ui.dp(6)};
         float railW = ui.dp(104);
@@ -66,8 +67,6 @@ public:
             }
             ry += ui.dp(38);
         }
-        ButtonStyle gold = goldButton(); gold.textSize = 11; gold.text = col::text;
-        if (ui.button({rail.x, rail.bottom() - ui.dp(36), rail.w, ui.dp(36)}, "CLOSE", gold)) close(sh);
     }
 
 private:

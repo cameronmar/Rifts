@@ -543,8 +543,8 @@ private:
         float tw = ui.textShadow(heading, tx, bar.cy() - ui.lineH(20) * 0.45f, 20, col::gold);
         float bh = ui.dp(40), by = bar.cy() - bh * 0.5f, x = bar.right() - ui.dp(16);
         auto place = [&](float w) { x -= w; Rect r{x, by, w, bh}; x -= ui.dp(8); return r; };
-        Rect closeR = place(ui.dp(96)), listR = place(ui.dp(76)), toggleR = place(ui.dp(124));
-        Rect backR = close ? place(ui.dp(86)) : Rect{};
+        place(ui.dp(Ui::kBackW));
+        Rect listR = place(ui.dp(76)), toggleR = place(ui.dp(124));
         Rect commitR = pending_ > 0 ? place(ui.dp(110)) : Rect{};
         // the points: "Level · XP · points" (the web) or "n skill points" (the titles), and the draft
         std::string pts = titles ? std::to_string(points_) + " skill point" + (points_ == 1 ? "" : "s") : header_;
@@ -563,9 +563,8 @@ private:
             if (mode_ == Mode::WEB) titleSide_ = false;
             refresh(sh);
         }
-        if (close && ui.button(backR, "BACK")) closeTree();
         if (ui.button(listR, "LIST")) { mode_ = Mode::LIST; refresh(sh); }
-        if (ui.button(closeR, "CLOSE")) leave(sh);
+        if (ui.backButton({bar.x, bar.y, bar.w - ui.dp(8), bar.h})) { if (close) closeTree(); else leave(sh); }   // one step: a tree to the ring, the ring out
     }
 
     void leave(Shell& sh) {
@@ -973,10 +972,13 @@ private:
             for (int i = card_.ult ? 4 : 0; i < (card_.ult ? 6 : 4); i++) {
                 Rect b{sx, y, sz, sz};
                 bool held = ui.in.down && b.has(ui.in.mx, ui.in.my);
-                ui.c.imageFit(ui.tex(card_.ult ? (held ? "ui_action_button_pressed" : "ui_action_button") : (held ? "ui_socket_ring_pressed" : "ui_socket_ring")), b,
+                bool here = n->slot == i;   // it's on this button now: lit, gold, a stud at its foot
+                if (here) ui.c.image(ui.glow(), Rect::centered(b.cx(), b.cy(), sz * 1.7f, sz * 1.7f), Color{255, 200, 100, 255}.alpha(0.75f));
+                ui.c.imageFit(ui.tex(card_.ult || here ? (held ? "ui_action_button_pressed" : "ui_action_button") : (held ? "ui_socket_ring_pressed" : "ui_socket_ring")), b,
                               ui.hovered(b) ? Color{255, 245, 225, 255} : col::white);
                 std::string lab = i >= 4 ? "U" + std::to_string(i - 3) : std::to_string(i + 1);
-                ui.textShadow(lab, b.cx(), b.cy() - ui.lineH(11) * 0.45f, 11, col::goldLight, Align::CENTER);
+                ui.textShadow(lab, b.cx(), b.cy() - ui.lineH(11) * 0.45f, 11, here ? col::white : col::goldLight, Align::CENTER);
+                if (here) ui.c.imageFit(ui.tex("ui_check"), Rect::centered(b.right() - ui.dp(4), b.y + ui.dp(5), ui.dp(13), ui.dp(13)));
                 if (ui.clicked(b)) { ui.blocked_ = wasBlocked; equip(sh, *n, i); return; }
                 sx += sz + ui.dp(5);
             }
@@ -1346,7 +1348,7 @@ private:
                 refreshTitles(*shp);
             });
             button("Unlearn this title", [this, shp, ai] { unlearnTitle(*shp, ai); });
-            button("Close", [this] { closeSide(); });
+            button("Back", [this] { closeSide(); });
         }
 
         // Lay it out: labels full width, buttons three to a row.
@@ -1440,10 +1442,7 @@ private:
         ui.panel(top, "ui_title_plaque");
         float tw = ui.textShadow("SKILL TREE", top.x + ui.dp(44), top.cy() - ui.lineH(20) * 0.45f, 20, col::gold);
         ui.text(header_, top.x + ui.dp(44) + tw + ui.dp(16), top.cy() - ui.lineH(11) * 0.45f, 11, col::text);
-        Rect closeR{top.right() - ui.dp(16) - ui.dp(96), top.cy() - ui.dp(20), ui.dp(96), ui.dp(40)};
-        if (ui.button(closeR, "CLOSE")) { leave(sh); return; }
-        Rect backR{closeR.x - ui.dp(8) - ui.dp(150), closeR.y, ui.dp(150), ui.dp(40)};
-        if (ui.button(backR, "ALL SKILLS")) { mode_ = Mode::WEB; refresh(sh); return; }
+        if (ui.backButton({top.x, top.y, top.w - ui.dp(8), top.h})) { mode_ = Mode::WEB; refresh(sh); return; }   // to all skills
 
         Rect body{page.x, top.bottom() + ui.dp(8), page.w, page.bottom() - top.bottom() - ui.dp(8)};
         float tabsW = ui.dp(150);

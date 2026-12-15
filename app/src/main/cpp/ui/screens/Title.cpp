@@ -88,9 +88,9 @@ public:
         float W = (float) ui.width(), H = (float) ui.height();
         Rect top{0, 0, W, ui.dp(48)};
         ui.panel(top, "ui_tab_gold");
-        ui.text("TEST MODES", ui.dp(20), top.cy() - ui.lineH(16) * 0.42f, 16, Color::hex(0xFF2A1A08));
-        ui.text("Nothing a test run does is saved.", W * 0.5f, top.cy() - ui.lineH(11) * 0.42f, 11, Color::hex(0xFF3A2A12), Align::CENTER);
-        if (!busy_ && ui.closeButton({0, -ui.dp(4), W, ui.dp(48)})) { sh.pop(); return; }
+        ui.text("TEST MODES", ui.dp(20), top.cy() - ui.lineH(16) * 0.42f, 16, col::gold);
+        ui.text("Nothing a test run does is saved.", W * 0.5f, top.cy() - ui.lineH(11) * 0.42f, 11, col::text, Align::CENTER);
+        if (!busy_ && ui.backButton(top)) { sh.pop(); return; }
 
         // Groups
         float lx = ui.dp(16), ly = top.bottom() + ui.dp(14), lw = ui.dp(170);

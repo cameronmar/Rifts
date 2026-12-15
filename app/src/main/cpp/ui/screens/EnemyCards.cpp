@@ -76,15 +76,14 @@ public:
         // The top: the title, the level with - and +, CLOSE.
         float ty = page.y;
         ui.textShadow("ENEMY CARDS", page.x, ty + ui.dp(20) - ui.lineH(18) * 0.5f, 18, col::gold);
-        Rect closeB{page.right() - ui.dp(90), ty, ui.dp(90), ui.dp(40)};
+        Rect bar{page.x, ty, page.w + ui.dp(8), ui.dp(40)}, closeB = ui.backRect(bar);
         Rect plus{closeB.x - ui.dp(16) - ui.dp(44), ty, ui.dp(44), ui.dp(40)};
         Rect lvl{plus.x - ui.dp(4) - ui.dp(84), ty, ui.dp(84), ui.dp(40)};
         Rect minus{lvl.x - ui.dp(4) - ui.dp(44), ty, ui.dp(44), ui.dp(40)};
         if (signButton(ui, minus, false)) { level_ = std::max(1, level_ - 1); dirty_ = true; }
         ui.text("Level " + std::to_string(level_), lvl.cx(), lvl.cy() - ui.lineH(15) * 0.42f, 15, col::gold, Align::CENTER);
         if (signButton(ui, plus, true)) { level_++; dirty_ = true; }
-        ButtonStyle st = steelButton(); st.text = col::goldLight;
-        if (ui.button(closeB, "CLOSE", st)) { sh.pop(); return; }
+        if (ui.backButton(bar)) { sh.pop(); return; }
 
         // The classes.
         static const char* kClasses[5] = {"FOOT SOLDIER", "ELITE", "CAPTAIN", "COMMANDER", "GENERAL"};
@@ -103,22 +102,37 @@ public:
         for (auto& row : rows_) {
             auto f = splitBar(row);
             if (f.size() < 13) continue;
-            std::vector<std::pair<std::string, std::pair<float, Color>>> lines;
-            if (!f[1].empty()) lines.push_back({f[1], {11, col::textDim}});
-            lines.push_back({"Health " + f[2] + "   Attack " + f[3] + " (" + f[6] + ")   Defence " + f[4] + "   XP " + f[5], {12, col::text}});
-            lines.push_back({"You hit for " + f[7] + ", heavy " + f[8] + "  -  about " + f[9] + " hits to kill", {12, col::goldLight}});
-            lines.push_back({"It hits you for " + f[10] + "  -  about " + f[11] + " hits to fall", {12, col::goldLight}});
-            if (!f[12].empty()) lines.push_back({"Spell damage: " + f[12], {11, col::textDim}});
-            float tw2 = w - ui.dp(28);
-            float h = ui.dp(8) + ui.lineH(14);
-            for (auto& l : lines) h += ui.font.wrap(l.first, ui.dp(l.second.first), tw2).size() * ui.lineH(l.second.first);
-            h += ui.dp(8);
+            // The name and what it's like; then its numbers in columns that line up from card to card:
+            // what it is on the left, what your blows and its own come to on the right.
+            struct Cell { std::string label, value, note; float share; Color c; };
+            const Cell cells[6] = {{"Health", f[2], "", 0.13f, col::text}, {"Attack", f[3], f[6], 0.14f, col::text}, {"Defence", f[4], "", 0.13f, col::text},
+                                   {"XP", f[5], "", 0.10f, col::text},
+                                   {"You hit for", f[7], "heavy " + f[8] + "  \xC2\xB7  " + f[9] + (f[9] == "1" ? " hit" : " hits") + " to kill", 0.27f, col::goldLight},
+                                   {"It hits you for", f[10], f[11] + (f[11] == "1" ? " hit" : " hits") + " to fall", 0.23f, Color::hex(0xFFFF9A86)}};
+            float pad = ui.dp(14), inner = w - 2 * pad;
+            float spellH = f[12].empty() ? 0 : ui.font.wrap("Spell damage: " + f[12], ui.dp(11), inner).size() * ui.lineH(11) + ui.dp(3);
+            float h = ui.dp(8) + ui.lineH(14) + ui.dp(5) + ui.lineH(10) + ui.lineH(16) + spellH + ui.dp(8);
             Rect card{list.x, y, w, h};
             ui.panel(card, "ui_box");
             float cy = card.y + ui.dp(8);
-            ui.text(f[0], card.x + ui.dp(14), cy, 14, col::gold);
-            cy += ui.lineH(14);
-            for (auto& l : lines) cy += ui.textBox(l.first, {card.x + ui.dp(14), cy, tw2, 0}, l.second.first, l.second.second);
+            float nw = ui.text(f[0], card.x + pad, cy, 14, col::gold);
+            if (!f[1].empty()) {
+                std::string about = f[1];
+                float room = card.right() - pad - (card.x + pad + nw + ui.dp(12));
+                while (about.size() > 4 && ui.textWidth(about, 11) > room) about = about.substr(0, about.size() - 4) + "...";
+                ui.text(about, card.x + pad + nw + ui.dp(12), cy + ui.dp(3), 11, col::textDim);
+            }
+            cy += ui.lineH(14) + ui.dp(5);
+            float cx = card.x + pad;
+            for (auto& cell : cells) {
+                ui.text(cell.label, cx, cy, 10, col::textDim);
+                Ui::Prose plain(ui);
+                float vw = ui.text(cell.value, cx, cy + ui.lineH(10), 15, cell.c);
+                if (!cell.note.empty()) ui.text(cell.note, cx + vw + ui.dp(6), cy + ui.lineH(10) + ui.dp(4), 11, col::textDim);
+                cx += inner * cell.share;
+            }
+            cy += ui.lineH(10) + ui.lineH(16);
+            if (spellH > 0) ui.textBox("Spell damage: " + f[12], {card.x + pad, cy + ui.dp(3), inner, 0}, 11, col::textDim);
             y += h + ui.dp(6);
         }
         if (rows_.empty()) ui.text("No character yet.", list.cx(), list.y + ui.dp(20), 13, col::textDim, Align::CENTER);

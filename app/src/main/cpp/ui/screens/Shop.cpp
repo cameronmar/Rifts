@@ -30,7 +30,9 @@ public:
         Rect head{page.x, page.y, page.w, 52 * dp};
         ui.panel(head, "ui_title_plaque");
         textMid(ui, header_.empty() ? "MERCHANT STOCK" : header_, head.x + 28 * dp, head.cy(), 16, col::gold);
-        textMid(ui, "Gold: " + std::to_string(gold_), head.right() - 28 * dp, head.cy(), 14, col::gold, Align::RIGHT);
+        Rect bar{head.x, head.y, head.w - 20 * dp, head.h};   // (clear of the plaque's scrollwork)
+        textMid(ui, "Gold: " + std::to_string(gold_), ui.backRect(bar).x - 12 * dp, head.cy(), 14, col::gold, Align::RIGHT);
+        if (ui.backButton(bar)) { sh.pop(); return; }
 
         // Quartermaster / market.
         float ty = head.bottom() + 8 * dp, tw = (page.w - 12 * dp) / 2;
@@ -75,7 +77,7 @@ public:
         ui.panel(actP, "ui_panel_frame");
         Rect ac = ui.content(actP);
         float bh = 52 * dp;
-        Rect closeR{ac.x, ac.bottom() - bh, ac.w, bh}, buyR{ac.x, closeR.y - 12 * dp - bh, ac.w, bh};
+        Rect buyR{ac.x, ac.bottom() - bh, ac.w, bh};
         Rect text{ac.x + 12 * dp, ac.y + 12 * dp, ac.w - 24 * dp, buyR.y - ac.y - 24 * dp};
         std::string d = details_.empty() ? "Select an item to see details" : details_;
         float th = linesH(ui, d, 12, text.w);
@@ -89,7 +91,6 @@ public:
                 case 2: sh.toast("Your rank is too low for that yet"); break;
             }
         }
-        if (ui.button(closeR, "CLOSE", steelButton())) { sh.pop(); return; }
     }
 
 private:

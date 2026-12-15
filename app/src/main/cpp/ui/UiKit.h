@@ -15,6 +15,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <algorithm>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -211,8 +212,10 @@ public:
     float textShadow(const std::string& s, float x, float y, float sizeDp, Color c = col::text, Align a = Align::LEFT);
     // A key's name on a small dark plate, centred on (cx, cy): readable over any ground. Returns its width.
     float keyChip(const std::string& key, float cx, float cy, float sizeDp = 11, Color c = col::goldLight);
-    // A close (X) button in a panel's top right corner; true when clicked.
-    bool closeButton(Rect panel);
+    // The way out of every screen: BACK, gold, at the right end of its top bar (one step back, as Esc). True when clicked.
+    static constexpr float kBackW = 92;
+    Rect backRect(Rect bar) const { float h = std::min(dp(38), bar.h - dp(4)); return {bar.right() - dp(8) - dp(kBackW), bar.cy() - h * 0.5f, dp(kBackW), h}; }
+    bool backButton(Rect bar);
     // A dp-sized label; returns its width in px.
     float text(const std::string& s, float x, float y, float sizeDp, Color c = col::text, Align a = Align::LEFT);
     // Wrapped text in a box; returns the height it took (px).
@@ -286,9 +289,14 @@ private:
     std::string sliding_;
     struct Modal { bool open = false; std::string title, body, yes, no; std::function<void(bool)> answer; } modal_;
     std::string toast_; float toastLeft_ = 0;
+    Rect toastAt_{0, 0, 0, 0};   // over a menu: where it found room (it stays there while nothing is under it)
     float time_ = 0;
     struct NavItem { Rect r; std::string scroll; };
     mutable std::vector<NavItem> navNow_, navPrev_;
+    std::vector<Rect> words_;   // where this frame's menu has text (a toast keeps off it too, if it can)
+    void note(float x, float y, float w, float h, Align a) {
+        if (navGather) words_.push_back({c.frameX() + x - (a == Align::LEFT ? 0 : a == Align::CENTER ? w * 0.5f : w), y, w, h});
+    }
     Rect navFocus_{0, 0, 0, 0};
     std::string navScroll_;
     bool navHas_ = false, navActive_ = false;

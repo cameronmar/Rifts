@@ -77,9 +77,8 @@ public:
         Rect top = page.top(ui.dp(48));
         ui.panel(top, "ui_panel_small");
         ui.textShadow("QUEST JOURNAL", top.x + ui.dp(20), top.cy() - ui.lineH(16) * 0.42f, 16, col::gold);
-        float bx = top.right() - ui.dp(10);
-        Rect closeR{bx - ui.dp(96), top.cy() - ui.dp(19), ui.dp(96), ui.dp(38)};
-        if (ui.button(closeR, "CLOSE", ButtonStyle{"ui_button_steel", "ui_button_steel_pressed", col::text, 12})) { sh.pop(); return; }
+        Rect closeR = ui.backRect(top);
+        if (ui.backButton(top)) { sh.pop(); return; }
         Rect doneR{closeR.x - ui.dp(14) - ui.dp(160), closeR.y, ui.dp(160), ui.dp(38)};
         Rect openR{doneR.x - ui.dp(4) - ui.dp(130), closeR.y, ui.dp(130), ui.dp(38)};
         int nOpen = 0, nDone = 0;
