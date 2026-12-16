@@ -6,6 +6,7 @@
 #include "Tutorial.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace ui {
 
@@ -322,6 +323,38 @@ private:
 };
 
 // The engine has already brought the player back at the last safe place.
+// What felled the player (Simulation::PlayerBlow), in words: who, how, and what would have helped.
+std::string fellTo(const Simulation::PlayerBlow& b) {
+    if (b.kind == Simulation::PlayerBlow::FALL) return "You fell off the edge of the land";
+    if (b.by.empty()) return "";
+    return "Felled by " + b.by + (b.level > 0 ? ", level " + std::to_string(b.level) : "");
+}
+
+std::string fellHow(const Simulation::PlayerBlow& b) {
+    using B = Simulation::PlayerBlow;
+    if (b.by.empty()) return "";
+    const char* with = b.kind == B::SLAM ? "A slam" : b.kind == B::KICK ? "A kick" : b.kind == B::ARROW ? "An arrow" : b.kind == B::HEAVY ? "A heavy blow" : "A blow";
+    auto n = [](float v) { return std::to_string(std::max(1, (int) std::lround(v))); };
+    std::string out = std::string(with) + " for " + n(b.damage) + " (" + n(b.share * 100) + "% of your full health).";
+    if (b.blows > 1)
+        out += " " + std::to_string(b.blows) + " hits in " + n(b.over) + (n(b.over) == "1" ? " second" : " seconds") +
+               (b.foes > 1 ? " from " + std::to_string(b.foes) + " enemies" : "") + ": " + n(b.total) + " in all.";
+    return out;
+}
+
+std::string fellTip(const Simulation::PlayerBlow& b, const Bindings& keys, int level) {
+    using B = Simulation::PlayerBlow;
+    if (b.kind == B::FALL) return "";
+    const std::string guard = "Hold " + keys.label(Act::GUARD) + " to guard", roll = keys.label(Act::ROLL) + " to roll";
+    if (b.foes >= 3) return std::to_string(b.foes) + " of them were on you at once. Use " + roll + " clear, so they come at you one at a time.";
+    if (b.kind == B::ARROW) return guard + " when the archer draws: an arrow then does almost nothing. Or go for the archers first.";
+    if (b.kind == B::SLAM) return "A slam lands all around it, so stepping aside isn't enough. " + guard + ", or use " + roll + " away as it winds up.";
+    if (b.level >= level + 3) return "It is " + std::to_string(b.level - level) + " levels above you. Better armour, or a level or two, will make its blows lighter.";
+    if (b.spent) return "You had no stamina left to roll with. " + guard + " while it comes back: that costs none.";
+    if (b.kind == B::KICK) return "A kick gets past a raised shield. " + guard + " with your arms instead, or use " + roll + " out of it.";
+    return guard + ": a blow then does almost nothing. Or use " + roll + " through it.";
+}
+
 class Death : public Screen {
 public:
     const char* name() const override { return "death"; }
@@ -329,9 +362,50 @@ public:
     void draw(Ui& ui, Shell& sh) override {
         float W = (float) ui.width(), H = (float) ui.height();
         ui.dim(Color{20, 0, 0, 190});
-        ui.textShadow("YOU HAVE FALLEN", W * 0.5f, H * 0.36f, 38, Color::hex(0xFFE5534B), Align::CENTER);
-        ui.text("You wake at the last safe place.", W * 0.5f, H * 0.36f + ui.lineH(38) + ui.dp(4), 14, col::textDim, Align::CENTER);
-        if (ui.button(Rect::centered(W * 0.5f, H * 0.62f, ui.dp(240), ui.dp(52)), "RISE AGAIN", goldButton()) || ui.in.enter) sh.pop();
+        const Simulation::PlayerBlow& b = sh.r.lastBlow();
+        std::string head = fellTo(b), what = fellHow(b), tip = fellTip(b, sh.keys, sh.r.pcHud_.level);
+        bool card = !head.empty();
+        float cw = std::min(ui.dp(500), W - ui.dp(40)), pad = ui.dp(22), face = b.race.empty() ? 0 : ui.dp(76);
+        float left = pad + (face > 0 ? face + ui.dp(14) : 0), tw = cw - left - pad;
+        auto tall = [&](const std::string& s, float size, float w) { return s.empty() ? 0.0f : ui.font.wrap(s, ui.dp(size), w).size() * ui.lineH(size); };
+        float headSize = 17;
+        while (headSize > 13 && ui.textWidth(head, headSize) > tw) headSize -= 0.5f;   // a long name: a little smaller before it's broken
+        float headH = 0, whatH = 0, tipH = 0, h = 0;
+        if (card) {
+            headH = tall(head, headSize, tw);
+            { Ui::Prose p(ui); whatH = tall(what, 13, tw); tipH = tall(tip, 13, cw - 2 * pad); }
+            h = ui.dp(20) + std::max(headH + ui.dp(4) + whatH, face) + (tipH > 0 ? ui.dp(12) + tipH : 0) + ui.dp(20);
+        }
+        float titleH = ui.lineH(38) + ui.dp(2) + ui.lineH(14), all = titleH + (card ? ui.dp(14) + h : 0) + ui.dp(18) + ui.dp(52);
+        float y = std::max(ui.dp(8), (H - all) * 0.46f);
+        ui.textShadow("YOU HAVE FALLEN", W * 0.5f, y, 38, Color::hex(0xFFE5534B), Align::CENTER);
+        ui.text("You wake at the last safe place.", W * 0.5f, y + ui.lineH(38) + ui.dp(2), 14, col::textDim, Align::CENTER);
+        y += titleH;
+        if (card) {
+            Rect c{(W - cw) * 0.5f, y + ui.dp(14), cw, h};
+            ui.panel(c, "ui_panel_small");
+            float top = c.y + ui.dp(20), row = std::max(headH + ui.dp(4) + whatH, face);
+            if (face > 0) {
+                Rect pr{c.x + pad, top + (row - face) * 0.5f, face, face};
+                ui.panel(pr, "ui_slot_small");
+                std::string slug;
+                for (char ch : b.race) slug += ch == ' ' ? '_' : (char) tolower((unsigned char) ch);
+                const Texture& art = ui.tex("icons/enemies/" + slug + ".png");
+                if (art.ok()) ui.c.image(art, pr.inset(ui.dp(4)));
+                else ui.c.imageFit(ui.tex("ui_skull"), pr.inset(ui.dp(14)));
+            }
+            float ty = top + (row - headH - ui.dp(4) - whatH) * 0.5f;
+            ty += ui.textBox(head, {c.x + left, ty, tw, 0}, headSize, col::goldLight) + ui.dp(4);
+            Ui::Prose p(ui);
+            ui.textBox(what, {c.x + left, ty, tw, 0}, 13, col::text);
+            if (!tip.empty()) {
+                float ly = top + row + ui.dp(6);
+                ui.c.fill({c.x + pad, ly, cw - 2 * pad, ui.dp(1)}, col::gold.alpha(0.35f));
+                ui.textBox(tip, {c.x + pad, ly + ui.dp(6), cw - 2 * pad, 0}, 13, col::gold);
+            }
+            y = c.bottom();
+        }
+        if (ui.button(Rect::centered(W * 0.5f, y + ui.dp(18) + ui.dp(26), ui.dp(240), ui.dp(52)), "RISE AGAIN", goldButton()) || ui.in.enter) sh.pop();
     }
 };
 

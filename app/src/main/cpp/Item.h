@@ -85,6 +85,9 @@ public:
     // given to another character (-1 any number; a dropped legendary is given once, then bound).
     int getLegend() const { return legend_; }
     void setLegend(int id) { legend_ = id; }
+    // Just come by, and not looked at yet (the pack's NEW). Not saved: what was there when a save loads isn't new.
+    bool isFresh() const { return fresh_; }
+    void setFresh(bool f) { fresh_ = f; }
     int giftsLeft() const { return gifts_; }
     void setGiftsLeft(int n) { gifts_ = n; }
 
@@ -242,6 +245,7 @@ private:
     ItemStats stats_;
     int scaledToLevel_ = 0;
     int legend_ = 0;
+    bool fresh_ = false;
     int gifts_ = -1;
     ItemStats full_;   // the stats at full strength while scaled
     int maxSockets_;

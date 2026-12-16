@@ -8,6 +8,7 @@
 
 #include "Account.h"
 #include "AndroidOut.h"
+#include "Legendary.h"
 #include "Renderer.h"
 #include "TownSystem.h"
 #include "Tutorial.h"
@@ -623,6 +624,30 @@ void Shell::stepTest() {
     }
 }
 
+// A piece with no picture of its own shows what kind of thing it is: a legendary by its weapon, the rest by a word in
+// the name ("Steel Flanged Mace" was a bar of steel, and every legendary the same bag).
+static std::string gearPicture(const std::string& name) {
+    static const char* kKinds[(int) WeaponKind::COUNT] = {"", "ui/icons/sword", "ui/icons/greatsword", "ui/icons/longsword", "ui/icons/spear",
+        "ui/icons/katana", "ui/icons/twin_blades", "ui/icons/fighting_knife", "ui/icons/caestus", "ui/icons/chakram", "ui/icons/bearded_axe",
+        "ui/icons/flanged_mace", "ui/icons/shod_staff", "ui/icons/longbow", "ui/icons/shield", "icons/items/mage_staff"};
+    for (int i = 1; i < (int) Legend::COUNT; i++)
+        if (name == Legend::def(i).name) { int k = (int) Legend::def(i).kind; if (*kKinds[k]) return std::string(kKinds[k]) + ".png"; }
+    static const struct { const char* word; const char* pic; } kWords[] = {
+        {"greatsword", "ui/icons/greatsword"}, {"longsword", "ui/icons/longsword"}, {"katana", "ui/icons/katana"}, {"spear", "ui/icons/spear"},
+        {"pike", "ui/icons/spear"}, {"dagger", "icons/items/steel_dagger"}, {"knife", "ui/icons/fighting_knife"}, {"crossbow", "ui/icons/crossbow"},
+        {"bow", "ui/icons/longbow"}, {"longbow", "ui/icons/longbow"}, {"cleaver", "icons/items/iron_cleaver"}, {"axe", "ui/icons/bearded_axe"},
+        {"mace", "ui/icons/flanged_mace"}, {"hammer", "ui/icons/great_hammer"}, {"staff", "ui/icons/shod_staff"}, {"shield", "ui/icons/shield"},
+        {"buckler", "ui/icons/buckler"}, {"bastion", "ui/icons/shield"}, {"gauntlets", "ui/icons/caestus"}, {"blades", "ui/icons/twin_blades"},
+        {"sword", "ui/icons/sword"}, {"blade", "ui/icons/sword"}, {"helm", "ui/icons/helm"}, {"hood", "ui/icons/helm"}, {"cuirass", "ui/icons/cuirass"},
+        {"breastplate", "ui/icons/cuirass"}, {"boots", "ui/icons/boots"}, {"sabatons", "ui/icons/boots"}, {"greaves", "ui/icons/greaves"},
+        {"leggings", "ui/icons/greaves"}, {"bracer", "ui/icons/bracers"}, {"bracers", "ui/icons/bracers"}, {"gauntlet", "ui/icons/bracers"},
+        {"ring", "icons/items/ember_ring"}, {"cloak", "slot_cloak"}, {"pauldron", "slot_shoulder"}, {"amulet", "icons/items/sentinel_s_eye_amulet"}};
+    std::string s = "_" + slug(name) + "_";
+    for (auto& w : kWords)
+        if (s.find("_" + std::string(w.word) + "_") != std::string::npos) return std::string(w.pic) + (strchr(w.pic, '/') ? ".png" : "");
+    return "";
+}
+
 std::string Shell::itemIcon(const std::string& name) {
     auto it = iconCache_.find(name);
     if (it != iconCache_.end()) return it->second;
@@ -657,6 +682,7 @@ std::string Shell::itemIcon(const std::string& name) {
             if (pass == 0 && i >= 2) break;   // keyword fallbacks after ui/icons
             if (ui.tex(path).ok()) { found = path; break; }
         }
+    if (found.empty()) found = gearPicture(name);
     for (size_t i = 2; i < c.size() && found.empty(); i++)
         if (ui.tex("icons/items/" + c[i] + ".png").ok()) found = "icons/items/" + c[i] + ".png";
     return iconCache_[name] = found;

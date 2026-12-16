@@ -7,7 +7,9 @@
 
 #include "Renderer.h"
 
+#include <algorithm>
 #include <cmath>
+#include <set>
 
 namespace ui {
 
@@ -57,6 +59,7 @@ struct Gear {
     bool worn = false; int index = -1, slot = 0; std::string name; int rank = -1, armour = 0, weapon = 3;
     float damage = 0, defence = 0, attack = 0, intel = 0, con = 0, block = 0, durability = 0, maxDurability = 0;
     int socketsUsed = 0, sockets = 0; std::vector<std::string> traits;
+    const void* id = nullptr; bool fresh = false;   // a pack piece: which one, and whether it's new
     bool same(const Gear& o) const { return name == o.name && slot == o.slot && worn == o.worn && index == o.index; }
 };
 
@@ -65,7 +68,7 @@ public:
     const char* name() const override { return "inventory"; }
 
     void draw(Ui& ui, Shell& sh) override {
-        if (first_ || sh.time - lastRefresh_ > 1.0) { refresh(sh); first_ = false; }
+        if (first_ || sh.time - lastRefresh_ > 1.0) { if (first_) sort_ = std::clamp(sh.setting("packsort", 0), 0, 3); refresh(sh); first_ = false; }
         ui.backdrop();
         hover_.clear();
         float W = (float) ui.width(), H = (float) ui.height();
@@ -109,6 +112,7 @@ private:
     void refresh(Shell& sh) {
         lastRefresh_ = sh.time;
         rows_ = sh.r.gearRows();
+        auto marks = sh.r.packMarks();
         items_.clear();
         for (auto& r : rows_) {
             auto f = splitBar(r);
@@ -134,12 +138,18 @@ private:
                 }
             }
             if (g.slot < 0 || g.slot >= 25) continue;
+            if (!worn && g.index >= 0 && g.index < (int) marks.size()) {
+                g.id = marks[g.index].id;
+                if (marks[g.index].fresh) newHere_.insert(g.id);
+                g.fresh = newHere_.count(g.id) > 0;
+            }
             items_.push_back(g);
         }
         // Keep the pick across a refresh (it may have moved between worn and carried).
         if (hasPick_ && !picked_.name.empty()) {
             bool found = false;
-            for (auto& g : items_) if (g.name == picked_.name && g.slot == picked_.slot && g.worn == picked_.worn) { picked_ = g; found = true; break; }
+            for (auto& g : items_) if (g.id && g.id == picked_.id) { picked_ = g; found = true; break; }   // (two can share a name)
+            if (!found) for (auto& g : items_) if (g.name == picked_.name && g.slot == picked_.slot && g.worn == picked_.worn) { picked_ = g; found = true; break; }
             if (!found) hasPick_ = false;
         }
         known_ = sh.r.getKnownSpellNames();
@@ -180,6 +190,26 @@ private:
             ui.c.fill({strip.x + ui.dp(1), strip.y + ui.dp(1), strip.w - ui.dp(2), ui.dp(1.5f)}, Color{255, 255, 255, 70});
         }
         return clickable && ui.clicked(r);
+    }
+
+    // Looked at: no longer new.
+    void seen(Shell& sh, Gear& g) {
+        if (!g.fresh) return;
+        g.fresh = false; newHere_.erase(g.id); sh.r.seenInPack(g.id);
+    }
+
+    // The pack in the order picked: newest first, or by rank, slot or name (the newest first among equals).
+    std::vector<Gear*> sorted() {
+        std::vector<Gear*> out;
+        for (auto& g : items_) if (!g.worn && inFilter(g)) out.push_back(&g);
+        std::sort(out.begin(), out.end(), [&](const Gear* a, const Gear* b) {
+            if (sort_ == 1 && a->rank != b->rank) return a->rank > b->rank;
+            if (sort_ == 2 && a->slot != b->slot) return a->slot < b->slot;
+            if (sort_ == 2 && a->rank != b->rank) return a->rank > b->rank;
+            if (sort_ == 3 && a->name != b->name) return a->name < b->name;
+            return a->index > b->index;
+        });
+        return out;
     }
 
     // An empty doll slot shows what goes there, dimmed.
@@ -234,7 +264,26 @@ private:
             ButtonStyle st{i == filter_ ? "ui_tab_gold" : "ui_tab_small", "ui_tab_small_pressed", i == filter_ ? col::goldLight : col::text, 10};
             if (ui.button(b, kFilters[i], st)) filter_ = i;
         }
-        Rect grid{in.x, in.y + ui.dp(32), in.w, in.bottom() - in.y - ui.dp(32)};
+        float headH = ui.dp(32);
+        if (filter_ != 4) {   // the order, under the tabs: one press each
+            static const char* kSorts[4] = {"Newest", "Rank", "Slot", "Name"};
+            float size = 10, rowH = ui.lineH(size) + ui.dp(6), y = in.y + headH;
+            auto wide = [&](float s) { float w = ui.textWidth("Sort", s) + ui.dp(8); for (auto* k : kSorts) w += ui.textWidth(k, s) + ui.dp(14); return w; };
+            while (size > 8 && wide(size) > in.w) size -= 0.5f;
+            float ty = y + (rowH - ui.lineH(size)) * 0.5f, x = in.x + ui.dp(4);
+            x += ui.text("Sort", x, ty, size, col::textDim) + ui.dp(4);
+            for (int i = 0; i < 4; i++) {
+                float w = ui.textWidth(kSorts[i], size);
+                Rect b{x, y, w + ui.dp(12), rowH};
+                bool hov = ui.hovered(b);
+                if (i == sort_) ui.c.fill({b.x + ui.dp(6), b.bottom() - ui.dp(3), w, ui.dp(1.5f)}, col::gold);
+                ui.text(kSorts[i], b.x + ui.dp(6), ty, size, i == sort_ ? col::goldLight : hov ? col::white : col::text);
+                if (ui.clicked(b) && i != sort_) { sort_ = i; sh.setSetting("packsort", i); sh.saveSettings(); ui.pressSound(true); }
+                x += b.w + ui.dp(2);
+            }
+            headH += rowH + ui.dp(2);
+        }
+        Rect grid{in.x, in.y + headH, in.w, in.bottom() - in.y - headH};
         const int cols = 5;
         float gap = ui.dp(4);
         float cell = std::min(ui.dp(52), (grid.w - ui.dp(8) - gap * (cols - 1)) / cols);
@@ -253,13 +302,30 @@ private:
                 if (ui.hovered(r)) hover_ = s;
             }
         } else {
-            for (auto& g : items_) {
-                if (g.worn || !inFilter(g)) continue;
+            const void* under = nullptr;
+            for (Gear* gp : sorted()) {
+                Gear& g = *gp;
                 Rect r = at(n++);
                 bool sel = hasPick_ && picked_.same(g);
-                if (tile(ui, r, sh.itemIcon(g.name), g.rank, sel)) { picked_ = g; hasPick_ = true; pickedSpell_.clear(); note_.clear(); }
-                if (ui.hovered(r)) hover_ = g.name;
+                if (tile(ui, r, sh.itemIcon(g.name), g.rank, sel)) { seen(sh, g); picked_ = g; hasPick_ = true; pickedSpell_.clear(); note_.clear(); }
+                if (r.y >= grid.y - r.h * 0.5f && r.bottom() <= grid.bottom() + r.h * 0.5f) sh.r.seenInPack(g.id);   // shown: new until the pack's closed, not after
+                if (ui.hovered(r)) {
+                    hover_ = g.name; under = g.id;
+                    if (hoverId_ != g.id) { hoverId_ = g.id; hoverAt_ = sh.time; }
+                    else if (sh.time - hoverAt_ > 0.35) seen(sh, g);   // rested on, not just crossed
+                }
+                if (g.fresh) {
+                    // In the corner and no wider than half the square, whatever the text size: the picture stays in view.
+                    float ns = 8;
+                    while (ns > 5.5f && ui.textWidth("NEW", ns) + ui.dp(4) > r.w * 0.5f) ns -= 0.25f;
+                    float nh = ui.lineH(ns), nw = ui.textWidth("NEW", ns) + ui.dp(4);
+                    Rect b{r.x, r.y, nw, nh};
+                    ui.c.fill(b, Color{30, 18, 4, 255});
+                    ui.c.fill(b.inset(ui.dp(1)), Color::hex(0xFFF2C14E));
+                    ui.text("NEW", b.cx(), b.cy() - ui.lineH(ns) * 0.46f, ns, Color::hex(0xFF2A1A08), Align::CENTER);
+                }
             }
+            if (!under) hoverId_ = nullptr;
         }
         // Empty squares fill out the pack, Diablo-style.
         int rows = std::max(5, (n + cols - 1) / cols);
@@ -413,7 +479,9 @@ private:
     Gear picked_;
     bool hasPick_ = false;
     std::string pickedSpell_, note_, header_, stones_, hover_;
-    int filter_ = 0;
+    int filter_ = 0, sort_ = 0;
+    std::set<const void*> newHere_;      // the pieces still marked NEW on this visit
+    const void* hoverId_ = nullptr; double hoverAt_ = 0;
     float packH_ = 0, cardH_ = 0;
     bool first_ = true;
     double lastRefresh_ = 0;

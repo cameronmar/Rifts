@@ -181,6 +181,7 @@ private:
     std::vector<Spark> sparks_;
     Texture glowTex_, rayTex_;
     const Texture& glowTexture();
+    int freshShown_ = 0; double freshAt_ = -1;   // new pieces in the pack (the same)
     int draftShown_ = 0; double draftAt_ = -1;   // points spent but not committed (polled twice a second)
     void drawBanner(float W, float H);
     // TutorialView.kt (Lesson.cpp): the lesson panel, the tips as controls are given, the beat on what to use.

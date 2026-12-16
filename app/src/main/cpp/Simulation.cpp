@@ -137,7 +137,14 @@ void Simulation::step(float deltaTime) {
     updateAshPiles(deltaTime);
     updateTutorial(deltaTime);
     player_->update(deltaTime);
+    blowClock_ += deltaTime;
     if (player_->isDead()) {
+        if (!playerDying_) {   // (no blow just now: don't blame the last thing that hit them)
+            if (blowClock_ - lastBlowAt_ > 1.0f) lastBlow_ = PlayerBlow();
+            recentBlows_.clear();
+            aout << "COMBAT: felled by " << (lastBlow_.by.empty() ? "nothing known" : lastBlow_.by) << ", " << lastBlow_.damage << " of "
+                 << lastBlow_.total << " in " << lastBlow_.blows << " blows" << std::endl;
+        }
         const SkeletalModel* skel = currentPlayerSkeletal();
         if (!playerDying_ && skel && skel->hasClip("death")) {
             playerDying_ = true;
@@ -799,7 +806,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     if (al > 0.1f) {
                         auto atk = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                         const float speed = 24.0f;
-                        enemyArrows_.push_back({from, {ax / al * speed, ay / al * speed, az / al * speed}, atk.damage * 0.8f, 1.5f});
+                        enemyArrows_.push_back({from, {ax / al * speed, ay / al * speed, az / al * speed}, atk.damage * 0.8f, 1.5f,
+                                                foeName(e.monster), EnemyCards::race(e.monster.getRace()).name, e.monster.getLevel(), &e.monster});
                         aout << "AI: an archer looses" << std::endl;
                     }
                 }
@@ -1160,6 +1168,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
+                        noteBlow(mv.aoe ? PlayerBlow::SLAM : mv.kick ? PlayerBlow::KICK : mv.damage >= 1.4f ? PlayerBlow::HEAVY : PlayerBlow::STRIKE,
+                                 foeName(e.monster), EnemyCards::race(e.monster.getRace()).name, e.monster.getLevel(), result.damage, &e.monster);
                         player_->takeDamage(result.damage);
                         if (e.monster.has(AFFIX_VAMPIRIC) && !blocked) {
                             // Vampiric: each blow that lands gives back a little of its own health.
@@ -1365,6 +1375,36 @@ void Simulation::updateEnemies(float deltaTime) {
     refreshTargetCard(deltaTime);
 }
 
+// An enemy's name as the target card has it: a story enemy's own, or its race and class, with any elite modifiers.
+std::string Simulation::foeName(const Monster& m) {
+    std::string who = m.getName().empty()
+        ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
+    return m.affixes() ? m.affixTitle() + " " + who : who;
+}
+
+// Called just before a blow takes its health.
+void Simulation::noteBlow(PlayerBlow::Kind kind, const std::string& by, const std::string& race, int level, float damage, const void* from) {
+    if (!player_ || playerDying_ || player_->isDead()) return;   // (blows on the fallen aren't what felled them)
+    constexpr float kRecent = 8.0f;
+    recentBlows_.erase(std::remove_if(recentBlows_.begin(), recentBlows_.end(),
+                                      [&](const RecentBlow& b) { return blowClock_ - b.at > kRecent; }), recentBlows_.end());
+    damage = player_->guarded(damage);
+    recentBlows_.push_back({blowClock_, damage, from});
+    PlayerBlow b;
+    b.kind = kind; b.by = by; b.race = race; b.level = level; b.damage = damage;
+    b.share = damage / std::max(1.0f, player_->getMaxHealth());
+    b.blows = (int) recentBlows_.size();
+    b.over = blowClock_ - recentBlows_.front().at;
+    std::vector<const void*> foes;
+    for (const auto& r : recentBlows_) {
+        b.total += r.damage;
+        if (std::find(foes.begin(), foes.end(), r.from) == foes.end()) foes.push_back(r.from);
+    }
+    b.foes = (int) foes.size();
+    b.spent = player_->getStaminaPercent() < 12;
+    lastBlow_ = b; lastBlowAt_ = blowClock_;
+}
+
 // The archers' arrows in flight (docs/ENEMY_ROLES.md).
 void Simulation::updateEnemyArrows(float deltaTime) {
     if (state_ != GameState::COMBAT || !player_) { enemyArrows_.clear(); return; }
@@ -1396,6 +1436,7 @@ void Simulation::updateEnemyArrows(float deltaTime) {
         float dmg = debugTough_.load() || aegis_ > 0.0f ? 0.0f : a.damage;
         aout << "COMBAT: an arrow hits for " << dmg << std::endl;
         if (dmg <= 0.0f) continue;
+        noteBlow(PlayerBlow::ARROW, a.by, a.race, a.level, dmg, a.from);
         player_->takeDamage(dmg);
         playerHitTimer_ = kHitFlashDuration;
         flinchFrom({a.pos.x - a.vel.x, 0.0f, a.pos.z - a.vel.z}, dmg / std::max(1.0f, player_->getMaxHealth()));
@@ -6402,6 +6443,8 @@ void Simulation::handlePlayerFallDeath() {
     if (!player_) return;
     aout << "!!! YOU FELL INTO THE VOID !!! Respawning at the last safe zone..." << std::endl;
 
+    lastBlow_ = PlayerBlow();
+    lastBlow_.kind = PlayerBlow::FALL;
     playerFalling_ = false;
     playerFallVelocityY_ = 0.0f;
     playerFallY_ = 0.0f;

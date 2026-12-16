@@ -429,7 +429,7 @@ public:
         if (!ok_) { sh.pop(); return; }
         float W = (float) ui.width(), H = (float) ui.height();
         float t = (float) (sh.time - shownAt_);
-        ui.c.fill({0, 0, W, H}, Color{0, 0, 0, 120});
+        ui.dim(Color{0, 0, 0, 120});
         ui.overWidget = true;   // (the card takes the pointer: the world doesn't)
 
         float cw = ui.dp(480), padX = ui.dp(26);
@@ -476,6 +476,15 @@ public:
 
 private:
     struct Btn { std::string label; float w; std::function<void(Shell&)> run; };
+
+    // Who did it, and with what (the death screen's words, shorter: this card has the fight's own).
+    static std::string felled(Shell& sh) {
+        using B = Simulation::PlayerBlow;
+        const B& b = sh.r.lastBlow();
+        if (b.by.empty()) return "";
+        const char* with = b.kind == B::SLAM ? "a slam" : b.kind == B::KICK ? "a kick" : b.kind == B::ARROW ? "an arrow" : b.kind == B::HEAVY ? "a heavy blow" : "a blow";
+        return "\nFelled by " + b.by + (b.level > 0 ? ", level " + std::to_string(b.level) : "") + ": " + with + " for " + std::to_string(std::max(1, (int) std::lround(b.damage))) + ".";
+    }
 
     void build(Shell& sh) {
         auto f = split(line_, '|');
@@ -533,14 +542,14 @@ private:
             int lv = toInt(f[1]);
             showStars_ = false;
             title_ = "FALLEN IN RIFT " + std::to_string(lv);
-            text_ = "Room " + f[2] + " of " + f[3] + "\nYou came round outside. The tear closed behind you; a new one waits.";
+            text_ = "Room " + f[2] + " of " + f[3] + "\nYou came round outside. The tear closed behind you; a new one waits." + felled(sh);
             buttons_.push_back({"NEW TEAR", 120, startRift(lv)});
             buttons_.push_back({"BACK", 100, back});
         } else if (kind == "lost" && f.size() >= 6) {
             int d = toInt(f[1]), n = toInt(f[2]), t = toInt(f[3]);
             showStars_ = false;
             title_ = "FALLEN ON STAGE " + std::to_string(n);
-            text_ = nameOf(d) + (t == 1 ? " (Hard)" : "") + MID + "pull " + f[4] + " of " + f[5] + "\nYou came round outside. Nothing is lost but the stage.";
+            text_ = nameOf(d) + (t == 1 ? " (Hard)" : "") + MID + "pull " + f[4] + " of " + f[5] + "\nYou came round outside. Nothing is lost but the stage." + felled(sh);
             buttons_.push_back({"TRY AGAIN", 120, startStage(d, n, t, false)});
             buttons_.push_back({"BACK", 100, back});
         } else if (kind == "terr") {   // a territory battle (TerritorySystem.h): "terr|won|TITLE|line"

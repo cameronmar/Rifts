@@ -426,6 +426,7 @@ void Shell::drawHud() {
 
     // ---------------------------------------------------------------- menu: the quick keys (rows, right-aligned)
     // K glows gold while points are spent but not committed (the phone's PendingGlow on SKL).
+    if (!items.empty() && time - freshAt_ > 0.5) { freshShown_ = r.freshInPack(); freshAt_ = time; }
     if (!items.empty() && time - draftAt_ > 0.5) { draftShown_ = r.draftPoints(); draftAt_ = time; }
     for (size_t i = 0; i < items.size(); i++) {
         int row = (int) i / perRow, colI = (int) i % perRow;
@@ -440,6 +441,14 @@ void Shell::drawHud() {
         bool hit = ui.iconButton(rr, items[i].icon, nullptr);
         if (glow)   // and a little of it over the face, as the phone layers it over the button's art
             ui.c.image(glowTexture(), Rect::centered(rr.cx(), rr.cy(), mw * 1.3f, mw * 1.3f), Color::hex(0xFFFFD890).alpha(0.45f * (0.75f + 0.25f * std::sin((float) time * 3.2f))));
+        if (items[i].what == 1 && freshShown_ > 0) {   // how many pieces in the pack haven't been looked at
+            std::string n = freshShown_ > 99 ? "99+" : std::to_string(freshShown_);
+            float bh = ui.lineH(9) + ui.dp(1), bw = std::max(bh, ui.textWidth(n, 9) + ui.dp(7));
+            Rect b{rr.right() - bw, rr.y + ui.dp(1), bw, bh};
+            ui.c.fill(b, Color{30, 18, 4, 255});
+            ui.c.fill(b.inset(ui.dp(1)), Color::hex(0xFFF2C14E));
+            ui.text(n, b.cx(), b.cy() - ui.lineH(9) * 0.46f, 9, Color::hex(0xFF2A1A08), Align::CENTER);
+        }
         if (hit) {
             static const Key opens[4] = {Key::CHARACTER, Key::INVENTORY, Key::SKILLS, Key::JOURNAL};
             key(opens[items[i].what]);

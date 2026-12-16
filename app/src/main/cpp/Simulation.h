@@ -237,6 +237,19 @@ public:
 
     void processHit(float damage, const std::string& specialEffect = "", const std::string& skillName = "", bool isHeavy = false);
 
+    // What last hurt the player, for the death screen: who, with what, and what the last few seconds cost.
+    struct PlayerBlow {
+        enum Kind { NOTHING, STRIKE, HEAVY, KICK, SLAM, ARROW, FALL };
+        Kind kind = NOTHING;
+        std::string by, race;        // "Savage Orc Captain"; its race, for the portrait
+        int level = 0;
+        float damage = 0.0f, share = 0.0f;                 // of the player's full health
+        int blows = 0, foes = 0; float total = 0.0f, over = 0.0f;   // in the seconds up to it, this one included
+        bool spent = false;          // no stamina left to get away with
+    };
+    const PlayerBlow& lastBlow() const { return lastBlow_; }
+    static std::string foeName(const Monster& m);
+
     struct DamageText {
         float damage;       // -1: a dodge ("Dodged"), -2: a parry ("Parried"), -3: a block ("Blocked")
         Vector3 pos;
@@ -616,7 +629,12 @@ protected:
     std::vector<Projectile> activeProjectiles_;
     // Arrows the enemy archers loose (docs/ENEMY_ROLES.md): straight, quick, dodged by a roll,
     // stopped by a raised shield in front.
-    struct EnemyArrow { Vector3 pos, vel; float damage = 0.0f, life = 0.0f; };
+    struct EnemyArrow { Vector3 pos, vel; float damage = 0.0f, life = 0.0f; std::string by, race; int level = 0; const void* from = nullptr; };
+    PlayerBlow lastBlow_;
+    struct RecentBlow { float at, damage; const void* from; };
+    std::vector<RecentBlow> recentBlows_;
+    float blowClock_ = 0.0f, lastBlowAt_ = -100.0f;
+    void noteBlow(PlayerBlow::Kind kind, const std::string& by, const std::string& race, int level, float damage, const void* from);
     std::vector<EnemyArrow> enemyArrows_;
     void updateEnemyArrows(float deltaTime);
     std::vector<DamageText> activeDamageTexts_;

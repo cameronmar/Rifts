@@ -951,7 +951,7 @@ public:
     void addItemToInventory(std::shared_ptr<Item> item, const char* reason = "item") {
         if (!item) return;
         RewardRequest r; r.items = 1; r.reason = reason;
-        if (authority().grantReward(r)) inventory_.push_back(item);
+        if (authority().grantReward(r)) { item->setFresh(true); inventory_.push_back(item); }
     }
 
     // Takes inventory_[index] out of the pack (sold over a counter). Null if there's none.
@@ -976,6 +976,7 @@ public:
         auto item = inventory_[index];
         auto previous = getEquippedItem(item->getSlot());
         if (!equipItem(item)) return false;
+        item->setFresh(false);
         inventory_.erase(inventory_.begin() + index);
         if (previous) inventory_.push_back(previous);
         return true;

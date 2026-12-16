@@ -526,6 +526,11 @@ public:
     //   "E|slot|name|rank|armour class|weapon type|damage|defence|attack|int|con|block|durability|max|sockets used|sockets|traits;..."
     //   "I|pack index|slot|..." the same for what's in the pack.
     std::vector<std::string> gearRows();
+    // The pack's pieces in gearRows' order (by pack index): which piece it is, and whether it's yet to be looked at.
+    struct PackMark { const void* id; bool fresh; };
+    std::vector<PackMark> packMarks() const;
+    int freshInPack() const;
+    void seenInPack(const void* id);
     bool unequipSlot(int slot);
     // Derived stats for the character sheet: "group|label|value".
     std::vector<std::string> derivedStats();

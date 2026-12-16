@@ -2269,12 +2269,10 @@ void Renderer::refreshTargetCard(float deltaTime) {
     if (state_ == GameState::COMBAT && player_ && currentMonster_ && !isMonsterDying_ && near && !unseen(enemyBrain_)) {
         const Monster& m = *currentMonster_;
         char line[200];
-        // Story enemies go by their own names; the rest by race and class.
-        std::string who = m.getName().empty()
-            ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
-        // Elite modifiers before the name, and a berserker says so (docs/ENEMY_ROLES.md).
-        // (Naming a story enemy clears its modifiers, so only a rift's named enemies show both.)
-        if (m.affixes()) who = m.affixTitle() + " " + who;
+        // Story enemies go by their own names; the rest by race and class. Elite modifiers come before the
+        // name, and a berserker says so (docs/ENEMY_ROLES.md). (Naming a story enemy clears its modifiers, so
+        // only a rift's named enemies show both.)
+        std::string who = foeName(m);
         if (m.raging()) who += ", berserk";
         snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
@@ -4928,6 +4926,22 @@ std::vector<std::string> Renderer::gearRows() {
         default: break;
     }
     return out;
+}
+
+std::vector<Renderer::PackMark> Renderer::packMarks() const {
+    std::vector<PackMark> out;
+    if (player_) for (const auto& it : player_->getInventory()) out.push_back({it.get(), it && it->isFresh()});
+    return out;
+}
+
+int Renderer::freshInPack() const {
+    int n = 0;
+    if (player_) for (const auto& it : player_->getInventory()) n += it && it->isFresh();
+    return n;
+}
+
+void Renderer::seenInPack(const void* id) {
+    if (player_) for (const auto& it : player_->getInventory()) if (it.get() == id) it->setFresh(false);
 }
 
 bool Renderer::unequipSlot(int slot) {
@@ -9292,6 +9306,20 @@ std::string Renderer::debugLive(const std::string& cmd) {
         player_->restoreAll();
         player_->takeDamage(player_->getMaxHealth() * (1.0f - std::clamp(atoi(cmd.c_str() + 3), 1, 100) / 100.0f));
         return "Health " + std::to_string(player_->getHealthPercent()) + "%";
+    }
+    if (cmd.rfind("felled ", 0) == 0 && player_) {   // the death screen for each kind of blow: strike, heavy, kick, slam, arrow, fall
+        static const char* kKinds[] = {"", "strike", "heavy", "kick", "slam", "arrow", "fall"};
+        PlayerBlow b;
+        for (int k = 1; k < 7; k++) if (cmd.substr(7) == kKinds[k]) b.kind = (PlayerBlow::Kind) k;
+        if (b.kind == PlayerBlow::FALL) lastBlow_ = b;
+        else {
+            b.by = "Unyielding Frost Troll Captain"; b.race = "Frost Troll"; b.level = player_->getLevel();
+            b.damage = b.total = 0.3f * player_->getMaxHealth(); b.share = 0.3f; b.blows = b.foes = 1;
+            lastBlow_ = b;
+        }
+        if (b.kind == PlayerBlow::NOTHING) { lastBlow_.kind = PlayerBlow::HEAVY; setStageResult("lost|0|3|0|2|5"); return "A stage lost"; }   // "felled stage"
+        notifyPlayerDied();
+        return "The death screen: " + cmd.substr(7);
     }
     if (cmd == "conditions" && player_) {   // one of each, to see the HUD's row
         player_->getEffects().addEffect(EffectType::BURN, 8.0f, 4.0f, "Burning");
