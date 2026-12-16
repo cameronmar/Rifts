@@ -11,6 +11,7 @@
 //   --script "6:spell 1;8:shot a.bmp;9:quit"   (seconds after the test is in: spell N, attack, heavy,
 //        move dx dy, stop, dodge, roll, view N, live CMD, shot FILE, choose N, use, open SCREEN,
 //        click FX FY, key NAME, gfx N, msaa N, scale F, vsync N, quit)
+#include <set>
 #include <climits>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>   // WinMain for a windowed program
@@ -133,7 +134,10 @@ struct App {
     }
 
     // input
-    bool keys[SDL_SCANCODE_COUNT] = {};
+    std::set<int> held;                // the keys and buttons down now (ui::code)
+    int swallow = 0;                   // just given to the controls page: its letting go isn't a press's end
+    bool heavyUp = false;              // the heavy button was let go before the blow was ready
+    float wheelRest = 0;
     float lastMoveX = 0, lastMoveY = 0;
     double attackDownAt = -1;
     bool lookDragging = false, townDragging = false;
@@ -201,6 +205,10 @@ struct App {
                 for (int i = 0; i < 10; i++) { lookBy("lookspeed", (float) atof(w[1].c_str()) / 10, (float) atof(w[2].c_str()) / 10, x, y); renderer->queueLook(1, 1, x, y); }
                 renderer->queueLook(2, 1, x, y);
             }
+            else if ((verb == "mdown" || verb == "mup") && w.size() > 1) onMouseButton(atoi(w[1].c_str()), verb == "mdown", mouseX, mouseY);   // a mouse button (4, 5: the side ones)
+            else if ((verb == "pdown" || verb == "pup") && w.size() > 1) onPadButton((SDL_GamepadButton) atoi(w[1].c_str()), verb == "pdown");   // a controller's
+            else if ((verb == "tdown" || verb == "tup") && w.size() > 1) onTrigger(atoi(w[1].c_str()), verb == "tdown");   // a trigger (0 left, 1 right)
+            else if (verb == "wheel" && w.size() > 1) onWheel((float) atof(w[1].c_str()));
             else if (verb == "spin" && w.size() > 1) Renderer::debugSpin_.store((float) atof(w[1].c_str()));   // the close views turn, degrees a second
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
@@ -254,10 +262,11 @@ struct App {
         // (the town view hides the phone's stick: no walking while up there)
         if (!world() || shell->townView()) { if (lastMoveX != 0 || lastMoveY != 0) { renderer->handleMove(0, 0); lastMoveX = lastMoveY = 0; } return; }
         float x = 0, y = 0;
-        if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) y -= 1;
-        if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]) y += 1;
-        if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) x -= 1;
-        if (keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT]) x += 1;
+        using ui::Act;
+        if (heldAct(Act::MOVE_UP)) y -= 1;
+        if (heldAct(Act::MOVE_DOWN)) y += 1;
+        if (heldAct(Act::MOVE_LEFT)) x -= 1;
+        if (heldAct(Act::MOVE_RIGHT)) x += 1;
         if (x != 0 && y != 0) { x *= 0.7071f; y *= 0.7071f; }
         if (pad) {
             float px = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f, py = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
@@ -289,22 +298,153 @@ struct App {
         if (active) { lookBy("padspeed", rx * 900.0f * dt * density, ry * 600.0f * dt * density, padLookX, padLookY); renderer->queueLook(1, 9, padLookX, padLookY); }
         if (!active && padLook) { padLook = false; renderer->queueLook(2, 9, padLookX, padLookY); }
     }
-    void attackDown() { renderer->handleAttackHold(true); attackDownAt = now(); }
+    void attackDown() { heavyUp = false; renderer->handleAttackHold(true); attackDownAt = now(); }
     void attackUp() {
+        heavyUp = false;
         if (attackDownAt < 0) return;
         long long ms = (long long) ((now() - attackDownAt) * 1000.0);
         renderer->handleAttackHold(false); renderer->handleAttack(ms > 500, ms);
         attackDownAt = -1;
     }
     void spell(int i) { if (world()) renderer->handleSpell(i); }
+    // --- what a key or button does (Bindings.h)
+    bool heldAct(ui::Act a) const {
+        for (int s = 0; s < ui::Bindings::kSlots; s++) if (held.count(shell->keys.get(a, s))) return true;
+        return false;
+    }
+    void zoomBy(float steps) {   // + closer
+        if (!world()) return;
+        if (shell->townView()) renderer->townZoomBy(std::pow(0.88f, steps));   // the phone's pinch
+        else Renderer::debugCamZoom_.store(std::clamp(Renderer::debugCamZoom_.load() - steps * 0.08f, 0.1f, 1.0f));
+    }
+    void press(ui::Act a, int c) {
+        using ui::Act; using ui::Key;
+        switch (a) {   // the menus' keys work over a menu too (the same one closes it)
+            case Act::INVENTORY: if (shell->key(Key::INVENTORY)) return; break;
+            case Act::CHARACTER: if (shell->key(Key::CHARACTER)) return; break;
+            case Act::SKILLS: if (shell->key(Key::SKILLS)) return; break;
+            case Act::JOURNAL: if (shell->key(Key::JOURNAL)) return; break;
+            case Act::MAP: if (shell->key(Key::MAP)) return; break;
+            default: break;
+        }
+        if (a == Act::LOOK) {
+            if ((world() || shell->talking()) && !lookDragging) startLook();
+            return;
+        }
+        if (shell->talking() && !shell->top()) {
+            if (a == Act::USE) in.enter = true;   // the first answer / Continue
+            return;
+        }
+        if (!world()) return;
+        const bool overHud = ui::code::mouse(c) && shell->ui.overWidget;
+        switch (a) {
+            case Act::ATTACK: if (!overHud && !shell->townView()) attackDown(); break;
+            case Act::HEAVY: if (!overHud && !shell->townView() && attackDownAt < 0) attackDown(); break;
+            case Act::GUARD: Renderer::pcGuard_.store(true); break;   // held: guard, blows do 1 point
+            case Act::ROLL: renderer->handleRoll(); break;
+            case Act::DODGE: renderer->handleDodge(); break;
+            case Act::TARGET: renderer->handleSwitchTarget(); break;
+            case Act::SKILL1: case Act::SKILL2: case Act::SKILL3: case Act::SKILL4: spell((int) a - (int) Act::SKILL1); break;
+            case Act::ULT1: spell(4); break;
+            case Act::ULT2: spell(5); break;
+            case Act::USE: shell->interact(); break;
+            case Act::ZOOM_IN: zoomBy(1); break;
+            case Act::ZOOM_OUT: zoomBy(-1); break;
+            case Act::VIEW: {
+                int v = (Renderer::cameraView_.load() + 1) % 3;
+                Renderer::cameraView_.store(v); shell->setSetting("camview", v); shell->saveSettings();
+                break;
+            }
+            default: break;
+        }
+    }
+    void release(ui::Act a) {
+        using ui::Act;
+        if (a == Act::ATTACK) attackUp();
+        else if (a == Act::HEAVY) { if (attackDownAt >= 0) { if (now() - attackDownAt >= kHeavy) attackUp(); else heavyUp = true; } }
+        else if (a == Act::GUARD) Renderer::pcGuard_.store(false);
+        else if (a == Act::LOOK) stopLook();
+    }
+    // The heavy button tapped: the wind-up still takes as long as holding the attack does.
+    static constexpr double kHeavy = 0.55;
+    void heavyStep() { if (heavyUp && attackDownAt >= 0 && now() - attackDownAt >= kHeavy) attackUp(); }
+    void startLook() { renderer->queueLook(0, 1, mouseX, mouseY); lookDragging = true; lookX = mouseX; lookY = mouseY; }
+    void stopLook() { if (lookDragging) { renderer->queueLook(2, 1, lookX, lookY); lookDragging = false; } }
+    void act(int c, bool down) {
+        if (down) held.insert(c); else held.erase(c);
+        for (int a = 0; a < (int) ui::Act::COUNT; a++) {
+            if (!shell->keys.has((ui::Act) a, c)) continue;
+            if (down) press((ui::Act) a, c);
+            else if (!heldAct((ui::Act) a)) release((ui::Act) a);
+            break;
+        }
+    }
+    // The controls page is waiting for a button: this one is it. True: used up.
+    bool taken(int c, bool down) {
+        if (!down) { if (c != swallow) return false; swallow = 0; return true; }
+        auto& b = shell->keys;
+        if (!b.isWaiting()) return false;
+        if (!shell->top() || std::string(shell->top()->name()) != "controls") { b.cancel(); return false; }
+        swallow = c;
+        if (b.take(c)) shell->saveBindings();
+        return true;
+    }
+    void releaseAll() { auto was = held; for (int c : was) act(c, false); }   // the window lost the keyboard, or the pad went
+
+    void onMouseButton(int button, bool down, float x, float y) {
+        mouseX = x; mouseY = y;
+        const int c = ui::code::MOUSE + button;
+        if (taken(c, down)) return;
+        shell->keys.onPad = false;
+        if (button == SDL_BUTTON_LEFT) {
+            mouseDown = down;
+            if (down) in.pressed = true; else in.released = true;
+            if (shell->townView() || townDragging) {
+                // The town view: the left button is the phone's finger (drag pans, a click picks a plot).
+                if (down && world() && !shell->ui.overWidget) { renderer->queueLook(0, 0, x, y); townDragging = true; }
+                if (!down && townDragging) { renderer->queueLook(2, 0, x, y); townDragging = false; }
+                return;
+            }
+        } else if (button == SDL_BUTTON_RIGHT) {
+            if (down) in.rightPressed = true;
+            if (shell->phase == ui::Shell::Phase::CREATOR) { if (down) startLook(); else stopLook(); return; }   // it turns the figure
+        }
+        act(c, down);
+    }
+    void onWheel(float y) {
+        if (y == 0) return;
+        const int c = y > 0 ? ui::code::WHEEL_UP : ui::code::WHEEL_DOWN;
+        if (shell->keys.isWaiting() && taken(c, true)) { swallow = 0; return; }
+        if (!world()) { in.wheel += y; return; }
+        if (shell->keys.has(ui::Act::ZOOM_IN, c)) { zoomBy(std::fabs(y)); return; }
+        if (shell->keys.has(ui::Act::ZOOM_OUT, c)) { zoomBy(-std::fabs(y)); return; }
+        wheelRest += y;   // (a smooth wheel's small turns add up to a click)
+        while (std::fabs(wheelRest) >= 1.0f) { wheelRest -= wheelRest > 0 ? 1.0f : -1.0f; act(c, true); act(c, false); }
+    }
+    // The triggers are axes: past half is a press, back under a third lets go.
+    bool trigger[2] = {};
+    void onTrigger(int i, bool down) { trigger[i] = down; onPadCode(i ? ui::code::PAD_RT : ui::code::PAD_LT, down); }
+    void padTriggerStep() {
+        if (!pad) return;
+        const SDL_GamepadAxis ax[2] = {SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER};
+        for (int i = 0; i < 2; i++) {
+            float v = SDL_GetGamepadAxis(pad, ax[i]) / 32767.0f;
+            if (!trigger[i] && v > 0.5f) onTrigger(i, true); else if (trigger[i] && v < 0.33f) onTrigger(i, false);
+        }
+    }
+    void onPadCode(int c, bool down) {
+        if (taken(c, down)) return;
+        shell->keys.onPad = true;
+        if (down && !world()) return;   // the menus have their own (onPadButton)
+        act(c, down);
+    }
     void toggleFullscreen() { platform.setFullscreen(!platform.fullscreen()); }
 
     void onKey(SDL_Scancode sc, bool down, bool repeat) {
-        keys[sc] = down;
-        if (!down) {
-            if (sc == SDL_SCANCODE_F) Renderer::pcGuard_.store(false);   // the guard drops with the key
-            return;
-        }
+        if (repeat && shell->keys.isWaiting()) return;
+        if (taken(sc, down)) return;
+        shell->keys.onPad = false;
+        if (!down) { act(sc, false); return; }
         // The UI's own keys (text fields take everything typed; Enter, Esc, Tab, Backspace, arrows).
         switch (sc) {
             case SDL_SCANCODE_BACKSPACE: in.backspace = true; break;
@@ -333,43 +473,17 @@ struct App {
             return;
         }
         if (sc == SDL_SCANCODE_TAB && !world()) { in.tab = true; return; }
-        using ui::Key;
-        switch (sc) {
-            case SDL_SCANCODE_I: if (shell->key(Key::INVENTORY)) return; break;
-            case SDL_SCANCODE_C: if (shell->key(Key::CHARACTER)) return; break;
-            case SDL_SCANCODE_K: if (shell->key(Key::SKILLS)) return; break;
-            case SDL_SCANCODE_J: if (shell->key(Key::JOURNAL)) return; break;
-            case SDL_SCANCODE_M: if (shell->key(Key::MAP)) return; break;
-            default: break;
-        }
-        if (shell->talking() && !shell->top()) {
-            if (sc == SDL_SCANCODE_E || sc == SDL_SCANCODE_SPACE) in.enter = true;   // the first answer / Continue
-            return;
-        }
-        if (!world()) return;
-        switch (sc) {
-            case SDL_SCANCODE_1: case SDL_SCANCODE_2: case SDL_SCANCODE_3: case SDL_SCANCODE_4: spell(sc - SDL_SCANCODE_1); break;
-            case SDL_SCANCODE_R: spell(4); break;            // the first ultimate button
-            case SDL_SCANCODE_T: spell(5); break;            // the second
-            case SDL_SCANCODE_Q: case SDL_SCANCODE_SPACE: renderer->handleRoll(); break;   // Q rolls (Space too)
-            case SDL_SCANCODE_LSHIFT: case SDL_SCANCODE_RSHIFT: renderer->handleDodge(); break;
-            case SDL_SCANCODE_TAB: renderer->handleSwitchTarget(); break;
-            case SDL_SCANCODE_E: shell->interact(); break;
-            case SDL_SCANCODE_F: if (!repeat) Renderer::pcGuard_.store(true); break;   // held: guard, blows do 1 point
-            case SDL_SCANCODE_V: {
-                int v = (Renderer::cameraView_.load() + 1) % 3;
-                Renderer::cameraView_.store(v); shell->setSetting("camview", v); shell->saveSettings();
-                break;
-            }
-            default: break;
-        }
+        if (sc == SDL_SCANCODE_SPACE && shell->talking() && !shell->top()) { in.enter = true; return; }
+        act(sc, true);
     }
 
     void onPadButton(SDL_GamepadButton b, bool down) {
         using ui::Key;
+        if (taken(ui::code::PAD + b, down)) return;
+        shell->keys.onPad = true;
         if (down && b == SDL_GAMEPAD_BUTTON_START) { if (shell->inGame() && !shell->top()) shell->key(Key::MENU); else in.escape = true; return; }
         if (!world()) {
-            if (!down) return;
+            if (!down) { act(ui::code::PAD + b, false); return; }   // (let go over a menu: the guard still drops)
             if (b == SDL_GAMEPAD_BUTTON_EAST) in.escape = true;
             if (b == SDL_GAMEPAD_BUTTON_SOUTH) in.enter = true;
             // the D-pad moves the menus' focus (Ui::navStep), as the arrow keys do
@@ -383,23 +497,7 @@ struct App {
             }
             return;
         }
-        if (b == SDL_GAMEPAD_BUTTON_SOUTH) { if (down) attackDown(); else attackUp(); return; }
-        if (!down) return;
-        switch (b) {
-            case SDL_GAMEPAD_BUTTON_EAST: renderer->handleRoll(); break;
-            case SDL_GAMEPAD_BUTTON_WEST: spell(0); break;
-            case SDL_GAMEPAD_BUTTON_NORTH: spell(1); break;
-            case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: spell(2); break;
-            case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: spell(3); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_UP: shell->interact(); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_LEFT: renderer->handleDodge(); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: renderer->handleSwitchTarget(); break;
-            case SDL_GAMEPAD_BUTTON_DPAD_DOWN: shell->key(Key::INVENTORY); break;
-            case SDL_GAMEPAD_BUTTON_BACK: Renderer::cameraView_.store((Renderer::cameraView_.load() + 1) % 3); break;
-            case SDL_GAMEPAD_BUTTON_RIGHT_STICK: spell(4); break;
-            case SDL_GAMEPAD_BUTTON_LEFT_STICK: spell(5); break;
-            default: break;
-        }
+        act(ui::code::PAD + b, down);
     }
 
     // ------------------------------------------------ a picture of the window (F12, script shot)
@@ -594,6 +692,11 @@ int main(int argc, char** argv) {
     if (!mute) pcaudio::start(assets + "/../res/raw");
     ui::Shell shell(*app.renderer, app.platform, pc_assetManager());
     app.shell = &shell;
+    ui::Bindings::keyName = [](int sc) {   // by the player's own keyboard: what's printed on the key
+        SDL_Keycode k = SDL_GetKeyFromScancode((SDL_Scancode) sc, SDL_KMOD_NONE, false);
+        const char* n = k != SDLK_UNKNOWN ? SDL_GetKeyName(k) : SDL_GetScancodeName((SDL_Scancode) sc);
+        return std::string(n ? n : "");
+    };
     shell.relaunchArgs = relaunchArgs;
     shell.testGender = app.gender;
     shell.savesOff = noSave;
@@ -621,27 +724,7 @@ int main(int argc, char** argv) {
                     if (e.text.text) app.in.typed += e.text.text;
                     break;
                 case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-                    bool down = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
-                    float x = e.button.x * app.density, y = e.button.y * app.density;
-                    app.mouseX = x; app.mouseY = y;
-                    if (e.button.button == SDL_BUTTON_LEFT) {
-                        app.mouseDown = down;
-                        if (down) app.in.pressed = true; else app.in.released = true;
-                        if (shell.townView()) {
-                            // The town view: the left button is the phone's finger (drag pans, a click picks a plot).
-                            if (down && app.world() && !shell.ui.overWidget) { app.renderer->queueLook(0, 0, x, y); app.townDragging = true; }
-                            if (!down && app.townDragging) { app.renderer->queueLook(2, 0, x, y); app.townDragging = false; }
-                        } else {
-                            // The world's attack: not over a HUD button, not under a menu.
-                            if (down && app.world() && !shell.ui.overWidget) app.attackDown();
-                            if (!down) app.attackUp();
-                        }
-                    } else if (e.button.button == SDL_BUTTON_RIGHT) {
-                        if (down) app.in.rightPressed = true;
-                        bool look = app.world() || shell.talking() || (shell.phase == ui::Shell::Phase::CREATOR);
-                        if (down && look) { app.renderer->queueLook(0, 1, x, y); app.lookDragging = true; app.lookX = x; app.lookY = y; }
-                        if (!down && app.lookDragging) { app.renderer->queueLook(2, 1, x, y); app.lookDragging = false; }
-                    }
+                    app.onMouseButton(e.button.button, e.type == SDL_EVENT_MOUSE_BUTTON_DOWN, e.button.x * app.density, e.button.y * app.density);
                     break;
                 }
                 case SDL_EVENT_MOUSE_MOTION:
@@ -653,16 +736,16 @@ int main(int argc, char** argv) {
                     if (app.townDragging) app.renderer->queueLook(1, 0, app.mouseX, app.mouseY);
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
-                    if (app.world() && shell.townView()) app.renderer->townZoomBy(std::pow(0.88f, e.wheel.y));   // the phone's pinch
-                    else if (app.world()) Renderer::debugCamZoom_.store(std::clamp(Renderer::debugCamZoom_.load() - e.wheel.y * 0.08f, 0.1f, 1.0f));
-                    else app.in.wheel += e.wheel.y;
+                    app.onWheel(e.wheel.y);
                     break;
                 case SDL_EVENT_GAMEPAD_ADDED:
-                    if (!app.pad) { app.pad = SDL_OpenGamepad(e.gdevice.which); if (app.pad) shell.toast(std::string("Controller: ") + SDL_GetGamepadName(app.pad), 3); }
+                    if (!app.pad) { app.pad = SDL_OpenGamepad(e.gdevice.which); if (app.pad) { SDL_GamepadType ty = SDL_GetGamepadType(app.pad); shell.keys.playStation = ty == SDL_GAMEPAD_TYPE_PS3 || ty == SDL_GAMEPAD_TYPE_PS4 || ty == SDL_GAMEPAD_TYPE_PS5; }
+                        if (app.pad) shell.toast(std::string("Controller: ") + SDL_GetGamepadName(app.pad), 3); }
                     break;
                 case SDL_EVENT_GAMEPAD_REMOVED:
-                    if (app.pad && SDL_GetGamepadID(app.pad) == e.gdevice.which) { SDL_CloseGamepad(app.pad); app.pad = nullptr; }
+                    if (app.pad && SDL_GetGamepadID(app.pad) == e.gdevice.which) { SDL_CloseGamepad(app.pad); app.pad = nullptr; app.trigger[0] = app.trigger[1] = false; app.releaseAll(); shell.keys.onPad = false; }
                     break;
+                case SDL_EVENT_WINDOW_FOCUS_LOST: app.releaseAll(); break;
                 case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
                     app.onPadButton((SDL_GamepadButton) e.gbutton.button, e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN); break;
                 case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
@@ -681,6 +764,8 @@ int main(int argc, char** argv) {
             else if (app.pendingShot.empty()) running = false;
         }
         app.runScript();
+        app.padTriggerStep();
+        app.heavyStep();
         app.updateMove();
         app.padLookStep(1.0f / 60.0f);
         app.padMenuStep();

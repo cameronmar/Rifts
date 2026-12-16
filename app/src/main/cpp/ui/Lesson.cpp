@@ -36,16 +36,17 @@ float overshootT(float t, float tension) {
 
 // Controls the story has just given: one tip each, in turn (TutorialView.introduce, in the PC's keys).
 void Shell::introduce(int gained) {
-    auto tip = [&](int bit, const char* t, const char* l, const char* icon) { if (gained & bit) tips_.push_back({t, l, icon}); };
-    tip(HudUnlock::MAGIC, "Magic", "1 to 4 cast your spells.", "act_magic");
-    tip(HudUnlock::DODGE, "Dodge", "Shift: a quick sidestep as a blow comes.", "act_dodge");
-    tip(HudUnlock::ROLL, "Roll", "Q (or Space) rolls you clear.", "act_roll");
-    tip(HudUnlock::QUESTS, "Quests", "J opens your journal. AUTO runs you to the next objective.", "hud_quests");
-    tip(HudUnlock::TARGET, "Switch target", "Fighting more than one? Tab picks who you face.", "hud_target");
-    tip(HudUnlock::MENU, "Your menu", "Click the lion for your character, pack and skills (C, I, K). You have points to spend.", "lion_icon_character");
+    auto tip = [&](int bit, const char* t, const std::string& l, const char* icon) { if (gained & bit) tips_.push_back({t, l, icon}); };
+    auto k = [&](Act a) { return keys.label(a); };
+    tip(HudUnlock::MAGIC, "Magic", k(Act::SKILL1) + ", " + k(Act::SKILL2) + ", " + k(Act::SKILL3) + " and " + k(Act::SKILL4) + " cast your spells.", "act_magic");
+    tip(HudUnlock::DODGE, "Dodge", k(Act::DODGE) + ": a quick sidestep as a blow comes.", "act_dodge");
+    tip(HudUnlock::ROLL, "Roll", k(Act::ROLL) + " rolls you clear.", "act_roll");
+    tip(HudUnlock::QUESTS, "Quests", k(Act::JOURNAL) + " opens your journal. AUTO runs you to the next objective.", "hud_quests");
+    tip(HudUnlock::TARGET, "Switch target", "Fighting more than one? " + k(Act::TARGET) + " picks who you face.", "hud_target");
+    tip(HudUnlock::MENU, "Your menu", "Click the lion for your character, pack and skills (" + k(Act::CHARACTER) + ", " + k(Act::INVENTORY) + ", " + k(Act::SKILLS) + "). You have points to spend.", "lion_icon_character");
     tip(HudUnlock::DUNGEONS, "Dungeons", "Replay a dungeon's stages from the lion's menu.", "hq_icon_dungeons");
     tip(HudUnlock::FORGE, "The forge", "Make and improve your gear. It's in the lion's menu.", "lion_icon_forge");
-    tip(HudUnlock::ULTIMATE, "Ultimates", "Each kill fills the ring. When it's full, press R.", "hud_ultimate");
+    tip(HudUnlock::ULTIMATE, "Ultimates", "Each kill fills the ring. When it's full, press " + k(Act::ULT1) + ".", "hud_ultimate");
     tip(HudUnlock::SETTLEMENT, "Your settlement", "There's ground above the den to build on. It's in the lion's menu.", "lion_icon_hq");
     tip(HudUnlock::COMMAND, "The war table", "Territories, research and daily contracts are on the lion menu's table.", "hq_icon_territories");
 }
@@ -83,11 +84,11 @@ void Shell::drawLesson(Rect box, bool visible) {
         gems = true;
         if (praise) { title = managed ? "Well done" : "We'll move on"; line = managed ? "" : "Keep trying that one as you fight."; icon = iconFor(step - 1); }
         else switch (step) {
-            case ATTACK: title = "Attack"; line = "Click to strike him. " + std::to_string(hits) + " of 3"; break;
-            case PARRY: title = "Parry"; line = "As he swings, the ring flashes. Click right then."; break;
-            case MAGIC: title = "Magic"; line = "Press 1 to cast your new spell at him."; break;
-            case DODGE: title = "Dodge"; line = "Press Shift as he swings, and the blow misses."; break;
-            case ROLL: title = "Roll"; line = "Move, and press Q to roll clear."; break;
+            case ATTACK: title = "Attack"; line = keys.press(Act::ATTACK) + " to strike him. " + std::to_string(hits) + " of 3"; break;
+            case PARRY: title = "Parry"; line = "As he swings, the ring flashes. " + keys.press(Act::ATTACK) + " right then."; break;
+            case MAGIC: title = "Magic"; line = keys.press(Act::SKILL1) + " to cast your new spell at him."; break;
+            case DODGE: title = "Dodge"; line = keys.press(Act::DODGE) + " as he swings, and the blow misses."; break;
+            case ROLL: title = "Roll"; line = "Move, then: " + keys.press(Act::ROLL) + " to roll clear."; break;
             case FINISH: title = "Keep them safe"; line = "Use everything you've learned."; break;
             default: break;
         }

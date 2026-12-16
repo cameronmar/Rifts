@@ -22,12 +22,13 @@ public:
         auto has = [&](int bit) { return all || (unlocks & bit) != 0; };
         // Three groups, each a column under its name: you, the world, the game itself. A group with nothing
         // given yet isn't there. The key that opens a screen from the game is on its button.
-        struct Item { const char* label; int bit; int id; const char* key; };
+        struct Item { const char* label; int bit; int id; std::string key; };
+        auto k = [&](Act a) { return sh.keys.label(a); };
         struct Group { const char* title; std::vector<Item> items; };
         Group groups[] = {
-            {"CHARACTER", {{"INVENTORY", HudUnlock::MENU, 1, "I"}, {"CHARACTER", HudUnlock::MENU, 2, "C"}, {"SKILLS", HudUnlock::MENU, 3, "K"},
+            {"CHARACTER", {{"INVENTORY", HudUnlock::MENU, 1, k(Act::INVENTORY)}, {"CHARACTER", HudUnlock::MENU, 2, k(Act::CHARACTER)}, {"SKILLS", HudUnlock::MENU, 3, k(Act::SKILLS)},
                            {"FIGHTING STYLE", HudUnlock::MENU, 6, ""}}},
-            {"WORLD", {{"MAP", 0, 5, "M"}, {"JOURNAL", HudUnlock::QUESTS, 4, "J"}, {"ENEMY CARDS", HudUnlock::TARGET, 7, ""},
+            {"WORLD", {{"MAP", 0, 5, k(Act::MAP)}, {"JOURNAL", HudUnlock::QUESTS, 4, k(Act::JOURNAL)}, {"ENEMY CARDS", HudUnlock::TARGET, 7, ""},
                        {"DUNGEONS", HudUnlock::DUNGEONS, 8, ""}, {"THE BOARD", HudUnlock::COMMAND, 9, ""}, {"HEADQUARTERS", HudUnlock::COMMAND, 10, ""}}},
             {"GAME", {{"SAVE", 0, 12, ""}, {"SETTINGS", 0, 11, ""}, {"CONTROLS", 0, 15, "F1"}, {"QUIT TO TITLE", 0, 13, ""}, {"QUIT GAME", 0, 14, ""}}}};
         std::vector<Group*> shown;
@@ -59,7 +60,7 @@ public:
             for (auto& it : shown[g]->items) {
                 Rect r{x, by, cw, bh};
                 if (ui.button(r, it.label)) hit = it.id;
-                if (it.key[0]) ui.keyChip(it.key, r.right() - ui.dp(34), r.cy(), 10);
+                if (!it.key.empty()) ui.keyChip(it.key, r.right() - ui.dp(34), r.cy(), 10);
                 by += bh + gap;
             }
         }
@@ -234,64 +235,88 @@ private:
     bool changed_ = false, dirty_ = false;
 };
 
-// Every key and button, to look up (pc_main.cpp's onKey, onPadButton and the mouse: keep the two in step).
+// Every key, mouse button and controller button, and what it does: click a box, press what you want there
+// (Bindings.h; pc_main.cpp passes the button on while the page waits).
 class Controls : public Screen {
 public:
     const char* name() const override { return "controls"; }
-    bool onBack(Shell&) override { return true; }
+    bool onBack(Shell& sh) override { sh.keys.cancel(); return true; }
     void draw(Ui& ui, Shell& sh) override {
+        Bindings& b = sh.keys;
+        if (b.isWaiting() && sh.time - b.waitAt > 10) b.cancel();   // nobody pressed anything
         ui.backdrop(0.97f);
         float W = (float) ui.width(), H = (float) ui.height();
         Rect p = Rect::centered(W * 0.5f, H * 0.5f, std::min(W - ui.dp(30), ui.dp(860)), std::min(H - ui.dp(20), ui.dp(470)));
         ui.panel(p);
-        ui.text("Controls", p.x + ui.dp(26), p.y + ui.dp(18), 20, col::gold);
-        if (ui.backButton({p.x, p.y + ui.dp(10), p.w - ui.dp(16), ui.dp(42)})) { sh.pop(); return; }
-        struct Line { const char* what; const char* keys; const char* pad; };   // keys: '|' between the ones that do the same
-        struct Group { const char* title; std::vector<Line> lines; };
-        static const std::vector<Group> left = {
-            {"MOVING", {{"Walk and run", "W A S D|Arrows", "Left stick"}, {"Look round", "Hold RMB", "Right stick"},
-                        {"Change the view", "V", "Back"}, {"Zoom (top-down)", "Wheel", ""}, {"Talk, open, use", "E", "D-pad up"}}},
-            {"MENUS", {{"Pause", "Esc", "Start"}, {"Inventory", "I", "D-pad down"}, {"Character", "C", ""}, {"Skills", "K", ""},
-                       {"Journal", "J", ""}, {"Map", "M", ""}, {"This page", "F1", ""}}}};
-        static const std::vector<Group> right = {
-            {"FIGHTING", {{"Attack", "LMB", "A"}, {"Heavy attack", "Hold LMB", "Hold A"}, {"Guard", "Hold F", ""}, {"Roll", "Q|Space", "B"},
-                          {"Dodge", "Shift", "D-pad left"}, {"Next target", "Tab", "D-pad right"}, {"Skills 1 to 4", "1 2 3 4", "X  Y  LB  RB"},
-                          {"Ultimates", "R|T", "Press R / L stick"}}},
-            {"SCREEN", {{"Full screen", "F11", ""}, {"Hide the HUD", "F2", ""}, {"Show the frame rate", "F3", ""}, {"Save a picture", "F12", ""}}}};
+        float tw = ui.text("Controls", p.x + ui.dp(26), p.y + ui.dp(18), 20, col::gold);
+        Rect bar{p.x, p.y + ui.dp(10), p.w - ui.dp(16), ui.dp(42)};
+        if (ui.backButton(bar)) { b.cancel(); sh.pop(); return; }
+        Rect back = ui.backRect(bar), reset{back.x - ui.dp(128), back.y, ui.dp(120), back.h};
+        ButtonStyle st = steelButton(); st.textSize = 12;
+        if (ui.button(reset, "DEFAULTS", st)) {
+            Shell* shp = &sh;
+            ui.confirm("Back to the defaults?", "Every key and button goes back to what it was when you first played.",
+                       [shp](bool yes) { if (yes) { shp->keys.reset(); shp->keys.note = "All back to the defaults."; shp->saveBindings(); } }, "Reset", "Cancel");
+        }
+        {   // what to do, or what just happened
+            std::string say = b.isWaiting() ? std::string("Press ") + (b.waitSlot == 2 ? "a controller button" : "a key or mouse button") + " for " + Bindings::what(b.waiting) + ". Esc cancels, Delete clears."
+                                            : b.note.empty() ? "Click a box, then press what you want there." : b.note;
+            if (b.isWaiting() && !b.note.empty()) say = b.note;
+            Rect r{p.x + ui.dp(26) + tw + ui.dp(18), bar.y, 0, bar.h}; r.w = reset.x - ui.dp(10) - r.x;
+            auto lines = ui.font.wrap(say, ui.dp(11), r.w);
+            float y = r.cy() - std::min<size_t>(lines.size(), 2) * ui.lineH(11) * 0.5f;
+            for (size_t i = 0; i < lines.size() && i < 2; i++, y += ui.lineH(11)) ui.text(lines[i], r.x, y, 11, b.isWaiting() ? col::goldLight : col::text);
+        }
         Rect body{p.x + ui.dp(24), p.y + ui.dp(58), p.w - ui.dp(48), p.h - ui.dp(76)};
         float off = ui.beginScroll("controls", body, contentH_);
-        float colW = (body.w - ui.dp(30)) * 0.5f;
-        float yl = column(ui, body.x, body.y - off, colW, left), yr = column(ui, body.x + colW + ui.dp(20), body.y - off, colW, right);
-        ui.text("LMB, RMB: the mouse buttons. The pad is named as an Xbox one. Looking round is for the close views.", body.x, std::max(yl, yr), 10, col::textDim);
-        contentH_ = std::max(yl, yr) + ui.lineH(10) + off - body.y;
+        float colW = (body.w - ui.dp(30)) * 0.5f, xr = body.x + colW + ui.dp(20);
+        float yl = group(ui, sh, body.x, body.y - off, colW, "MOVING", Act::MOVE_UP, Act::ZOOM_OUT);
+        yl = group(ui, sh, body.x, yl, colW, "MENUS", Act::USE, Act::MAP);
+        float yr = group(ui, sh, xr, body.y - off, colW, "FIGHTING", Act::ATTACK, Act::ULT2);
+        {   // what can't be changed
+            float lh = ui.lineH(10) + ui.dp(2);
+            Rect card{xr, yr, colW, ui.dp(32) + 4 * lh + ui.dp(8)};
+            ui.panel(card, "ui_box");
+            ui.text("ALWAYS THE SAME", card.x + ui.dp(14), card.y + ui.dp(8), 12, col::gold);
+            const char* lines[4] = {"Esc, or Start on the controller: pause, go back", "F1: this page.  F2: hide the HUD.  F3: frame rate",
+                                    "F11: full screen.  F12: save a picture", "Left stick walks, right stick looks round"};
+            for (int i = 0; i < 4; i++) ui.text(lines[i], card.x + ui.dp(14), card.y + ui.dp(30) + i * lh, 10, col::textDim);
+            yr += card.h + ui.dp(8);
+        }
+        contentH_ = std::max(yl, yr) + off - body.y;
         ui.endScroll();
     }
 private:
-    template <class G> float column(Ui& ui, float x, float y, float w, const std::vector<G>& groups) {
-        for (auto& g : groups) {
-            float rowH = std::max(ui.dp(20), ui.lineH(11) + ui.dp(3));
-            Rect card{x, y, w, ui.dp(32) + rowH * g.lines.size() + ui.dp(8)};
-            ui.panel(card, "ui_box");
-            ui.text(g.title, card.x + ui.dp(14), card.y + ui.dp(8), 12, col::gold);
-            float padX = card.right() - ui.dp(14), ry = card.y + ui.dp(32);
-            for (auto& l : g.lines) {
-                float cy = ry + rowH * 0.5f, ty = cy - ui.lineH(11) * 0.46f;
-                ui.text(l.what, card.x + ui.dp(14), ty, 11, col::text);
-                if (l.pad[0]) ui.text(l.pad, padX, ty, 10, col::textDim, Align::RIGHT);
-                float kx = card.x + w * 0.44f;
-                std::string keys = l.keys;
-                for (size_t a = 0; a <= keys.size();) {
-                    size_t b = keys.find('|', a); if (b == std::string::npos) b = keys.size();
-                    std::string k = keys.substr(a, b - a);
-                    float kw = std::max(ui.lineH(10), ui.textWidth(k, 10) + ui.dp(8));
-                    ui.keyChip(k, kx + kw * 0.5f, cy, 10);
-                    kx += kw + ui.dp(4); a = b + 1;
-                }
-                ry += rowH;
+    float group(Ui& ui, Shell& sh, float x, float y, float w, const char* title, Act from, Act to) {
+        Bindings& b = sh.keys;
+        int n = (int) to - (int) from + 1;
+        float rowH = std::max(ui.dp(26), ui.lineH(11) + ui.dp(9)), gap = ui.dp(5);
+        Rect card{x, y, w, ui.dp(32) + rowH * n + ui.dp(8)};
+        ui.panel(card, "ui_box");
+        ui.text(title, card.x + ui.dp(14), card.y + ui.dp(8), 12, col::gold);
+        float cellW = (w * 0.62f - ui.dp(12) - 2 * gap) / 3, x0 = card.right() - ui.dp(12) - 3 * cellW - 2 * gap;
+        static const char* heads[3] = {"Key", "Or", "Controller"};
+        for (int s = 0; s < 3; s++) ui.text(heads[s], x0 + s * (cellW + gap) + cellW * 0.5f, card.y + ui.dp(10), 10, col::textDim, Align::CENTER);
+        float ry = card.y + ui.dp(32);
+        for (int i = 0; i < n; i++, ry += rowH) {
+            Act a = (Act) ((int) from + i);
+            float size = 11;
+            while (size > 8 && ui.textWidth(Bindings::what(a), size) > x0 - card.x - ui.dp(18)) size -= 0.5f;
+            ui.text(Bindings::what(a), card.x + ui.dp(14), ry + rowH * 0.5f - ui.lineH(size) * 0.46f, size, col::text);
+            for (int s = 0; s < 3; s++) {
+                Rect r{x0 + s * (cellW + gap), ry + ui.dp(2), cellW, rowH - ui.dp(4)};
+                bool waits = b.waiting == a && b.waitSlot == s, over = ui.hovered(r);
+                std::string t = waits ? "..." : b.name(b.get(a, s));
+                ui.c.fill(r, waits ? Color{70, 48, 12, 235} : over ? Color{34, 36, 48, 235} : Color{8, 9, 14, 215});
+                float beat = waits ? 0.6f + 0.4f * std::sin((float) sh.time * 7.0f) : t.empty() ? 0.25f : 0.6f;
+                ui.c.fill({r.x, r.bottom() - ui.dp(1.5f), r.w, ui.dp(1.5f)}, col::gold.alpha(beat));
+                float ts = 11;
+                while (ts > 7.5f && ui.textWidth(t, ts) > r.w - ui.dp(6)) ts -= 0.5f;
+                ui.text(t.empty() ? "-" : t, r.cx(), r.cy() - ui.lineH(ts) * 0.46f, ts, t.empty() ? col::textDim : col::goldLight, Align::CENTER);
+                if (ui.pressSound(ui.clicked(r))) b.wait(a, s, sh.time);
             }
-            y += card.h + ui.dp(8);
         }
-        return y;
+        return y + card.h + ui.dp(8);
     }
     float contentH_ = 0;
 };

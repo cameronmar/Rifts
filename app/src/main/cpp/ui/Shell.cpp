@@ -533,6 +533,15 @@ int Shell::setting(const std::string& key, int def) const {
 }
 void Shell::setSetting(const std::string& key, int v) { settings_[key] = v; }
 
+void Shell::saveBindings() {
+    for (int a = 0; a < (int) Act::COUNT; a++)
+        for (int s = 0; s < Bindings::kSlots; s++) {
+            std::string k = Bindings::key((Act) a, s);
+            if (keys.get((Act) a, s) == Bindings::standard((Act) a, s)) settings_.erase(k); else settings_[k] = keys.get((Act) a, s);
+        }
+    saveSettings();
+}
+
 void Shell::saveSettings() {
     std::string s;
     for (auto& [k, v] : settings_) s += k + "=" + std::to_string(v) + "\n";
@@ -541,6 +550,7 @@ void Shell::saveSettings() {
 
 // SettingsScreen.kt's keys, and the PC's own (msaa, scale, vsync, fpscap, fullscreen).
 void Shell::applySettings() {
+    if (!keys.isWaiting()) keys.load([this](const std::string& k, int def) { return setting(k, def); });
     Renderer::settingShadows_.store(setting("shadows", 1) != 0);
     Renderer::settingSwapInterval_.store(setting("fps60", 1) ? 1 : 2);
     Renderer::settingRenderScale_.store(setting("lowres", 0) ? 0.75f : 1.0f);

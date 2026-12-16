@@ -10,6 +10,7 @@
 // Screens.h.
 //
 // What only the platform can do (files, quitting, the window) comes through Platform.
+#include "Bindings.h"
 #include "UiKit.h"
 #include "Sound.h"
 #include <functional>
@@ -133,6 +134,8 @@ public:
     void setSetting(const std::string& key, int v);
     void applySettings();       // to the engine and the platform
     void saveSettings();
+    Bindings keys;              // what each key and button does
+    void saveBindings();        // after the controls page changed one
 
     // --- test modes (MainActivity.startTestMode)
     std::vector<TestGroup> groups;
