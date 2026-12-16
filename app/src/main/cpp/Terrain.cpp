@@ -4,10 +4,13 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 #include <algorithm>
 #include "AndroidOut.h"
+#include <atomic>
 #include <mutex>
+#include <thread>
 
 namespace {
     uint32_t hash(int x, int z, int seed) {
@@ -297,7 +300,11 @@ void main() {
     vec3 deep = vec3(0.09, 0.17, 0.18), sky = vec3(0.46, 0.55, 0.62);
     vec3 c = mix(deep, sky, 0.30 + 0.22 * a + 0.12 * b);
     c += vec3(0.85, 0.82, 0.74) * smoothstep(0.55, 0.95, a * b) * 0.22;   // soft glints, no sparkle
-    float edge = (1.0 - smoothstep(0.6, 1.0, abs(v))) * smoothstep(2.5, 6.0, u);   // rises at the spring
+    // The shore: in and out along the bank, thinning to clear over the shallows, a pale lap where it meets it.
+    float shore = abs(v) + 0.10 * sin(u * 1.3 + 2.0 * sin(u * 0.47) + sign(v)) + 0.05 * sin(u * 3.9 + v * 2.0);
+    float lap = smoothstep(0.34, 0.46, shore) * (1.0 - smoothstep(0.46, 0.60, shore));
+    c += vec3(0.55, 0.58, 0.56) * lap * (0.10 + 0.14 * a);
+    float edge = (1.0 - smoothstep(0.30, 0.68, shore)) * smoothstep(2.5, 6.0, u);   // rises at the spring
     // The sky's own colour in it, darker in shadow; fires on it.
     vec3 lit = c * (uSkyAmb * 1.25 + uSunCol * 0.45 * sunShadow(vec3(0.0, 1.0, 0.0))) + pointsAt(vec3(0.0, 1.0, 0.0)) * 0.6;
     outColor = vec4(finish(lit, 1.0), 0.82 * edge);
@@ -516,7 +523,12 @@ namespace Terrain {
 
         // The colour map, baked once: biome ground, rock on steep slopes,
         // snow on the peaks, pools in the swamp, trampled earth in clearings.
+#ifdef __ANDROID__
         constexpr int T = 1024;
+#else
+        // (RIFTS_GROUND=1024 in the environment: the phone's, to time the two)
+        const int T = getenv("RIFTS_GROUND") && atoi(getenv("RIFTS_GROUND")) == 1024 ? 1024 : 2048;   // the PC: 12 cm a texel, so tufts, pebbles and the banks' edges keep their shape
+#endif
         std::vector<uint8_t> px(T * T * 4);
         auto sampleH = [&](float gx, float gz) {   // bilinear over the grid, grid units
             int i = std::clamp((int) gx, 0, N - 2), j = std::clamp((int) gz, 0, N - 2);
@@ -528,10 +540,11 @@ namespace Terrain {
         const Rgb mud{0.30f, 0.27f, 0.17f}, moss{0.26f, 0.34f, 0.14f}, water{0.12f, 0.20f, 0.20f};
         const Rgb rock{0.45f, 0.43f, 0.41f}, rockDark{0.31f, 0.30f, 0.29f};
         const Rgb steppeGreen{0.38f, 0.44f, 0.21f}, steppeGold{0.55f, 0.50f, 0.27f}, straw{0.63f, 0.57f, 0.36f};
-        const Rgb dirtDark{0.33f, 0.27f, 0.19f};
+        const Rgb dirtDark{0.33f, 0.27f, 0.19f}, dust{0.55f, 0.46f, 0.32f}, hollow{0.26f, 0.35f, 0.15f};
+        const Rgb wetMud{0.22f, 0.18f, 0.12f}, pebble{0.56f, 0.54f, 0.50f}, pebbleDark{0.36f, 0.34f, 0.31f};
         const Rgb lush{0.25f, 0.42f, 0.15f}, lushDark{0.17f, 0.32f, 0.11f};
         const Rgb bed{0.16f, 0.15f, 0.12f}, bedLight{0.30f, 0.28f, 0.23f};
-        for (int py = 0; py < T; py++) {
+        auto paintRow = [&](int py) {
             for (int pxi = 0; pxi < T; pxi++) {
                 float gx = (pxi + 0.5f) / T * G, gz = (py + 0.5f) / T * G;
                 float x = X0 + gx * step, z = -H + gz * step;
@@ -544,6 +557,17 @@ namespace Terrain {
                     float d0 = fbm(x * 0.04f, z * 0.04f, 15, 3);
                     Rgb g = lerp(steppeGreen, steppeGold, sstep(-0.35f, 0.35f, d0 + d1 * 0.35f));
                     g = lerp(g, straw, sstep(0.45f, 0.8f, d1 + d2 * 0.4f) * 0.7f);
+                    // Nearer to (Cameron, 16 Dec: the ground was one wash): greener hollows and dry rises a few
+                    // metres across, tufts and their light tips at hand size, bare earth showing through.
+                    float d3 = fbm(x * 0.13f, z * 0.13f, 17, 3), d4 = fbm(x * 3.9f, z * 3.9f, 19, 2);
+                    if (!isFarm) {
+                        g = lerp(g, hollow, sstep(0.08f, 0.50f, d3) * 0.60f);
+                        g = lerp(g, straw, sstep(0.10f, 0.50f, -d3) * 0.42f);
+                        g = lerp(g, scale(g, 0.68f), sstep(0.18f, 0.50f, d4 + d2 * 0.35f) * 0.60f);
+                        g = lerp(g, scale(g, 1.24f), sstep(0.20f, 0.52f, d2 * 0.3f - d4) * 0.50f);
+                        float bare = sstep(0.30f, 0.48f, fbm(x * 0.21f, z * 0.21f, 23, 3) + d4 * 0.20f);
+                        g = lerp(g, lerp(dirt, dirtDark, sstep(-0.3f, 0.4f, d2)), bare * 0.75f);
+                    }
                     if (isFarm) {
                         // Harvested stubble in header rows (east-west), the
                         // Petersens' last standing wheat to the south-east.
@@ -558,14 +582,33 @@ namespace Terrain {
                     for (const auto& rc : ravines()) {
                         RavineAt ra = ravineAt(rc, x, z);
                         if (fabsf(ra.lateral) > rc.r->wallTo + 4.0f) continue;
-                        float fs = fabsf(ra.lateral - rc.r->streamOffset), sh = rc.r->streamHalf;
+                        float fs = fabsf(ra.lateral - rc.r->streamOffset) + d1 * 0.45f + d2 * 0.30f, sh = rc.r->streamHalf;   // (a ragged bank)
                         float floorness = 1.0f - sstep(rc.r->floorHalf - 1.0f, rc.r->floorHalf + 3.0f, fabsf(ra.lateral));
-                        g = lerp(g, lerp(lush, lushDark, sstep(-0.3f, 0.4f, d1)), (1.0f - sstep(1.5f * sh, 6.0f, fs)) * 0.85f * floorness);
+                        g = lerp(g, lerp(lush, lushDark, sstep(-0.3f, 0.4f, d1)), (1.0f - sstep(1.5f * sh, 6.5f, fs + d3 * 3.0f + d4 * 1.2f)) * 0.80f * floorness);
+                        // Wet mud between the grass and the water, where the bank's always damp.
+                        g = lerp(g, lerp(wetMud, dirtDark, sstep(-0.2f, 0.5f, d4)), (1.0f - sstep(1.45f * sh, 2.05f * sh, fs + d4 * 0.5f)) * 0.85f);
                         g = lerp(g, lerp(bed, bedLight, sstep(-0.2f, 0.5f, d2)), 1.0f - sstep(0.6f * sh, 1.6f * sh, fs));
                     }
                     float wear = trample(x, z);
                     Rgb earth = lerp(dirt, dirtDark, sstep(-0.2f, 0.5f, d2 + d1 * 0.5f));
+                    if (!isFarm) {   // dusty where it's dry, scuffed; grass holds on in patches
+                        earth = lerp(earth, dust, sstep(0.02f, 0.42f, d3 + d2 * 0.25f) * 0.65f);
+                        earth = scale(earth, 1.0f + 0.22f * d4);
+                        wear *= 1.0f - 0.50f * sstep(0.16f, 0.42f, d4 * 0.25f - d3);
+                    }
                     g = lerp(g, earth, sstep(0.15f, 0.85f, wear * (0.85f + 0.3f * d2)));
+                    if (!isFarm) {   // pebbles: many on worn ground, a few in the grass
+                        constexpr float kCell = 0.46f;
+                        int pcx = (int) floorf(x / kCell), pcz = (int) floorf(z / kCell);
+                        uint32_t ph = hash(pcx, pcz, 61);
+                        if ((int) (ph & 31) < (wear > 0.35f ? 5 : 1)) {
+                            float r = 0.07f + 0.09f * (((ph >> 5) & 63) / 63.0f);
+                            float ox = (pcx + 0.35f + 0.3f * (((ph >> 11) & 63) / 63.0f)) * kCell, oz = (pcz + 0.35f + 0.3f * (((ph >> 17) & 63) / 63.0f)) * kCell;
+                            float pd = sqrtf((x - ox) * (x - ox) + (z - oz) * (z - oz));
+                            float on = 1.0f - sstep(r * 0.55f, r, pd);
+                            g = lerp(g, lerp(pebble, pebbleDark, sstep(-r * 0.6f, r * 0.8f, z - oz)), on * 0.75f);   // (its south side in shade)
+                        }
+                    }
                     // The settlement's streets (setTownStreets), by how far the town has come:
                     // 1 mud paths, 2 cobbled streets, 3 paved city streets with kerbs.
                     if (gStreetTier > 0 && x > gStreetBox[0] && x < gStreetBox[1] && z > gStreetBox[2] && z < gStreetBox[3]) {
@@ -652,10 +695,18 @@ namespace Terrain {
                 p[2] = (uint8_t) std::clamp(c.b * 255.0f, 0.0f, 255.0f);
                 p[3] = 255;
             }
+        };
+        {   // Rows shared out over the cores (what they read - clearings, ravines - was made with the heights above).
+            std::atomic<int> next{0};
+            auto work = [&] { for (int py; (py = next.fetch_add(1)) < T;) paintRow(py); };
+            std::vector<std::thread> helpers;
+            for (int i = 1; i < (int) std::clamp(std::thread::hardware_concurrency(), 1u, 8u); i++) helpers.emplace_back(work);
+            work();
+            for (auto& h : helpers) h.join();
         }
         colorTex_ = uploadTexture(px, T, false);
         {   // The minimap's copy: box-filtered down to kMapRes.
-            constexpr int M = kMapRes, F = T / M;
+            const int M = kMapRes, F = T / M;
             std::vector<int32_t> m(M * M);
             for (int my = 0; my < M; my++)
                 for (int mx = 0; mx < M; mx++) {

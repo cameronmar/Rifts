@@ -2517,6 +2517,7 @@ namespace {
 // A soft dark pool under everyone standing, so they sit on the ground. Drawn
 // right after the terrain with no depth test: only the ground is there yet,
 // and a flat disc on a slope would otherwise sink into it.
+namespace { std::unique_ptr<Model> flatQuad(std::vector<uint8_t>& px, int size); }
 void Renderer::drawFootShadows(const float* viewProj) {
     if (!footShadow_) {
         constexpr int kSize = 64;
@@ -2543,6 +2544,38 @@ void Renderer::drawFootShadows(const float* viewProj) {
         shader_->setTintColor(1.0f, 1.0f, 1.0f, kFootShadowStrength * strength);
         shader_->drawModel(*footShadow_);
     };
+    if (!creatorMode_) {   // the ash a fallen enemy leaves: a soft grey smear on the ground, under its heap (drawAshPiles)
+        if (!ashSmear_) {
+            constexpr int S = 128;
+            std::vector<uint8_t> px(S * S * 4, 0);
+            auto grit = [](int x, int y) { uint32_t h = (uint32_t) x * 374761393u + (uint32_t) y * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h >> 16) & 255) / 255.0f; };
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++) {
+                    float dx = (x + 0.5f) / S * 2.0f - 1.0f, dy = (y + 0.5f) / S * 2.0f - 1.0f, r = sqrtf(dx * dx + dy * dy), a = atan2f(dy, dx);
+                    float out = 0.72f + 0.13f * sinf(a * 3.0f + 0.7f) + 0.08f * sinf(a * 7.0f + 2.1f);   // blown out in tongues
+                    float k = std::clamp(1.0f - r / out, 0.0f, 1.0f);
+                    float g = 0.75f * grit(x / 3, y / 3) + 0.25f * grit(x, y);
+                    uint8_t* p = &px[(y * S + x) * 4];
+                    float shade = 78.0f + 58.0f * g;
+                    p[0] = (uint8_t) shade; p[1] = (uint8_t) (shade * 0.95f); p[2] = (uint8_t) (shade * 0.90f);
+                    p[3] = (uint8_t) (std::clamp(k * 1.9f, 0.0f, 1.0f) * std::clamp(k * 2.4f + g * 0.6f - 0.15f, 0.0f, 1.0f) * 225.0f);
+                }
+            ashSmear_ = flatQuad(px, S);
+        }
+        std::lock_guard<std::mutex> lock(lootMutex_);
+        for (const auto& p : ashPiles_) {
+            if (!p.burst || !p.ash || p.hall != inHall_) continue;
+            float thin = p.hall ? 1.0f : std::clamp((kAshPileLife - p.waited) / 6.0f, 0.0f, 1.0f);
+            float grow = std::clamp((p.t - p.delay) / 0.35f, 0.0f, 1.0f), r = 1.45f * kPlayerDrawScale / 1.8f * (0.5f + 0.5f * grow);
+            float model[16], mvp[16];
+            Utility::buildModelMatrix(model, {p.pos.x, groundHeight(p.pos.x, p.pos.z), p.pos.z}, {0, (float) (p.serial * 47 % 360), 0}, {r, 1.0f, r});
+            Utility::multiplyMatrices(mvp, viewProj, model);
+            shader_->setProjectionMatrix(mvp);
+            const float* l = Lighting::light();   // (unlit, so it takes the hour's light here)
+            shader_->setTintColor(l[0], l[1], l[2], grow * thin);
+            shader_->drawModel(*ashSmear_);
+        }
+    }
     if (player_) pool(playerPos_, kFootShadowPlayer, 1.0f);
     if (!creatorMode_ && state_ == GameState::COMBAT) {
         if (currentMonster_ && !unseen(enemyBrain_)) pool(enemyPos_, kFootShadowEnemy * engagedSize(), isMonsterDying_ ? std::clamp(monsterDeathTimer_, 0.0f, 1.0f) : 1.0f);
@@ -8761,7 +8794,7 @@ void Renderer::drawDungeonHall(const float* viewProj) {
 // leather pouch from anyone else, with its coins and a mana crystal on show. It glints once the fight is
 // over and it can be opened.
 void Renderer::drawAshPiles(const float* viewProj) {
-    const Model* heap = veinModels_[0].get();
+    const Model* heap = (veinModels_[3] ? veinModels_[3] : veinModels_[0]).get();   // (the spent rock: pale, no ore in it)
     const Model* gem = veinModels_[2].get();
     const float unit = kPlayerDrawScale / 1.8f;
     const bool open = !battle_.load();
@@ -8774,7 +8807,8 @@ void Renderer::drawAshPiles(const float* viewProj) {
         float top = p.pos.y;
         if (p.ash && heap) {
             float s = unit * 0.42f * grow;
-            renderModel(*heap, viewProj, {p.pos.x, p.pos.y - 0.05f, p.pos.z}, {0, yaw, 0}, {s * 1.4f, s * 0.32f * shrink, s * 1.4f}, {0.11f, 0.10f, 0.10f, 1.0f});
+            // (a low grey heap in the middle of its smear: it was a black cut-out, the whole width of it)
+            renderModel(*heap, viewProj, {p.pos.x, p.pos.y - 0.04f, p.pos.z}, {0, yaw, 0}, {s * 0.36f, s * 0.20f * shrink, s * 0.36f}, {0.82f, 0.78f, 0.74f, 1.0f});
             top += 0.10f;
         } else if (pouchModel_) {
             float s = unit * 1.5f * grow * shrink;
