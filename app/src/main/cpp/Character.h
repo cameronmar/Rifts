@@ -438,6 +438,7 @@ public:
     bool inFight() const { return inFight_; }
     bool lowHealth() const { return currentHealth_ < 0.5f * maxHealth_; }
     float getShield() const { return shield_; }
+    void debugShield(float v) { shield_ = v; }   // (Support's Aegis raises it in play)
     // Support's Cleanse: called when a ward goes up.
     void cleanse() { if (perks_.has(UtilityPerks::SUP_CLEANSE)) effects_.clear(); }
     bool hasCartographerSkill() const { return getTreeEffectiveLevel(SkillTreeData::kCartographerTree) > 0; }

@@ -35,7 +35,7 @@ std::string skillSlug(const std::string& name) {
 // inside it, so no two groups can cover each other. checkHudBoxes logs any pair that overlaps (once a size);
 // F4 outlines them.
 struct HudBoxes {
-    Rect status, quest, target, nav, menu, keys, combat, ults, interact, toast, lesson;
+    Rect status, quest, target, nav, menu, keys, combat, ults, interact, toast, lesson, conditions;
 };
 
 namespace {
@@ -44,7 +44,7 @@ void checkHudBoxes(const HudBoxes& b, int w, int h) {
     if (w == lastW && h == lastH) return;
     lastW = w; lastH = h;
     const std::pair<const char*, const Rect*> all[] = {{"status", &b.status}, {"quest", &b.quest}, {"target", &b.target},
-        {"nav", &b.nav}, {"menu", &b.menu}, {"keys", &b.keys}, {"combat", &b.combat}, {"ults", &b.ults}, {"interact", &b.interact}, {"toast", &b.toast}, {"lesson", &b.lesson}};
+        {"nav", &b.nav}, {"menu", &b.menu}, {"keys", &b.keys}, {"combat", &b.combat}, {"ults", &b.ults}, {"interact", &b.interact}, {"toast", &b.toast}, {"lesson", &b.lesson}, {"conditions", &b.conditions}};
     int n = 0;
     for (size_t i = 0; i < std::size(all); i++)
         for (size_t j = i + 1; j < std::size(all); j++) {
@@ -100,6 +100,8 @@ void Shell::drawHud() {
     bx.keys = {bx.menu.x, bx.combat.y - gap - ui.lineH(11) - ui.dp(4), W - m - bx.menu.x, ui.lineH(11) + ui.dp(4)};
     // Top centre: the target card, in what's left between the plate and the map.
     bx.target = {bx.status.right() + gap, m, bx.nav.x - gap - (bx.status.right() + gap), ui.dp(58)};
+    // Under the target card, from the plate's edge: what's on you (drawn only while something is).
+    bx.conditions = {bx.status.right() + gap, bx.target.bottom() + gap, bx.target.w, ui.lineH(11) + ui.dp(8)};
     // Left, under the plate: the quest line and its buttons, down to the E plate's row.
     // The bottom row, left of the ults: the lesson panel on the edge, what E does over it.
     float interactH = ui.dp(42), rowW = std::min(bx.ults.w > 0 ? bx.ults.x : bx.combat.x, bx.combat.x) - gap - m;
@@ -158,6 +160,29 @@ void Shell::drawHud() {
         // The lion is the HQ button (the phone's btn_open_hq): the holo table once the menu is given, else the pause menu.
         Rect lion{plate.x, plate.y, plateArt.px0 * plateK, plate.h};
         if (ui.clicked(lion)) { if (has(HudUnlock::MENU)) push(makeHq()); else key(Key::MENU); return; }
+    }
+
+    // ---------------------------------------------------------------- what's on you: burning, a ward, an Aegis
+    if (!townOn_ && !p.conditions.empty()) {
+        Rect row = bx.conditions;
+        float x = row.x, ic = row.h;
+        for (auto& c : p.conditions) {
+            char num[48] = "";
+            if (c.bad) snprintf(num, sizeof num, "-%d/s  %ds", std::max(1, (int) std::lround(c.value)), (int) std::ceil(c.left));
+            else if (c.value > 0) snprintf(num, sizeof num, "%d", (int) std::lround(c.value));
+            float w = ic + ui.dp(4) + ui.textWidth(c.name, 11) + (num[0] ? ui.dp(6) + ui.textWidth(num, 11) : 0) + ui.dp(8);
+            if (x + w > row.right()) break;
+            Rect chip{x, row.y, w, row.h};
+            // Under three seconds left, it beats: nearly over.
+            float k = c.bad && c.left < 3.0f ? 0.72f + 0.28f * std::sin((float) time * 9.0f) : 1.0f;
+            ui.c.fill(chip, Color{8, 9, 14, 200});
+            ui.c.fill({chip.x, chip.bottom() - ui.dp(2), chip.w, ui.dp(2)}, (c.bad ? col::hurt : col::up).alpha(k));
+            ui.c.imageFit(ui.tex(c.icon), Rect{chip.x, chip.y, ic, ic}.inset(ui.dp(2)), col::white.alpha(k));
+            float ty = chip.cy() - ui.lineH(11) * 0.46f, tx = chip.x + ic + ui.dp(4);
+            tx += ui.text(c.name, tx, ty, 11, col::text) + ui.dp(6);
+            if (num[0]) ui.text(num, tx, ty, 11, c.bad ? col::hurt : col::up);
+            x += w + ui.dp(6);
+        }
     }
 
     // ---------------------------------------------------------------- quest: the line, (!) / (?), QST and AUTO

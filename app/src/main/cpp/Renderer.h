@@ -203,6 +203,7 @@ public:
     inline static std::atomic<int> msaaSamples_{4};   // read when the surface is made (0 or 1: none)
     static int quality() { return settingQuality_.load(); }
     inline static std::atomic<bool> settingRim_{false};          // a lit edge round fighters (PC Settings; the phone leaves it off)
+    inline static std::atomic<float> settingShake_{1.0f};        // how much of the camera's shake and punch is felt (PC Settings)
     inline static std::atomic<bool> settingTurnBlur_{false};     // first person: fast turns blur (TurnBlur.h; PC Settings)
     inline static std::atomic<float> debugSpin_{0.0f};           // debug: the close views turn by themselves, degrees a second
     inline static std::atomic<bool> settingColourBlind_{false};  // telegraphs and enemies' edges in colours that don't lean on red
@@ -1125,6 +1126,9 @@ public:
         int hp = 0, hpMax = 0, mp = 0, mpMax = 0, sp = 0, spMax = 0;   // the bars' numbers
         bool died = false, canPortal = false, openShop = false, openForge = false;
         std::string objective, className, orderName, rank, title;
+        // What's on you: harm (bad) and what protects you. value: health a second, or the points a shield has left.
+        struct Condition { std::string name, icon; bool bad; float left, value; };
+        std::vector<Condition> conditions;
     };
     PcHud pcHud_;
 #endif

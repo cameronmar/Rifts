@@ -43,6 +43,13 @@ public:
 
     void clear() { effects_.clear(); }   // Support's Cleanse
 
+    // All of a kind together: the longest one's seconds left, and what they do a second between them.
+    bool sum(EffectType type, float& left, float& dps) const {
+        left = dps = 0;
+        for (const auto& e : effects_) if (e.type == type) { left = left > e.duration ? left : e.duration; dps += e.damagePerSecond; }
+        return left > 0;
+    }
+
     bool hasEffect(EffectType type) const {
         for (const auto& e : effects_) if (e.type == type) return true;
         return false;

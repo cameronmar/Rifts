@@ -875,9 +875,10 @@ void Renderer::render() {
         static float clock = 0.0f;
         clock += wallDt;
         Vector3 tgt = camera_->getTarget();
-        float punch = camPunch_ * camPunch_ * 0.09f * (1.0f - 0.95f * smoothStep(fpBlend_));
+        const float felt = settingShake_.load();
+        float punch = felt * camPunch_ * camPunch_ * 0.09f * (1.0f - 0.95f * smoothStep(fpBlend_));
         camEye = {camEye.x + (tgt.x - camEye.x) * punch, camEye.y + (tgt.y - camEye.y) * punch, camEye.z + (tgt.z - camEye.z) * punch};
-        float a = camShake_ * camShake_ * 0.14f;
+        float a = felt * camShake_ * camShake_ * 0.14f;
         Vector3 jolt = {a * sinf(clock * 71.0f), a * sinf(clock * 59.0f + 1.3f), a * sinf(clock * 83.0f + 2.1f)};
         camEye = {camEye.x + jolt.x, camEye.y + jolt.y, camEye.z + jolt.z};
         camera_->setTarget({tgt.x + jolt.x * 0.6f, tgt.y + jolt.y * 0.6f, tgt.z + jolt.z * 0.6f});
@@ -6135,6 +6136,21 @@ void Renderer::updateUI() {
     pcHud_.mp = (int) std::lround(player_->getMaxMana() * pcHud_.mana / 100.0f);
     pcHud_.spMax = (int) std::lround(player_->getMaxStamina());
     pcHud_.sp = (int) std::lround(player_->getMaxStamina() * pcHud_.stamina / 100.0f);
+    pcHud_.conditions.clear();
+    {
+        float left, dps;
+        const auto& fx = player_->getEffects();
+        if (fx.sum(EffectType::BURN, left, dps)) pcHud_.conditions.push_back({"Burning", "icons/skills/element_fire.png", true, left, dps * player_->perks().dotMult()});
+        if (fx.sum(EffectType::BLEED, left, dps)) pcHud_.conditions.push_back({"Bleeding", "ui_gem_red", true, left, dps * player_->perks().dotMult()});
+        if (player_->isWardActive()) {
+            const char* kWards[4] = {"fire", "water", "wind", "earth"};
+            const char* kNames[4] = {"Fire ward", "Water ward", "Wind ward", "Earth ward"};
+            int e = (int) player_->getCurrentWard();
+            bool known = e >= 0 && e < 4;
+            pcHud_.conditions.push_back({known ? kNames[e] : "Ward", known ? std::string("icons/skills/element_") + kWards[e] + ".png" : "ui_gem_blue", false, 0, 0});
+        }
+        if (player_->getShield() >= 1.0f) pcHud_.conditions.push_back({"Aegis", "ui/icons/shield.png", false, 0, player_->getShield()});
+    }
     pcHud_.objective = objectiveText();
     pcHud_.className = player_->getClassName();
     pcHud_.orderName = player_->getOrderName();
@@ -9242,6 +9258,12 @@ std::string Renderer::debugLive(const std::string& cmd) {
         player_->restoreAll();
         player_->takeDamage(player_->getMaxHealth() * (1.0f - std::clamp(atoi(cmd.c_str() + 3), 1, 100) / 100.0f));
         return "Health " + std::to_string(player_->getHealthPercent()) + "%";
+    }
+    if (cmd == "conditions" && player_) {   // one of each, to see the HUD's row
+        player_->getEffects().addEffect(EffectType::BURN, 8.0f, 4.0f, "Burning");
+        player_->getEffects().addEffect(EffectType::BLEED, 12.0f, 2.0f, "Bleeding");
+        player_->debugShield(140.0f);
+        return "Burning, bleeding, an Aegis";
     }
     if (cmd == "nomana on" || cmd == "nomana off") { debugNoMana_.store(cmd == "nomana on"); return cmd; }
     if (cmd == "ultsave" && player_) {   // a save from before the ultimate buttons: an ultimate on a skill button moves to one

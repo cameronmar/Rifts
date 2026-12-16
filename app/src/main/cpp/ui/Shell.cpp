@@ -120,7 +120,7 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
             // A menu on a wide window keeps to 16:10 in the middle (its backdrop still fills the window): laid out
             // edge to edge, the phone's screens stretched across a PC monitor (Cameron, 15 Dec). Screens drawn over
             // the live scene (the creator, the forge, the HQ table, buildings) keep the whole window.
-            static const char* kFramed[] = {"pause", "settings", "death", "notyet", "inventory", "character", "skills",
+            static const char* kFramed[] = {"pause", "settings", "controls", "death", "notyet", "inventory", "character", "skills",
                                             "journal", "board", "cards", "dungeons", "stage_result", "research", "shop",
                                             "territory", "title", "slots", "tests"};
             bool framed = std::any_of(std::begin(kFramed), std::end(kFramed), [&](const char* n) { return std::strcmp(n, s->name()) == 0; });
@@ -548,6 +548,7 @@ void Shell::applySettings() {
     Renderer::settingQuality_.store(std::clamp(setting("quality", 1), 0, 3));
     Renderer::cameraView_.store(std::clamp(setting("camview", 0), 0, 2));
     Renderer::cameraBob_.store(setting("cambob", 1) != 0);
+    { static const float kShake[3] = {0.0f, 0.4f, 1.0f}; Renderer::settingShake_.store(kShake[std::clamp(setting("shake", 2), 0, 2)]); }
     Renderer::settingTurnBlur_.store(setting("turnblur", 1) != 0);
     Renderer::settingRim_.store(setting("rim", 1) != 0);
     const bool cb = setting("colours", 0) != 0;

@@ -13,6 +13,7 @@ std::unique_ptr<Screen> makeCreator();                  // CharacterCreator.kt
 
 // Over the game
 std::unique_ptr<Screen> makePause();                    // pause_ui.xml + LionMenu.kt
+std::unique_ptr<Screen> makeControls();                 // the PC's keys and pad, to look up
 std::unique_ptr<Screen> makeSettings();                 // SettingsScreen.kt
 std::unique_ptr<Screen> makeDeath();                    // death_ui.xml
 std::unique_ptr<Screen> makeFightingStyle();            // MainActivity.showFightingStyle

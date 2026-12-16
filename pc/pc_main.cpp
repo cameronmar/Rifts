@@ -137,6 +137,16 @@ struct App {
     float lastMoveX = 0, lastMoveY = 0;
     double attackDownAt = -1;
     bool lookDragging = false, townDragging = false;
+    // The look drag the engine is given: the mouse's (or the stick's) moves at the player's speed, and up and
+    // down turned over - the engine's is a finger's (down looks up), a mouse's down looks down. Not in the
+    // character creator, where the drag turns the figure.
+    float lookX = 0, lookY = 0;
+    void lookBy(const char* speedKey, float dx, float dy, float& x, float& y) {
+        bool game = shell->phase != ui::Shell::Phase::CREATOR;
+        float k = game ? std::clamp(shell->setting(speedKey, 100), 20, 300) / 100.0f : 1.0f;
+        x += dx * k;
+        y += dy * k * (game && !shell->setting("invertlook", 0) ? -1.0f : 1.0f);
+    }
     SDL_Gamepad* pad = nullptr;
     bool padLook = false; float padLookX = 0, padLookY = 0;
     ui::Input in;            // for the UI, gathered between frames
@@ -184,6 +194,13 @@ struct App {
                 shell->addBanner(row);
             }
             else if (verb == "roll") renderer->handleRoll();
+            else if (verb == "look" && w.size() > 2) {   // look DX DY: the right button held, the mouse moved by that much
+                int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh);
+                float x = ww * 0.5f, y = wh * 0.5f;
+                renderer->queueLook(0, 1, x, y);
+                for (int i = 0; i < 10; i++) { lookBy("lookspeed", (float) atof(w[1].c_str()) / 10, (float) atof(w[2].c_str()) / 10, x, y); renderer->queueLook(1, 1, x, y); }
+                renderer->queueLook(2, 1, x, y);
+            }
             else if (verb == "spin" && w.size() > 1) Renderer::debugSpin_.store((float) atof(w[1].c_str()));   // the close views turn, degrees a second
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
@@ -214,7 +231,7 @@ struct App {
     void open(const std::string& n) {
         using namespace ui;
         std::unique_ptr<Screen> s;
-        if (n == "pause") s = makePause(); else if (n == "settings") s = makeSettings(); else if (n == "inventory") s = makeInventory();
+        if (n == "pause") s = makePause(); else if (n == "controls") s = makeControls(); else if (n == "settings") s = makeSettings(); else if (n == "inventory") s = makeInventory();
         else if (n == "character") s = makeCharacter(); else if (n == "skills") s = makeSkills(); else if (n == "journal") s = makeJournal();
         else if (n == "map") s = makeMap(); else if (n == "smithy") s = makeSmithy(); else if (n == "forge") s = makeForge();
         else if (n == "rankup") s = makeRankUp(); else if (n == "counter") s = makeCounter(); else if (n == "hq") s = makeHq();
@@ -269,7 +286,7 @@ struct App {
         int w, h; SDL_GetWindowSizeInPixels(window, &w, &h);
         // The right stick drags a finger the phone way (queueLook), from the middle of the screen.
         if (active && !padLook) { padLook = true; padLookX = w * 0.6f; padLookY = h * 0.5f; renderer->queueLook(0, 9, padLookX, padLookY); }
-        if (active) { padLookX += rx * 900.0f * dt * density; padLookY += ry * 600.0f * dt * density; renderer->queueLook(1, 9, padLookX, padLookY); }
+        if (active) { lookBy("padspeed", rx * 900.0f * dt * density, ry * 600.0f * dt * density, padLookX, padLookY); renderer->queueLook(1, 9, padLookX, padLookY); }
         if (!active && padLook) { padLook = false; renderer->queueLook(2, 9, padLookX, padLookY); }
     }
     void attackDown() { renderer->handleAttackHold(true); attackDownAt = now(); }
@@ -299,6 +316,11 @@ struct App {
             default: break;
         }
         if (repeat) return;
+        if (sc == SDL_SCANCODE_F1) {   // the controls, to look up; F1 again closes them
+            if (shell->top() && std::string(shell->top()->name()) == "controls") shell->pop();
+            else if (shell->inGame() && !shell->ui.modalOpen() && shell->ui.focus.empty()) shell->push(ui::makeControls());
+            return;
+        }
         if (sc == SDL_SCANCODE_F11) { toggleFullscreen(); return; }
         if (sc == SDL_SCANCODE_F12) { pendingShot = "rifts_shot_" + std::to_string((long long) SDL_GetTicks()) + ".bmp"; return; }
         if (sc == SDL_SCANCODE_F2) { shell->hudHidden = !shell->hudHidden; return; }
@@ -617,14 +639,17 @@ int main(int argc, char** argv) {
                     } else if (e.button.button == SDL_BUTTON_RIGHT) {
                         if (down) app.in.rightPressed = true;
                         bool look = app.world() || shell.talking() || (shell.phase == ui::Shell::Phase::CREATOR);
-                        if (down && look) { app.renderer->queueLook(0, 1, x, y); app.lookDragging = true; }
+                        if (down && look) { app.renderer->queueLook(0, 1, x, y); app.lookDragging = true; app.lookX = x; app.lookY = y; }
                         if (!down && app.lookDragging) { app.renderer->queueLook(2, 1, x, y); app.lookDragging = false; }
                     }
                     break;
                 }
                 case SDL_EVENT_MOUSE_MOTION:
+                    if (app.lookDragging) {
+                        app.lookBy("lookspeed", e.motion.x * app.density - app.mouseX, e.motion.y * app.density - app.mouseY, app.lookX, app.lookY);
+                        app.renderer->queueLook(1, 1, app.lookX, app.lookY);
+                    }
                     app.mouseX = e.motion.x * app.density; app.mouseY = e.motion.y * app.density;
-                    if (app.lookDragging) app.renderer->queueLook(1, 1, app.mouseX, app.mouseY);
                     if (app.townDragging) app.renderer->queueLook(1, 0, app.mouseX, app.mouseY);
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
