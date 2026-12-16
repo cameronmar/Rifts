@@ -203,6 +203,8 @@ public:
     inline static std::atomic<int> msaaSamples_{4};   // read when the surface is made (0 or 1: none)
     static int quality() { return settingQuality_.load(); }
     inline static std::atomic<bool> settingRim_{false};          // a lit edge round fighters (PC Settings; the phone leaves it off)
+    inline static std::atomic<bool> settingTurnBlur_{false};     // first person: fast turns blur (TurnBlur.h; PC Settings)
+    inline static std::atomic<float> debugSpin_{0.0f};           // debug: the close views turn by themselves, degrees a second
     inline static std::atomic<bool> settingColourBlind_{false};  // telegraphs and enemies' edges in colours that don't lean on red
     inline static std::atomic<float> debugCamZoom_{1.0f};   // debug: < 1 brings the camera in (close looks at gear)
     // The view (docs/CAMERA.md): 0 top-down, 1 close third person (Settings). Band

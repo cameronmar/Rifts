@@ -548,6 +548,7 @@ void Shell::applySettings() {
     Renderer::settingQuality_.store(std::clamp(setting("quality", 1), 0, 3));
     Renderer::cameraView_.store(std::clamp(setting("camview", 0), 0, 2));
     Renderer::cameraBob_.store(setting("cambob", 1) != 0);
+    Renderer::settingTurnBlur_.store(setting("turnblur", 1) != 0);
     Renderer::settingRim_.store(setting("rim", 1) != 0);
     const bool cb = setting("colours", 0) != 0;
     Renderer::settingColourBlind_.store(cb);

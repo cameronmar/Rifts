@@ -184,6 +184,7 @@ struct App {
                 shell->addBanner(row);
             }
             else if (verb == "roll") renderer->handleRoll();
+            else if (verb == "spin" && w.size() > 1) Renderer::debugSpin_.store((float) atof(w[1].c_str()));   // the close views turn, degrees a second
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
             else if (verb == "shot" && w.size() > 1) pendingShot = w[1];

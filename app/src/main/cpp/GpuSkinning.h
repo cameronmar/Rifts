@@ -17,6 +17,8 @@ class SkeletalModel;
 // after skinning (the cloth sim) keep using SkeletalModel::skinRaw().
 class GpuSkinner {
 public:
+    inline static bool noCull = false;          // debug gfx 1048576: figures out of view drawn too
+    inline static int skipped = 0;              // ...and how many draws were skipped (the PERF line)
     inline static bool debugNoNormal = false;   // debug gfx 131072: normal maps off (timing)
     // Joints a skeleton may have to use this path (uniform space: 48 mat4 =
     // 192 of the 256 vec4 uniforms GLES 3.0 guarantees).

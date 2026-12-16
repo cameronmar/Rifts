@@ -188,7 +188,10 @@ void WheatField::build(float x0, float x1, float z0, float z1, const std::functi
     chunks_.clear();
     for (auto& [key, c] : byChunk) {
         GLuint base = (GLuint) verts.size();
-        Chunk ch{(key.first + 0.5f) * 8.0f, (key.second + 0.5f) * 8.0f, (GLsizei) idx.size(), (GLsizei) c.second.size()};
+        Chunk ch{(key.first + 0.5f) * 8.0f, (key.second + 0.5f) * 8.0f, (GLsizei) idx.size(), (GLsizei) c.second.size(), 0, 0};
+        float lo = 1e9f, hi = -1e9f;
+        for (const V& v : c.first) { lo = std::min(lo, v.y); hi = std::max(hi, v.y); }
+        ch.cy = (lo + hi) * 0.5f; ch.r = 6.6f + (hi - lo) * 0.5f;   // (half an 8 m square's diagonal, the clumps at its edge and their sway)
         verts.insert(verts.end(), c.first.begin(), c.first.end());
         for (GLuint k : c.second) idx.push_back(base + k);
         chunks_.push_back(ch);
@@ -223,9 +226,18 @@ void WheatField::draw(const float* viewProj, float focusX, float focusZ, float t
     if (aSeed_ >= 0) { glEnableVertexAttribArray(aSeed_); glVertexAttribPointer(aSeed_, 1, GL_FLOAT, GL_FALSE, stride, (const void*) (5 * sizeof(float))); }
     GLboolean cull = glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE);
+    float planes[6][4];   // the view's, as Props::draw
+    for (int i = 0; i < 6; i++) {
+        for (int c = 0; c < 4; c++) planes[i][c] = viewProj[c * 4 + 3] + (i & 1 ? -1.0f : 1.0f) * viewProj[c * 4 + i / 2];
+        float l = sqrtf(planes[i][0] * planes[i][0] + planes[i][1] * planes[i][1] + planes[i][2] * planes[i][2]);
+        if (l > 1e-6f) for (float& v : planes[i]) v /= l;
+    }
     for (const auto& c : chunks_) {
         float dx = c.cx - focusX, dz = c.cz - focusZ;
         if (dx * dx + dz * dz > (range + 6.0f) * (range + 6.0f)) continue;
+        bool out = false;
+        for (const auto& p : planes) out = out || p[0] * c.cx + p[1] * c.cy + p[2] * c.cz + p[3] < -c.r;
+        if (out && !noCull) { skipped++; continue; }
         glDrawElements(GL_TRIANGLES, c.count, GL_UNSIGNED_INT, (const void*) (c.first * sizeof(GLuint)));
     }
     if (cull) glEnable(GL_CULL_FACE);

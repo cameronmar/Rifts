@@ -141,7 +141,8 @@ void main() {
     vec3 n = normalize(fragNormal);
     // The lit edge, off the modelled surface (the normal map would break it into speckle), strongest on
     // what faces up: heads, shoulders, backs. Not multiplied by the texture, so dark armour gets it too.
-    float edge = smoothstep(0.42, 0.92, 1.0 - clamp(dot(n, -uViewDir), 0.0, 1.0)) * clamp(0.45 + 0.55 * n.y, 0.0, 1.0);
+    float edge = smoothstep(0.42, 0.92, 1.0 - clamp(dot(n, -uViewDir), 0.0, 1.0)) * clamp(0.45 + 0.55 * n.y, 0.0, 1.0)
+               * smoothstep(1.0, 3.5, 1.0 / gl_FragCoord.w);   // (none on a foe at arm's length: it lifts figures off the ground, not skin)
     if (uNormalStrength > 0.0) {
         vec3 t = normalize(fragTangent.xyz - n * dot(n, fragTangent.xyz));
         vec3 b = cross(n, t) * fragTangent.w;
@@ -587,6 +588,17 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
         c.mask = hideMask;
         if (!shadowStandIns_.empty())
             if (auto it = shadowStandIns_.find(&skel); it != shadowStandIns_.end()) { c.skel = it->second; c.mask = 0; }
+    }
+    // Out of view (behind the eye in first person, off the side of a close view): its shadow is recorded
+    // above, and that's all that can be seen of it. The mvp's planes are in the normalised model's units,
+    // where a figure is 2 tall round its middle; 3.2 leaves room for a lunge or a raised weapon.
+    if (!noCull) {
+        for (int i = 0; i < 6; i++) {
+            const float k = i & 1 ? -1.0f : 1.0f;
+            float pl[4];
+            for (int c = 0; c < 4; c++) pl[c] = mvp[c * 4 + 3] + k * mvp[c * 4 + i / 2];
+            if (pl[3] < -3.2f * std::sqrt(pl[0] * pl[0] + pl[1] * pl[1] + pl[2] * pl[2])) { skipped++; return true; }
+        }
     }
     glUseProgram(program_);
     Lighting::apply(program_);

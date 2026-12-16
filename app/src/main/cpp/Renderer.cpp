@@ -2,6 +2,7 @@
 #include <sys/system_properties.h>
 #include "Services.h"
 #include "Renderer.h"
+#include "TurnBlur.h"
 #include "DungeonHall.h"
 #include "MaryTest.h"
 #include "ForgeCraft.h"
@@ -542,6 +543,7 @@ void Renderer::render() {
         // against a wall, or a foe stepping up to it - and the cut showed as a hole in the model).
         float fb = std::max(0.0f, fpLens_);
         float nearPlane = lensClose_ ? 0.2f - 0.14f * fb : 0.5f - 0.44f * fb;
+        TurnBlur::nearPlane = nearPlane;
         // The town view looks down from up to 90 m: its far plane reaches past the edge of the town.
         if (lensTown_) {   // flat, Caesar III style: townZoom_ metres to the top edge, the eye kTownEyeDist off
             camera_->setOrthographic(townZoom_ * float(width_) / height_, townZoom_, 20.0f, kTownEyeDist + 260.0f);
@@ -641,6 +643,10 @@ void Renderer::render() {
     if (float yaw = debugCamYaw_.exchange(-1000.0f); yaw > -999.0f) {
         camYawRad_ = remainderf(yaw * 3.14159265f / 180.0f, 6.2831853f);
         orbitHold_ = 30.0f;   // the lock-on leaves it be while it's looked at
+    }
+    if (float spin = debugSpin_.load(); spin != 0.0f && third) {
+        camYawRad_ = remainderf(camYawRad_ + spin * 3.14159265f / 180.0f * std::min(wallDt, 0.1f), 6.2831853f);
+        orbitHold_ = 1.5f;
     }
     float cy = cosf(camYawRad_), sy = sinf(camYawRad_);
     Vector3 camEye = {cameraFocus_.x + kCameraFollowOffset.x * cy + kCameraFollowOffset.z * sy,
@@ -879,11 +885,15 @@ void Renderer::render() {
     camera_->setPosition(camEye);
     lastCamEye_ = camEye;
     {
-        Vector3 f = {cameraFocus_.x - camEye.x, cameraFocus_.y - camEye.y, cameraFocus_.z - camEye.z};
+        // Where the eye really looks: the close views look past the focus (from the head, the focus is at your
+        // feet - every foe in front then counted as edge-on, and glowed all over).
+        Vector3 at = creatorMode_ ? cameraFocus_ : camera_->getTarget();
+        Vector3 f = {at.x - camEye.x, at.y - camEye.y, at.z - camEye.z};
         float len = sqrtf(f.x * f.x + f.y * f.y + f.z * f.z);
         setRim(Rim::FRIEND);
         if (len > 1e-4f) gpuSkinner_.setViewDir({f.x / len, f.y / len, f.z / len});
         gpuSkinner_.setMaterialMaps(!(debugGfxOff_.load() & 2048));   // debug gfx 2048: no material maps (A/B)
+        GpuSkinner::noCull = WheatField::noCull = (debugGfxOff_.load() & 1048576) != 0;   // (the scenery's bit too)
         GpuSkinner::debugNoNormal = (debugGfxOff_.load() & 131072) != 0;   // 131072: no normal maps
         if (creatorMode_ && len > 1e-4f) {
             // The creator's portrait light rides with the camera: a key from
@@ -975,6 +985,8 @@ void Renderer::render() {
     if (!models_.empty()) {
         float viewProjection[16];
         Utility::multiplyMatrices(viewProjection, camera_->getProjectionMatrix(), camera_->getViewMatrix());
+        TurnBlur::track(settingTurnBlur_.load() && fpBlend_ > 0.99f && !creatorMode_ && !townViewOn() && !worldPaused_.load(),
+                        viewProjection, wallDt, settingAutoRes_.load());
         // This frame's light (Lighting.h): the zone's look (silo seven's room
         // has its own), the camera, fog into the sky colour, the fires and
         // spells near the player.
@@ -1067,7 +1079,7 @@ void Renderer::render() {
         gpuSkinner_.setRecording(casting);
 
         // 2. Draw Player (Always visible in both states)
-        setRim(Rim::PLAYER);
+        setRim(fpBlend_ > 0.0f ? Rim::NONE : Rim::PLAYER);   // (from the head your own shoulders would glow across the screen)
         Vector3 playerRot = {0, playerYawDeg_, 0};
         Vector3 playerScale = {0.8f, 1.5f, 0.5f}; // only used by the no-rig fallback cubes below
         Vector3 playerRenderPos = playerGroundedPos; // computed above, also drives the camera follow
@@ -1078,7 +1090,8 @@ void Renderer::render() {
         // clamped at the framebuffer (see uTintColor in the fragment shader).
         Vector4 playerTint = {1.0f, 1.0f, 1.0f, 1.0f};
         if (playerHitTimer_ > 0.0f) {
-            float flash = playerHitTimer_ / kHitFlashDuration;
+            // (first person: hardly any - your own armour fills the screen, and went white with it; the red edges tell you)
+            float flash = playerHitTimer_ / kHitFlashDuration * (1.0f - 0.9f * smoothStep(fpBlend_));
             playerTint = {1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f};
         } else if (player_ && player_->getEffects().hasEffect(EffectType::BURN)) {
             playerTint = {1.3f, 0.55f, 0.35f, 1.0f};
@@ -1610,9 +1623,10 @@ void Renderer::render() {
         double n = frameStats_.frames;
         aout << "PERF: avg frame " << frameStats_.frameMs / n << "ms (" << (1000.0 * n / frameStats_.frameMs)
              << " fps) | draw " << frameStats_.drawMs / n << "ms (skinning " << frameStats_.skinMs / n
-             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | scale " << appliedScale_ << (worldPaused_.load() ? " paused" : "") << " swapint " << swapInterval_ << " | at " << (int) playerPos_.x << "," << (int) playerPos_.z
+             << "ms, allies " << frameStats_.allyMs / n << "ms x" << allies_.size() << ") | shadow " << frameStats_.shadowMs / n << "ms (" << (int) (frameStats_.casters / n) << " casters, " << (int) (frameStats_.casterVerts / n) << " static verts, props redrawn " << (int) frameStats_.staticRedraws << "x) | ground tiles " << terrain_.tilesDrawn << "/" << terrain_.tilesTotal << " | crowd " << crowdLast_ << " -> " << frameStats_.crowd / n << " | swap " << frameStats_.swapMs / n << "ms | scale " << appliedScale_ << (worldPaused_.load() ? " paused" : "") << " swapint " << swapInterval_ << " | out of view " << GpuSkinner::skipped / n << " figure draws " << WheatField::skipped / n << " wheat | turn " << TurnBlur::ramp << " | at " << (int) playerPos_.x << "," << (int) playerPos_.z
              << " | slow " << frameStats_.slow << " worst " << frameStats_.worstFrame << " (draw " << frameStats_.worstDraw << ", swap " << frameStats_.worstSwap << ")" << std::endl;
         frameStats_ = FrameStats{};
+        GpuSkinner::skipped = WheatField::skipped = 0;
     }
 }
 
@@ -8788,14 +8802,15 @@ void Renderer::handleTap(float x, float y) {
     }
 }
 
-// Close third person when picked, except in band battles (top-down only) and the creator.
+// Close third person when picked, except in band battles (top-down only) and the creator. A summoner's
+// own bound shades aren't a band: with one out, every fight was thrown back to top-down (16 Dec).
 bool Renderer::thirdPerson() const {
     int v = cameraView_.load();
-    return (v == 1 || v == 2) && allies_.empty() && !creatorMode_;
+    return (v == 1 || v == 2) && (allies_.empty() || shadesOut_) && !creatorMode_;
 }
 
 bool Renderer::firstPersonPicked() const {
-    return cameraView_.load() == 2 && allies_.empty() && !creatorMode_;
+    return cameraView_.load() == 2 && (allies_.empty() || shadesOut_) && !creatorMode_;
 }
 
 bool Renderer::fpBigMove() const {
@@ -9185,6 +9200,12 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
     if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
+    if (cmd.rfind("goto ", 0) == 0) {   // "goto <x> <z>": stand there
+        float x = 0, z = 0;
+        if (sscanf(cmd.c_str() + 5, "%f %f", &x, &z) != 2) return "goto <x> <z>";
+        playerPos_.x = x; playerPos_.z = z; playerPos_.y = groundHeight(x, z);
+        return cmd;
+    }
     if (cmd.rfind("quick ", 0) == 0 && player_) {   // "quick <spell>", "quick none"
         std::string n = cmd.substr(6);
         bool ok = player_->setQuickSpell(n == "none" ? "" : n);
@@ -10262,6 +10283,7 @@ void Renderer::autoResolution(double frameMs, double swapMs, float dt) {
         return;
     }
     if (swapInterval_ != 1) { autoFrames_ = 0; autoFrameMs_ = autoSwapMs_ = 0.0; return; }   // 30 fps for now (a menu): hold
+    if (TurnBlur::sceneScale < 0.99f) return;   // a fast turn draws fewer pixels already: its times aren't the scene's
     if (frameMs > 50.0) return;   // a hitch (loading, a GC pause) says nothing about the scene's cost
     autoFrameMs_ += frameMs; autoSwapMs_ += swapMs;
     if (++autoFrames_ < 40) return;   // about two thirds of a second

@@ -129,6 +129,7 @@ public:
         yr = toggles(ui, sh, rx, yr, colW, "Display",
                      {{"Shadows", "", "shadows", 1}, {"Automatic resolution", "Draws the world a little smaller when the frame rate drops.", "autores", 1},
                       {"Lower resolution", "Softer, and faster.", "lowres", 0}, {"Light round fighters", "A bright edge that lifts you and your enemies off the ground.", "rim", 1},
+                      {"Blur on fast turns", "First person. Also draws fewer pixels while you turn, if Automatic resolution is on.", "turnblur", 1},
                       {"Camera bob", "A slight sway as you move.", "cambob", 1},
                       {"Vertical sync", "Off is smoother on most PCs (frames are paced to the screen anyway).", "vsync", 0},
                       {"Show frame rate", "", "showfps", 0}});
