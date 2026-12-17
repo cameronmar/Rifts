@@ -1,6 +1,7 @@
 // The HUD (hud_overlay.xml, MainActivity.updateHUD, DamagePopupView, UltMeterView, ActionButton): drawn by
 // the Shell under the screens. The PC's controls are keys, so the phone's touch buttons become key-marked
 // sockets: the four skills (1-4), the attack (mouse / F), the ultimates (R, T).
+#include "../EnemySkills.h"
 #include "GearRanks.h"
 #include "Shell.h"
 #include "Screens.h"
@@ -173,7 +174,8 @@ void Shell::drawHud() {
         float x = row.x, ic = row.h;
         for (auto& c : p.conditions) {
             char num[48] = "";
-            if (c.bad) snprintf(num, sizeof num, "-%d/s  %ds", std::max(1, (int) std::lround(c.value)), (int) std::ceil(c.left));
+            if (c.bad && c.value < 0.5f) snprintf(num, sizeof num, "%ds", (int) std::ceil(c.left));
+            else if (c.bad) snprintf(num, sizeof num, "-%d/s  %ds", std::max(1, (int) std::lround(c.value)), (int) std::ceil(c.left));
             else if (c.value > 0) snprintf(num, sizeof num, "%d", (int) std::lround(c.value));
             float w = ic + ui.dp(4) + ui.textWidth(c.name, 11) + (num[0] ? ui.dp(6) + ui.textWidth(num, 11) : 0) + ui.dp(8);
             if (x + w > row.right()) break;
@@ -291,7 +293,15 @@ void Shell::drawHud() {
         std::string t = dmg < -9.5f ? "+" + std::to_string((int) (-dmg - 10.0f)) : dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
                                                                                                                 : std::to_string(std::max(1, (int) dmg)) + (crit ? "!" : "");
         Color c = dmg < -9.5f ? Color{120, 235, 130, 255} : dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
-        float size = (dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
+        // An enemy's skill (EnemySkills.h): its name as it winds up (-6.n), what it left on you (-7.n), or kept off (-8).
+        bool skill = dmg < -5.5f && dmg > -9.5f;
+        if (skill) {
+            const auto& s = EnemySkills::def((int) std::lround((-dmg - std::floor(-dmg + 0.01f)) * 10.0f));
+            t = dmg < -7.9f ? "Held off" : dmg < -6.9f ? std::string(s.does) + "!" : s.name;
+            y = std::max(y, bx.conditions.bottom() + ui.lineH(18) * 0.8f);   // clear of the target's card and what's on you
+            if (dmg >= -7.9f) c = {(uint8_t) (90 + 165 * s.r), (uint8_t) (90 + 165 * s.g), (uint8_t) (90 + 165 * s.b), 255};
+        }
+        float size = (skill ? 18.0f : dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
         Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
         for (int tries = 0; tries < 6; tries++) {
             const Rect* hit = nullptr;

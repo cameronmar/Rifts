@@ -72,7 +72,6 @@ namespace {
     constexpr float kOrcImpactFraction = 0.5f;   // impact point in an attack clip
     constexpr float kParryWindow = 0.35f;        // seconds before an enemy swing lands that a press parries it
     constexpr float kParryStunMin = 1.0f, kParryStunMax = 3.0f;   // a parried enemy is stunned this long (Simulation::stunFromParry)
-    constexpr long long kParryMashMs = 350;      // a press this soon after the last one can't parry
     constexpr float kSwingGap = 0.45f;           // the least time between two enemies starting a swing
     constexpr float kChanceAim = 40.0f;          // a waiting enemy facing the player within this many degrees, in reach, swings
     constexpr float kRollEase = 0.5f;            // the roll: half speed off the mark and getting up, 1.5x through the middle

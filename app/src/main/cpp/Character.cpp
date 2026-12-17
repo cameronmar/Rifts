@@ -815,6 +815,11 @@ float Character::getBlockChance() const {
     return std::min(0.95f, (baseBlock + gearBonus) * (1.0f + titleBoost("Shield")));   // a title's rank (TitleTree.h)
 }
 
+int Character::guardRating() const {
+    return (int) (10.0f + (float) level_ + 60.0f * getBlockChance() + (float) getAttributeValue(Attribute::DEFENSE) +
+                  0.5f * (float) getAttributeValue(Attribute::CONSTITUTION));
+}
+
 float Character::getTotalPierce() const {
     float p = getAttributeValue(Attribute::DEXTERITY) * 0.5f;
     for (auto const& [slot, item] : equipment_) if (item) p += item->getStats().pierce;

@@ -124,6 +124,12 @@ class MainActivity : GameActivity() {
                 SaveSlots.data(this@MainActivity, slot)?.let { debugSaveCheck(slot, it) } }
             if (i.getBooleanExtra("spend", false)) debugSpend()         // --ez spend true: points spent as a fighter would
             if (i.getBooleanExtra("cineskills", false)) debugCineSkills()   // --ez cineskills true: every built cinematic skill learned and slotted
+            when (i.getStringExtra("open")) {   // --es open smithy|inventory|character|hud
+                "smithy" -> openSmithy()
+                "inventory" -> { updateInventoryUI(); switchUI(UIState.INVENTORY) }
+                "character" -> { refreshCharacterSheet(); switchUI(UIState.CHARACTER) }
+                "hud" -> switchUI(UIState.HUD)
+            }
             i.getStringExtra("stick")?.split(",")?.mapNotNull { it.trim().toFloatOrNull() }   // --es stick "0,-1": the stick held there ("0,0" lets go)
                 ?.takeIf { it.size == 2 }?.let { onMove(it[0], it[1]) }
             if (i.hasExtra("camview")) setCameraView(i.getIntExtra("camview", 0))   // --ei camview 1: close third person (0 top-down), not saved
@@ -161,7 +167,7 @@ class MainActivity : GameActivity() {
         )
 
         // Combat numbers float over the game, under the HUD's controls.
-        root.addView(DamagePopupView(this, { getNameplate() }) { getDamagePopups() })
+        root.addView(DamagePopupView(this, { if (targetShown) null else getNameplate() }) { getDamagePopups() })
         val hud = layoutInflater.inflate(R.layout.hud_overlay, root, false)
         root.addView(hud)
         hudView = hud
@@ -180,6 +186,10 @@ class MainActivity : GameActivity() {
             toggleSpell = { toggleSpellEquip(it) },
             spellSlotsFull = { areSpellSlotsFull(it) },
             header = { inventoryHeader() },
+            fresh = { if (isEngineReady()) packFresh() else null },
+            seen = { seenInPack(it) },
+            sortSaved = { settingsPrefs().getInt("packsort", 0) },
+            saveSort = { settingsPrefs().edit().putInt("packsort", it).apply() },
             save = { saveGame() },
             close = { switchUI(UIState.HUD) })
         inventoryView = inventoryScreen.view
@@ -283,6 +293,11 @@ class MainActivity : GameActivity() {
             smelt = { bar -> settlementAction(5, bar) },   // SettlementAction::TOWN_SMELT
             openCounter = { counterBack = UIState.SMITHY; counter.show(); switchUI(UIState.COUNTER) },
             openForge = { openForgeCraft() },
+            edgeSmith = { critEdgeSmith() },
+            edgeRows = { critEdgeRows(it) },
+            edgeAdd = { i, s -> critEdgeAdd(i, s) },
+            gold = { getPlayerGold() },
+            itemIcon = { itemIcon(it) },
             close = { switchUI(UIState.HUD) })
         root.addView(smithy.view)
         // The smithy's shop counter: buy, sell and trade. It closes back to the shopfront.
@@ -354,7 +369,7 @@ class MainActivity : GameActivity() {
         root.addView(rewardBanner.view)
         cutIn = CutIn(this)
         root.addView(cutIn.view)   // an ultimate's flash and name (CutIn.kt)
-        lootWindow = LootWindow(this, rows = { lootRows() }, take = { k, i -> takeLoot(k, i) }, closed = { closeLoot() },
+        lootWindow = LootWindow(this, rows = { lootRows() }, gearRanks = { lootGearRanks() }, take = { k, i -> takeLoot(k, i) }, closed = { closeLoot() },
             itemIcon = { itemIcon(it) }, sound = { sfx.play(it) })
         val dens = resources.displayMetrics.density
         (hud as ViewGroup).addView(lootWindow.view, RelativeLayout.LayoutParams((270 * dens).toInt(), (236 * dens).toInt()).apply {
@@ -367,6 +382,7 @@ class MainActivity : GameActivity() {
             addRule(RelativeLayout.CENTER_HORIZONTAL); addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
             bottomMargin = (10 * dens).toInt()
         })
+        tutorialView.view.translationX = -14 * dens   // (clear of the guard's button)
         ultMeter = UltMeterView(this)
         hud.addView(ultMeter, hud.indexOfChild(hud.findViewById(R.id.joystick_outer)) + 1,
             RelativeLayout.LayoutParams((152 * dens).toInt(), (152 * dens).toInt()).apply {
@@ -429,6 +445,8 @@ class MainActivity : GameActivity() {
         }
         val previous = currentUIState
         currentUIState = state
+        if (state != UIState.HUD) letGoGuard()
+        if (previous == UIState.INVENTORY && state != previous && isEngineReady()) seenInPack(-1)   // (new until the pack's been closed)
         // A menu opening over the game, or closing back to it.
         if (::sfx.isInitialized && previous != state) {
             val game = setOf(UIState.HUD, UIState.DIALOGUE)
@@ -758,7 +776,7 @@ class MainActivity : GameActivity() {
     // dodge, roll, ultimates, target, quest row) step aside, and come back as they were on WALK.
     private val hiddenForTown = HashMap<Int, Int>()
     private val fightControls = intArrayOf(R.id.btn_main_attack, R.id.btn_spell_1, R.id.btn_spell_2, R.id.btn_spell_3, R.id.btn_spell_4,
-        R.id.btn_dodge, R.id.btn_roll, R.id.btn_ult_1, R.id.btn_ult_2, R.id.btn_switch_target, R.id.quest_row)
+        R.id.btn_dodge, R.id.btn_roll, R.id.btn_ult_1, R.id.btn_ult_2, R.id.btn_switch_target, R.id.btn_guard, R.id.btn_heal, R.id.quest_row)
     private fun hideFightControls(hide: Boolean) {
         if (!::hudView.isInitialized) return
         for (id in fightControls) {
@@ -1409,9 +1427,34 @@ class MainActivity : GameActivity() {
             name.contains("Gold") -> listOf("gold")
             else -> listOf("monster_loot")
         }
-        candidates.firstNotNullOfOrNull { file ->
-            try { assets.open("icons/items/$file.png").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
-        }
+        fun art(path: String) = try { assets.open("$path.png").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
+        val own = listOf(SkillWebView.slug(name), SkillWebView.slug(ungraded))
+        // Its own picture; a bar's; what kind of thing it is, by a word in its name (as the PC's, Shell.cpp gearPicture);
+        // and only then the plain sack or bar.
+        own.firstNotNullOfOrNull { art("icons/items/$it") }
+            ?: (if (name.endsWith(" Ingot")) art("ui/icons/" + ItemIcons.bar(name.removeSuffix(" Ingot"))) else null)
+            ?: own.firstNotNullOfOrNull { art("ui/icons/$it") }
+            ?: gearPicture(name)?.let { art(it) }
+            ?: candidates.firstNotNullOfOrNull { art("icons/items/$it") }
+    }
+
+    private val kindPictures = arrayOf("", "ui/icons/sword", "ui/icons/greatsword", "ui/icons/longsword", "ui/icons/spear", "ui/icons/katana", "ui/icons/twin_blades",
+        "ui/icons/fighting_knife", "ui/icons/caestus", "ui/icons/chakram", "ui/icons/bearded_axe", "ui/icons/flanged_mace", "ui/icons/shod_staff",
+        "ui/icons/longbow", "ui/icons/shield", "icons/items/mage_staff")   // WeaponKind's order
+    private val wordPictures = listOf("greatsword" to "ui/icons/greatsword", "longsword" to "ui/icons/longsword", "katana" to "ui/icons/katana",
+        "spear" to "ui/icons/spear", "pike" to "ui/icons/spear", "dagger" to "icons/items/steel_dagger", "knife" to "ui/icons/fighting_knife",
+        "crossbow" to "ui/icons/crossbow", "bow" to "ui/icons/longbow", "longbow" to "ui/icons/longbow", "cleaver" to "icons/items/iron_cleaver",
+        "axe" to "ui/icons/bearded_axe", "mace" to "ui/icons/flanged_mace", "hammer" to "ui/icons/great_hammer", "staff" to "ui/icons/shod_staff",
+        "shield" to "ui/icons/shield", "buckler" to "ui/icons/buckler", "scutum" to "ui/icons/scutum", "caestus" to "ui/icons/caestus",
+        "chakram" to "ui/icons/chakram", "pollaxe" to "ui/icons/pollaxe", "bastion" to "ui/icons/shield", "gauntlets" to "ui/icons/caestus",
+        "blades" to "ui/icons/twin_blades", "sword" to "ui/icons/sword", "blade" to "ui/icons/sword", "helm" to "ui/icons/helm", "hood" to "ui/icons/helm",
+        "cuirass" to "ui/icons/cuirass", "breastplate" to "ui/icons/cuirass", "boots" to "ui/icons/boots", "sabatons" to "ui/icons/boots",
+        "greaves" to "ui/icons/greaves", "leggings" to "ui/icons/greaves", "bracer" to "ui/icons/bracers", "bracers" to "ui/icons/bracers",
+        "gauntlet" to "ui/icons/bracers", "ring" to "icons/items/ember_ring", "amulet" to "icons/items/sentinel_s_eye_amulet")
+    private fun gearPicture(name: String): String? {
+        kindPictures.getOrNull(if (isEngineReady()) legendKind(name) else 0)?.takeIf { it.isNotEmpty() }?.let { return it }
+        val s = "_" + SkillWebView.slug(name) + "_"
+        return wordPictures.firstOrNull { s.contains("_${it.first}_") }?.second
     }
 
     private val skillIconCache = HashMap<String, android.graphics.Bitmap?>()
@@ -1598,6 +1641,7 @@ class MainActivity : GameActivity() {
             show(R.id.btn_dodge, HudUnlock.DODGE)
             show(R.id.btn_roll, HudUnlock.ROLL)
             show(R.id.btn_switch_target, HudUnlock.TARGET)
+            show(R.id.btn_heal, HudUnlock.HEAL)
             show(R.id.btn_quests, HudUnlock.QUESTS)
             show(R.id.btn_auto_track, HudUnlock.QUESTS)
             fun row(id: Int, bit: Int) { pauseView.findViewById<View>(id)?.visibility = if (now and bit != 0) View.VISIBLE else View.GONE }
@@ -1607,12 +1651,59 @@ class MainActivity : GameActivity() {
             row(R.id.btn_pause_dungeons, HudUnlock.DUNGEONS)
             row(R.id.btn_pause_board, HudUnlock.COMMAND)
         }
-        tutorialView.update(tutorialShown(), clear && !lootWindow.isOpen()) { step ->
-            hudView.findViewById(when (step) { 4 -> R.id.btn_spell_1; 5 -> R.id.btn_dodge; 6 -> R.id.btn_roll; else -> R.id.btn_main_attack })
+        if (!clear) letGoGuard()
+        val potions = flasksShown()
+        refreshPotions(potions)
+        refreshConditions(conditionsShown())
+        val fight = storyFight()
+        if (fight != fightWas) { fightWas = fight; if (fight == "proctor") tutorialView.bossTips() }
+        val hurt = now and HudUnlock.HEAL != 0 && (potions shr 12) and 1 == 0 && potions and 15 > 0 && barHealth.progress in 1..64
+        tutorialView.update(tutorialShown(), clear && !lootWindow.isOpen(), hurt) { step ->
+            hudView.findViewById(when (step) { 2 -> R.id.btn_guard; 8 -> R.id.btn_heal; 4 -> R.id.btn_spell_1; 5 -> R.id.btn_dodge; 6 -> R.id.btn_roll; else -> R.id.btn_main_attack })
         }
         // Someone has something to say (their panel would cover it), or another screen is up.
         if ((!playing || campDialogue.isOpen() || storySceneWaiting()) && lootWindow.isOpen()) lootWindow.hide()
         ultMeter.set(ultShown())
+    }
+
+    private var fightWas = ""
+    private var guardDown = false
+    private fun letGoGuard() { if (guardDown) { guardDown = false; onGuard(false); hudView.findViewById<View>(R.id.btn_guard)?.isPressed = false } }
+
+    // What an enemy's skill has left on you (EnemySkills.h), under the target's card: "Burning|3|4;Slowed|2|0".
+    private var conditionsWas = ""
+    private fun refreshConditions(line: String) {
+        if (line == conditionsWas) return
+        conditionsWas = line
+        val view = hudView.findViewById<TextView>(R.id.text_conditions) ?: return
+        view.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+        val said = android.text.SpannableStringBuilder()
+        for (one in line.split(";")) {
+            val p = one.split("|")
+            if (p.size < 3) continue
+            if (said.isNotEmpty()) said.append("    ")
+            val from = said.length
+            said.append(p[0]).append("  ").append(if (p[2] == "0") "${p[1]}s" else "-${p[2]}/s  ${p[1]}s")
+            val colour = when (p[0]) {
+                "Burning" -> android.graphics.Color.rgb(255, 170, 70); "Poisoned" -> android.graphics.Color.rgb(130, 225, 100)
+                "Bleeding" -> android.graphics.Color.rgb(255, 105, 110); else -> android.graphics.Color.rgb(150, 205, 255)
+            }
+            said.setSpan(android.text.style.ForegroundColorSpan(colour), from, said.length, 0)
+        }
+        view.text = said
+    }
+
+    // The potion's button: how many are left, dim with none, and dipping while one goes down.
+    private var potionsWas = -1
+    private fun refreshPotions(word: Int) {
+        if (word == potionsWas) return
+        potionsWas = word
+        val left = word and 15
+        hudView.findViewById<Button>(R.id.btn_heal)?.apply {
+            text = "$left"
+            contentDescription = "Healing potion, $left of ${(word shr 4) and 15}"
+            alpha = if (left == 0) 0.45f else if ((word shr 8) and 15 > 0) 0.6f else 1f
+        }
     }
 
     private fun setupPause() {
@@ -1815,6 +1906,43 @@ class MainActivity : GameActivity() {
             .show()
     }
 
+    // What felled you (Simulation::PlayerBlow), in words: who, how, and what would have helped. As the PC's (Pause.cpp).
+    private fun showDeathCard() {
+        val f = lastBlow().split("|")
+        val card = deathView.findViewById<View>(R.id.death_card)
+        val kind = f.getOrNull(0)?.toIntOrNull() ?: 0
+        val by = f.getOrNull(1) ?: ""
+        card.visibility = if (f.size >= 12 && (by.isNotEmpty() || kind == 6)) View.VISIBLE else View.GONE
+        if (card.visibility != View.VISIBLE) return
+        fun n(i: Int) = maxOf(1, Math.round(f[i].toFloatOrNull() ?: 0f))
+        val level = f[3].toIntOrNull() ?: 0; val hits = f[6].toIntOrNull() ?: 0; val foes = f[7].toIntOrNull() ?: 0; val mine = f[11].toIntOrNull() ?: 1
+        deathView.findViewById<TextView>(R.id.death_by).text =
+            if (kind == 6) "You fell off the edge of the land" else "Felled by $by" + if (level > 0) ", level $level" else ""
+        val with = when (kind) { 4 -> "A slam"; 3 -> "A kick"; 5 -> "An arrow"; 2 -> "A heavy blow"; else -> "A blow" }
+        deathView.findViewById<TextView>(R.id.death_how).apply {
+            visibility = if (kind == 6) View.GONE else View.VISIBLE
+            text = "$with for ${n(4)} (${n(5)}% of your full health)." + if (hits > 1) " $hits hits in ${n(8)} second${if (n(8) == 1) "" else "s"}" +
+                (if (foes > 1) " from $foes enemies" else "") + ": ${n(9)} in all." else ""
+        }
+        val tip = when {
+            kind == 6 -> ""
+            foes >= 3 -> "$foes of them were on you at once. Roll clear, so they come at you one at a time."
+            kind == 5 -> "Hold the guard when the archer draws, which takes most of an arrow. Or go for the archers first."
+            kind == 4 -> "A slam lands all around it, so stepping aside isn't enough. Roll away as it winds up."
+            level >= mine + 3 -> "It is ${level - mine} levels above you. Better armour, or a level or two, will make its blows lighter."
+            f[10] == "1" -> "Your stamina was spent: you couldn't roll, and a guard breaks without it. Step back and let it fill."
+            kind == 2 -> "A boss's heavy blow, the deep red one, goes through a held guard. Roll clear of it, then drink a potion while it recovers."
+            kind == 3 -> "A kick gets past a held guard. Tap the guard just as it lands to parry it, or roll out of it."
+            else -> "Tap the guard just as a blow lands: a perfect parry lays the enemy open, and your next blow ends it."
+        }
+        deathView.findViewById<TextView>(R.id.death_tip).apply { text = tip; visibility = if (tip.isEmpty()) View.GONE else View.VISIBLE }
+        deathView.findViewById<android.widget.ImageView>(R.id.death_face).apply {
+            val art = if (f[2].isEmpty()) null else try { assets.open("icons/enemies/${SkillWebView.slug(f[2])}.png").use { android.graphics.BitmapFactory.decodeStream(it) } } catch (e: Exception) { null }
+            visibility = if (art != null) View.VISIBLE else View.GONE
+            setImageBitmap(art)
+        }
+    }
+
     private fun setupDeathScreen() {
         // The native side has already respawned the player at their last
         // safe zone by the time onPlayerDied() shows this screen -
@@ -1826,7 +1954,7 @@ class MainActivity : GameActivity() {
     // death, Renderer::handlePlayerFallDeath() for falling off the map) once
     // the player has already been respawned at their last safe zone.
     fun onPlayerDied() {
-        runOnUiThread { switchUI(UIState.DEATH) }
+        runOnUiThread { showDeathCard(); switchUI(UIState.DEATH) }
     }
 
     private fun setupStartFlow() {
@@ -1969,6 +2097,8 @@ class MainActivity : GameActivity() {
         )),
         TestGroup("Story", "Start the story at any chapter, everything before it done.", listOf(
             TestMode("Prologue: the very start", "Earth: the opening, its lessons and the controls appearing one by one, with no creator.", skip = "", place = 0),
+            TestMode("The Boundary Fence", "The wolves: the minor quest after the lessons, and the healing potions.", skip = "p_wolves", place = 0),
+            TestMode("The Proctor", "The first boss: the story goes on whether you win or lose.", skip = "p_proctor", place = 0),
             TestMode("Six Rounds", "The silo gantry fight.", skip = "p_six_rounds", place = 0),
             TestMode("Silo Seven", "The prologue's dungeon.", skip = "p_silo_seven", place = 0),
             TestMode("Act 1: The Collar", "Waking in the cage on the steppe.", skip = "a1_wake", place = 0),
@@ -2173,6 +2303,8 @@ class MainActivity : GameActivity() {
         iconButton(R.id.btn_dodge, R.drawable.act_dodge, "Dodge")
         iconButton(R.id.btn_roll, R.drawable.act_roll, "Roll")
         iconButton(R.id.btn_switch_target, R.drawable.hud_target, "Switch target")
+        iconButton(R.id.btn_guard, R.drawable.act_parry, "Guard")
+        iconButton(R.id.btn_heal, R.drawable.act_potion, "Healing potion")
         iconButton(R.id.btn_quests, R.drawable.hud_quests, "Quests")
         iconButton(R.id.btn_auto_track, R.drawable.hud_auto, "Run to the objective")
         // One button: Attack, or Talk / Open / Mine / Build by what's in reach (ActionButton.kt).
@@ -2196,6 +2328,21 @@ class MainActivity : GameActivity() {
         hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
         hud.findViewById<Button>(R.id.btn_switch_target).setOnClickListener { onSwitchTargetClicked() }
+        // On the touch, not the lift: a perfect parry is all timing. (A potion too: no waiting for the finger.)
+        hud.findViewById<Button>(R.id.btn_guard).setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; guardDown = true; onGuard(true) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> letGoGuard()
+            }
+            true
+        }
+        hud.findViewById<Button>(R.id.btn_heal).setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { v.isPressed = true; onHealClicked() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.isPressed = false
+            }
+            true
+        }
 
         // The lion head opens its menu: the screens that used to sit in a row by the map.
         // The lion head opens the one menu: the HQ's holo table, with the player's own
@@ -2436,12 +2583,16 @@ class MainActivity : GameActivity() {
         container.layoutParams = params
     }
 
+    private var bossBanner: String? = null
     private fun startMapUpdates() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 if (currentUIState == UIState.HUD || currentUIState == UIState.DIALOGUE) minimapView.refresh()
                 if (isEngineReady() && currentUIState != UIState.START_SCREEN && currentUIState != UIState.CREATOR) {
-                    takeBoardCelebrations()?.takeIf { it.isNotEmpty() }?.let { rewardBanner.add(it) }
+                    takeBoardCelebrations()?.forEach { if (it.startsWith("6|")) bossBanner = it else rewardBanner.add(arrayOf(it)) }
+                    // The first boss's waits for what's said over him.
+                    bossBanner?.takeIf { currentUIState == UIState.HUD && storyFight() != "proctor" && !campDialogue.isOpen() && !storySceneWaiting() }
+                        ?.let { bossBanner = null; rewardBanner.add(arrayOf(it)) }
                     takeStageResult().takeIf { it.isNotEmpty() }?.let { dungeonScreen.showResult(it) }
                     // Every 10 s in play: the territory map's news (the Broker's moves, reports) on the HUD.
                     if (++territoryPollTick >= 40 && currentUIState == UIState.HUD) {
@@ -2750,6 +2901,19 @@ class MainActivity : GameActivity() {
     private external fun onSpellClicked(index: Int)
     private external fun onDodgeClicked()
     private external fun onSwitchTargetClicked()
+    private external fun onGuard(down: Boolean)          // held while the button is
+    private external fun onHealClicked()
+    private external fun flasksShown(): Int              // left | most << 4 | into a drink << 8 | drunk one before << 12
+    private external fun storyFight(): String
+    private external fun conditionsShown(): String      // name|seconds left|a second, by ;
+    private external fun lastBlow(): String
+    private external fun lootGearRanks(): IntArray
+    private external fun packFresh(): BooleanArray
+    private external fun seenInPack(index: Int)          // -1: all of it
+    private external fun critEdgeSmith(): Array<String>
+    private external fun critEdgeRows(stone: Int): Array<String>
+    private external fun critEdgeAdd(index: Int, stone: Int): String
+    private external fun legendKind(name: String): Int
     private external fun onRollClicked()
     private external fun toggleSpellEquip(skillName: String)
     private external fun setQuickSpell(name: String): Boolean
@@ -2910,6 +3074,7 @@ class MainActivity : GameActivity() {
     }
 
     // The locked target's card at the top of the screen; tap it for the full cards.
+    private var targetShown = false
     private fun setupTargetCard() {
         val box = hudView.findViewById<View>(R.id.enemy_hud_container)
         val name = hudView.findViewById<TextView>(R.id.text_enemy_name)
@@ -2919,10 +3084,13 @@ class MainActivity : GameActivity() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 val f = getTargetCard().split("|")
+                targetShown = f.size >= 7   // (your own name gives way in a fight: it sat behind this card)
                 box.visibility = if (f.size >= 7 && currentUIState == UIState.HUD) View.VISIBLE else View.GONE
                 if (f.size >= 7) {
                     targetLevel = f[1].toIntOrNull() ?: 1
                     name.text = "${f[0]}  Lv ${f[1]}  (${f[3]} HP)"
+                    val rank = f.getOrNull(7)?.toIntOrNull() ?: 0   // its rank's colour, as gear's
+                    name.setTextColor(if (rank > 0) InventoryScreen.rankColours[rank.coerceIn(0, 6)] else androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.rifts_gold))
                     bar.progress = f[2].toIntOrNull() ?: 0
                     line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
                 }

@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "EnemySkills.h"
 #include "GameEnums.h"
 #include "Monster.h"
 #include "SkeletalModel.h"
@@ -591,6 +592,11 @@ protected:
         float defendCool = 0.0f;     // seconds before it may dodge or block again
         float pounceCool = 3.0f;     // seconds before it may leap at the player again
         int seenSwing = -1;          // the player's swing it last weighed up
+        float iq = 0.0f;             // how clever it fights, 0..1 (EnemySkills.h)
+        int skill = 0;               // its race's skill, if it knows it (EnemySkills::Id)
+        int casting = 0;             // the skill this swing carries
+        float skillCool = 3.0f;      // seconds before it may use it again
+        int chain = 0;               // blows it has followed straight on with
         // Root motion of a travelling move (a combo's steps, a kick, a roll).
         std::string rmClip;
         Vector3 rmPrev{0, 0, 0};
@@ -804,6 +810,8 @@ protected:
         bool blocking = false;
         bool winding = false;        // any swing before it cuts
         int swing = 0;               // counts the player's swings
+        bool drinking = false;       // a potion at the lips: the clever come for that
+        bool rolling = false;        // nothing lands now: the clever wait for the end of it
     };
     PlayerRead playerRead_;
     PlayerRead readPlayer();
@@ -843,8 +851,16 @@ protected:
         float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
         bool ring = false;      // a slam: it lands all around, drawn as a ring
         bool heavy = false;     // a boss's heavy blow: it goes through a held guard
+        int skill = 0;          // the skill it carries (EnemySkills.h): the mark in its colour
     };
     std::vector<Threat> threats_;
+    float skillGap_ = 0.0f;       // between two enemies' skills
+    float parryHabit_ = 0.0f;     // how much the player parries of late: the clever feint more
+    float harder() const;         // how hard the place is, for their wits (EnemySkills::iq)
+    void landSkill(const EnemyFighter& e, bool guarded);
+    int guardRating() const { int d = debugGuardRating_.load(); return d >= 0 ? d : player_ ? player_->guardRating() : 0; }
+    std::atomic<int> debugSkills_{0}, debugGuardRating_{-1};
+    float ratingSaid_ = 0.0f;     // seconds before it's said again that the guard is too weak
     void noteThreat(const EnemyFighter& e);
     void updateEnemies(float deltaTime);
     // Enemy cards on screen (EnemyCards.h).
@@ -990,8 +1006,7 @@ protected:
     void spawnGroup(const std::vector<EncounterWave>& group, bool adds, int level);
 
     std::atomic<bool> parryPending_{false};
-    // When attack was last pressed (UI thread): mashing doesn't parry.
-    long long lastAttackPressMs_ = 0;
+
 
     Vector3 playerPos_;
     Vector3 subMapPos_;
@@ -1096,6 +1111,7 @@ protected:
     void comeFromDark(size_t firstSquad, bool leader);
     Vector3 darkSpot(float sideDeg, float dist) const;
     virtual bool closeView() const { return false; }
+    virtual bool firstPerson() const { return false; }
     // A spell striking one foe, its damage worked out against that foe (reel: the reaction, -1 none).
     void spellStrike(const Monster* m, const Spell& spell, float scale, const std::string& skill, int reel);
     bool creatorMage() const { return creatorMode_ && creatorHeld_ == WeaponType::TWO_HANDED && heldKind() == WeaponKind::MAGE_STAFF; }
@@ -1156,7 +1172,9 @@ protected:
     float guardGrip_ = 0.0f;         // 0 the sword held as usual .. 1 turned over in the hand for the guard (reverse grip)
 public:
     // The PC's F key, held: the player guards, every blow cut to 1 point (Character::guarded). The phone never sets it.
-    static inline std::atomic<bool> pcGuard_{false};
+    static inline std::atomic<bool> pcGuard_{false}, pcGuardTap_{false};   // held now; pressed since the last frame
+    static void pressGuard(bool down) { if (down) pcGuardTap_.store(true); pcGuard_.store(down); }
+    float parryUntil_ = -1.0f;      // a blow up to then (blowClock_) is parried
     static inline std::atomic<int> debugAutoGuard_{0};   // checks: 1 presses the guard as each blow is about to land
 protected:
     bool blockWindow_ = false;       // the current move keeps the shield up (block_open..block_close)

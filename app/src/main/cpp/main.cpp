@@ -355,6 +355,97 @@ Java_com_example_rifts_MainActivity_onDodgeClicked(JNIEnv *env, jobject thiz) {
     }
 }
 
+static jobjectArray toStrings(JNIEnv *env, const std::vector<std::string>& rows) {
+    jobjectArray a = env->NewObjectArray((jsize) rows.size(), env->FindClass("java/lang/String"), nullptr);
+    for (jsize i = 0; i < (jsize) rows.size(); i++) {
+        jstring s = env->NewStringUTF(rows[i].c_str());
+        env->SetObjectArrayElement(a, i, s);
+        env->DeleteLocalRef(s);
+    }
+    return a;
+}
+static Renderer* engine() { return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData) : nullptr; }
+
+// The guard, held while the button is (Simulation::guardTakes: pressed just before a blow it's a perfect parry), and
+// the healing potion (Simulation::updateFlasks).
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onGuard(JNIEnv *env, jobject thiz, jboolean down) { Renderer::pressGuard(down); }
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onHealClicked(JNIEnv *env, jobject thiz) { if (auto* r = engine()) r->handleHeal(); }
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_flasksShown(JNIEnv *env, jobject thiz) { auto* r = engine(); return r ? r->flasksShown() : 0; }
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_conditionsShown(JNIEnv *env, jobject thiz) { auto* r = engine(); return env->NewStringUTF(r ? r->conditionsShown().c_str() : ""); }
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_storyFight(JNIEnv *env, jobject thiz) { auto* r = engine(); return env->NewStringUTF(r ? r->storyFight().c_str() : ""); }
+
+// What felled the player: "kind|by|race|level|damage|share %|hits|foes|seconds|in all|stamina spent|your level".
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_lastBlow(JNIEnv *env, jobject thiz) {
+    auto* r = engine();
+    if (!r) return env->NewStringUTF("");
+    const auto& b = r->lastBlow();
+    char line[256];
+    snprintf(line, sizeof line, "%d|%s|%s|%d|%.0f|%.0f|%d|%d|%.1f|%.0f|%d|%d", (int) b.kind, b.by.c_str(), b.race.c_str(), b.level, b.damage, b.share * 100.0f,
+             b.blows, b.foes, b.over, b.total, b.spent ? 1 : 0, r->playerLevel());
+    return env->NewStringUTF(line);
+}
+
+// The rank of each piece of gear in the loot window, by its rows' key.
+JNIEXPORT jintArray JNICALL
+Java_com_example_rifts_MainActivity_lootGearRanks(JNIEnv *env, jobject thiz) {
+    std::vector<int> v;
+    if (auto* r = engine()) v = r->lootGearRanks();
+    jintArray a = env->NewIntArray((jsize) v.size());
+    if (!v.empty()) env->SetIntArrayRegion(a, 0, (jsize) v.size(), v.data());
+    return a;
+}
+
+// Pack pieces not looked at yet, by pack index; seen: one of them, or every one (-1).
+JNIEXPORT jbooleanArray JNICALL
+Java_com_example_rifts_MainActivity_packFresh(JNIEnv *env, jobject thiz) {
+    std::vector<jboolean> v;
+    if (auto* r = engine()) for (const auto& m : r->packMarks()) v.push_back(m.fresh);
+    jbooleanArray a = env->NewBooleanArray((jsize) v.size());
+    if (!v.empty()) env->SetBooleanArrayRegion(a, 0, (jsize) v.size(), v.data());
+    return a;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_seenInPack(JNIEnv *env, jobject thiz, jint index) {
+    auto* r = engine();
+    if (!r) return;
+    auto marks = r->packMarks();
+    for (int i = 0; i < (int) marks.size(); i++) if (index < 0 || i == index) r->seenInPack(marks[i].id);
+}
+
+// Keen Edge at the smithy (Renderer::critEdgeSmith, critEdgeRows, critEdgeAdd).
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_critEdgeSmith(JNIEnv *env, jobject thiz) { auto* r = engine(); return toStrings(env, r ? r->critEdgeSmith() : std::vector<std::string>{}); }
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_example_rifts_MainActivity_critEdgeRows(JNIEnv *env, jobject thiz, jint stone) { auto* r = engine(); return toStrings(env, r ? r->critEdgeRows(stone) : std::vector<std::string>{}); }
+
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_critEdgeAdd(JNIEnv *env, jobject thiz, jint index, jint stone) {
+    auto* r = engine();
+    return env->NewStringUTF(r ? r->critEdgeAdd(index, stone).c_str() : "-1|");
+}
+
+// A named legendary's weapon kind (WeaponKind), for its picture; 0 if it isn't one.
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_legendKind(JNIEnv *env, jobject thiz, jstring name) {
+    const char* c = env->GetStringUTFChars(name, nullptr);
+    std::string n = c ? c : "";
+    env->ReleaseStringUTFChars(name, c);
+    for (int i = 1; i < (int) Legend::COUNT; i++) if (n == Legend::def(i).name) return (jint) Legend::def(i).kind;
+    return 0;
+}
+
 JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onSwitchTargetClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->handleSwitchTarget();

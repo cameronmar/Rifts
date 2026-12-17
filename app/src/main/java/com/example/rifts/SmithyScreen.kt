@@ -34,6 +34,11 @@ class SmithyScreen(
     private val smelt: (Int) -> Boolean,
     private val openCounter: () -> Unit,
     private val openForge: () -> Unit,
+    private val edgeSmith: () -> Array<String>?,         // Renderer::critEdgeSmith
+    private val edgeRows: (Int) -> Array<String>?,       // critEdgeRows, for a stone
+    private val edgeAdd: (Int, Int) -> String,           // critEdgeAdd: "grade|what came of it"
+    private val gold: () -> Int,
+    private val itemIcon: (String) -> android.graphics.Bitmap?,
     private val close: () -> Unit
 ) {
     private val ctx = context
@@ -47,6 +52,21 @@ class SmithyScreen(
         isClickable = true
         visibility = View.GONE
     }
+    // Keen Edge: critical chance worked into a piece you own.
+    private val edgeTop = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val edgeList = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val edgeGold = text("", 12f, R.color.rifts_gold_light)
+    private var edgeStone = 0
+    private var edgeSaid = ""
+    private var edgeGrade = -1
+    private val edgePanel = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundResource(R.drawable.panel_card)
+        setPadding(px(22), px(14), px(18), px(14))
+        isClickable = true
+        visibility = View.GONE
+    }
+    private val edgeButton = button("KEEN EDGE", R.drawable.ui_button_gold_small) { sound("anvil"); showEdge() }
     private val bays = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
 
     val view = FrameLayout(context).apply {
@@ -72,6 +92,7 @@ class SmithyScreen(
         }
         top.addView(text("THE SMITHY", 16f, R.color.rifts_gold).apply { typeface = cinzel() })
         top.addView(text("Choose where to go", 12f, R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(16) })
+        top.addView(edgeButton, LinearLayout.LayoutParams(px(110), px(38)).apply { rightMargin = px(8) })
         top.addView(button("LEAVE", R.drawable.btn_fantasy) { close() }, LinearLayout.LayoutParams(px(92), px(38)))
         addView(top, FrameLayout.LayoutParams(-1, -2).apply { leftMargin = px(30); rightMargin = px(30); topMargin = px(6) })
 
@@ -85,12 +106,24 @@ class SmithyScreen(
         addView(smelterPanel, FrameLayout.LayoutParams(px(470), -1).apply {
             gravity = Gravity.START; leftMargin = px(30); topMargin = px(58); bottomMargin = px(14)
         })
+
+        val edgeHead = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        edgeHead.addView(text("KEEN EDGE", 15f, R.color.rifts_gold).apply { typeface = cinzel() }, LinearLayout.LayoutParams(0, -2, 1f))
+        edgeHead.addView(edgeGold, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(12) })
+        edgeHead.addView(button("BACK", R.drawable.btn_fantasy) { hideEdge() }, LinearLayout.LayoutParams(px(92), px(38)))
+        edgePanel.addView(edgeHead)
+        edgePanel.addView(edgeTop)
+        edgePanel.addView(ScrollView(context).apply { addView(edgeList) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
+        addView(edgePanel, FrameLayout.LayoutParams(px(600), -1).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = px(6); bottomMargin = px(6)
+        })
     }
 
-    fun show() { hideSmelter() }
+    fun show() { hideSmelter(); hideEdge() }
 
     // The phone's back button: out of the smelter first. True if it was used.
     fun back(): Boolean {
+        if (edgePanel.visibility == View.VISIBLE) { hideEdge(); return true }
         if (smelterPanel.visibility != View.VISIBLE) return false
         hideSmelter()
         return true
@@ -100,6 +133,81 @@ class SmithyScreen(
         refreshSmelter()
         smelterPanel.visibility = View.VISIBLE
         bays.visibility = View.GONE
+    }
+
+    private fun showEdge() {
+        hideSmelter()
+        edgeSaid = ""
+        refreshEdge()
+        edgePanel.visibility = View.VISIBLE
+        bays.visibility = View.GONE
+    }
+
+    private fun hideEdge() {
+        edgePanel.visibility = View.GONE
+        bays.visibility = View.VISIBLE
+    }
+
+    private fun rank(i: Int) = InventoryScreen.rankColours[i.coerceIn(0, 6)]
+
+    // The smith and the four stones, then every piece you own: what's worked into it, and what this stone could bring it to.
+    private fun refreshEdge() {
+        edgeTop.removeAllViews(); edgeList.removeAllViews()
+        edgeGold.text = "${gold()} gold"
+        val smith = (edgeSmith() ?: emptyArray()).map { it.split("|") }
+        if (smith.size >= 5 && smith[0].size >= 4) {
+            val me = smith[0]
+            edgeTop.addView(text("Critical chance, worked into a piece. Your Smithing (${me[0]}) reaches ${me[1]}%, and the stone has its own limit. " +
+                "Luck ${me[2]} adds up to ${me[3]}% past either. At most 20% on a piece, 35% on a mythical.", 11f, R.color.rifts_text_dim))
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in 0..3) {
+                val r = smith[k + 1]
+                val held = (r.getOrNull(2)?.toIntOrNull() ?: 0) > 0
+                val b = LinearLayout(ctx).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setBackgroundResource(if (k == edgeStone) R.drawable.slot_selected else R.drawable.creator_box)
+                    setPadding(px(6), px(5), px(6), px(5))
+                    alpha = if (held) 1f else 0.5f
+                    setOnClickListener { if (edgeStone != k) { edgeStone = k; edgeSaid = ""; sound("coin"); refreshEdge() } }
+                }
+                b.addView(ImageView(ctx).apply { setImageBitmap(ItemIcons.get(ctx, ItemIcons.stone(r[0]))) }, LinearLayout.LayoutParams(px(24), px(24)).apply { rightMargin = px(5) })
+                b.addView(LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(text("${r[0]}, ${r.getOrElse(1) { "" }}%", 11f, if (k == edgeStone) R.color.rifts_gold_light else R.color.rifts_text).apply { isSingleLine = true })
+                    addView(text("${r.getOrElse(2) { "0" }} held · ${r.getOrElse(3) { "" }} gold", 9f, R.color.rifts_text_dim).apply { isSingleLine = true })
+                })
+                row.addView(b, LinearLayout.LayoutParams(0, -2, 1f).apply { if (k > 0) leftMargin = px(5) })
+            }
+            edgeTop.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
+        }
+        if (edgeSaid.isNotEmpty()) edgeTop.addView(text(edgeSaid, 12f, R.color.rifts_gold).apply { if (edgeGrade >= 0) setTextColor(rank(edgeGrade)); setPadding(0, px(4), 0, 0) })
+        for (r in (edgeRows(edgeStone) ?: emptyArray()).map { it.split("|") }.filter { it.size >= 11 }) {
+            val index = r[0].toIntOrNull() ?: continue
+            val grade = r[4].toIntOrNull() ?: -1
+            val ok = r[8] == "1"
+            val row = LinearLayout(ctx).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setBackgroundResource(R.drawable.creator_box)
+                setPadding(px(8), px(5), px(8), px(5))
+            }
+            row.addView(ImageView(ctx).apply { itemIcon(r[1])?.let { setImageBitmap(it) } }, LinearLayout.LayoutParams(px(42), px(42)).apply { rightMargin = px(9) })
+            val words = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            words.addView(text(r[1], 13f, R.color.rifts_text).apply { setTextColor(rank(r[2].toIntOrNull() ?: 0)) })
+            val ranks = InventoryScreen.rankNames
+            val now = ranks[(r[2].toIntOrNull() ?: 0).coerceIn(0, 6)] + (if (r[10] == "1") " · worn" else "") + " · " +
+                if (grade < 0) "no work on it yet" else "+${r[3]}% ${ranks[grade.coerceIn(0, 6)]} work"
+            words.addView(text(now, 11f, R.color.rifts_text).apply { if (grade >= 0) setTextColor(rank(grade)) })
+            words.addView(text(if (ok) "This stone: +${r[6]}% to +${r[7]}%" else r[9], 11f, if (ok) R.color.rifts_gold_light else R.color.rifts_text_dim))
+            row.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(button("WORK", R.drawable.ui_button_gold_small) {
+                val came = edgeAdd(index, edgeStone).split("|", limit = 2)
+                edgeGrade = came[0].toIntOrNull() ?: -1
+                edgeSaid = came.getOrElse(1) { "" }
+                sound(if (edgeGrade >= 0) "quench" else "anvil")
+                refreshEdge()
+            }.apply { isEnabled = ok; alpha = if (ok) 1f else 0.4f }, LinearLayout.LayoutParams(px(84), px(40)).apply { leftMargin = px(8) })
+            edgeList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(6) })
+        }
     }
 
     private fun hideSmelter() {

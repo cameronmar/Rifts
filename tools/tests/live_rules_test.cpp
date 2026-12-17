@@ -26,6 +26,7 @@
 #include "UtilityPerks.h"
 #include "TitleTree.h"
 #include "HiddenMagic.h"
+#include "EnemySkills.h"
 #include "TownSystem.h"
 // The game's Vector3 (Model.h, which needs Android's textures): the hall only needs these.
 struct Vector3 { float x = 0.0f, y = 0.0f, z = 0.0f; };
@@ -207,8 +208,40 @@ static void testLessonsAndCharge() {
     }
 }
 
+// The enemies' wits and skills (docs/ENEMY_SKILLS.md).
+static void testEnemySkills() {
+    using namespace EnemySkills;
+    CHECK(knows(2, 4, 3) == 0.0f && knows(3, 0, 0) == 0.2f && knows(60, 0, 0) == 0.75f && knows(3, 1, 0) == 1.0f && knows(5, 0, 1) == 1.0f);
+    CHECK(iq(1, 0, 0, 0.0f) == 0.0f && iq(31, 0, 0, 0.0f) == 0.5f && iq(60, 4, 4, 0.3f) == 1.0f);
+    bool up = true;
+    for (int cls = 0; cls < 5; cls++)
+        for (int l = 1; l < 60; l++) {
+            up = up && iq(l + 1, cls, 0, 0) >= iq(l, cls, 0, 0) && rating(l + 1, cls, 0) > rating(l, cls, 0);
+            if (cls) up = up && iq(l, cls, 0, 0) > iq(l, cls - 1, 0, 0) && rating(l, cls, 0) > rating(l, cls - 1, 0);
+        }
+    CHECK(up);
+    CHECK(forRace(MonsterRace::WOLF) == REND && forRace(MonsterRace::FROST_TROLL) == FROSTBITE && forRace(MonsterRace::FALLEN) == FIREBRAND);
+    bool sane = true;
+    for (int r = 0; r <= (int) MonsterRace::WOLF; r++) {
+        const Skill& s = def(forRace((MonsterRace) r));
+        sane = sane && s.name[0] && s.does[0] && s.seconds > 0 && s.share <= 0.1f && s.effect != EffectType::NONE;
+    }
+    CHECK(sane);
+    // The same thing twice starts over; two different things add up.
+    StatusEffectManager m;
+    float left, dps;
+    m.renew(EffectType::BLEED, 6, 4, "Bleeding"); m.update(3);
+    m.renew(EffectType::BLEED, 6, 3, "Bleeding");
+    CHECK(m.sum(EffectType::BLEED, left, dps) && left == 6 && dps == 4);
+    m.renew(EffectType::POISON, 10, 2, "Poisoned"); m.renew(EffectType::SLOW, 4, 0, "Slowed");
+    CHECK(m.getTotalDPS() == 6 && m.hasEffect(EffectType::SLOW));
+    m.update(5); CHECK(!m.hasEffect(EffectType::SLOW) && m.hasEffect(EffectType::POISON));
+    m.clear(); CHECK(m.getTotalDPS() == 0);
+}
+
 int main() {
     testLessonsAndCharge();
+    testEnemySkills();
     testHall();
     LocalAuthority& a = localAuthority();
     long long wall = 1795000000;   // a fixed clock

@@ -47,6 +47,10 @@ class InventoryScreen(
     private val toggleSpell: (String) -> Unit,
     private val spellSlotsFull: (String) -> Boolean,
     private val header: () -> String,
+    private val fresh: () -> BooleanArray?,      // by pack index: not looked at yet
+    private val seen: (Int) -> Unit,
+    private val sortSaved: () -> Int,
+    private val saveSort: (Int) -> Unit,
     private val save: () -> Unit,
     private val close: () -> Unit,
 ) {
@@ -66,6 +70,7 @@ class InventoryScreen(
         val rankNames = arrayOf("Standard", "Good", "Fine", "Epic", "Unique", "Legendary", "Mythical")
         val rankColours = intArrayOf(Color.rgb(0x92, 0x95, 0x9B), Color.rgb(0x62, 0xD2, 0x6F), Color.rgb(0x5A, 0xA2, 0xFF),   // grey, green, blue,
             Color.rgb(0xBE, 0x7B, 0xFF), Color.rgb(0xFF, 0xE2, 0x4A), Color.rgb(0xFF, 0x8F, 0x2A), Color.rgb(0xFF, 0x4B, 0x40))   // purple, yellow, orange, red
+        private val sorts = arrayOf("Newest", "Rank", "Slot", "Name")
         val armourNames = arrayOf("", "Light", "Medium", "Heavy")
         val weaponNames = arrayOf("", "One-handed", "Two-handed", "Ranged")
         // Where each slot sits on the doll (fractions of its box), and big (1) or small (0).
@@ -93,6 +98,9 @@ class InventoryScreen(
     private var picked: Gear? = null
     private var pickedSpell: String? = null
     private var filter = "ALL"
+    private var sort = 0
+    private var isNew = BooleanArray(0)
+    private val sortRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
 
     private val headerText = text("", 11f, R.color.rifts_gold_light)
     private val doll = FrameLayout(context)
@@ -132,6 +140,7 @@ class InventoryScreen(
             setBackgroundResource(R.drawable.panel_card)
             setPadding(px(12), px(12), px(12), px(12))
             addView(tabs, LinearLayout.LayoutParams(-1, -2))
+            addView(sortRow, LinearLayout.LayoutParams(-1, px(26)))
             addView(ScrollView(context).apply { addView(grid) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(4) })
         }, LinearLayout.LayoutParams(0, -1, 1.15f).apply { leftMargin = px(8) })
         // The card.
@@ -148,6 +157,7 @@ class InventoryScreen(
 
     fun show() {
         picked = null; pickedSpell = null
+        sort = sortSaved().coerceIn(0, 3)
         refresh()
     }
 
@@ -165,6 +175,7 @@ class InventoryScreen(
 
     private fun refresh() {
         items = parse()
+        isNew = fresh() ?: BooleanArray(0)
         headerText.text = header()
         // Keep the pick across a refresh (it may have moved between worn and carried).
         picked = picked?.let { p -> items.firstOrNull { it.name == p.name && it.slot == p.slot && it.worn == p.worn } }
@@ -244,7 +255,27 @@ class InventoryScreen(
         }.apply { setPadding(0, 0, 0, 0) }, LinearLayout.LayoutParams(0, px(28), 1f).apply { rightMargin = px(2) })
     }
 
+    private fun sorted(list: List<Gear>) = when (sort) {
+        1 -> list.sortedWith(compareByDescending<Gear> { it.rank }.thenBy { it.name })
+        2 -> list.sortedWith(compareBy<Gear> { it.slot }.thenByDescending { it.rank })
+        3 -> list.sortedBy { it.name }
+        else -> list.sortedByDescending { it.index }   // the pack adds at its end
+    }
+
+    private fun buildSorts() {
+        sortRow.removeAllViews()
+        sortRow.visibility = if (filter == "SPELLS") View.GONE else View.VISIBLE
+        sortRow.addView(text("Sort", 10f, R.color.rifts_text_dim).apply { setPadding(px(4), 0, px(6), 0) })
+        for ((i, s) in sorts.withIndex()) sortRow.addView(TextView(ctx).apply {
+            text = s; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(ctx, if (i == sort) R.color.rifts_gold_light else R.color.rifts_text_dim))
+            if (i == sort) paintFlags = paintFlags or Paint.UNDERLINE_TEXT_FLAG
+            setOnClickListener { sort = i; saveSort(i); buildGrid() }
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+    }
+
     private fun buildGrid() {
+        buildSorts()
         grid.removeAllViews()
         val cols = 5
         val cell = ((grid.parent as? View)?.width?.takeIf { it > 0 }?.let { (it - px(4) * cols) / cols } ?: px(44)).coerceAtMost(px(52))
@@ -263,9 +294,11 @@ class InventoryScreen(
                 add(t)
             }
         } else {
-            for (g in items.filter { !it.worn && inFilter(it) }) {
-                val t = tile(icon(g.name), g.rank, picked == g, "")
-                t.setOnClickListener { picked = g; pickedSpell = null; buildDoll(); buildGrid(); buildCard() }
+            for (g in sorted(items.filter { !it.worn && inFilter(it) })) {
+                val unseen = isNew.getOrElse(g.index) { false }
+                val t = tile(icon(g.name), g.rank, picked == g, "", unseen = unseen)
+                t.contentDescription = g.name + if (unseen) ", new" else ""
+                t.setOnClickListener { if (unseen) { seen(g.index); isNew[g.index] = false }; picked = g; pickedSpell = null; buildDoll(); buildGrid(); buildCard() }
                 add(t)
             }
         }
@@ -275,7 +308,7 @@ class InventoryScreen(
     }
 
     // An icon square framed in its rank's colour.
-    private fun tile(bmp: Bitmap?, rank: Int, selected: Boolean, label: String, dim: Boolean = false): View = FrameLayout(ctx).apply {
+    private fun tile(bmp: Bitmap?, rank: Int, selected: Boolean, label: String, dim: Boolean = false, unseen: Boolean = false): View = FrameLayout(ctx).apply {
         setBackgroundResource(if (selected) R.drawable.slot_selected else if (rank >= 0) R.drawable.slot_filled else R.drawable.slot_empty)
         isClickable = true
         if (bmp != null) addView(ImageView(ctx).apply { setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER; if (dim) alpha = 0.28f },
@@ -286,6 +319,10 @@ class InventoryScreen(
         }, FrameLayout.LayoutParams(-1, -1))
         if (rank >= 0 && !dim) addView(RankStrip(ctx, rankColours[rank.coerceIn(0, 6)]),
             FrameLayout.LayoutParams(-1, px(6), Gravity.BOTTOM).apply { setMargins(px(5), 0, px(5), px(3)) })
+        if (unseen) addView(TextView(ctx).apply {
+            text = "NEW"; textSize = 5.5f; includeFontPadding = false; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.rgb(0x2A, 0x1A, 0x08)); setBackgroundColor(Color.rgb(0xF2, 0xC2, 0x4E)); setPadding(px(2), px(1), px(2), px(1))
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(px(2), px(2), 0, 0) })
     }
 
     // The rank's colour along a tile's foot: enamel laid in a short gold bar.

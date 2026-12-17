@@ -32,7 +32,7 @@ wave is two loyalists.
 
 - Dodge and roll stay once given (`given_dodge`, `given_roll`), even if the fight is left and tried again. During the
   lessons it takes 50 m to leave the fight instead of 30 m: practice rolls had ended it.
-- Parry has no button: tap attack when the ring flashes. During that lesson the world runs at 30% speed while a parry
+- Parry is the guard, touched when the ring flashes (until 17 Dec 2026 it had no button: a tap on attack). During that lesson the world runs at 30% speed while a parry
   would land.
 - The magic lesson opens with the element question (`StoryData::magicWakes`). A second try skips it.
 - `TutorialView.kt` draws the panel, the five gems and the pulsing button.
@@ -107,4 +107,12 @@ The opening is now: the loyalists and the lessons, the wolves (the minor quest),
   A perfect parry's bite out of them is 15%, 12% and 8% by class (25, 18 and 12 before).
 
 Checks: TEST MODES, Story, "The Boundary Fence" and "The Proctor"; `live autoheal 1`. `opening_test.cpp` plays him won and lost.
-PC only so far: the phone has no potion button yet.
+
+## On the phone (17 Dec 2026)
+
+- **Guard**: a button left of the attack cluster, held; touched just before a blow it's a perfect parry (`onGuard` sets the same
+  flag as the PC's key). Attack no longer parries on the phone. The parry lesson points at it.
+- **Healing potion**: over the guard, with how many are left; it beats when the hurt prompt is up. Switch target moved up beside them.
+- Also brought over: Keen Edge at the smithy, the death screen's card, NEW tags and sorting in the pack, ranks' colours on loot and
+  the target card, the crit, perfect parry and healing numbers, the same pictures for gear, and the first boss's banner.
+- `--es open smithy|inventory|character|hud` (DEBUG broadcast) opens a screen for a check.

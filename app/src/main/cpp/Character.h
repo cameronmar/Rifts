@@ -923,6 +923,7 @@ public:
     float getGearRatingMultiplier() const;
     float getArmorNegation() const;
     float getBlockChance() const;
+    int guardRating() const;   // what an enemy's skill must not beat to be kept off a raised guard (EnemySkills.h)
     float getTotalPierce() const;
 
     // A spell on the quick attack needs empty hands or a mage's staff (Cameron, 29 Nov): nothing
@@ -1132,6 +1133,7 @@ public:
     float getHealth() const { return currentHealth_; }
 
     StatusEffectManager& getEffects() { return effects_; }
+    bool slowed() const { return effects_.hasEffect(EffectType::SLOW); }
     int getLevel() const { return level_; }
     float getMaxHealth() const { return maxHealth_; }
     int getFightingStyle(WeaponKind k) const { int i = (int) k; return i > 0 && i < (int) WeaponKind::COUNT ? fightingStyle_[i] : 0; }

@@ -8,6 +8,8 @@ enum class EffectType {
     BLEED,
     BURN,
     WARD,
+    POISON,
+    SLOW,    // no damage: the legs
     NONE
 };
 
@@ -22,6 +24,17 @@ class StatusEffectManager {
 public:
     void addEffect(EffectType type, float duration, float dps, std::string name) {
         effects_.push_back({type, duration, dps, name});
+    }
+
+    // The same thing again doesn't pile up: it starts over, at the worse of the two.
+    void renew(EffectType type, float duration, float dps, const std::string& name) {
+        for (auto& e : effects_)
+            if (e.type == type && e.name == name) {
+                e.duration = e.duration > duration ? e.duration : duration;
+                e.damagePerSecond = e.damagePerSecond > dps ? e.damagePerSecond : dps;
+                return;
+            }
+        addEffect(type, duration, dps, name);
     }
 
     void update(float deltaTime) {

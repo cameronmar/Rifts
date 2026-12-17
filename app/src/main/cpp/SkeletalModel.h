@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <android/asset_manager.h>
 #include "Model.h"
 
@@ -295,6 +296,10 @@ public:
     bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
+    // Takes a clip it hasn't got from another rig with the same joints, turned to its own frame and stature. False if it
+    // has one of that name, the other hasn't, or the joints differ.
+    bool learn(const std::string &clipName, const SkeletalModel &from);
+    bool learned(const std::string &clipName) const { return learned_.count(clipName) != 0; }
     // A clip laid out with its own timing (tools/warden/moves.py, polish.py): played as it is, without cineWarp.
     bool clipPolished(const std::string &clipName) const;
     // A clip's markers (empty if none), and the time of the nth one named
@@ -343,6 +348,7 @@ private:
     float normCenterX_ = 0.0f, normMinY_ = 0.0f, normCenterZ_ = 0.0f;
 
     std::map<std::string, AnimationClip> clips_;
+    std::set<std::string> learned_;
     std::map<std::string, Socket> sockets_;
     std::map<std::string, PoseOverlay> stances_;
     HandRig hands_;

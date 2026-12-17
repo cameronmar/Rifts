@@ -5,7 +5,7 @@ independently and attack more intelligently." He chose to let the sly types flan
 and to keep the off-screen markers.
 
 Code: `Simulation::updateEnemyBrain`, `rollTemper`, `startEnemySwing`, `readPlayer` (Simulation.cpp), `EnemyBrain`
-(Simulation.h).
+(Simulation.h). How clever each one is, and the skills that leave something on you: [ENEMY_SKILLS.md](ENEMY_SKILLS.md).
 
 ## Temperament
 
@@ -47,7 +47,7 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
   skill in them. The guard pressed within `kPerfectGuard` (0.25 s) of a blow landing stops it, from any side, and lays
   the enemy open for `kOpenFor` (2.5 s; it pulses gold): the next blow kills it, or takes a quarter or less of a
   captain's, boss's or named enemy's health (`openedBlow`). A press within `kGuardMash` of the last one can't be
-  perfect, and a feint still baits it. An attack press no longer parries on the PC (the phone, with no guard, keeps it).
+  perfect, and a feint still baits it. An attack press no longer parries, on the PC or the phone (it has a guard button too).
   Held, the guard takes 70% of blows from in front, each costing stamina, which comes back slowly behind it; a kick
   goes past it, and with no stamina it breaks for 1.5 s. Checks: `live autoguard 1`, `live captain`.
 - **Critical hits, and swinging through** (17 Dec 2026). Cameron: "give a crit chance and that gives the slight

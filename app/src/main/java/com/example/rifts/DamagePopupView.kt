@@ -69,27 +69,46 @@ class DamagePopupView(context: Context, private val plate: () -> String? = { nul
         }
     }
 
+    // The enemies' skills, in EnemySkills.h's order: -6.n a name, -7.n what it left.
+    private class Skill(val name: String, val does: String, val colour: Int)
+    private fun skillOf(dmg: Float) = (((-dmg) % 1f + 0.01f) * 10f).toInt().coerceIn(0, SKILLS.size - 1)
+    private val SKILLS = arrayOf(Skill("", "", Color.WHITE), Skill("Rend", "Bleeding", Color.rgb(255, 123, 164)),
+        Skill("Venom", "Poisoned", Color.rgb(148, 247, 131)), Skill("Frostbite", "Slowed", Color.rgb(156, 214, 255)),
+        Skill("Firebrand", "Burning", Color.rgb(255, 192, 106)), Skill("Hamstring", "Slowed", Color.rgb(222, 189, 255)))
+
     override fun onDraw(canvas: Canvas) {
         drawPlate(canvas)
         val data = source() ?: return
         var i = 0
         while (i + 4 < data.size) {
-            val x = data[i]; val y = data[i + 1]; val dmg = data[i + 2]; val age = data[i + 3]; val onPlayer = data[i + 4] > 0.5f
+            val x = data[i]; val dmg = data[i + 2];
+            // (an enemy's skill: clear of the target's card and what's on you, below it)
+            val y = if (dmg < -5.9f && dmg > -9.5f) data[i + 1].coerceAtLeast(124f * density) else data[i + 1]
+            val age = data[i + 3]; val onPlayer = data[i + 4] > 0.5f
+            val crit = !onPlayer && data[i + 4] > 0.1f && dmg >= 0f
             i += 5
             val alpha = (255 * (1f - age * age)).toInt().coerceIn(0, 255)
             val pop = if (age < 0.15f) 0.75f + age / 0.15f * 0.35f else 1.1f - (age - 0.15f) * 0.15f
             val text = when {
+                dmg < -9.5f -> "+" + (-dmg - 10f).toInt()      // a healing potion
+                dmg < -7.9f -> "Held off"                      // an enemy's skill, kept off by the guard (EnemySkills.h)
+                dmg < -6.9f -> SKILLS[skillOf(dmg)].does + "!"
+                dmg < -5.9f -> SKILLS[skillOf(dmg)].name       // its name, as it winds up
+                dmg < -4.5f -> "Perfect parry"
                 dmg < -3.5f -> "Guard broken"
                 dmg < -2.5f -> "Blocked"
                 dmg < -1.5f -> "Parried"
                 dmg < 0f -> "Dodged"
-                else -> dmg.toInt().coerceAtLeast(1).toString()
+                else -> dmg.toInt().coerceAtLeast(1).toString() + if (crit) "!" else ""
             }
-            paint.textSize = (if (dmg < 0f) 15f else 20f) * density * pop
+            paint.textSize = (if (dmg < -5.9f && dmg > -9.5f) 24f else if (dmg < 0f) 15f else if (crit) 28f else 20f) * density * pop
             outline.textSize = paint.textSize
             paint.color = when {
+                dmg < -9.5f -> Color.argb(alpha, 120, 235, 130)
+                dmg < -5.9f && dmg > -7.9f -> SKILLS[skillOf(dmg)].colour.let { Color.argb(alpha, Color.red(it), Color.green(it), Color.blue(it)) }
                 dmg < 0f -> Color.argb(alpha, 170, 220, 255)
                 onPlayer -> Color.argb(alpha, 255, 90, 70)
+                crit -> Color.argb(alpha, 255, 138, 42)
                 else -> Color.argb(alpha, 255, 214, 120)
             }
             outline.alpha = (alpha * 0.8f).toInt()

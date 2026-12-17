@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 class LootWindow(
     context: Context,
     private val rows: () -> Array<String>,              // "kind|key|count|name" (Simulation::lootRows)
+    private val gearRanks: () -> IntArray,              // each piece of gear's rank, by its key
     private val take: (kind: Int, key: Int) -> Unit,    // kind -1: all of it
     private val closed: () -> Unit,
     private val itemIcon: (String) -> android.graphics.Bitmap?,
@@ -103,16 +104,17 @@ class LootWindow(
         if (key == shown) return
         shown = key
         list.removeAllViews()
+        val ranks = gearRanks()
         for (r in now) {
             val f = r.split("|", limit = 4)
             if (f.size < 4) continue
             val kind = f[0].toIntOrNull() ?: continue
             val id = f[1].toIntOrNull() ?: continue
-            list.addView(row(kind, id, f[2].toIntOrNull() ?: 1, f[3]), LinearLayout.LayoutParams(-1, px(50)).apply { bottomMargin = px(5) })
+            list.addView(row(kind, id, f[2].toIntOrNull() ?: 1, f[3], if (kind == 3) ranks.getOrNull(id) ?: -1 else -1), LinearLayout.LayoutParams(-1, px(50)).apply { bottomMargin = px(5) })
         }
     }
 
-    private fun row(kind: Int, key: Int, count: Int, name: String): View {
+    private fun row(kind: Int, key: Int, count: Int, name: String, rank: Int): View {
         val row = LinearLayout(ctx).apply {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundResource(R.drawable.ui_box)
@@ -140,7 +142,7 @@ class LootWindow(
             textSize = 13f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(ContextCompat.getColor(ctx, R.color.rifts_text))
+            setTextColor(if (rank >= 0) InventoryScreen.rankColours[rank.coerceIn(0, 6)] else ContextCompat.getColor(ctx, R.color.rifts_text))
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(10) })
         if (count > 1) row.addView(TextView(ctx).apply {
             text = "$count"

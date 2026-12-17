@@ -1098,6 +1098,10 @@ void Renderer::render() {
             playerTint = {1.3f, 0.55f, 0.35f, 1.0f};
         } else if (player_ && player_->getEffects().hasEffect(EffectType::BLEED)) {
             playerTint = {1.3f, 0.4f, 0.4f, 1.0f};
+        } else if (player_ && player_->getEffects().hasEffect(EffectType::POISON)) {
+            playerTint = {0.8f, 1.2f, 0.7f, 1.0f};
+        } else if (player_ && player_->slowed()) {
+            playerTint = {0.8f, 0.95f, 1.25f, 1.0f};
         }
 
         const SkeletalModel* pSkel = currentPlayerSkeletal();
@@ -1567,7 +1571,16 @@ void Renderer::render() {
                     plate = std::to_string((int) px) + "|" + std::to_string((int) py) + "|" + player_->getName() + "|" + worn;
                 }
             }
+            std::string on;   // what's on you, for the phone: "Burning|seconds left|a second" and so on, by ";"
+            if (player_) {
+                const std::pair<EffectType, const char*> kinds[] = {{EffectType::BURN, "Burning"}, {EffectType::POISON, "Poisoned"}, {EffectType::BLEED, "Bleeding"}, {EffectType::SLOW, "Slowed"}};
+                float left, dps;
+                for (auto& k : kinds)
+                    if (player_->getEffects().sum(k.first, left, dps))
+                        on += (on.empty() ? "" : ";") + std::string(k.second) + "|" + std::to_string((int) std::ceil(left)) + "|" + std::to_string((int) std::lround(dps * player_->perks().dotMult()));
+            }
             std::lock_guard<std::mutex> lock(popupMutex_);
+            conditions_.swap(on);
             popupData_.swap(popups);
             nameplate_.swap(plate);
         }
@@ -2663,17 +2676,41 @@ void Renderer::drawTelegraphs(const float* viewProj) {
     glDepthMask(GL_FALSE);
     shader_->activate();
     shader_->setEmissive(1.0f);
+    if (!skillQuad_) {   // a skill's: the same shapes in grey, for its own colour (EnemySkills.h)
+        constexpr int S = 256;
+        for (int ring = 0; ring < 2; ring++) {
+            std::vector<uint8_t> px(S * S * 4, 0);
+            for (int y = 0; y < S; y++)
+                for (int x = 0; x < S; x++) {
+                    float dx = (x + 0.5f) / S * 2.0f - 1.0f, dz = (y + 0.5f) / S * 2.0f - 1.0f;
+                    float r = sqrtf(dx * dx + dz * dz), a = fabsf(atan2f(dx, dz));
+                    float edge = ring ? 1.0f - r : std::min(1.0f - r, (0.95993f - a) * r);
+                    float fill = smooth01(0.062f, 0.08f, edge), rim = smooth01(0.022f, 0.032f, edge) * (1.0f - fill);
+                    uint8_t* p = &px[(y * S + x) * 4];
+                    p[0] = p[1] = p[2] = (uint8_t) std::min(255.0f, 20.0f + 235.0f * rim + 185.0f * fill);
+                    p[3] = (uint8_t) (smooth01(0.0f, 0.012f, edge) * smooth01(0.08f, 0.16f, r) * (1.0f - 0.45f * fill) * 255.0f);
+                }
+            (ring ? skillRing_ : skillQuad_) = flatQuad(px, S);
+        }
+    }
     auto wedge = [&](const Threat& t, float radius, float alpha) {
         float model[16], mvp[16];
         Utility::buildModelMatrix(model, {t.pos.x, groundHeight(t.pos.x, t.pos.z) + 0.04f, t.pos.z}, {0, t.yawDeg, 0}, {radius, 1.0f, radius});
         Utility::multiplyMatrices(mvp, viewProj, model);
         shader_->setProjectionMatrix(mvp);
+        if (t.skill) {
+            const auto& s = EnemySkills::def(t.skill);
+            shader_->setTintColor(s.r, s.g, s.b, std::min(1.0f, alpha * 1.5f));
+            shader_->drawModel(t.ring ? *skillRing_ : *skillQuad_);
+            return;
+        }
         if (t.heavy) shader_->setTintColor(1.0f, 0.32f, 0.12f, std::min(1.0f, alpha * 1.6f));   // a boss's heavy blow: deeper red, no guarding it
         else shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
         shader_->drawModel(t.ring ? *telegraphRing_ : *telegraphQuad_);
     };
+    for (int skills = 0; skills < 2; skills++)   // (the skills' marks over the rest)
     for (const auto& t : threats_) {
-        if (t.windup < 0.0f) continue;
+        if (t.windup < 0.0f || (t.skill != 0) != (skills != 0)) continue;
         float dx = t.pos.x - playerPos_.x, dz = t.pos.z - playerPos_.z;
         if (dx * dx + dz * dz > 30.0f * 30.0f) continue;
         // The reach, faint; then the swing filling it, bright in its last moments (the parry).
@@ -5098,6 +5135,7 @@ std::vector<std::string> Renderer::derivedStats() {
     out.push_back("Defence|Armour Defence|" + n(c.getArmourDefence()) + "  (blows " + pc(1.0f - c.armourDamageMult()) + " softer)");
     out.push_back("Defence|Armour rating|" + pc(c.getArmorNegation()));
     out.push_back("Defence|Block chance|" + pc(c.getBlockChance()));
+    out.push_back("Defence|Guard rating|" + std::to_string(c.guardRating()));
     if (c.getDamageReduction() > 0.001f) out.push_back("Defence|Heavy armour|-" + pc(c.getDamageReduction()) + " damage");
     out.push_back("Resources|Mana|" + n(c.getMaxMana()));
     out.push_back("Resources|Stamina|" + n(c.getMaxStamina()));
@@ -6323,6 +6361,8 @@ void Renderer::updateUI() {
         float left, dps;
         const auto& fx = player_->getEffects();
         if (fx.sum(EffectType::BURN, left, dps)) pcHud_.conditions.push_back({"Burning", "icons/skills/element_fire.png", true, left, dps * player_->perks().dotMult()});
+        if (fx.sum(EffectType::POISON, left, dps)) pcHud_.conditions.push_back({"Poisoned", "ui_gem_green", true, left, dps * player_->perks().dotMult()});
+        if (fx.sum(EffectType::SLOW, left, dps)) pcHud_.conditions.push_back({"Slowed", "ui_gem_blue", true, left, 0});
         if (fx.sum(EffectType::BLEED, left, dps)) pcHud_.conditions.push_back({"Bleeding", "ui_gem_red", true, left, dps * player_->perks().dotMult()});
         if (player_->isWardActive()) {
             const char* kWards[4] = {"fire", "water", "wind", "earth"};
@@ -7242,6 +7282,20 @@ void Renderer::createModels() {
              {"hit", "hit"}, {"death", "death"}, {"taunt", "taunt"}, {"back", "back"},
              {"strafeL", "strafeL"}, {"strafeR", "strafeR"}});
     carbineModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "carbine.glb"), 90, 70, 50, false);
+    // Every race has its own few blows; the clever ones have learned the others' too (EnemySkills.h, startEnemySwing).
+    {
+        int taught = 0;
+        const std::shared_ptr<SkeletalModel>* pupils[] = {&orcSkeletalModel_, &captainSkeletalModel_, &lizardSkeletalModel_, &trollSkeletalModel_,
+            &bogLizardSkeletalModel_, &fallenSkeletalModel_, &sythaelSkeletalModel_, &boudaSkeletalModel_, &koboldSkeletalModel_,
+            &werewolfSkeletalModel_, &loyalistSkeletalModel_};
+        const std::pair<const char*, const std::shared_ptr<SkeletalModel>*> lessons[] = {{"bash", &orcSkeletalModel_}, {"upslash", &orcSkeletalModel_},
+            {"reap", &orcSkeletalModel_}, {"triple", &orcSkeletalModel_}, {"slam", &trollSkeletalModel_}, {"leapslam", &trollSkeletalModel_},
+            {"sweep", &lizardSkeletalModel_}};
+        for (auto* p : pupils)
+            for (auto& l : lessons)
+                if (*p && *l.second && p->get() != l.second->get()) taught += (*p)->learn(l.first, **l.second);
+        aout << "AI: the races have taught each other " << taught << " blows" << std::endl;
+    }
     // Skarn wears the carbine the way the Warden wears a bow: the Warden's BowBack, moved out for the
     // werewolf's bigger, hunched frame (both Meshy rigs, same joint frames) and drawn a little smaller, since
     // the whole werewolf is drawn up from its rig.
@@ -9472,6 +9526,28 @@ std::string Renderer::debugLive(const std::string& cmd) {
         currentMonster_ = std::make_unique<Monster>(currentMonster_->getRace(), MonsterClass::CAPTAIN, currentMonster_->getLevel());
         return "A captain";
     }
+    if (cmd.rfind("foe ", 0) == 0 && currentMonster_ && !isMonsterDying_) {   // "foe RACE LEVEL CLASS": the engaged enemy becomes that one
+        int race = 0, level = 1, cls = 0;
+        sscanf(cmd.c_str() + 4, "%d %d %d", &race, &level, &cls);
+        race = std::clamp(race, 0, (int) MonsterRace::WOLF);
+        currentMonster_ = std::make_unique<Monster>((MonsterRace) race, (MonsterClass) std::clamp(cls, 0, 4), std::max(1, level));
+        currentMonsterRace_ = (MonsterRace) race;
+        enemyBrain_ = EnemyBrain();
+        enemyBrain_.ai = EnemyAI::Chase;
+        enemyAnim_.oneShot.clear();
+        return foeName(*currentMonster_);
+    }
+    if (cmd.rfind("tough ", 0) == 0) { debugTough_.store(atoi(cmd.c_str() + 6) != 0); return cmd; }   // enemies 8x health, blows don't hurt you (what their skills leave still does)
+    if (cmd.rfind("foemove ", 0) == 0 && currentMonster_) {   // "foemove slam": the engaged enemy plays that clip where it stands
+        const SkeletalModel* s = currentEnemySkeletal();
+        std::string c = cmd.substr(8);
+        if (!s || !s->hasClip(c)) return "It has no " + c;
+        triggerOneShot(enemyAnim_, s, c);
+        enemyBrain_.ai = EnemyAI::Notice;
+        return c + (s->learned(c) ? " (learned)" : " (its own)");
+    }
+    if (cmd.rfind("skills ", 0) == 0) { debugSkills_.store(atoi(cmd.c_str() + 7)); return cmd; }   // 1: every enemy uses its skill whenever it can; 2: and swings nothing else
+    if (cmd.rfind("guardrating ", 0) == 0) { debugGuardRating_.store(atoi(cmd.c_str() + 12)); return cmd; }   // -1: your own
     if (cmd.rfind("rare ", 0) == 0) { debugRare_.store(atoi(cmd.c_str() + 5)); return cmd; }   // every enemy from now that many ranks up; 0 as usual, -1 never
     if (cmd.rfind("drops ", 0) == 0 && player_) {   // "drops LUCK": a thousand kills of each class, what they left
         int luck = atoi(cmd.c_str() + 6);

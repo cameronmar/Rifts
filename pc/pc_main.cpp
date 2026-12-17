@@ -341,7 +341,7 @@ struct App {
         switch (a) {
             case Act::ATTACK: if (!overHud && !shell->townView()) attackDown(); break;
             case Act::HEAVY: if (!overHud && !shell->townView() && attackDownAt < 0) attackDown(); break;
-            case Act::GUARD: Renderer::pcGuard_.store(true); break;   // pressed in time, a perfect parry; held, a guard (Simulation::guardTakes)
+            case Act::GUARD: Renderer::pressGuard(true); break;   // pressed in time, a perfect parry; held, a guard (Simulation::guardTakes)
             case Act::ROLL: renderer->handleRoll(); break;
             case Act::DODGE: renderer->handleDodge(); break;
             case Act::TARGET: renderer->handleSwitchTarget(); break;

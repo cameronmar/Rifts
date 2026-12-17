@@ -23,7 +23,8 @@ object HudUnlock {
     const val FORGE = 256
     const val SETTLEMENT = 512
     const val COMMAND = 1024
-    const val ALL = 2047
+    const val HEAL = 2048
+    const val ALL = 4095
 }
 
 // The lessons' panel (docs/TUTORIAL.md): what to do now, with a gem for each lesson, between the two
@@ -41,6 +42,7 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
 
     private var shown = -1               // the engine's word last drawn
     private var pulsing: View? = null
+    private var hurtShown = false
     private val tips = ArrayDeque<Tip>()
     private var tipUntil = 0L
 
@@ -56,6 +58,7 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
         private const val DODGE = 5
         private const val ROLL = 6
         private const val FINISH = 7
+        private const val HEAL = 8          // (not a lesson: the potion's button, for the prompt about it)
     }
 
     init {
@@ -96,12 +99,24 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
 
     // The lesson now (Renderer::tutorialShown): step, blows landed, lessons done, "well done" showing, done or moved on from.
     // `visible`: the HUD is up with no conversation over it. `button` finds the control a step is about.
-    fun update(word: Int, visible: Boolean, button: (Int) -> View?) {
+    // `hurt`: badly hurt, with a healing potion and never having drunk one: it says so till they do.
+    fun update(word: Int, visible: Boolean, hurt: Boolean, button: (Int) -> View?) {
         val step = word and 15
         if (step == 0 || step == WAKE || !visible) {
-            pulse(null)
             shown = -1
-            if (step != 0 || !visible) { view.visibility = View.GONE; return }
+            if (step != 0 || !visible) { pulse(null); hurtShown = false; view.visibility = View.GONE; return }
+            if (hurt) {
+                if (hurtShown) return
+                hurtShown = true
+                tipUntil = 0L
+                gemRow.visibility = View.GONE
+                set("You're hurt", "Get clear of them. Tap the potion to drink it.", R.drawable.act_potion)
+                pulse(button(HEAL))
+                pop(); sound("coin")
+                return
+            }
+            hurtShown = false
+            pulse(null)
             showTip()
             return
         }
@@ -118,7 +133,7 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
         when {
             praise -> set(if (managed) "Well done" else "We'll move on", if (managed) "" else "Keep trying that one as you fight.", iconFor(step - 1))
             step == ATTACK -> set("Attack", "Tap the attack button to strike him. $hits of 3", iconFor(ATTACK))
-            step == PARRY -> set("Parry", "As he swings, the ring flashes. Tap attack right then.", iconFor(PARRY))
+            step == PARRY -> set("Parry", "When the ring flashes, tap the guard. Then strike him.", iconFor(PARRY))
             step == MAGIC -> set("Magic", "Tap your new spell to cast it at him.", iconFor(MAGIC))
             step == DODGE -> set("Dodge", "Tap dodge as he swings, and the blow misses.", iconFor(DODGE))
             step == ROLL -> set("Roll", "Push the stick and tap roll to get clear.", iconFor(ROLL))
@@ -131,6 +146,7 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
     // Controls the story has just given the player: introduced one at a time, out of a lesson.
     fun introduce(gained: Int) {
         fun tip(bit: Int, t: String, l: String, i: Int) { if (gained and bit != 0) tips.addLast(Tip(t, l, i)) }
+        tip(HudUnlock.HEAL, "Healing potions", "Tap the red bottle to drink one. You carry three, and they fill again after a fight.", R.drawable.act_potion)
         tip(HudUnlock.QUESTS, "Quests", "The book is your journal. The winged boots run you to the next objective.", R.drawable.hud_quests)
         tip(HudUnlock.TARGET, "Switch target", "Fighting more than one? This picks who you face.", R.drawable.hud_target)
         tip(HudUnlock.MENU, "Your menu", "Tap the lion for your character, pack and skills. You have points to spend.", R.drawable.lion_icon_character)
@@ -139,6 +155,12 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
         tip(HudUnlock.ULTIMATE, "Ultimates", "Each kill fills the ring round the stick. When it's full, tap the lit button.", R.drawable.hud_ultimate)
         tip(HudUnlock.SETTLEMENT, "Your settlement", "There's ground above the den to build on. It's in the lion menu.", R.drawable.lion_icon_hq)
         tip(HudUnlock.COMMAND, "The war table", "Territories, research and daily contracts are on the lion menu's table.", R.drawable.hq_icon_territories)
+    }
+
+    // The first boss: what's different about him.
+    fun bossTips() {
+        tips.addLast(Tip("Deep red: get clear", "His heavy blows go through a guard. Roll or dodge.", R.drawable.act_roll))
+        tips.addLast(Tip("Then heal", "Drink a potion once you've got clear of him.", R.drawable.act_potion))
     }
 
     fun clear() {

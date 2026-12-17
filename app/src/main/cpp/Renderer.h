@@ -286,6 +286,7 @@ public:
     static void testStart(const TestStart& t) { std::lock_guard<std::mutex> lock(debugSkipMutex_); testStart_ = t; testStage_.store(1); }
     int hudUnlocks() const;          // HudUnlock bits (Tutorial.h)
     std::string storyFight() const;
+    int playerLevel() const { return player_ ? player_->getLevel() : 1; }
     std::string magicNote() const;
     int tutorialShown() const { return tutorialShown_.load(); }
     static bool testReady() { return testStage_.load() == 3; }
@@ -351,6 +352,7 @@ public:
     // shows over the character with their name.
     std::string titleWear(int circle);
     // The nameplate over the player, projected for the overlay: "x|y|name|title", or "" when hidden.
+    std::string conditionsShown() { std::lock_guard<std::mutex> lock(popupMutex_); return conditions_; }
     std::string getNameplate() { std::lock_guard<std::mutex> lock(popupMutex_); return nameplate_; }
     std::vector<std::string> getCounterGoods();
 
@@ -584,6 +586,7 @@ public:
     bool orbitDragged_ = false;
     bool thirdPerson() const;
     // (Not while a scene is read: the shots show who's there, and the world holds still.)
+    bool firstPerson() const override { return cameraView_.load() == 2; }
     bool closeView() const override { return thirdPerson() && !story_.paused(); }
     // First person (docs/CAMERA.md, step 8): the camera in the character's head, the head not drawn.
     // It rides on the close view: picked, the close view is on too, and first person blends in over it.
@@ -1181,6 +1184,7 @@ private:
     std::mutex popupMutex_;
     std::vector<float> popupData_;
     std::string nameplate_;   // getNameplate()
+    std::string conditions_;  // conditionsShown()
     void drawLockOnRing(const float* viewProj, float timeSeconds);
     // The zone's standing lamps (ZoneWorld::lamps): a pool of light on the ground
     // under each and a glow at the lamp (GAMEPLAY_UPGRADE_1 step 4).
@@ -1195,7 +1199,7 @@ private:
     // at the parry moment; and red arrows at the screen's edge toward enemies out of view.
     void drawTelegraphs(const float* viewProj);
     void drawThreatMarkers(const float* viewProj);
-    std::unique_ptr<Model> telegraphQuad_, telegraphRing_, markerQuad_, ashSmear_;
+    std::unique_ptr<Model> telegraphQuad_, telegraphRing_, skillQuad_, skillRing_, markerQuad_, ashSmear_;
     bool telegraphCb_ = false;   // the colours they were painted in
     enum class Rim { NONE, PLAYER, FRIEND, ENEMY };
     void setRim(Rim who);   // the lit edge on the figures drawn next

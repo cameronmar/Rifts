@@ -461,6 +461,10 @@ void Simulation::rollTemper(EnemyFighter& e) {
     using T = EnemyBrain::Temper;
     EnemyBrain& b = e.brain;
     b.rolled = true;
+    const bool first = e.monster.getName() == "Proctor Dunmore";   // (the first boss is tuned as he is: no skill, no tricks)
+    b.iq = first ? 0.1f : EnemySkills::iq(e.monster, harder());
+    b.skill = !first && aiRand() < (debugSkills_.load() ? 1.0f : EnemySkills::knows(e.monster)) ? EnemySkills::forRace(e.monster.getRace()) : 0;
+    b.skillCool = 2.0f + 3.0f * aiRand();
     // Weights {brute, cautious, opportunist, coward} and pace, by race.
     float w[4] = {45, 25, 15, 15}, pace = 1.0f;
     switch (e.monster.getRace()) {
@@ -479,19 +483,20 @@ void Simulation::rollTemper(EnemyFighter& e) {
     int t = 0;
     while (t < 3 && r >= w[t]) r -= w[t++];
     b.temper = (T) t;
-    b.flanker = b.temper == T::Opportunist;
+    b.flanker = b.temper == T::Opportunist || (b.temper != T::Brute && aiRand() < 0.5f * b.iq);
     b.speedMul = pace * (0.88f + 0.27f * aiRand());
     float reach = kOrcAttackStart * e.size;
     static const float kReady[] = {0.9f, 2.2f, 1.8f, 3.0f}, kReact[] = {0.25f, 0.35f, 0.2f, 0.4f};
     b.ready = reach + kReady[t] + 0.5f * aiRand();
-    b.react = kReact[t] * (0.8f + 0.4f * aiRand());
+    b.react = kReact[t] * (0.8f + 0.4f * aiRand()) * (1.0f - 0.45f * b.iq);
     b.orbit = aiRand() < 0.5f ? -1.0f : 1.0f;
     b.orbitTimer = 1.0f + 3.0f * aiRand();
     b.wobble = 6.28f * aiRand();
     b.urge = urgeFor(b.temper) * 0.5f;
     b.roarTimer = 8.0f + 6.0f * aiRand();
     static const char* kNames[] = {"brute", "cautious", "opportunist", "coward"};
-    aout << "AI: " << (t == 2 ? "an " : "a ") << kNames[t] << (b.flanker ? " (flanks)" : "") << ", pace " << b.speedMul << std::endl;
+    aout << "AI: " << (t == 2 ? "an " : "a ") << kNames[t] << (b.flanker ? " (flanks)" : "") << ", pace " << b.speedMul << ", wits " << b.iq
+         << (b.skill ? std::string(", knows ") + EnemySkills::def(b.skill).name : std::string()) << std::endl;
 }
 
 namespace {
@@ -551,6 +556,7 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
                                             {2, 1.5f, 1, 1}, {2, 1.5f, 2, 0.5f}, {2, 1, 1, 0.5f}, {2, 1, 2, 0.5f},
                                             {3, 1.5f, 1, 0.5f}, {2, 1, 2, 0.5f}, {1.5f, 1.5f, 3, 1.5f}};
     EnemyBrain& b = e.brain;
+    b.casting = 0;
     if (pick == 3) {
         // The pounce: a running leap from range (the beast-men's own).
         if (!e.skel || !e.skel->hasClip("pounce")) return false;
@@ -564,15 +570,43 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
     for (int i = 0; i < kCount; i++) if (e.skel && e.skel->hasClip(kMoves[i])) avail[n++] = i;
     if (n == 0) return false;
     int chosen = avail[0];
-    if (pick == 0) {
+    // Its skill: a blow that leaves something on you, its name over its head and its colour on the ground. Never a feint,
+    // never a snatched blow at an opening: you always see it coming.
+    const int force = debugSkills_.load();
+    if (b.skill && !b.feint && pick != 1 && (force || (b.skillCool <= 0.0f && skillGap_ <= 0.0f && aiRand() < 0.45f + 0.4f * b.iq))) {
+        static const char* kWith[EnemySkills::COUNT][4] = {{}, {"upslash", "charged", "attack2", "attack"}, {"attack3", "charged", "attack2", "attack"},
+            {"slam", "leapslam", "charged", "attack2"}, {"reap", "charged", "attack2", "attack"}, {"attack3", "upslash", "attack2", "attack"}};
+        for (const char* c : kWith[b.skill]) {
+            if (!c || !e.skel->hasClip(c)) continue;
+            chosen = (int) (std::find_if(kMoves, kMoves + kCount, [&](const char* m) { return std::string(m) == c; }) - kMoves);
+            b.casting = b.skill;
+            b.skillCool = 13.0f - 5.0f * b.iq + 3.0f * aiRand();
+            skillGap_ = 4.0f - 1.5f * b.iq;
+            activeDamageTexts_.push_back({-6.0f - 0.1f * (float) b.skill, {e.pos.x, e.pos.y + 2.7f * e.size, e.pos.z}, 1.3f, true, true});
+            playSfxAt(SFX_SPELL, e.pos, 0.7f);
+            aout << "AI: " << foeName(e.monster) << " winds up " << EnemySkills::def(b.skill).name << " (rated " << EnemySkills::rating(e.monster)
+                 << ", your guard " << guardRating() << ") with " << c << std::endl;
+            break;
+        }
+    }
+    // The other races' blows (SkeletalModel::learn) are for the clever.
+    const float tricks = std::clamp((b.iq - 0.2f) / 0.5f, 0.0f, 1.0f);
+    if (pick != 0 && tricks < 0.5f) {
+        int own = 0;
+        for (int i = 0; i < n; i++) if (!e.skel->learned(kMoves[avail[i]])) avail[own++] = avail[i];
+        if (own) n = own;
+    }
+    if (b.casting) {
+    } else if (pick == 0) {
         float w[kCount], sum = 0.0f;
         for (int k = 0; k < n; k++) {
             int i = avail[k];
             w[k] = kTaste[i][(int) b.temper] * (i >= kFirstRacial ? 1.5f : 1.0f);   // a race's own moves show
+            if (e.skel->learned(kMoves[i])) w[k] *= 0.6f * tricks;
             if (i == b.lastSwing && n > 1) w[k] = 0.0f;
             if (b.lunge && (i == 3 || i == 5)) w[k] *= 2.0f;               // the travelling ones carry a lunge
             if (bossPresses(e.monster) && enemyMove(e.skel, kMoves[i]).damage >= kBossHeavy) w[k] *= 2.0f;   // a boss, half spent
-            if (playerRead_.blocking && (i == 5 || i == 4)) w[k] *= 2.5f;   // a kick or a charged blow at a raised guard
+            if (playerRead_.blocking && (i == 5 || i == 4 || i == 7 || i == 13)) w[k] *= i == 5 || i == 4 ? 2.5f + 3.0f * b.iq : 1.0f + 3.0f * b.iq;   // a kick or a charged blow at a raised guard
             sum += w[k];
         }
         float r = aiRand() * sum;
@@ -683,6 +717,8 @@ Simulation::PlayerRead Simulation::readPlayer() {
     PlayerRead r;
     if (!player_) return r;
     r.blocking = blockActive() || guardUp_;
+    r.drinking = drinkT_ >= 0.0f;
+    r.rolling = playerAnim_.oneShot == "roll" && currentPlayerSkeletal() && playerAnim_.oneShotTime < currentPlayerSkeletal()->clipDuration("roll") * 0.5f;
     const SkeletalModel* skel = currentPlayerSkeletal();
     const std::string& c = playerAnim_.oneShot;
     if (skel && !c.empty() && currentMove_ >= 0 && skel->hasClip(c)) {
@@ -768,7 +804,9 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     }
     if (rage) { brain.retreat = 0.0f; if (brain.move == EnemyBrain::Move::Retreat) brain.move = EnemyBrain::Move::Engage; }
     float pace = (e.monster.has(AFFIX_SWIFT) ? 1.3f : 1.0f) * (rage ? 1.35f : 1.0f);
-    float gapMul = (e.monster.has(AFFIX_SWIFT) ? 0.75f : 1.0f) * (rage ? 0.6f : press ? 0.75f : 1.0f);
+    const float iq = brain.iq;
+    brain.skillCool = std::max(0.0f, brain.skillCool - deltaTime);
+    float gapMul = (1.0f - 0.35f * iq) * (e.monster.has(AFFIX_SWIFT) ? 0.75f : 1.0f) * (rage ? 0.6f : press ? 0.75f : 1.0f);
     {
         // Hurt: the wary back off after a couple of blows, a coward after one.
         float hp = e.monster.getHealth();
@@ -814,14 +852,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             // {block, dodge, roll} by temperament; leaders are better at it.
             static const float kDefend[4][3] = {{0.08f, 0.0f, 0.0f}, {0.15f, 0.08f, 0.02f}, {0.03f, 0.12f, 0.08f}, {0.02f, 0.1f, 0.1f}};
             const float* c = kDefend[(int) brain.temper];
-            float boost = e.monster.getMonsterClass() >= MonsterClass::ELITE ? 1.5f : 1.0f;
+            float boost = (e.monster.getMonsterClass() >= MonsterClass::ELITE ? 1.5f : 1.0f) * (1.0f + 1.2f * iq);
             float r = aiRand();
             const char* how = r < c[0] * boost ? "block" : r < (c[0] + c[1]) * boost ? "dodge" : r < (c[0] + c[1] + c[2]) * boost ? "roll" : nullptr;
             if (how && e.skel && e.skel->hasClip(how)) {
                 triggerOneShot(e.anim, e.skel, how);
                 brain.ai = EnemyAI::Recover;
                 brain.timer = e.skel->clipDuration(how) * 0.85f;
-                brain.defendCool = 3.5f;
+                brain.defendCool = 3.5f - 1.5f * iq;
                 brain.rmYaw = toPlayerYaw + (aiRand() < 0.5f ? 90.0f : -90.0f);   // a roll goes aside
                 aout << "AI: " << how << "s the player's swing" << std::endl;
             }
@@ -900,7 +938,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 float thought = brain.react * (0.7f + 0.6f * aiRand());
                 brain.think = thought;
                 if (brain.retreat > 0.0f) brain.move = Move::Retreat;
-                else if (brain.move == Move::Retreat) { brain.move = Move::Hold; brain.urge = urgeFor(brain.temper); }
+                else if (brain.move == Move::Retreat) { brain.move = Move::Hold; brain.urge = urgeFor(brain.temper) * (1.0f - 0.4f * iq); }
                 if (brain.move != Move::Retreat) {
                     float hpShare = e.monster.getHealth() / std::max(1.0f, e.monster.getMaxHealth());
                     if (e.monster.archer() && !foe && !rage) {
@@ -919,9 +957,13 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         aout << "AI: a coward flees, badly hurt" << std::endl;
                     } else if (brain.move == Move::Hold) {
                         brain.urge -= thought;
-                        int cap = rush_ > 0.0f || rage ? 99 : 3;   // (2, and 3 for brutes, before 17 Dec)
+                        int cap = rush_ > 0.0f || rage ? 99 : iq > 0.6f ? 4 : 3;   // (2, and 3 for brutes, before 17 Dec)
                         bool opening = playerRead_.open && dist < reach + 3.0f && brain.temper != Temper::Coward &&
-                                       (brain.temper == Temper::Opportunist || aiRand() < 0.3f);
+                                       (brain.temper == Temper::Opportunist || aiRand() < 0.3f + 0.5f * iq);
+                        // A potion at the lips, seen from a few strides off: the cleverer, the surer it comes.
+                        bool potion = playerRead_.drinking && dist < reach + 6.0f && aiRand() < 0.1f + 0.9f * iq;
+                        if (potion && !opening) aout << "AI: comes for the potion" << std::endl;
+                        opening = opening || potion;
                         if (opening || ((brain.urge <= 0.0f || rush_ > 0.0f) && attackers_ < cap)) {
                             brain.move = Move::Engage;
                             brain.punish = opening;
@@ -1081,9 +1123,13 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 aout << "AI: takes its chance" << std::endl;
             }
             bool inReach = dist <= reach || (brain.lunge && !foe && dist <= reach + 2.2f && aim < 30.0f);
+            // Nothing lands on a roll: the clever let it finish, and swing at the end of it.
+            if (!foe && playerRead_.rolling && iq > 0.3f) inReach = false;
             if (brain.move == Move::Engage && inReach && (swingGap_ <= 0.0f || brain.punish)) {
-                brain.feint = !brain.punish && !foe && aiRand() < feintChance(brain.temper);
+                // (and the more you parry, the more the clever feint)
+                brain.feint = !brain.punish && !foe && debugSkills_.load() == 0 && aiRand() < std::min(0.55f, feintChance(brain.temper) + iq * (0.08f + 0.12f * parryHabit_));
                 int pick = brain.punish ? 1 : (playerRead_.blocking && brain.temper == Temper::Brute) ? 2 : 0;
+                if (debugSkills_.load() == 2) pick = 0;
                 if (!startEnemySwing(e, pick)) break;
                 if (brain.punish) aout << "AI: punishes an opening" << std::endl;
                 if (brain.lunge && dist > reach) aout << "AI: lunges" << std::endl;
@@ -1100,7 +1146,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             float mReach = kOrcReach * e.size * mv.reach;
             bool wasDone = brain.strikeDone;
             if (e.anim.oneShotTime < impact * 0.7f)
-                e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * 0.4f * deltaTime);
+                e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * (0.4f + 0.3f * iq) * deltaTime);
             if (brain.lunge && e.anim.oneShotTime < impact * 0.85f && dist > reach * 0.75f) {
                 // The lunge: it closes the last strides as it winds up.
                 float s = std::min(kOrcRunSpeed * 1.4f * brain.speedMul * pace * brain.hexPace() * deltaTime, dist - reach * 0.7f);
@@ -1114,7 +1160,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 beginCrossfade(e.anim);
                 e.anim.oneShot.clear();
                 e.anim.oneShotTime = 0.0f;
-                bool baited = parryPending_.exchange(false) || (guardUp_ && guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard);
+                bool baited = parryPending_.exchange(false) || blowClock_ <= parryUntil_;
                 if (!foe && baited) {
                     aout << "AI: feint baited the parry - the real blow follows" << std::endl;
                     startEnemySwing(e, 1);
@@ -1126,7 +1172,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 break;
             }
             if (debugAutoGuard_.load() && !foe && !brain.strikeDone && !brain.feint && dist <= mReach) {
-                if (e.anim.oneShotTime >= impact - 0.12f && e.anim.oneShotTime < impact) pcGuard_.store(true);
+                if (e.anim.oneShotTime >= impact - 0.12f && e.anim.oneShotTime < impact) pressGuard(true);
             }
             parryOpen = parryOpen || (!brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow &&
                                       dist <= mReach);
@@ -1189,8 +1235,10 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 } else if (dist <= mReach && (facing >= kOrcReachCos || mv.aoe)) {
                     float gy = playerYawDeg_ * (3.14159265f / 180.0f);
                     float toFront = dist > 0.001f ? (sinf(gy) * (e.pos.x - playerPos_.x) + cosf(gy) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
-                    bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick || (bossFoe(e.monster) && mv.damage >= kBossHeavy), perfect);
+                    bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick || (bossFoe(e.monster) && mv.damage >= kBossHeavy &&
+                        !(brain.casting && guardRating() >= EnemySkills::rating(e.monster))), perfect);
                     if (perfect) {
+                        parryHabit_ = std::min(3.0f, parryHabit_ + 1.0f);
                         // Laid open: it reels, and the next blow ends it (openedBlow). The player turns to it.
                         if (dist > 0.001f) playerYawDeg_ = yawDegFromDirection(e.pos.x - playerPos_.x, e.pos.z - playerPos_.z);
                         triggerOneShot(e.anim, e.skel, "hit");
@@ -1253,6 +1301,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         result.damage *= kNotoVulnerable;
                         aout << "COMBAT: caught sheathing" << std::endl;
                     }
+                    if (brain.casting && result.damage > 0.0f && aegis_ <= 0.0f) { landSkill(e, blocked); brain.casting = 0; }
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
@@ -1315,13 +1364,26 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
             if (e.anim.oneShot.empty()) {
                 brain.ai = EnemyAI::Recover;
                 // Spread, so a crowd's swings don't come in volleys.
-                brain.timer = (brain.temper == EnemyBrain::Temper::Brute ? 0.3f : 0.45f) + aiRand() * 0.7f;
+                brain.timer = ((brain.temper == EnemyBrain::Temper::Brute ? 0.3f : 0.45f) + aiRand() * 0.7f) * (1.0f - 0.4f * iq);
+                // The clever don't stop at one: straight on with a quick second blow, now and then a third.
+                if (!foe && iq > 0.3f && brain.chain < (iq > 0.65f ? 2 : 1) && dist <= reach * 1.15f && !playerRead_.rolling && debugSkills_.load() == 0 &&
+                    !reacting && brain.temper != EnemyBrain::Temper::Coward && aiRand() < 0.55f * iq) {
+                    brain.feint = false;
+                    if (startEnemySwing(e, 1)) {
+                        ++brain.chain;
+                        brain.lunge = brain.punish = false;
+                        swingGap_ = std::max(swingGap_, kSwingGap * gapMul);
+                        aout << "AI: follows on" << std::endl;
+                        break;
+                    }
+                }
+                brain.chain = 0;
                 brain.lunge = brain.punish = false;
                 // A brute often presses on; the wary step back out; the rest wait their turn again.
                 if (rage || (bossFoe(e.monster) && aiRand() < (press ? 0.6f : 0.3f)) || (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f)) brain.move = EnemyBrain::Move::Engage;
                 else if (brain.temper == EnemyBrain::Temper::Cautious || brain.temper == EnemyBrain::Temper::Coward) {
                     brain.retreat = 0.8f; brain.move = EnemyBrain::Move::Retreat;
-                } else { brain.move = EnemyBrain::Move::Hold; brain.urge = urgeFor(brain.temper); }
+                } else { brain.move = EnemyBrain::Move::Hold; brain.urge = urgeFor(brain.temper) * (1.0f - 0.4f * iq); }
             }
             break;
         }
@@ -1341,6 +1403,33 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     }
 }
 
+float Simulation::harder() const {
+    if (dungeon_.inside) return std::min(0.3f, 0.15f * (float) dungeon_.tier + 0.015f * (float) dungeon_.rift);
+    if (hordeMode_) return std::min(0.3f, 0.015f * (float) currentWave_);
+    return 0.0f;
+}
+
+// A skill's blow has reached the player (a roll, a dodge and a perfect parry never get here). A guard holds it if it's
+// rated for it; otherwise it leaves what it leaves.
+void Simulation::landSkill(const EnemyFighter& e, bool guarded) {
+    const auto& s = EnemySkills::def(e.brain.casting);
+    const int need = EnemySkills::rating(e.monster), have = guardRating();
+    const Vector3 over{playerPos_.x, playerPos_.y + 2.6f, playerPos_.z};
+    if (guarded && have >= need) {
+        activeDamageTexts_.push_back({-8.0f, over, 1.2f, true, true});
+        aout << "COMBAT: your guard holds off " << s.name << " (" << have << " against " << need << ")" << std::endl;
+        return;
+    }
+    float worse = 1.0f + 0.15f * (float) (int) e.monster.getMonsterClass();
+    player_->getEffects().renew(s.effect, s.seconds, s.share * worse * player_->getMaxHealth() / s.seconds, s.does);
+    activeDamageTexts_.push_back({-7.0f - 0.1f * (float) e.brain.casting, over, 1.3f, true, true});
+    aout << "COMBAT: " << s.name << " lands: " << s.does << " for " << s.seconds << " s" << (guarded ? " (through the guard)" : "") << std::endl;
+    if (guarded && ratingSaid_ <= 0.0f) {
+        ratingSaid_ = 40.0f;
+        flashNotice(std::string(s.name) + " went through your guard. It takes a guard rating of " + std::to_string(need) + "; yours is " + std::to_string(have) + ".");
+    }
+}
+
 void Simulation::noteThreat(const EnemyFighter& e) {
     if (e.brain.ai == EnemyAI::Attack || (e.brain.ai == EnemyAI::Chase && e.brain.move == EnemyBrain::Move::Engage)) ++attackersTally_;
     Threat t{e.pos, e.yawDeg, kOrcReach * e.size, -1.0f};
@@ -1350,6 +1439,7 @@ void Simulation::noteThreat(const EnemyFighter& e) {
         float from = i > 0 ? mv.hits[i - 1] : 0.0f, impact = mv.hits[i];
         t.reach *= mv.reach;
         t.ring = mv.aoe;
+        t.skill = e.brain.casting;
         t.heavy = bossFoe(e.monster) && mv.damage >= kBossHeavy;
         if (impact > from) t.windup = std::clamp((e.anim.oneShotTime - from) / (impact - from), 0.0f, 1.0f);
     }
@@ -1366,6 +1456,9 @@ void Simulation::updateEnemies(float deltaTime) {
     bool parryOpen = false;
     swingGap_ = std::max(0.0f, swingGap_ - deltaTime);
     rush_ = std::max(0.0f, rush_ - deltaTime);
+    skillGap_ = std::max(0.0f, skillGap_ - deltaTime);
+    parryHabit_ = std::max(0.0f, parryHabit_ - 0.04f * deltaTime);
+    ratingSaid_ = std::max(0.0f, ratingSaid_ - deltaTime);
     attackers_ = attackersTally_;
     attackersTally_ = 0;
     playerRead_ = readPlayer();
@@ -2218,6 +2311,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         float pace = player_->perks().runMult();
         runSpeed *= pace;
         if (player_->perks().has(UtilityPerks::MAP_PATHFINDER)) walkSpeed *= 1.03f;
+        if (player_->slowed()) { walkSpeed *= 0.65f; runSpeed *= 0.6f; }   // an enemy's skill (EnemySkills.h); a roll is still a roll
     }
     if (playerDying_) {
         // Hold the last frame of the fall instead of standing back up.
@@ -2323,7 +2417,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // tools/warden/guard_pose.py) - into it on the press, held while the key is, let go with it. A blow's
         // flinch or a parry doesn't break it: the guard comes straight back. Weapons without the clip show the
         // style's parry motion on the press.
-        bool guard = pcGuard_.load();
+        // (A press and lift between two frames is still a press.)
+        bool guard = pcGuardTap_.exchange(false) || pcGuard_.load();
         const std::string& now = playerAnim_.oneShot;
         guardOut_ = std::max(0.0f, guardOut_ - deltaTime);
         if (guard && !pcGuardWas_) {
@@ -2339,7 +2434,23 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // A swing, a dodge or a roll leaves you open: the guard is only up once the body is free.
         if (debugAutoGuard_.load() && guard && blowClock_ - guardAt_ > 0.3f) pcGuard_.store(false);
         guardUp_ = guard && guardOut_ <= 0.0f && !isAttackClip(now) && !isDodgeClip(now) && now != "roll";
+        // A perfect parry is in the press: for kPerfectGuard after it, held or let go (a tap counts).
+        if (guardUp_ && guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard) parryUntil_ = guardAt_ + kPerfectGuard;
+        else if (isAttackClip(now)) parryUntil_ = -1.0f;   // swinging instead
         if (player_) player_->setGuarding(guardUp_);
+        if (guardUp_ && stick <= 0.0f && !firstPerson()) {
+            // Standing with the guard up, you turn to whoever is swinging at you (the swing nearest landing), or else to the
+            // nearest of them: it only holds what comes from in front. (In first person you look where you look.)
+            const Threat* to = nullptr;
+            float best = 1e9f;
+            for (const auto& t : threats_) {
+                float d = sqrtf((t.pos.x - playerPos_.x) * (t.pos.x - playerPos_.x) + (t.pos.z - playerPos_.z) * (t.pos.z - playerPos_.z));
+                if (d > 6.0f) continue;
+                float rank = t.windup >= 0.0f && d < t.reach + 0.5f ? -t.windup : 1.0f + d;
+                if (rank < best) { best = rank; to = &t; }
+            }
+            if (to) playerYawDeg_ = turnToward(playerYawDeg_, yawDegFromDirection(to->pos.x - playerPos_.x, to->pos.z - playerPos_.z), 540.0f * deltaTime);
+        }
         bool inGuard = now == "guard_x";
         if (guard && skel && skel->hasClip("guard_x") && !inGuard &&
             !isAttackClip(now) && !isDodgeClip(now) && now != "roll") {   // (a swing, dodge or roll finishes first)
@@ -2924,27 +3035,7 @@ void Simulation::handleAttack(bool isHeavy, long long durationMs) {
     // button doesn't work"): out of a fight the blow just cuts the air (every strike and throw checks
     // for a fight itself).
     if (!player_ || playerDying_) return;
-    const bool fighting = state_ == GameState::COMBAT && currentMonster_;
-
-    // Parry: a press in the last moments of the engaged enemy's wind-up
-    // (the window the render thread keeps open, lock-on ring flashing)
-    // turns that swing aside - resolved at its impact moment. It has to be
-    // a deliberate press: one that follows another within kParryMashMs is
-    // just another swing, so mashing attack never parries. Mid-swing a press
-    // always carries the combo on: in a crowd some enemy is nearly always
-    // about to land, and a parry would keep cutting the combo short.
-    long long now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-    bool deliberate = now - lastAttackPressMs_ > kParryMashMs;
-    lastAttackPressMs_ = now;
-#ifdef __ANDROID__
-    if (fighting && deliberate && currentMove_ < 0 && parryWindowOpen_.load()) {
-        if (!parryPending_.exchange(true)) parryAnimRequested_.store(true);
-        return;
-    }
-#else
-    (void) fighting; (void) deliberate;   // the PC has a guard to parry with: an attack is only an attack (Cameron, 17 Dec)
-#endif
+    // (An attack is only an attack: the guard parries, on the PC and the phone alike. Cameron, 17 Dec 2026.)
 
     // The swing itself starts on the render thread (updatePlayerMovement())
     // and deals its damage there at the clip's impact moments, to whatever
@@ -6561,6 +6652,7 @@ void Simulation::exitSubMap() {
 
 void Simulation::handlePlayerDeath() {
     if (!player_) return;
+    player_->getEffects().clear();
     aout << "!!! YOU HAVE FALLEN !!! Respawning at the last safe zone..." << std::endl;
     bool wasTrial = rankTrialActive_;
     if (rankTrialActive_) endRankTrial(false);
@@ -6845,15 +6937,15 @@ float Simulation::swordWarp(const SkeletalModel* skel, const std::string& clip, 
 // behind, a kick goes past it, and without the stamina it breaks.
 bool Simulation::guardTakes(float toFront, float cost, bool kick, bool& perfect) {
     perfect = false;
-    if (!guardUp_ || !player_) return false;
+    if (!player_) return false;
     const Vector3 over{playerPos_.x, playerPos_.y + 2.2f, playerPos_.z};
-    if (guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard) {
+    if (blowClock_ <= parryUntil_) {
         perfect = true;
         activeDamageTexts_.push_back({-5.0f, over, 1.1f, true, true});
         playSfx(SFX_PARRY);
         return false;
     }
-    if (toFront < 0.0f) return false;
+    if (!guardUp_ || toFront < 0.0f) return false;
     if (kick) { aout << "COMBAT: kicked past the guard" << std::endl; return false; }
     if (!player_->consumeStamina(cost)) {
         guardOut_ = kGuardBrokenFor; guardUp_ = false;
