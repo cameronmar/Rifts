@@ -87,6 +87,8 @@ class CampDialogue(
         "G" -> R.color.band_green
         "A" -> R.color.band_amber
         "R" -> R.color.band_red
+        "I" -> R.color.tone_iron
+        "M" -> R.color.tone_mercy
         else -> R.color.band_white
     })
 
@@ -108,7 +110,7 @@ class CampDialogue(
     // A chime for the approval lines: up if anyone approved, down if all disapproved.
     private fun chime(lines: List<String>) {
         if (lines.isEmpty()) return
-        sound(if (lines.any { it.contains(" approves") }) "approve" else "disapprove")
+        sound(if (lines.any { it.contains(" disapproves") } && lines.none { it.contains(" approves") }) "disapprove" else "approve")
     }
 
     private fun showFloatingApprovals(lines: List<String>) {

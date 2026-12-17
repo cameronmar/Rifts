@@ -204,7 +204,7 @@ public:
                 queue_.pop_front();
                 const StoryInterrupt& it = front.interrupt[0];
                 Standing::Reaction r; r.traits = it.traits; r.size = it.size;
-                addNotices(qm_->standing.respond("irq:" + choiceIdOf(front), r, npcOrEmpty(front.speaker), front.witnesses));
+                respondLocked("irq:" + choiceIdOf(front), r, front);
                 for (const auto& f : it.setFlags) qm_->setFlag(f);
                 auto reply = qm_->resolve(it.reply);
                 for (auto rit = reply.rbegin(); rit != reply.rend(); ++rit) queue_.push_front(*rit);
@@ -222,7 +222,7 @@ public:
                 else {
                     Standing::Reaction r; r.traits = c.traits; r.size = c.size; r.overrides = c.overrides; r.factions = c.factions;
                     if (!r.empty())
-                        addNotices(qm_->standing.respond(choiceIdOf(front), r, npcOrEmpty(front.speaker), front.witnesses));
+                        respondLocked(choiceIdOf(front), r, front);
                     for (const auto& it : c.giveItems) events_.push_back({Event::ITEM, it.first, it.second, c.label});
                     auto reply = qm_->choose(c);
                     for (auto it = reply.rbegin(); it != reply.rend(); ++it) queue_.push_front(*it);
@@ -292,6 +292,24 @@ public:
     void bossVerdict(Standing::Ledger::Verdict v) {
         std::lock_guard<std::mutex> lock(mutex_);
         if (qm_) qm_->standing.verdict(v);
+    }
+    // The character sheet's rows (Renderer::derivedStats): "Reputation|Mercy|5", "People|Sgt. Rewi|Friendly".
+    std::vector<std::string> standingRows() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::vector<std::string> out;
+        if (!qm_) return out;
+        const auto& L = qm_->standing;
+        if (L.mercy() + L.iron() == 0 && L.people().empty()) return out;   // nobody's made anything of you yet
+        static const char* kSeen[] = {"Not settled yet", "Just", "Feared", "A collarer"};
+        static const char* kBand[] = {"Hates you", "Wary", "Neutral", "Friendly"};
+        out.push_back(std::string("Reputation|How you're seen|") + kSeen[(int) L.reputation()]);
+        out.push_back("Reputation|Mercy|" + std::to_string(L.mercy()));
+        out.push_back("Reputation|Iron|" + std::to_string(L.iron()));
+        if (zone_ != StoryData::kSiloLine)   // (Eden's powers: nobody on Earth has heard of them, or knows who'll belong to one)
+        for (const auto& [f, v] : L.factionsMoved())
+            if (const auto* d = Standing::faction(f)) out.push_back(std::string("Factions|") + d->name + "|" + kBand[(int) Standing::bandOf(v)] + "  (" + std::to_string(v) + ")");
+        for (const auto& [who, v] : L.people()) out.push_back("People|" + who + "|" + kBand[(int) Standing::bandOf(v)] + "  (" + std::to_string(v) + ")");
+        return out;
     }
     std::string standingDebug() const {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -818,7 +836,7 @@ private:
     }
 
     bool visibleLocked(const StoryBeat& b) const {
-        return (b.ifFlag.empty() || qm_->hasFlag(b.ifFlag)) && (b.unlessFlag.empty() || !qm_->hasFlag(b.unlessFlag));
+        return (b.ifFlag.empty() || qm_->holds(b.ifFlag)) && (b.unlessFlag.empty() || !qm_->holds(b.unlessFlag));
     }
 
     const Encounter* encounterLocked() const {
@@ -854,9 +872,22 @@ private:
             aout << "STANDING: " << x.text() << " (" << Standing::bandName(x.band) << ")" << std::endl;
         }
     }
+    // An answer's effect, said: who approves, then your Mercy or Iron.
+    void respondLocked(const std::string& id, const Standing::Reaction& r, const StoryBeat& front) {
+        auto& L = qm_->standing;
+        int m = L.mercy(), i = L.iron();
+        auto said = L.respond(id, r, npcOrEmpty(front.speaker), front.witnesses);
+        auto meter = [&](const char* name, char letter, int by) {
+            if (by <= 0) return;
+            Standing::Notice n; n.who = std::string(name) + " +" + std::to_string(by); n.meter = letter; said.push_back(n);
+        };
+        meter("Mercy", 'M', L.mercy() - m);
+        meter("Iron", 'I', L.iron() - i);
+        addNotices(said);
+    }
     std::string takeNoticesLocked() {
         std::string s;
-        for (const auto& n : notices_) s += std::string(kSep) + "ok=" + n.text() + ":" + Standing::bandLetter(n.band);
+        for (const auto& n : notices_) s += std::string(kSep) + "ok=" + n.text() + ":" + (n.meter ? n.meter : Standing::bandLetter(n.band));
         notices_.clear();
         return s;
     }

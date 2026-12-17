@@ -116,3 +116,26 @@ Checks: TEST MODES, Story, "The Boundary Fence" and "The Proctor"; `live autohea
 - Also brought over: Keen Edge at the smithy, the death screen's card, NEW tags and sorting in the pack, ranks' colours on loot and
   the target card, the crit, perfect parry and healing numbers, the same pictures for gear, and the first boss's banner.
 - `--es open smithy|inventory|character|hud` (DEBUG broadcast) opens a screen for a check.
+
+## Forks, and how people see you (18 Dec 2026)
+
+Cameron: "in the tutorial we need to introduce forks that allow the player to choose and show the player that there is a reputation
+system. Especially before the saving the family." The answers feed the standing system (docs/story/DIALOGUE_AND_STANDING.md). DRAFT lines.
+
+1. **The loyalist at the back block.** Still a fight whichever you pick, with the lessons in it.
+   - *Not on this side of the line.* (blue, `stood_for_family`): Mercy +5, the family Friendly, Rewi and Hale approve.
+   - *Call me levy again.* (red, `fought_for_pride`): Iron +3, a little from the family ("I don't think that was for us").
+   - *It's not my business. Take him.* (`gave_up_boy`): Iron +5, the mother hates you, Rewi and Hale cool. The boy is led off and
+     isn't there afterwards. They come for you anyway: you've seen their faces. The girl asks about your hands, not the boy.
+   After it, who approves and what it did for Mercy or Iron, then two lines on how it works. A second try at the fight doesn't ask again.
+2. **The young wolf in the wire**, after the wolves: cut it loose (Mercy), finish it (neither), leave it crying (Iron).
+3. **The Proctor**: *He's eleven* (Mercy), *Your three swung first* (Mercy, honest), *You should have brought four* (Iron). If you gave the
+   boy up: *I was wrong. Give him back.*
+4. **Beating the Proctor after giving the boy up**: the boy's in his truck, and you can take him home (`boy_home`), which undoes most of
+   it with his parents. Lose, and he's gone. So the one way back is the hard fight.
+
+Rewi's words, the back block side quest and the Proctor's lines follow. "Mercy +5" and "Iron +3" now show with every answer that moves them,
+anywhere in the game, and the character sheet opens with Reputation, Factions and People. A line's condition can be `a&b` or `a|b`
+(`QuestManager::holds`).
+
+Checks: TEST MODES, Story, "Prologue: the very start"; `opening_test.cpp` plays the answers, the Proctor won and lost, and a save and load.

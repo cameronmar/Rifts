@@ -67,6 +67,15 @@ int main() {
         CHECK(has(said, "They've come for our son.") && has(said, "Not on this side of the line."));
         CHECK(sd.magicHeld() && !sd.collared());
 
+        // The first fork, the first answer: he stood for them, it's noticed, and how it works is said once.
+        CHECK(qm.hasFlag("stood_for_family") && qm.standing.mercy() == 5 && qm.standing.iron() == 0);
+        CHECK(has(said, "The Mother approves:G") && has(said, "Sgt. Rewi approves") && has(said, "Mercy +5:M"));
+        CHECK(has(said, "How people see you"));
+        {
+            Rows rows = sd.standingRows();
+            CHECK(has(rows, "Reputation|Mercy|5") && has(rows, "People|The Father|Friendly") && !has(rows, "Factions|"));
+        }
+
         // The magic wakes: one question, and then it can be cast on Earth.
         sd.play(StoryData::magicWakes());
         said = read(sd, "Water");
@@ -111,6 +120,58 @@ int main() {
             CHECK(q2.getQuestStatus("p_proctor") == QuestStatus::COMPLETED);
         }
     }
+
+    // --- The opening's forks: each answer to the loyalist, and the first boss won and lost after it ---
+    for (const char* answer : {"It's not my business", "Call me levy again"})
+        for (bool won : {true, false}) {
+            const bool gave = answer[0] == 'I';
+            QuestManager qm;
+            StoryDirector sd;
+            sd.setHost(host);
+            sd.bind(qm, StoryData::kSiloLine, 0, "", "");
+            read(sd);
+            EncounterWave w;
+            int wave = 0;
+            CHECK(sd.maybeStartEncounter(0.0f, 12.0f) && sd.nextWave(w, wave));
+            Rows said = read(sd, answer);
+            CHECK(qm.hasFlag("gave_up_boy") == gave && qm.hasFlag("fought_for_pride") == !gave && !qm.hasFlag("stood_for_family"));
+            CHECK(has(said, gave ? "The Mother disapproves:R" : "The Mother approves") && has(said, gave ? "Iron +5:I" : "Iron +3:I"));
+            CHECK(has(said, gave ? "Sgt. Rewi disapproves:W" : "Sgt. Rewi approves"));
+            CHECK(sd.nextWave(w, wave) && !sd.nextWave(w, wave));   // a fight either way
+            said = read(sd);
+            CHECK(has(said, "The Boy") == !gave && has(said, "Why didn't you do that before?") == gave);
+            CHECK(has(said, "Good work, Farmer.") == !gave && has(said, "I saw what you let them do.") == gave);
+
+            int rewi = -1;
+            for (int k = 0; k < 16; k++) if (sd.npcName(k) == "Sgt. Rewi") rewi = k;
+            Rows r = sd.dialogue(StoryDirector::kNpcBase + rewi, -1);
+            for (int guard = 0; guard < 60 && !r.empty() && r[0] != "@close"; guard++) r = sd.dialogue(StoryDirector::kNpcBase + rewi, 0);
+            sd.panelClosed();
+            CHECK(sd.maybeStartEncounter(22.0f, 19.0f) && sd.encounterId() == "boundary");
+            while (sd.nextWave(w, wave)) read(sd);
+            int m = qm.standing.mercy(), ir = qm.standing.iron();
+            said = read(sd, gave ? "Cut it loose" : "Finish it");
+            CHECK(has(said, "hung up by the back leg"));
+            CHECK(qm.standing.mercy() - m == (gave ? 3 : 0) && qm.standing.iron() == ir);
+
+            CHECK(sd.maybeStartEncounter(4.0f, 17.0f) && sd.encounterId() == "proctor" && sd.nextWave(w, wave));
+            said = read(sd, gave ? "Give him back" : "four");
+            CHECK(has(said, "He's eleven.") == !gave && has(said, "I was wrong. Give him back.") == gave && has(said, "You gave us the boy.") == gave);
+            qm.setFlag(won ? "beat_proctor" : "fell_proctor");
+            CHECK(!sd.nextWave(w, wave));
+            said = read(sd);
+            CHECK(has(said, "Are you taking me back?") == (gave && won) && qm.hasFlag("boy_home") == (gave && won));
+            CHECK(has(said, "Keep him, then.") == (!gave && !won) && has(said, "The boy stays where he is.") == (gave && !won));
+            CHECK(qm.getQuestStatus("p_proctor") == QuestStatus::COMPLETED);
+            if (gave) CHECK(qm.standing.npcScore("The Mother") == (won ? 0 : -60));
+
+            // Saved and loaded, it's all still there.
+            QuestManager q2;
+            StoryDirector s2;
+            s2.setHost(host);
+            s2.bind(q2, StoryData::kSiloLine, 1, qm.serialize(), qm.serializeFlags());
+            CHECK(s2.standingRows() == sd.standingRows() && q2.hasFlag("gave_up_boy") == gave);
+        }
 
     for (bool woke : {true, false}) {   // --- Into Eden, and out of the collar: with the opening's magic, and without ---
         QuestManager qm;

@@ -73,6 +73,7 @@ inline B tell(const std::string& line) { return say("", line); }
 inline B sayIf(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.ifFlag = flag; return b; }
 inline B sayUnless(const std::string& flag, const std::string& who, const std::string& line) { B b = say(who, line); b.unlessFlag = flag; return b; }
 inline B unlessSet(const std::string& flag, B b) { b.unlessFlag = flag; return b; }
+inline B onlyIf(const std::string& flag, B b) { b.ifFlag = flag; return b; }
 inline B ask(const std::string& who, const std::string& line, std::vector<StoryChoice> choices) { B b = say(who, line); b.choices = std::move(choices); return b; }
 // A line that starts a cutscene shot (CamShot): framed on `anchor`, the eye moving e0 -> e1 and the
 // look a0 -> a1 over `secs`.
@@ -102,6 +103,16 @@ inline StoryChoice traits(StoryChoice c, std::vector<Standing::Trait> t, Standin
 // (writers' guide, Standing::actThreshold). Below it they show greyed with a lock.
 inline StoryChoice mercy(StoryChoice c, int needs) { c.color = Standing::Tone::Mercy; c.needsMercy = needs; return c; }
 inline StoryChoice iron(StoryChoice c, int needs) { c.color = Standing::Tone::Iron; c.needsIron = needs; return c; }
+// A writer-set change for one person (replaces what their tastes would make of it).
+inline StoryChoice moves(StoryChoice c, std::vector<std::pair<std::string, int>> who) { c.overrides = std::move(who); return c; }
+inline StoryChoice choiceIf(const std::string& flag, StoryChoice c) { c.ifFlag = flag; return c; }
+inline StoryChoice choiceUnless(const std::string& flag, StoryChoice c) { c.unlessFlag = flag; return c; }
+// The first answer anyone notices: after it, how it works (DRAFT).
+inline StoryChoice standingLesson(StoryChoice c) {
+    c.reply.push_back(say("How people see you", "People remember what you say and do. The ones it touches like you more or less for it, and so does anyone watching. Rewi has the glasses on you from the post."));
+    c.reply.push_back(say("How people see you", "Kind and honest answers build Mercy. Hard ones build Iron. Later on, some answers only open to someone with enough of one or the other. It's all on your character sheet."));
+    return c;
+}
 // A tagged option only some players see: "Farmer", "Templar", "Fang", "Council: Green".
 inline StoryChoice tagged(StoryChoice c, const std::string& tag) { c.tag = tag; return c; }
 // Items a response hands over ({kind, count} as Quest::rewardItems).
@@ -219,16 +230,38 @@ public:
         // --- The opening (Cameron, 29 Nov: "loyalists were chasing the family and you step in to stop
         // them"): the lessons' fight (Tutorial.h), one loyalist to learn on and then two more. The family
         // is the one off the back block that Hale has just been talking about. All DRAFT.
+        // The first fork (Cameron, 18 Dec: "he can choose to let them take the family, he can choose to stand up for them being
+        // heroic, or he can choose to fight them because he doesn't like how they talk to him"). It's a fight whichever he picks
+        // (the lessons are in it); what's said, who's left afterwards and what they think of him change. "back_block_said": a
+        // second try at the fight doesn't ask again.
         z[kSiloLine].encounters.push_back(at("back_block", "The Back Block",
             { {R::HUMAN, C::FOOT_SOLDIER, "Collective Loyalist", 1}, {R::HUMAN, C::FOOT_SOLDIER, "Collective Loyalist", 2} }, 0.0f, 14.0f,
-            { cam(tell("A man and a woman come running off the stubble, each with a child by the hand. They get behind you and stop, because the children can't run any more."), "world", {-11.0f, 2.0f, 20.5f}, {-5.8f, 1.2f, 17.0f}, {-10.0f, 1.8f, 19.8f}, {-5.8f, 1.2f, 17.0f}, 7.0f),
-              cam(say("The Father", "They're from the collective. They've come for our son."), "The Father", {1.0f, 1.6f, 1.5f}, {0, 1.5f, 0}, {0.85f, 1.58f, 1.25f}, {0, 1.5f, 0}, 6.0f),
-              cam(say("Collective Loyalist", "The boy's due at intake. He belongs to the collective. Stand aside, levy."), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 7.0f),
-              cam(say("You", "Not on this side of the line."), "player", {0.5f, 1.65f, 1.7f}, {0, 1.5f, 0}, {0.4f, 1.6f, 1.4f}, {0, 1.5f, 0}, 5.0f) },
+            { unlessSet("back_block_said", cam(tell("A man and a woman come running off the stubble, each with a child by the hand. They get behind you and stop, because the children can't run any more."), "world", {-11.0f, 2.0f, 20.5f}, {-5.8f, 1.2f, 17.0f}, {-10.0f, 1.8f, 19.8f}, {-5.8f, 1.2f, 17.0f}, 7.0f)),
+              unlessSet("back_block_said", cam(say("The Father", "They're from the collective. They've come for our son."), "The Father", {1.0f, 1.6f, 1.5f}, {0, 1.5f, 0}, {0.85f, 1.58f, 1.25f}, {0, 1.5f, 0}, 6.0f)),
+              unlessSet("back_block_said", cam(say("Collective Loyalist", "The boy's due at intake. He belongs to the collective. Stand aside, levy."), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 7.0f)),
+              onlyIf("back_block_said", say("Collective Loyalist", "Back again, levy?")),
+              unlessSet("back_block_said", witnessed(ask("Collective Loyalist", "Well? Are you going to move, levy, or do I move you?", {
+                  standingLesson(moves(traits(mercy(pick("Not on this side of the line.", ChoiceTone::FRIENDLY, { "back_block_said", "stood_for_family" },
+                        { cam(say("The Father", "You heard. Get behind. Hold hands."), "The Father", {1.0f, 1.6f, 1.5f}, {0, 1.5f, 0}, {0.85f, 1.58f, 1.25f}, {0, 1.5f, 0}, 5.0f),
+                          cam(say("Collective Loyalist", "Have it your way."), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 4.0f) }), 0),
+                        {Tr::Brave, Tr::Kind}, Sz::Major), {{"The Father", 25}, {"The Mother", 30}})),
+                  standingLesson(moves(traits(iron(pick("Call me levy again. Go on.", ChoiceTone::AGGRESSIVE, { "back_block_said", "fought_for_pride" },
+                        { cam(say("Collective Loyalist", "What's the matter, levy?"), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 4.0f),
+                          cam(tell("You're already moving before you've decided to."), "player", {0.5f, 1.65f, 1.7f}, {0, 1.5f, 0}, {0.4f, 1.6f, 1.4f}, {0, 1.5f, 0}, 5.0f) }), 0),
+                        {Tr::Brave, Tr::Ruthless}, Sz::Notable), {{"The Father", 8}, {"The Mother", 5}})),
+                  standingLesson(moves(traits(pick("It's not my business. Take him.", ChoiceTone::APATHETIC, { "back_block_said", "gave_up_boy" },
+                        { cam(tell("The loyalist takes the boy by the wrist and hands him back to someone in the dark. The boy looks at you the whole way."), "enemy", {0.8f, 1.7f, 2.8f}, {0, 1.3f, 0}, {1.0f, 1.8f, 3.2f}, {0, 1.3f, 0}, 7.0f),
+                          cam(say("The Mother", "You're the levy. You're supposed to be the levy."), "The Mother", {0.8f, 1.55f, 1.5f}, {0, 1.45f, 0}, {0.7f, 1.5f, 1.25f}, {0, 1.45f, 0}, 6.0f),
+                          cam(say("Collective Loyalist", "Sensible. Now you. You've seen our faces on the wrong side of the line, and we don't leave that lying about."), "enemy", {0.5f, 1.7f, 2.2f}, {0, 1.55f, 0}, {0.4f, 1.65f, 1.7f}, {0, 1.55f, 0}, 7.0f) }),
+                        {Tr::Dismissive}, Sz::Major), {{"The Father", -45}, {"The Mother", -60}, {"Sgt. Rewi", -12}, {"Pvt. Hale", -18}})) }),
+                  {"Sgt. Rewi", "Pvt. Hale"})) },
             { cam(tell("Out past the boundary an engine starts. It drives off with its lights out."), "world", {-4, 3, 6}, {30, 2, 40}, {-3, 3.2f, 7}, {32, 2, 42}, 6.0f),
-              cam(say("The Boy", "Your hands were glowing. How did you do that?"), "The Boy", {0.8f, 1.35f, 1.4f}, {0, 1.2f, 0}, {0.7f, 1.3f, 1.2f}, {0, 1.2f, 0}, 6.0f),
-              say("You", "I don't know. I've never done it before."),
-              cam(say("The Mother", "Thank you. Both hands, whatever they are. Thank you."), "The Mother", {0.8f, 1.55f, 1.5f}, {0, 1.45f, 0}, {0.7f, 1.5f, 1.25f}, {0, 1.45f, 0}, 6.0f) }));
+              onlyIf("gave_up_boy", cam(say("The Girl", "Your hands were glowing. Why didn't you do that before?"), "The Girl", {0.8f, 1.25f, 1.4f}, {0, 1.05f, 0}, {0.7f, 1.2f, 1.2f}, {0, 1.05f, 0}, 6.0f)),
+              onlyIf("gave_up_boy", cam(tell("Her father picks her up and walks past you toward the post. Her mother is still looking at the place where the engine was."), "The Mother", {0.8f, 1.55f, 1.5f}, {0, 1.45f, 0}, {0.7f, 1.5f, 1.25f}, {0, 1.45f, 0}, 7.0f)),
+              unlessSet("gave_up_boy", cam(say("The Boy", "Your hands were glowing. How did you do that?"), "The Boy", {0.8f, 1.35f, 1.4f}, {0, 1.2f, 0}, {0.7f, 1.3f, 1.2f}, {0, 1.2f, 0}, 6.0f)),
+              unlessSet("gave_up_boy", say("You", "I don't know. I've never done it before.")),
+              onlyIf("fought_for_pride", cam(say("The Father", "I don't think that was for us. Thank you anyway."), "The Father", {1.0f, 1.6f, 1.5f}, {0, 1.5f, 0}, {0.85f, 1.58f, 1.25f}, {0, 1.5f, 0}, 6.0f)),
+              unlessSet("gave_up_boy", cam(say("The Mother", "Thank you. Both hands, whatever they are. Thank you."), "The Mother", {0.8f, 1.55f, 1.5f}, {0, 1.45f, 0}, {0.7f, 1.5f, 1.25f}, {0, 1.45f, 0}, 6.0f)) }));
         // --- The second fight (Cameron, 22 Nov: "the first mission should be a normal fight of some kind,
         // some wolves or something"): wolves at the Petersens' ewes, on the boundary fence by the paddock. ---
         z[kSiloLine].encounters.push_back(at("boundary", "The Boundary Fence",
@@ -236,22 +269,55 @@ public:
               {R::WOLF, C::ELITE, "Old Grey", 1} }, 22.0f, 19.0f,
             { cam(tell("Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick."), "pair:enemy", {-2.2f, 1.6f, 5.5f}, {0, 0.5f, 0}, {-1.8f, 1.3f, 4.2f}, {0, 0.5f, 0}, 6.0f),   // DRAFT
               cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.5f, 0.75f, 2.4f}, {0, 0.65f, 0}, {0.35f, 0.7f, 1.8f}, {0, 0.65f, 0}, 5.0f) },   // DRAFT
-            { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f) }));   // DRAFT
+            { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f),   // DRAFT
+              // The second fork (DRAFT, Cameron 18 Dec).
+              witnessed(ask("", "One of them hasn't gone. A young one, hung up by the back leg in the bottom wire. It has stopped pulling. It watches you come.", {
+                  traits(mercy(pick("Cut it loose.", ChoiceTone::FRIENDLY, { "wolf_freed" },
+                      { tell("It takes you three goes, and it only bites you once. It goes away over the stubble on three legs and doesn't look back."),
+                        say("Pvt. Hale", "Farmer let it go, Sarge. Actually let it go.") }), 0), {Tr::Kind}, Sz::Notable),
+                  traits(pick("Finish it. Quickly.", ChoiceTone::NONE, { "wolf_finished" },
+                      { tell("You do it properly, and it's over before it knows."), say("Sgt. Rewi", "That's the job. Nobody likes it.") }), {Tr::Practical}, Sz::Notable),
+                  traits(iron(pick("Leave it there. Let the others see.", ChoiceTone::AGGRESSIVE, { "wolf_left" },
+                      { tell("You walk back along the fence. It starts to cry when you're about halfway."), say("Pvt. Hale", "Are you just going to leave it?") }), 0), {Tr::Ruthless, Tr::Dismissive}, Sz::Notable) }),
+                  {"Sgt. Rewi", "Pvt. Hale"}) }));
         // --- The first boss (Cameron, 17 Dec 2026: "if a truly skilled player beats it they get a reward that's a decent
         // boost to power, and if they don't it's the expected normal outcome"). The engine that drove off comes back. All DRAFT.
         {
             Encounter e = at("proctor", "The Proctor", { {R::HUMAN, C::CAPTAIN, "Proctor Dunmore", 1} }, 4.0f, 17.0f,
                 { cam(tell("A truck stands on the paddock track with its lights out. The man who gets down from it takes his time. He's a head taller than the others were."), "enemy", {1.2f, 1.2f, 4.2f}, {0, 1.2f, 0}, {0.8f, 1.1f, 3.2f}, {0, 1.3f, 0}, 6.5f),
-                  cam(say("Proctor Dunmore", "You put three of mine on the ground over one boy."), "enemy", {0.5f, 1.8f, 2.2f}, {0, 1.65f, 0}, {0.4f, 1.75f, 1.7f}, {0, 1.65f, 0}, 5.5f),
-                  cam(say("You", "He's eleven."), "player", {0.5f, 1.65f, 1.7f}, {0, 1.5f, 0}, {0.4f, 1.6f, 1.4f}, {0, 1.5f, 0}, 3.5f),
-                  cam(say("Proctor Dunmore", "He's ours next month. I can wait a month. But nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 7.0f) },
+              unlessSet("gave_up_boy", cam(say("Proctor Dunmore", "You put three of mine on the ground over one boy."), "enemy", {0.5f, 1.8f, 2.2f}, {0, 1.65f, 0}, {0.4f, 1.75f, 1.7f}, {0, 1.65f, 0}, 5.5f)),
+                  onlyIf("gave_up_boy", cam(say("Proctor Dunmore", "You gave us the boy. Then you put three of mine on the ground. I've been trying to add that up all the way here."), "enemy", {0.5f, 1.8f, 2.2f}, {0, 1.65f, 0}, {0.4f, 1.75f, 1.7f}, {0, 1.65f, 0}, 7.0f)),
+                  // The third fork (DRAFT, Cameron 18 Dec).
+                  unlessSet("proctor_said", witnessed(ask("Proctor Dunmore", "Say what you've got to say. People usually want to.", {
+                      choiceUnless("gave_up_boy", traits(mercy(pick("He's eleven.", ChoiceTone::FRIENDLY, { "proctor_said" },
+                          { say("Proctor Dunmore", "They all are, once.") }), 0), {Tr::Kind, Tr::Honest}, Sz::Notable)),
+                      choiceIf("gave_up_boy", traits(mercy(pick("I was wrong. Give him back.", ChoiceTone::FRIENDLY, { "proctor_said", "asked_for_boy" },
+                          { say("Proctor Dunmore", "He's in the truck. You're welcome to walk past me and get him.") }), 0), {Tr::Brave, Tr::Honest}, Sz::Notable)),
+                      traits(pick("Your three swung first. Write that down.", ChoiceTone::APATHETIC, { "proctor_said" },
+                          { say("Proctor Dunmore", "I write everything down.") }), {Tr::Practical, Tr::Honest}),
+                      traits(iron(pick("You should have brought four.", ChoiceTone::AGGRESSIVE, { "proctor_said" },
+                          { say("Proctor Dunmore", "I did think about it.") }), 0), {Tr::Brave, Tr::Ruthless}, Sz::Notable) }),
+                      {"Sgt. Rewi", "Pvt. Hale"})),
+                  unlessSet("gave_up_boy", cam(say("Proctor Dunmore", "He's ours next month. I can wait a month. But nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 7.0f)),
+                  onlyIf("gave_up_boy", cam(say("Proctor Dunmore", "It doesn't matter. Nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 6.0f)) },
                 { sayIf("beat_proctor", "", "He goes down on one knee. He looks at you as if you'd said something in another language, and then he goes the rest of the way down."),
                   sayIf("beat_proctor", "Pvt. Hale", "Sarge. Sarge, did you see that?"),
                   sayIf("beat_proctor", "Sgt. Rewi", "I saw it. Take what he was carrying, Farmer. You've earned it."),
+                  // What winning is worth to someone who gave the boy up.
+                  sayIf("beat_proctor&gave_up_boy", "", "There's somebody in the cab of the truck. It's the boy, with his knees up to his chin and his seat belt done up."),
+                  onlyIf("beat_proctor&gave_up_boy", witnessed(ask("The Boy", "Are you taking me back?", {
+                      moves(traits(mercy(pick("Yes. I should never have let you go.", ChoiceTone::FRIENDLY, { "boy_home" },
+                          { tell("He thinks about that. Then he undoes the seat belt.") }), 0), {Tr::Kind, Tr::Honest}, Sz::Notable), {{"The Father", 45}, {"The Mother", 60}}),
+                      moves(traits(pick("Your mum's at the post. Go on, run.", ChoiceTone::NONE, { "boy_home" },
+                          { tell("He runs.") }), {Tr::Practical}), {{"The Father", 40}, {"The Mother", 45}}),
+                      moves(traits(iron(pick("Don't read anything into it. Out.", ChoiceTone::APATHETIC, { "boy_home" },
+                          { tell("He gets out on the far side of the truck from you.") }), 0), {Tr::Dismissive}), {{"The Father", 25}, {"The Mother", 25}}) }),
+                      {"Sgt. Rewi", "Pvt. Hale"})),
                   sayUnless("beat_proctor", "", "You end up on your back in the stubble, looking at the sky. He stands over you and lifts the rod."),
                   sayUnless("beat_proctor", "", "Two shots crack past his head. Hale and Rewi are running down the track, carbines up."),
                   sayUnless("beat_proctor", "Sgt. Rewi", "The next one isn't a warning, Proctor."),
-                  sayUnless("beat_proctor", "Proctor Dunmore", "Keep him, then. For a month."),
+                  sayUnless("beat_proctor|gave_up_boy", "Proctor Dunmore", "Keep him, then. For a month."),
+                  onlyIf("gave_up_boy", sayUnless("beat_proctor", "Proctor Dunmore", "The boy stays where he is. You gave him to us, remember?")),
                   sayUnless("beat_proctor", "", "The truck drives away. Hale gets you up by the jacket."),
                   sayUnless("beat_proctor", "Pvt. Hale", "You stood up to that for longer than I would have.") });
             e.losesAtPlayer = 0.04f;
@@ -420,13 +486,16 @@ public:
 
             // --- Prologue ---------------------------------------------------------------
             // The opening: the lessons' fight, straight after the arrival lines (DRAFT, Cameron 29 Nov).
-            Quest block = scene(P, "p_back_block", "The Back Block", "", { clear("back_block", "Protect the family") });
+            Quest block = scene(P, "p_back_block", "The Back Block", "", { clear("back_block", "Get to the family off the back block") });
             block.offer = {
                 cam(tell("Past the Petersens' boundary, the cottage light goes out. Three torches come on in the paddock and start to run."), "world", {-14, 3, 10}, {45, 2, 48}, {-12, 3, 12}, {40, 2, 44}, 7.0f),
                 say("Pvt. Hale", "Sarge, the family's out on the stubble. Someone's chasing them."),
                 say("Sgt. Rewi", "Farmer, you're nearest. Get to them. Hale and I'll hold the post in case there's more.") };
             block.complete = {
-                say("Sgt. Rewi", "I'll get them inside and give them something hot. Good work, Farmer.") };
+                sayUnless("gave_up_boy", "Sgt. Rewi", "I'll get them inside and give them something hot. Good work, Farmer."),
+                sayIf("fought_for_pride", "Sgt. Rewi", "Next time, try being angry before he's rude to you."),
+                sayIf("gave_up_boy", "Sgt. Rewi", "I had the glasses on you, Farmer. I saw what you let them do."),
+                sayIf("gave_up_boy", "Sgt. Rewi", "I'll get the three of them inside. You stay out here.") };
             block.rewardXP = 40;
             block.skipIfStarted = "p_wolves";   // saves made before the opening was added are past it
             v.push_back(block);
@@ -810,10 +879,12 @@ public:
             addSide(side(P, "s_backblock", "The Back Block", "Pvt. Hale", "",
                     { visit("Check the light on the back block", {{44.0f, 36.0f}}, {{
                         tell("The cottage gate opens as you pass. A man in a farm coat steps out, keeping his voice down."),
-                        say("Back Block Father", "You're levy. You keep a log, don't you? Of who's out here?"),
-                        say("You", "The sergeant does."),
+                        sayIf("gave_up_boy", "Back Block Father", "You. You've got a nerve, coming up here."),
+                        sayUnless("gave_up_boy", "Back Block Father", "You're levy. You keep a log, don't you? Of who's out here?"),
+                        sayUnless("gave_up_boy", "You", "The sergeant does."),
                         say("Back Block Father", "The Trust reads those logs. They've got our name from the other side. If it's in your book, they'll send the van."),
-                        say("Back Block Father", "Please. We're not here.") }}) },
+                        sayUnless("gave_up_boy", "Back Block Father", "Please. We're not here."),
+                        sayIf("gave_up_boy", "Back Block Father", "You gave them my boy. You owe me this much. We're not here.") }}) },
                     40, 10, {}),
                 { say("Pvt. Hale", "There's still a light on at the back block. Go and see they're all right? I'll cover the line.") },
                 "The cottage past the Petersens' boundary.",

@@ -67,7 +67,7 @@ inline void setColourBlind(bool on) {
     danger = on ? Color{205, 100, 0, 255} : Color{190, 16, 10, 255};
     hp = Color::hex(on ? 0xFFD9661F : 0xFFC8483A); mp = Color::hex(on ? 0xFF3F6BE0 : 0xFF4A78D8); sp = Color::hex(on ? 0xFF5FA89A : 0xFF5FB25A);
 }
-inline const Color mercy = Color::hex(0xFF6FB8FF), iron = Color::hex(0xFFE0485A), locked = Color::hex(0xFF6E6A64), tagGold = Color::hex(0xFFB89A5E);
+inline const Color mercy = Color::hex(0xFF6FB8FF), iron = Color::hex(0xFFFF8C82), locked = Color::hex(0xFF6E6A64), tagGold = Color::hex(0xFFB89A5E);
 inline const Color black = Color::hex(0xFF000000), shade = Color::hex(0xB0000000);
 }
 

@@ -1184,6 +1184,7 @@ private:
     std::mutex popupMutex_;
     std::vector<float> popupData_;
     std::string nameplate_;   // getNameplate()
+    bool boyGone_ = false;   // the opening's fork: the boy was given up (who's shown is gone over again)
     std::string conditions_;  // conditionsShown()
     void drawLockOnRing(const float* viewProj, float timeSeconds);
     // The zone's standing lamps (ZoneWorld::lamps): a pool of light on the ground

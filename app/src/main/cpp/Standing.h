@@ -245,6 +245,8 @@ inline const NpcDef* npc(const std::string& id) {
     // The template folk the story already has.
     static const std::vector<NpcDef> kMinor = {
         templateNpc("Back Block Father", Template::Farmer),
+        templateNpc("The Father", Template::Farmer),
+        templateNpc("The Mother", Template::Farmer),
         templateNpc("Old Petersen", Template::Farmer),
         templateNpc("Dougie", Template::Farmer),
         templateNpc("The Collar-Smith", Template::FreedCaptive, "ironblood"),
@@ -268,7 +270,8 @@ struct Notice {
     bool approves = true;
     Band band = Band::Neutral;
     bool faction = false;
-    std::string text() const { return who + (approves ? " approves" : " disapproves"); }
+    char meter = 0;            // 'M' or 'I': not a person but your Mercy or Iron going up; `who` is the line
+    std::string text() const { if (meter) return who; return who + (approves ? " approves" : " disapproves"); }
 };
 
 // The endings' reputation (§5).
@@ -304,6 +307,8 @@ public:
     int mercy() const { return mercy_; }
     int iron() const { return iron_; }
     int collars() const { return collars_; }
+    const std::map<std::string, int>& people() const { return npc_; }       // everyone who's made something of you
+    const std::map<std::string, int>& factionsMoved() const { return faction_; }
 
     // --- §1/§2 A response picked at a choice point ---
     // `choiceId` fires once per character: a repeat changes nothing (no farming). `speaker` is who

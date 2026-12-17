@@ -134,6 +134,7 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
     }
     ui.navGather = true; ui.drawModal(); ui.navGather = false;
     ui.drawNav();
+    if (inGame()) drawApprovals(dt);
     ui.drawToast(dt);
     if (inGame()) drawBanner((float) w, (float) h);
     if (inGame()) drawCutIn((float) w, (float) h);   // over the toasts: it's gone in under a second
@@ -333,6 +334,16 @@ void Shell::openTalk(int npc) {
     reply_ = std::move(rep);
 }
 
+namespace { constexpr float kApprovalsFor = 5.5f; }
+
+void Shell::answer(const std::string& with) {
+    if (talkingTo_ < 0 || reply_.size() < 3) return;
+    size_t pick = 2;
+    for (size_t i = 2; !with.empty() && i < reply_.size(); i++) if (reply_[i].find(with) != std::string::npos) { pick = i; break; }
+    aout << "TALK: " << fields(reply_[0]).first << ": " << reply_[1] << " -> " << fields(reply_[pick]).first << std::endl;
+    choose((int) pick - 2);
+}
+
 void Shell::choose(int option) {
     if (talkingTo_ < 0) return;
     if (option != kInterrupt) {
@@ -342,20 +353,19 @@ void Shell::choose(int option) {
     }
     auto rep = r.campDialogue(talkingTo_, option);
     // Approval lines can ride on any reply, a closing one too.
-    std::string oks;
+    std::vector<std::pair<std::string, std::string>> oks;
     for (auto& line : rep) for (auto& kv : fields(line).second) if (kv.first == "ok") {
         auto colon = kv.second.rfind(':');
-        oks += (oks.empty() ? "" : "\n") + (colon == std::string::npos ? kv.second : kv.second.substr(0, colon));
+        oks.push_back(colon == std::string::npos ? std::make_pair(kv.second, std::string("W")) : std::make_pair(kv.second.substr(0, colon), kv.second.substr(colon + 1)));
     }
+    if (!oks.empty()) { approvals_ = oks; approvalsT_ = kApprovalsFor; }
     const std::string first = rep.empty() ? "@close" : rep[0];
     if (first == "@close" || first == "@shop" || first == "@forge") {
         closeTalk();
-        if (!oks.empty()) toast(oks, 3);
         if (first == "@shop") push(makeShop(1));
         if (first == "@forge") push(makeSmithy());
         return;
     }
-    if (!oks.empty()) toast(oks, 3);
     reply_ = std::move(rep);
 }
 
@@ -364,6 +374,25 @@ void Shell::closeTalk() {
     talkingTo_ = -1;
     reply_.clear();
     r.storyPanelClosed();
+}
+
+// Who approves of your last answer, and what it did for your Mercy or Iron: at the left, clear of the words, each line in
+// its colour (the phone's CampDialogue puts them under its box).
+void Shell::drawApprovals(float dt) {
+    if (approvalsT_ <= 0.0f || approvals_.empty()) return;
+    approvalsT_ -= dt;
+    float k = std::clamp(std::min(approvalsT_ / 0.6f, (kApprovalsFor - approvalsT_) / 0.25f), 0.0f, 1.0f);
+    float lh = ui.lineH(15) + ui.dp(3), w = 0;
+    for (auto& a : approvals_) w = std::max(w, ui.textWidth(a.first, 15));
+    Rect box{ui.dp(24), ui.height() * 0.30f, w + ui.dp(36), approvals_.size() * lh + ui.dp(16)};
+    ui.c.fill(box, Color{8, 9, 14, (uint8_t) (205 * k)});
+    float y = box.y + ui.dp(8);
+    for (auto& a : approvals_) {
+        Color c = a.second == "M" ? col::mercy : a.second == "I" ? col::iron : bandColour(a.second);
+        ui.c.fill({box.x, y, ui.dp(3), lh - ui.dp(3)}, c.alpha(k));
+        ui.textShadow(a.first, box.x + ui.dp(16), y, 15, c.alpha(k), Align::LEFT);
+        y += lh;
+    }
 }
 
 void Shell::drawDialogue() {

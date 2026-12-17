@@ -215,6 +215,7 @@ struct App {
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
             else if (verb == "shot" && w.size() > 1) pendingShot = w[1];
             else if (verb == "choose" && w.size() > 1) shell->choose(atoi(w[1].c_str()) - 1);
+            else if (verb == "answer") shell->answer(s.what.size() > 7 ? s.what.substr(7) : "");   // the answer with that in it if it's offered, else the first
             else if (verb == "use") shell->interact();
             else if (verb == "continue") { shell->savesOff = true; shell->continueGame(w.size() > 1 ? atoi(w[1].c_str()) : 1); }   // a save, never written back
             else if (verb == "newgame") { shell->savesOff = true; shell->newGame(w.size() > 1 ? atoi(w[1].c_str()) : 3); }   // (checks: never saved)

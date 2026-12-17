@@ -5119,6 +5119,7 @@ std::vector<std::string> Renderer::derivedStats() {
     std::vector<std::string> out;
     if (!player_) return out;
     const Character& c = *player_;
+    out = story_.standingRows();   // what people make of you, first
     auto n = [](float v) { return std::to_string((int) roundf(v)); };
     auto pc = [](float v) { return std::to_string((int) roundf(v * 100.0f)) + "%"; };
     out.push_back("Offence|Strike power|" + n(c.getStrikePower()));
@@ -8094,6 +8095,7 @@ void Renderer::updateStory(float deltaTime) {
         if (story_.nextWave(wave, index)) spawnStoryGroup({wave}, false);
         gateTimer_ = 0.0f;   // and whoever's there for it (Settlement::Figure::shownFrom): the clock is stopped while it's read
     }
+    if (story_.paused() && storyEnc && story_.hasFlag("gave_up_boy") != boyGone_) { boyGone_ = !boyGone_; gateTimer_ = 0.0f; }   // he's led off while it's read
     if (!story_.bound() || hordeMode_ || rankTrialActive_ || dungeon_.inside || story_.paused()) return;
     updateSiloInside();
     story_.updateWorld(playerPos_.x, playerPos_.z, deltaTime);   // side quests' spots, escorts
@@ -8463,7 +8465,8 @@ void Renderer::syncWorld() {
                 placeFiguresGone_.push_back((!f.goneAfter.empty() &&
                                              (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : story_.questDone(f.goneAfter))) ||
                                             (f.shownFrom[0] && story_.encounterId() != f.shownFrom &&
-                                             !story_.hasFlag(std::string("cleared_") + f.shownFrom)));
+                                             !story_.hasFlag(std::string("cleared_") + f.shownFrom)) ||
+                                            (f.name && std::string(f.name) == "The Boy" && story_.hasFlag("gave_up_boy")));   // the opening's fork
     }
 }
 

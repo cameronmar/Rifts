@@ -221,10 +221,23 @@ public:
     void clearFlag(const std::string& f) { flags_.erase(f); }   // debug toggles only
 
     // A beat list with the flag conditions applied.
+    // A line's condition: one flag, "a&b" (all of them) or "a|b" (any).
+    bool holds(const std::string& cond) const {
+        const char by = cond.find('|') != std::string::npos ? '|' : '&';
+        size_t at = 0;
+        while (true) {
+            size_t next = cond.find(by, at);
+            bool has = hasFlag(cond.substr(at, next == std::string::npos ? std::string::npos : next - at));
+            if (by == '|' && has) return true;
+            if (by == '&' && !has) return false;
+            if (next == std::string::npos) return by == '&';
+            at = next + 1;
+        }
+    }
     std::vector<StoryBeat> resolve(const std::vector<StoryBeat>& beats) const {
         std::vector<StoryBeat> out;
         for (const auto& b : beats)
-            if ((b.ifFlag.empty() || hasFlag(b.ifFlag)) && (b.unlessFlag.empty() || !hasFlag(b.unlessFlag)))
+            if ((b.ifFlag.empty() || holds(b.ifFlag)) && (b.unlessFlag.empty() || !holds(b.unlessFlag)))
                 out.push_back(b);
         return out;
     }
