@@ -85,6 +85,7 @@ class RewardBanner(context: Context, private val sound: () -> Unit) {
             2 -> "WEEKLY TASK COMPLETE"
             4 -> "CAMP FREED"   // a slaver camp (SlaverCamps.h)
             5 -> "LEGENDARY FOUND"   // a named legendary (Legendary.h)
+            6 -> "BOSS BEATEN"   // the first boss (Simulation::grantKillRewards)
             else -> "WEEKLY CHEST OPENED"
         }, weekly)
         title.text = what

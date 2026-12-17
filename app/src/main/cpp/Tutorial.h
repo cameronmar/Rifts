@@ -94,7 +94,7 @@ private:
 namespace HudUnlock {
     enum Bit : uint32_t {
         MAGIC = 1, DODGE = 2, ROLL = 4, TARGET = 8, QUESTS = 16, MENU = 32, ULTIMATE = 64,
-        DUNGEONS = 128, FORGE = 256, SETTLEMENT = 512, COMMAND = 1024, ALL = 2047
+        DUNGEONS = 128, FORGE = 256, SETTLEMENT = 512, COMMAND = 1024, HEAL = 2048, ALL = 4095
     };
     // Where the story has got to.
     struct Progress {
@@ -112,7 +112,7 @@ namespace HudUnlock {
         if (past || p.dodge || p.step >= Tutorial::DODGE) m |= DODGE;
         if (past || p.roll || p.step >= Tutorial::ROLL) m |= ROLL;
         if (past) m |= QUESTS;
-        if (p.wolvesGiven || !p.earth) m |= TARGET;        // the first fight with several to choose from
+        if (p.wolvesGiven || !p.earth) m |= TARGET | HEAL; // the first fight with several to choose from; Rewi's healing potions
         if (p.wolvesDone || !p.earth) m |= MENU;           // the first points to spend
         if (p.siloDone || !p.earth) m |= DUNGEONS;
         if (p.raidDone || p.collarBroken) m |= FORGE;      // the den and its smith

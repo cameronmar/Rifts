@@ -3,6 +3,7 @@
 //   0 a daily task  gold            1 the day's chest   gold, more light, a bigger burst
 //   2 a weekly task violet and gold 3 the week's chest  violet and white, the biggest
 //   4 a camp freed  gold            5 a legendary found gold
+//   6 the first boss, beaten gold
 // Banners queue and show one at a time, 4 s (a chest 5.2 s); clicks pass through. The light is additive:
 // textures made here with colour and no alpha (the canvas blends premultiplied, so they add).
 #include "Shell.h"
@@ -66,6 +67,9 @@ const Texture& Shell::glowTexture() {
 
 void Shell::drawBanner(float W, float H) {
     if (banners_.empty()) return;
+    static double heldTill = 0;   // the first boss's waits for what's said over him
+    if (banners_.front().kind == 6 && (talking() || r.storyFight() == "proctor")) heldTill = time + 0.5;
+    if (time < heldTill) { bannerAt_ = time; return; }
     glowTexture();
     // The ray: a thin wedge from its apex, fading outward.
     if (!rayTex_.ok()) {
@@ -148,8 +152,8 @@ void Shell::drawBanner(float W, float H) {
     }
     // The ribbon across the medallion's foot: in from a sliver, overshooting.
     static const char* const kRibbon[] = {"DAILY TASK COMPLETE", "DAILY CHEST OPENED", "WEEKLY TASK COMPLETE", "WEEKLY CHEST OPENED",
-                                          "CAMP FREED", "LEGENDARY FOUND"};
-    const char* label = b.kind >= 0 && b.kind <= 5 ? kRibbon[b.kind] : "WEEKLY CHEST OPENED";
+                                          "CAMP FREED", "LEGENDARY FOUND", "BOSS BEATEN"};
+    const char* label = b.kind >= 0 && b.kind <= 6 ? kRibbon[b.kind] : "WEEKLY CHEST OPENED";
     float rt = (t - 0.22f) / 0.34f;
     if (rt > 0) {
         float sx = 0.2f + 0.8f * overshoot(rt, 1.6f), ra = std::clamp(rt, 0.0f, 1.0f) * alpha;

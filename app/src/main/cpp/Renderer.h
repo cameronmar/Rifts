@@ -285,6 +285,7 @@ public:
     struct TestStart { std::string skip, quest; int place; float x, z; };   // (no member defaults: a nested type of the class; make with {})
     static void testStart(const TestStart& t) { std::lock_guard<std::mutex> lock(debugSkipMutex_); testStart_ = t; testStage_.store(1); }
     int hudUnlocks() const;          // HudUnlock bits (Tutorial.h)
+    std::string storyFight() const;
     std::string magicNote() const;
     int tutorialShown() const { return tutorialShown_.load(); }
     static bool testReady() { return testStage_.load() == 3; }

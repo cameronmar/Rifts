@@ -95,7 +95,10 @@ void Shell::drawHud() {
     float arc = std::max(atk * 0.5f + sock * 0.5f + ui.dp(10), (sock + ui.dp(6)) / (2.0f * std::sin(15.0f * 3.14159265f / 180.0f)));
     bx.combat = {attack.cx() - arc - sock * 0.5f, attack.cy() - arc - sock * 0.5f, 0, 0};
     bx.combat.w = W - m - bx.combat.x; bx.combat.h = H - m - bx.combat.y;
-    // The ultimates to its left, on the bottom edge.
+    // The flask to its left, on the bottom edge; the ultimates left of that.
+    const float flaskW = has(HudUnlock::HEAL) ? sock + ui.dp(8) : 0.0f;
+    Rect flask{bx.combat.x - gap - sock, H - m - ui.dp(10) - sock, sock, sock};
+    bx.combat.x -= flaskW; bx.combat.w += flaskW;
     bx.ults = has(HudUnlock::ULTIMATE) ? Rect{bx.combat.x - gap - (2 * sock + ui.dp(8)), H - m - sock - ui.dp(10) - ui.lineH(10), 2 * sock + ui.dp(8), sock + ui.dp(10) + ui.lineH(10)}
                                        : Rect{bx.combat.x, H - m, 0, 0};
     // The key hints: one line over the combat box, as wide as the right column allows.
@@ -285,9 +288,9 @@ void Shell::drawHud() {
         bool onPlayer = pops[i + 4] > 0.5f, crit = !onPlayer && pops[i + 4] > 0.1f && dmg >= 0;
         float alpha = std::clamp(1.0f - age * age, 0.0f, 1.0f);
         float pop = age < 0.15f ? 0.75f + age / 0.15f * 0.35f : 1.1f - (age - 0.15f) * 0.15f;
-        std::string t = dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
+        std::string t = dmg < -9.5f ? "+" + std::to_string((int) (-dmg - 10.0f)) : dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
                                                                                                                 : std::to_string(std::max(1, (int) dmg)) + (crit ? "!" : "");
-        Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
+        Color c = dmg < -9.5f ? Color{120, 235, 130, 255} : dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
         float size = (dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
         Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
         for (int tries = 0; tries < 6; tries++) {
@@ -361,6 +364,20 @@ void Shell::drawHud() {
             Rect rr = Rect::centered(attack.cx() + std::cos(a) * arc, attack.cy() - std::sin(a) * arc, sock * ps, sock * ps);
             drawSocket(rr, i, keys.label((Act) ((int) Act::SKILL1 + i)));
         }
+    }
+
+    // ---------------------------------------------------------------- the flask: how many are left; it drains as you drink
+    if (has(HudUnlock::HEAL) && !talking()) {   // (the talk box lies over it)
+        int word = r.flasksShown(), left = word & 15, most = (word >> 4) & 15, drunk = (word >> 8) & 15;
+        bool low = p.hpMax > 0 && p.hp < 0.4f * p.hpMax && left > 0;   // hurt, with some left: it beats
+        float ps = low ? 1.0f + 0.08f * (0.5f + 0.5f * std::sin((float) time * 6.0f)) : 1.0f;
+        ps *= pulseScale(5);   // the prompt about it
+        Rect rr = Rect::centered(flask.cx(), flask.cy(), flask.w * ps, flask.h * ps);
+        ui.c.imageFit(ui.tex("ui_socket_ring"), rr);
+        ui.c.imageFit(ui.texRound("icons/items/health_potion.png"), rr.inset(rr.w * 0.2f), left > 0 ? col::white : Color{110, 110, 110, 160});
+        if (drunk > 0) ui.c.pie(rr.cx(), rr.cy(), rr.w * 0.31f, 1.0f - drunk / 15.0f, 1.0f, Color{4, 5, 10, 190});
+        ui.textShadow(std::to_string(left) + "/" + std::to_string(most), rr.cx(), rr.y - ui.lineH(11) + ui.dp(2), 11, left > 0 ? col::goldLight : col::hurt, Align::CENTER);
+        if (std::string k = keys.label(Act::HEAL); !k.empty()) ui.keyChip(k, rr.right() - ui.dp(5), rr.bottom() - ui.dp(5), 11);
     }
 
     // ---------------------------------------------------------------- ults: the ring fills with kills; ready, it breathes (UltMeterView)

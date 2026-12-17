@@ -180,6 +180,14 @@ void Shell::pollEngine() {
         introduce(now & ~unlocked_);   // (what a save already had when it loaded isn't news)
     }
     unlocked_ = now;
+    // The first boss: what's different about him.
+    if (std::string fight = r.storyFight(); fight != fightWas_) {
+        fightWas_ = fight;
+        if (fight == "proctor") {
+            tips_.push_back({"Deep red: get clear", "His heavy blows go through a guard. " + keys.label(Act::ROLL) + " rolls, " + keys.label(Act::DODGE) + " dodges.", "act_roll"});
+            tips_.push_back({"Then heal", keys.label(Act::HEAL) + " drinks a potion, once you've got clear of him.", "icons/items/health_potion.png"});
+        }
+    }
     // The town view: off when it can't be, on once a trip asked for it has arrived, a clicked plot opens.
     bool canTown = r.townViewAvailable();
     if (townOn_ && !canTown) setTownView(false);

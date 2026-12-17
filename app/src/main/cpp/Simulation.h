@@ -187,6 +187,8 @@ public:
     // TGT button (UI thread): the next enemy clockwise becomes the target.
     void handleSwitchTarget() { switchTargetRequested_.store(true); }
     void handleRoll();
+    void handleHeal() { healRequested_.store(true); }   // drink a healing potion (updateFlasks)
+    int flasksShown() const { return flasksShown_.load(); }   // left | most << 4 | how far down this one is (0..15) << 8 | 1 << 12 once they've drunk one
     void toggleSpellEquip(const std::string& skillName);
     bool setSpellSlot(int slot, const std::string& spellName);
 
@@ -840,6 +842,7 @@ protected:
         float reach = 0.0f;     // its swing lands inside this
         float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
         bool ring = false;      // a slam: it lands all around, drawn as a ring
+        bool heavy = false;     // a boss's heavy blow: it goes through a held guard
     };
     std::vector<Threat> threats_;
     void noteThreat(const EnemyFighter& e);
@@ -1011,6 +1014,14 @@ protected:
     // Dodge/roll button presses, queued from the UI thread and started by
     // updatePlayerMovement() on the next frame.
     std::atomic<bool> dodgeRequested_{false};
+    // The healing potion (kFlasks in SimShared.h; docs/TUTORIAL.md).
+    std::atomic<bool> healRequested_{false};
+    std::atomic<int> flasksShown_{0};
+    int flasks_ = 3;
+    float drinkWait_ = 0.0f, drinkT_ = -1.0f, drinkFrom_ = 0.0f, healOver_ = 0.0f;   // asked for; into a drink (-1: not); health at its start; still healing
+    void updateFlasks(float dt);
+    int flaskMost() const;
+    static inline std::atomic<int> debugAutoHeal_{0};
     std::atomic<bool> switchTargetRequested_{false};
     // A target picked with the TGT button stays the target (auto lock-on
     // won't steal it) until it dies or the player leaves lock range.

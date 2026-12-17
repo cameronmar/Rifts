@@ -2668,7 +2668,8 @@ void Renderer::drawTelegraphs(const float* viewProj) {
         Utility::buildModelMatrix(model, {t.pos.x, groundHeight(t.pos.x, t.pos.z) + 0.04f, t.pos.z}, {0, t.yawDeg, 0}, {radius, 1.0f, radius});
         Utility::multiplyMatrices(mvp, viewProj, model);
         shader_->setProjectionMatrix(mvp);
-        shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
+        if (t.heavy) shader_->setTintColor(1.0f, 0.32f, 0.12f, std::min(1.0f, alpha * 1.6f));   // a boss's heavy blow: deeper red, no guarding it
+        else shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
         shader_->drawModel(t.ring ? *telegraphRing_ : *telegraphQuad_);
     };
     for (const auto& t : threats_) {
@@ -3205,6 +3206,9 @@ int Renderer::hudUnlocks() const {
     p.roll = story_.hasFlag("given_roll");
     return (int) HudUnlock::mask(p);
 }
+
+// The story fight that's on ("": none).
+std::string Renderer::storyFight() const { return storyBoundTo_ && !hordeMode_ && !dungeon_.inside ? story_.encounterId() : ""; }
 
 // Why a spell just set won't cast yet ("": it will).
 std::string Renderer::magicNote() const {
@@ -7345,7 +7349,10 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (race == MonsterRace::WOLF && wolfSkeletalModel_)
         return {wolfSkeletalModel_.get(), nullptr, cls >= MonsterClass::ELITE ? 1.15f : 1.0f, 0.75f};
     if (race == MonsterRace::HUMAN && loyalistSkeletalModel_)
-        return {loyalistSkeletalModel_.get(), batonModel_.get(), kOrcDrawScale * 1.82f / 2.1f, 1.0f};
+        {
+        bool boss = cls >= MonsterClass::CAPTAIN;   // the Proctor: a head taller
+        return {loyalistSkeletalModel_.get(), batonModel_.get(), kOrcDrawScale * (boss ? 2.08f : 1.82f) / 2.1f, boss ? 1.14f : 1.0f};
+    }
     if (race == MonsterRace::BOUDA && boudaSkeletalModel_)
         return {boudaSkeletalModel_.get(), boudaWeaponModel_.get(), kOrcDrawScale * 1.9f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.1f : 1.0f), 0.9f};
     if (race == MonsterRace::BOG_LIZARD && bogLizardSkeletalModel_)
@@ -8021,7 +8028,7 @@ void Renderer::updateStory(float deltaTime) {
     // The First Beating: you can't fall in a fight that ends with you on your back.
     const Encounter* storyEnc = story_.bound() && !hordeMode_ && !dungeon_.inside && story_.inEncounter()
         ? StoryData::encounter(story_.zone(), story_.encounterId()) : nullptr;
-    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer > 0.0f ? storyEnc->endsAtPlayer
+    if (player_) player_->setHealthFloor(storyEnc && storyEnc->endsAtPlayer + storyEnc->losesAtPlayer > 0.0f ? std::max(storyEnc->endsAtPlayer, storyEnc->losesAtPlayer)
                                          : tutorial_.learning() ? Tutorial::kHealthFloor : 0.0f);
     // A placed fight whose opening lines are a cutscene (docs/CUTSCENES.md) has its first wave on the field
     // while they're read, so the shots can show it. (The world holds still till the lines are done.)
@@ -8100,6 +8107,16 @@ void Renderer::updateStory(float deltaTime) {
                 storyBossLeaves("breaks off and escapes");
                 return;
             }
+        }
+        // The first boss, lost: you're down, and the others see him off (Encounter::losesAtPlayer).
+        if (storyEnc && storyEnc->losesAtPlayer > 0.0f && player_ && currentMonster_ && !isMonsterDying_ &&
+            player_->getHealthPercent() / 100.0f <= storyEnc->losesAtPlayer + 0.005f) {
+            playerVelocity_ = {0, 0, 0};
+            story_.setFlag("fell_" + storyEnc->id);
+            storyBossLeaves("has put you down; the fight's over");
+            player_->heal(0.4f);
+            requestAutosave();
+            return;
         }
         // The First Beating ends when you're down to its share of your health.
         if (storyEnc && storyEnc->endsAtPlayer > 0.0f && player_ &&
@@ -9579,6 +9596,7 @@ std::string Renderer::debugLive(const std::string& cmd) {
         return o;
     }
     if (cmd.rfind("crit ", 0) == 0) { debugCrit_.store(atoi(cmd.c_str() + 5)); return cmd; }   // the chance in percent; -1 the character's own
+    if (cmd.rfind("autoheal ", 0) == 0) { debugAutoHeal_.store(atoi(cmd.c_str() + 9)); return cmd; }   // 1: drinks when under half health
     if (cmd.rfind("autoguard ", 0) == 0) { debugAutoGuard_.store(atoi(cmd.c_str() + 10)); return cmd; }   // 1: the guard pressed in time for every blow
     if (cmd.rfind("felled ", 0) == 0 && player_) {   // the death screen for each kind of blow: strike, heavy, kick, slam, arrow, fall
         static const char* kKinds[] = {"", "strike", "heavy", "kick", "slam", "arrow", "fall"};
@@ -10516,7 +10534,7 @@ void Renderer::updateInteract(float deltaTime) {
         for (int k = 0; k < (int) storyNpcs_.size() && !inHall_; k++) {
             if (!story_.npcPresent(k)) continue;
             Vector3 at = storyNpcPos(k);
-            interactCands_.push_back({Kind::TALK, Source::NPC, StoryDirector::kNpcBase + k, at.x, at.z, Camp::kTalkRange, false, story_.npcName(k)});
+            interactCands_.push_back({Kind::TALK, Source::NPC, StoryDirector::kNpcBase + k, at.x, at.z, Camp::kTalkRange, false, story_.npcName(k), story_.marker(k) != 0});
         }
         // Ore veins with ore left in them, when mining would start (Simulation::updateMining
         // says so through nearVein_: not in a story fight, nothing coming at you).

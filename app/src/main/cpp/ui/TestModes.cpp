@@ -140,6 +140,8 @@ std::vector<TestGroup> testGroups() {
             TestMode m = mode(n, about); m.skip = skip; m.place = 0; t.modes.push_back(m);
         };
         story("Prologue: the very start", "Earth: the opening, its lessons and the controls appearing one by one, with no creator.", "");
+        story("The Boundary Fence", "The wolves: the minor quest after the lessons, and the healing potions.", "p_wolves");
+        story("The Proctor", "The first boss: the story goes on whether you win or lose.", "p_proctor");
         story("Six Rounds", "The silo gantry fight.", "p_six_rounds");
         story("Silo Seven", "The prologue's dungeon.", "p_silo_seven");
         story("Act 1: The Collar", "Waking in the cage on the steppe.", "a1_wake");

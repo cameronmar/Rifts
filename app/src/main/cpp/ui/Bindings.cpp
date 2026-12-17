@@ -14,9 +14,10 @@ const Row kRows[(int) Act::COUNT] = {
     {"zoomin", "Zoom in", {WHEEL_UP, 0, 0}}, {"zoomout", "Zoom out", {WHEEL_DOWN, 0, 0}},
     {"attack", "Attack", {LMB, 0, PAD + 0}}, {"heavy", "Heavy attack", {0, 0, PAD_RT}}, {"guard", "Guard / parry", {9, 0, PAD_LT}},
     {"roll", "Roll", {20, SPACE, PAD + 1}}, {"dodge", "Dodge", {225, 229, PAD + 13}}, {"target", "Next target", {43, 0, PAD + 14}},
+    {"heal", "Drink a potion", {27, 0, PAD + 12}},
     {"skill1", "Skill 1", {30, 0, PAD + 2}}, {"skill2", "Skill 2", {31, 0, PAD + 3}}, {"skill3", "Skill 3", {32, 0, PAD + 9}}, {"skill4", "Skill 4", {33, 0, PAD + 10}},
     {"ult1", "Ultimate 1", {21, 0, PAD + 8}}, {"ult2", "Ultimate 2", {23, 0, PAD + 7}},
-    {"use", "Talk, open, use", {8, 0, PAD + 11}}, {"inventory", "Inventory", {12, 0, PAD + 12}}, {"character", "Character", {6, 0, 0}},
+    {"use", "Talk, open, use", {8, 0, PAD + 11}}, {"inventory", "Inventory", {12, 0, 0}}, {"character", "Character", {6, 0, 0}},
     {"skills", "Skills", {14, 0, 0}}, {"journal", "Journal", {13, 0, 0}}, {"map", "Map", {16, 0, 0}}};
 // Esc, F1 to F4, F11, F12, and the pad's Start and guide button always do the same thing.
 bool kept(int c) { return c == ESC || (c >= 58 && c <= 61) || c == 68 || c == 69 || c == PAD + 5 || c == PAD + 6; }

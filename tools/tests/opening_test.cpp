@@ -87,6 +87,29 @@ int main() {
         for (int guard = 0; guard < 60 && !r.empty() && r[0] != "@close" && qm.getQuestStatus("p_wolves") == QuestStatus::NOT_STARTED; guard++)
             r = sd.dialogue(StoryDirector::kNpcBase + rewi, 0);
         CHECK(qm.getQuestStatus("p_wolves") == QuestStatus::IN_PROGRESS);
+
+        // The first boss after the wolves: the story goes on won (second time round) or lost.
+        const std::string upTo = qm.serialize(), flags = qm.serializeFlags();
+        for (bool won : {false, true}) {
+            QuestManager q2;
+            StoryDirector s2;
+            s2.setHost(host);
+            s2.bind(q2, StoryData::kSiloLine, 1, upTo, flags);
+            read(s2);
+            CHECK(s2.maybeStartEncounter(22.0f, 19.0f) && s2.encounterId() == "boundary");
+            while (s2.nextWave(w, wave)) read(s2);
+            said = read(s2);
+            CHECK(q2.getQuestStatus("p_proctor") == QuestStatus::IN_PROGRESS && q2.getQuestStatus("p_harvest") == QuestStatus::NOT_STARTED);
+            CHECK(has(said, "that truck's back"));
+            CHECK(s2.maybeStartEncounter(4.0f, 17.0f) && s2.encounterId() == "proctor");
+            CHECK(s2.nextWave(w, wave) && w.name == "Proctor Dunmore" && w.cls == MonsterClass::CAPTAIN);
+            read(s2);
+            q2.setFlag(won ? "beat_proctor" : "fell_proctor");
+            CHECK(!s2.nextWave(w, wave));
+            said = read(s2);
+            CHECK(has(said, "You've earned it.") == won && has(said, "Two shots crack past his head.") == !won);
+            CHECK(q2.getQuestStatus("p_proctor") == QuestStatus::COMPLETED);
+        }
     }
 
     for (bool woke : {true, false}) {   // --- Into Eden, and out of the collar: with the opening's magic, and without ---
@@ -148,7 +171,7 @@ int main() {
             CHECK((qm.getQuestStatus("p_back_block") == QuestStatus::COMPLETED) == s.skipped);
             CHECK(sd.collared() == (s.zone == 1));
             read(sd);
-            CHECK(sd.maybeStartEncounter(0.0f, 14.0f) == !s.skipped || s.zone == 1);
+            CHECK((sd.maybeStartEncounter(0.0f, 14.0f) && sd.encounterId() == "back_block") == !s.skipped || s.zone == 1);
         }
     }
 

@@ -43,6 +43,9 @@ struct Encounter {
     // A fight you can't win (A1.4b, the First Beating): the enemy never drops below half its
     // health, and the fight ends, as won, when yours falls to this share. 0 = an ordinary fight.
     float endsAtPlayer = 0.0f;
+    // A fight you're expected to lose, and can win (the first boss): it ends when your health falls to this share, with no
+    // death and nothing lost ("fell_<id>"), or when the boss does ("beat_<id>", and Simulation::grantKillRewards' prize).
+    float losesAtPlayer = 0.0f;
 };
 
 // Ore veins (Simulation::updateMining): worked with the pick the Collar-Smith
@@ -234,6 +237,26 @@ public:
             { cam(tell("Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick."), "pair:enemy", {-2.2f, 1.6f, 5.5f}, {0, 0.5f, 0}, {-1.8f, 1.3f, 4.2f}, {0, 0.5f, 0}, 6.0f),   // DRAFT
               cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.5f, 0.75f, 2.4f}, {0, 0.65f, 0}, {0.35f, 0.7f, 1.8f}, {0, 0.65f, 0}, 5.0f) },   // DRAFT
             { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f) }));   // DRAFT
+        // --- The first boss (Cameron, 17 Dec 2026: "if a truly skilled player beats it they get a reward that's a decent
+        // boost to power, and if they don't it's the expected normal outcome"). The engine that drove off comes back. All DRAFT.
+        {
+            Encounter e = at("proctor", "The Proctor", { {R::HUMAN, C::CAPTAIN, "Proctor Dunmore", 1} }, 4.0f, 17.0f,
+                { cam(tell("A truck stands on the paddock track with its lights out. The man who gets down from it takes his time. He's a head taller than the others were."), "enemy", {1.2f, 1.2f, 4.2f}, {0, 1.2f, 0}, {0.8f, 1.1f, 3.2f}, {0, 1.3f, 0}, 6.5f),
+                  cam(say("Proctor Dunmore", "You put three of mine on the ground over one boy."), "enemy", {0.5f, 1.8f, 2.2f}, {0, 1.65f, 0}, {0.4f, 1.75f, 1.7f}, {0, 1.65f, 0}, 5.5f),
+                  cam(say("You", "He's eleven."), "player", {0.5f, 1.65f, 1.7f}, {0, 1.5f, 0}, {0.4f, 1.6f, 1.4f}, {0, 1.5f, 0}, 3.5f),
+                  cam(say("Proctor Dunmore", "He's ours next month. I can wait a month. But nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 7.0f) },
+                { sayIf("beat_proctor", "", "He goes down on one knee. He looks at you as if you'd said something in another language, and then he goes the rest of the way down."),
+                  sayIf("beat_proctor", "Pvt. Hale", "Sarge. Sarge, did you see that?"),
+                  sayIf("beat_proctor", "Sgt. Rewi", "I saw it. Take what he was carrying, Farmer. You've earned it."),
+                  sayUnless("beat_proctor", "", "You end up on your back in the stubble, looking at the sky. He stands over you and lifts the rod."),
+                  sayUnless("beat_proctor", "", "Two shots crack past his head. Hale and Rewi are running down the track, carbines up."),
+                  sayUnless("beat_proctor", "Sgt. Rewi", "The next one isn't a warning, Proctor."),
+                  sayUnless("beat_proctor", "Proctor Dunmore", "Keep him, then. For a month."),
+                  sayUnless("beat_proctor", "", "The truck drives away. Hale gets you up by the jacket."),
+                  sayUnless("beat_proctor", "Pvt. Hale", "You stood up to that for longer than I would have.") });
+            e.losesAtPlayer = 0.04f;
+            z[kSiloLine].encounters.push_back(e);
+        }
         // --- Side quests' fights (protect, eliminate, escort ambushes) ---
         z[kSiloLine].encounters.push_back(at("depot_door", "Bar the Door",
             { {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2}, {R::KOBOLD, C::FOOT_SOLDIER, "Kobold Looter", 2} }, -30.0f, 8.0f,
@@ -286,7 +309,7 @@ public:
 
     // Story enemies who come at your own level wherever you meet them, so every fight with
     // them feels close (STORYBOARD.md section 5, item 3), instead of the zone's level range.
-    static bool scalesToPlayer(const std::string& name) { return name == "Skarn Grey-Hide"; }
+    static bool scalesToPlayer(const std::string& name) { return name == "Skarn Grey-Hide" || name == "Proctor Dunmore"; }
 
     static const std::vector<StoryZone>& zones() {
         using namespace story;
@@ -413,7 +436,9 @@ public:
                 { clear("boundary", "Drive the wolves off the Petersens' ewes") }, 40, 5);
             wolves.offer = {
                 say("Sgt. Rewi", "Hear that? Not the header. The Petersens' dogs are going spare."),        // DRAFT
-                say("Sgt. Rewi", "Something's at the ewes on the boundary fence. Go and see to it, Farmer.") };   // DRAFT
+                say("Sgt. Rewi", "Something's at the ewes on the boundary fence. Go and see to it, Farmer."),   // DRAFT
+                tell("He takes three small red bottles off his belt and puts them in your hand."),              // DRAFT (the healing potion, Cameron 17 Dec)
+                say("Sgt. Rewi", "Healing draught. Tastes like a battery. Get clear before you drink it, or you'll be wearing it.") };   // DRAFT
             wolves.waitingLine = "The boundary fence, Farmer. Past the paddock gate.";   // DRAFT
             wolves.autoComplete = true;
             wolves.complete = {
@@ -422,7 +447,16 @@ public:
             wolves.skipIfStarted = "p_harvest";   // saves made before this fight was added are past it
             v.push_back(wolves);
 
-            Quest harvest = quest(P, "p_harvest", "Harvest Week", QuestType::MAIN, "Sgt. Rewi", "p_wolves",
+            // The first boss, straight after the wolves (DRAFT, Cameron 17 Dec): won or lost, the story goes on.
+            Quest proctor = scene(P, "p_proctor", "The Proctor", "p_wolves", { clear("proctor", "Face the man from the truck") });
+            proctor.offer = {
+                say("Pvt. Hale", "Sarge, that truck's back. Paddock track, lights out."),
+                say("Sgt. Rewi", "One man this time. Then he's somebody. Keep him busy, Farmer, we're coming round.") };
+            proctor.rewardXP = 60;
+            proctor.skipIfStarted = "p_harvest";   // saves made before this fight was added are past it
+            v.push_back(proctor);
+
+            Quest harvest = quest(P, "p_harvest", "Harvest Week", QuestType::MAIN, "Sgt. Rewi", "p_proctor",
                 { talkTo("Sister Mary", {
                     tell("At the end of the row, the lamp is on over the door of the Vigil depot."),
                     tell("Sister Mary stands under it with her ledger, waiting on a grain train that's running late."),

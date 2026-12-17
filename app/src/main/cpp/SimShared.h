@@ -139,7 +139,17 @@ namespace {
     constexpr float kGuardBrokenFor = 1.5f;           // no stamina for a blow: the guard's down this long
     constexpr float kOpenFor = 2.5f;                  // a perfect parry lays the enemy open this long
     constexpr float kOpenBossMult = 4.0f;             // what the blow does to a captain or worse, at least...
-    constexpr float kOpenBossShare[] = {0.0f, 0.0f, 0.25f, 0.18f, 0.12f};   // ...or this share of its full health, by class
+    constexpr float kOpenBossShare[] = {0.0f, 0.0f, 0.15f, 0.12f, 0.08f};   // ...or this share of its full health, by class
+    // Bosses (captains and up). Their heavy blows go through a held guard: roll, dodge, or parry just in time. Below half
+    // their health they press harder: less of a pause between swings, and more of the heavy ones.
+    constexpr float kBossHeavy = 1.6f;                // a move of this weight or more is one
+    constexpr float kBossPressAt = 0.5f;
+    // The healing potion: drunk in a fight, at half speed and with no swing till it's down. A blow spills nothing but
+    // stops you; so does a roll. Full again a few seconds after the fight; an elite or better leaves one back.
+    constexpr int kFlasks = 3;
+    constexpr float kDrinkFor = 0.8f;                 // seconds to get it down
+    constexpr float kFlaskHeals = 0.40f;              // of full health...
+    constexpr float kFlaskOver = 1.2f;                // ...over this long after
     constexpr float kGuardGripTurn = 0.16f;           // seconds to turn the sword over in the hand for the guard (and back)
     constexpr float kGuardHoldAt = 0.20f;             // guard_x: where the PC's held guard stops (its pose is in by 0.18)
     constexpr float kSwordEase = 0.35f;               // the starting sword's ease: speed 0.65 at the ends, 1.35 at the blow (swordWarp; 0 = off)

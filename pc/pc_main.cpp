@@ -198,6 +198,7 @@ struct App {
                 shell->addBanner(row);
             }
             else if (verb == "roll") renderer->handleRoll();
+            else if (verb == "heal") renderer->handleHeal();
             else if (verb == "look" && w.size() > 2) {   // look DX DY: the right button held, the mouse moved by that much
                 int ww, wh; SDL_GetWindowSizeInPixels(window, &ww, &wh);
                 float x = ww * 0.5f, y = wh * 0.5f;
@@ -344,6 +345,7 @@ struct App {
             case Act::ROLL: renderer->handleRoll(); break;
             case Act::DODGE: renderer->handleDodge(); break;
             case Act::TARGET: renderer->handleSwitchTarget(); break;
+            case Act::HEAL: renderer->handleHeal(); break;
             case Act::SKILL1: case Act::SKILL2: case Act::SKILL3: case Act::SKILL4: spell((int) a - (int) Act::SKILL1); break;
             case Act::ULT1: spell(4); break;
             case Act::ULT2: spell(5); break;

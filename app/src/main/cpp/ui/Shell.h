@@ -221,6 +221,8 @@ private:
     double savedMarkAt_ = -10;
     bool lastPaused_ = false;
     int unlocked_ = -1;
+    bool potionAsked_ = false;              // the first potion's prompt has come up
+    std::string fightWas_;                  // the story fight last frame
     std::map<std::string, std::string> iconCache_;
 };
 

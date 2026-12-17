@@ -136,6 +136,7 @@ void Simulation::step(float deltaTime) {
     updateMining(deltaTime);
     updateAshPiles(deltaTime);
     updateTutorial(deltaTime);
+    updateFlasks(deltaTime);
     player_->update(deltaTime);
     blowClock_ += deltaTime;
     if (player_->isDead()) {
@@ -473,6 +474,7 @@ void Simulation::rollTemper(EnemyFighter& e) {
         default: break;
     }
     if (e.monster.getMonsterClass() >= MonsterClass::CAPTAIN) w[3] = 0;   // leaders don't run
+    if (e.monster.getName() == "Proctor Dunmore") { w[0] = 100; w[1] = w[2] = w[3] = 0; pace = 1.0f; }   // the first boss comes straight at you
     float sum = w[0] + w[1] + w[2] + w[3], r = aiRand() * sum;
     int t = 0;
     while (t < 3 && r >= w[t]) r -= w[t++];
@@ -490,6 +492,51 @@ void Simulation::rollTemper(EnemyFighter& e) {
     b.roarTimer = 8.0f + 6.0f * aiRand();
     static const char* kNames[] = {"brute", "cautious", "opportunist", "coward"};
     aout << "AI: " << (t == 2 ? "an " : "a ") << kNames[t] << (b.flanker ? " (flanks)" : "") << ", pace " << b.speedMul << std::endl;
+}
+
+namespace {
+bool bossFoe(const Monster& m) { return m.getMonsterClass() >= MonsterClass::CAPTAIN || EnemyCards::race(m.getRace()).boss; }
+bool bossPresses(const Monster& m) { return bossFoe(m) && m.getHealth() <= kBossPressAt * m.getMaxHealth(); }
+}
+
+int Simulation::flaskMost() const { return kFlasks + (story_.hasFlag("beat_proctor") ? 1 : 0); }
+
+// The healing potion: a moment to drink, then health back over a second or so. Getting hit, or rolling, stops the drink
+// and the flask stays full; so it wants a gap in the enemy's swings.
+void Simulation::updateFlasks(float dt) {
+    if (healRequested_.exchange(false)) drinkWait_ = 0.35f;   // (pressed at the end of a swing: it waits for the hands)
+    const int most = flaskMost();
+    const float hp = player_->getHealth(), full = player_->getMaxHealth();
+    if (debugAutoHeal_.load() && drinkT_ < 0.0f && healOver_ <= 0.0f && flasks_ > 0 && hp < 0.5f * full) drinkWait_ = 0.1f;
+    if (outOfCombat_ > 4.0f || flasks_ > most) flasks_ = most;
+    const std::string& now = playerAnim_.oneShot;
+    const bool hands = !playerDying_ && now != "roll" && !isDodgeClip(now) && !isAttackClip(now);
+    if (drinkT_ < 0.0f && drinkWait_ > 0.0f && !player_->isDead()) {
+        drinkWait_ -= dt;
+        if (flasks_ <= 0) { drinkWait_ = 0.0f; flashNotice("No potions left. They fill again when the fight is over."); }
+        else if (hp >= full - 0.5f) drinkWait_ = 0.0f;
+        else if (hands) { drinkWait_ = 0.0f; drinkT_ = 0.0f; drinkFrom_ = hp; playSfx(SFX_PICKUP); aout << "FLASK: drinking" << std::endl; }
+    }
+    if (drinkT_ >= 0.0f) {
+        drinkT_ += dt;
+        if (hp < drinkFrom_ - 0.5f || now == "roll" || isDodgeClip(now) || playerDying_) { drinkT_ = -1.0f; aout << "FLASK: stopped" << std::endl; }
+        else if (drinkT_ >= kDrinkFor) {
+            drinkT_ = -1.0f;
+            flasks_--;
+            if (!story_.hasFlag("drank_potion")) story_.setFlag("drank_potion");   // (the prompt's done its work: Lesson.cpp)
+            healOver_ = kFlaskOver;
+            activeDamageTexts_.push_back({-10.0f - kFlaskHeals * full, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.2f, true, true});
+            playSfx(SFX_SPELL);
+            fx({FxEvent::CAST_BURST, {playerPos_.x, playerGroundedY_ + 1.0f, playerPos_.z}, {0, 1, 0}, Element::PLANT, 0});
+            aout << "FLASK: down, " << flasks_ << " left" << std::endl;
+        }
+    }
+    if (healOver_ > 0.0f && !playerDying_) {
+        float step = std::min(dt, healOver_);
+        healOver_ -= step;
+        player_->healHealth(kFlaskHeals * full * step / kFlaskOver);
+    } else if (playerDying_) healOver_ = 0.0f;
+    flasksShown_.store(std::clamp(flasks_, 0, 15) | most << 4 | (drinkT_ >= 0.0f ? 1 + (int) (14.0f * drinkT_ / kDrinkFor) : 0) << 8 | (story_.hasFlag("drank_potion") ? 1 << 12 : 0));
 }
 
 // Starts a swing: pick 0 by temperament (not the last one), 1 the quickest, 2 the heaviest.
@@ -524,6 +571,7 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
             w[k] = kTaste[i][(int) b.temper] * (i >= kFirstRacial ? 1.5f : 1.0f);   // a race's own moves show
             if (i == b.lastSwing && n > 1) w[k] = 0.0f;
             if (b.lunge && (i == 3 || i == 5)) w[k] *= 2.0f;               // the travelling ones carry a lunge
+            if (bossPresses(e.monster) && enemyMove(e.skel, kMoves[i]).damage >= kBossHeavy) w[k] *= 2.0f;   // a boss, half spent
             if (playerRead_.blocking && (i == 5 || i == 4)) w[k] *= 2.5f;   // a kick or a charged blow at a raised guard
             sum += w[k];
         }
@@ -709,9 +757,18 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         if (dd < 12.0f) camShake_ = std::max(camShake_, 0.35f);
         aout << "AI: berserk" << std::endl;
     }
+    const bool press = bossPresses(e.monster);
+    if (press && !rage && !brain.raged && !reacting && brain.ai != EnemyAI::Attack && brain.stun <= 0.0f) {   // a boss's second half
+        brain.raged = true;
+        triggerOneShot(e.anim, e.skel, "taunt");
+        brain.ai = EnemyAI::Notice;
+        brain.move = EnemyBrain::Move::Engage;
+        camShake_ = std::max(camShake_, 0.35f);
+        aout << "AI: " << foeName(e.monster) << " presses harder" << std::endl;
+    }
     if (rage) { brain.retreat = 0.0f; if (brain.move == EnemyBrain::Move::Retreat) brain.move = EnemyBrain::Move::Engage; }
     float pace = (e.monster.has(AFFIX_SWIFT) ? 1.3f : 1.0f) * (rage ? 1.35f : 1.0f);
-    float gapMul = (e.monster.has(AFFIX_SWIFT) ? 0.75f : 1.0f) * (rage ? 0.6f : 1.0f);
+    float gapMul = (e.monster.has(AFFIX_SWIFT) ? 0.75f : 1.0f) * (rage ? 0.6f : press ? 0.75f : 1.0f);
     {
         // Hurt: the wary back off after a couple of blows, a coward after one.
         float hp = e.monster.getHealth();
@@ -1132,7 +1189,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 } else if (dist <= mReach && (facing >= kOrcReachCos || mv.aoe)) {
                     float gy = playerYawDeg_ * (3.14159265f / 180.0f);
                     float toFront = dist > 0.001f ? (sinf(gy) * (e.pos.x - playerPos_.x) + cosf(gy) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
-                    bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick, perfect);
+                    bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick || (bossFoe(e.monster) && mv.damage >= kBossHeavy), perfect);
                     if (perfect) {
                         // Laid open: it reels, and the next blow ends it (openedBlow). The player turns to it.
                         if (dist > 0.001f) playerYawDeg_ = yawDegFromDirection(e.pos.x - playerPos_.x, e.pos.z - playerPos_.z);
@@ -1261,7 +1318,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 brain.timer = (brain.temper == EnemyBrain::Temper::Brute ? 0.3f : 0.45f) + aiRand() * 0.7f;
                 brain.lunge = brain.punish = false;
                 // A brute often presses on; the wary step back out; the rest wait their turn again.
-                if (rage || (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f)) brain.move = EnemyBrain::Move::Engage;
+                if (rage || (bossFoe(e.monster) && aiRand() < (press ? 0.6f : 0.3f)) || (brain.temper == EnemyBrain::Temper::Brute && aiRand() < 0.4f)) brain.move = EnemyBrain::Move::Engage;
                 else if (brain.temper == EnemyBrain::Temper::Cautious || brain.temper == EnemyBrain::Temper::Coward) {
                     brain.retreat = 0.8f; brain.move = EnemyBrain::Move::Retreat;
                 } else { brain.move = EnemyBrain::Move::Hold; brain.urge = urgeFor(brain.temper); }
@@ -1293,6 +1350,7 @@ void Simulation::noteThreat(const EnemyFighter& e) {
         float from = i > 0 ? mv.hits[i - 1] : 0.0f, impact = mv.hits[i];
         t.reach *= mv.reach;
         t.ring = mv.aoe;
+        t.heavy = bossFoe(e.monster) && mv.damage >= kBossHeavy;
         if (impact > from) t.windup = std::clamp((e.anim.oneShotTime - from) / (impact - from), 0.0f, 1.0f);
     }
     threats_.push_back(t);
@@ -2096,6 +2154,19 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
     player_->incrementKills();
     legendKill(monster, pos);
     dropLegendary(monster);
+    if (monster.getMonsterClass() >= MonsterClass::ELITE) flasks_ = std::min(flaskMost(), flasks_ + 1);
+    // The first boss, beaten: a weapon of the kind you carry, well ahead of its time, and a fourth potion for good.
+    if (storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "proctor" && monster.getName() == "Proctor Dunmore") {
+        story_.setFlag("beat_proctor");
+        flasks_ = flaskMost();
+        auto held = player_->getEquippedItem(Slot::HAND_R);
+        if (auto prize = LootSystem::prize(held ? held->getWeaponKind() : WeaponKind::NONE, EquipmentRank::UNIQUE, player_->getLevel() + 2, "Proctor's")) {
+            player_->addItemToInventory(prize, "prize");
+            player_->celebrate(6, "Proctor Dunmore", prize->getName() + ";A fourth potion, for good");
+            aout << "BOSS: beaten, " << prize->getName() << " " << prize->getStats().rawDamage << " damage" << std::endl;
+        }
+        requestAutosave();
+    }
     story_.onKill((int) monster.getRace(), monster.getName());
     // The Horde's kinds count as Beast Men too ("Ambush the tribute guards").
     MonsterRace r = monster.getRace();
@@ -2246,7 +2317,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool wantDodge = dodgeRequested_.exchange(false);
     if (switchTargetRequested_.exchange(false)) cycleTarget();
     bool wantRoll = rollRequested_.exchange(false);
-    bool wantAttack = attackAnimRequested_.exchange(false);
+    bool wantAttack = attackAnimRequested_.exchange(false) && drinkT_ < 0.0f;   // (not with a flask at your lips)
     bool wantParry = parryAnimRequested_.exchange(false);
     {   // The PC's guard (F; guardTakes has what it does): the body holds the crossed-forearms guard (guard_x,
         // tools/warden/guard_pose.py) - into it on the press, held while the key is, let go with it. A blow's
@@ -2769,6 +2840,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             targetSpeed = std::min(targetSpeed, freeMove_ ? runSpeed * layeredRunShare(weaponWeight(current)) : walkSpeed * kLayeredSpeed);
         if (blocking_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.6f);   // behind a raised shield
         if (playerAnim_.oneShot == "guard_x") targetSpeed *= kGuardMoveShare;   // the PC's held guard: half speed
+        if (drinkT_ >= 0.0f) targetSpeed *= 0.5f;                               // drinking
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
         float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
@@ -4395,7 +4467,8 @@ void Simulation::updateShades(float deltaTime) {
     bool fight = player_->inFight();
     // The prologue's lesson fight is the player's alone (Cameron, 14 Dec: a helper made the lessons harder to do):
     // no shade stands in, and one already out goes.
-    const bool lessons = storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block";
+    // The first boss too: it's the player's own skill he tries.
+    const bool lessons = storyBoundTo_ && !hordeMode_ && !dungeon_.inside && (story_.encounterId() == "back_block" || story_.encounterId() == "proctor");
     if (lessons) {
         if (shadesOut_) { allies_.clear(); shadesOut_ = false; }
         shadeFight_ = fight;

@@ -41,6 +41,7 @@ void Shell::introduce(int gained) {
     tip(HudUnlock::MAGIC, "Magic", k(Act::SKILL1) + ", " + k(Act::SKILL2) + ", " + k(Act::SKILL3) + " and " + k(Act::SKILL4) + " cast your spells.", "act_magic");
     tip(HudUnlock::DODGE, "Dodge", k(Act::DODGE) + ": a quick sidestep as a blow comes.", "act_dodge");
     tip(HudUnlock::ROLL, "Roll", k(Act::ROLL) + " rolls you clear.", "act_roll");
+    tip(HudUnlock::HEAL, "Healing potions", k(Act::HEAL) + " drinks one. You carry three, and they fill again after a fight.", "icons/items/health_potion.png");
     tip(HudUnlock::QUESTS, "Quests", k(Act::JOURNAL) + " opens your journal. AUTO runs you to the next objective.", "hud_quests");
     tip(HudUnlock::TARGET, "Switch target", "Fighting more than one? " + k(Act::TARGET) + " picks who you face.", "hud_target");
     tip(HudUnlock::MENU, "Your menu", "Click the lion for your character, pack and skills (" + k(Act::CHARACTER) + ", " + k(Act::INVENTORY) + ", " + k(Act::SKILLS) + "). You have points to spend.", "lion_icon_character");
@@ -62,6 +63,14 @@ void Shell::drawLesson(Rect box, bool visible) {
     if (step == 0 || step == WAKE || !visible) {
         lessonShown_ = -1;
         if (step != 0 || !visible) return;
+        // Hurt, with a potion and never having drunk one: it says so till they do.
+        const int potions = r.flasksShown();
+        const bool hurt = (r.hudUnlocks() & HudUnlock::HEAL) && !(potions >> 12 & 1) && (potions & 15) > 0 && r.pcHud_.hp > 0 && r.pcHud_.hp < 0.65f * r.pcHud_.hpMax;
+        if (hurt) {
+            if (!potionAsked_) { potionAsked_ = true; lessonPopAt_ = time; sfx("coin"); }
+            pulseWhat_ = 5;
+            title = "You're hurt"; line = "Get clear of them. " + keys.press(Act::HEAL) + " to drink a potion."; icon = "icons/items/health_potion.png";
+        } else {
         // Between lessons: the tips, one at a time.
         if (time >= tipUntil_) {
             if (tips_.empty()) return;
@@ -71,6 +80,7 @@ void Shell::drawLesson(Rect box, bool visible) {
             sfx("coin");
         }
         title = tip_.title; line = tip_.line; icon = tip_.icon;
+        }
     } else {
         int hits = (word >> 4) & 15;
         done = (word >> 8) & 15;
@@ -106,7 +116,7 @@ void Shell::drawLesson(Rect box, bool visible) {
     ui.panel(p, "ui_panel_small", col::white.alpha(a));
     Rect sock{p.x + ui.dp(12), p.cy() - ui.dp(22), ui.dp(44), ui.dp(44)};
     ui.c.imageFit(ui.tex("ui_action_button"), sock, col::white.alpha(a));
-    ui.c.imageFit(ui.tex(icon), sock.inset(ui.dp(9)), col::white.alpha(a));
+    ui.c.imageFit(icon.find('/') != std::string::npos ? ui.texRound(icon) : ui.tex(icon), sock.inset(ui.dp(9)), col::white.alpha(a));
     float tx = sock.right() + ui.dp(10), right = p.right() - ui.dp(14);
     float ty = line.empty() ? p.cy() - ui.lineH(14) * 0.45f : p.y + ui.dp(9);
     ui.textShadow(title, tx, ty, 14, col::goldLight.alpha(a));

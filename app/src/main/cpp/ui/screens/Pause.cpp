@@ -351,6 +351,7 @@ std::string fellTip(const Simulation::PlayerBlow& b, const Bindings& keys, int l
     if (b.kind == B::SLAM) return "A slam lands all around it, so stepping aside isn't enough. " + guard + ", or use " + roll + " away as it winds up.";
     if (b.level >= level + 3) return "It is " + std::to_string(b.level - level) + " levels above you. Better armour, or a level or two, will make its blows lighter.";
     if (b.spent) return "Your stamina was spent: you couldn't roll, and a guard breaks without it. Step back and let it fill.";
+    if (b.kind == B::HEAVY) return "A boss's heavy blow, the deep red one, goes through a held guard. Use " + roll + " clear of it, then drink a potion (" + keys.label(Act::HEAL) + ") while it recovers.";
     if (b.kind == B::KICK) return "A kick gets past a held guard. Press " + keys.label(Act::GUARD) + " just as it lands to parry it, or use " + roll + " out of it.";
     return "Press " + keys.label(Act::GUARD) + " just as a blow lands: a perfect parry lays the enemy open, and your next blow ends it.";
 }

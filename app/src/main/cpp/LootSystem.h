@@ -102,6 +102,24 @@ public:
         return (EquipmentRank) r;
     }
 
+    // A weapon of a kind you use, for a prize (the first boss).
+    static std::shared_ptr<Item> prize(WeaponKind kind, EquipmentRank rank, int level, const std::string& whose) {
+        const auto& all = ForgeCraft::blueprints();
+        const ForgeCraft::Blueprint* b = nullptr;
+        for (const auto& k : all) if (k.damage > 0.0f && (k.kind == kind || (!b && k.slot == Slot::HAND_R))) { b = &k; if (k.kind == kind) break; }
+        if (!b) return nullptr;
+        auto item = std::make_shared<Item>(whose + " " + b->name, b->slot, rank);
+        item->setWeaponType(b->type);
+        if (b->kind != WeaponKind::NONE) item->setWeaponKind(b->kind);
+        const float power = 1.0f + 0.2f * (float) (int) rank, worth = std::round((1.0f + 0.35f * (float) level) * power) + 2.0f;
+        auto& s = item->getStats();
+        s.rawDamage = std::round((8.0f + 2.2f * (float) level) * b->damage * power);
+        s.attack = worth; s.constitution = worth;
+        s.uniqueness = 0.8f;
+        s.durability = s.maxDurability = 200.0f;
+        return item;
+    }
+
     // A random piece of a rank, for a level: six in ten a weapon, three armour or a shield, one a ring or an amulet. (No
     // critical chance on it: that's the weapon's nature, or a blacksmith's work.)
     static std::shared_ptr<Item> gear(EquipmentRank rank, int level) {

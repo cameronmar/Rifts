@@ -46,6 +46,7 @@ struct Candidate {
     float reach = 2.5f;      // metres from its centre (a body's radius is in it)
     bool area = false;       // a place you stand in (a town plot): no cone, lowest priority
     std::string name;        // shown above it ("Sgt. Rewi", "Ammo locker")
+    bool wanted = false;     // someone with a mark over their head: before anything else in reach, whichever way you face
 };
 
 struct Target {
@@ -83,12 +84,12 @@ inline Target pick(const std::vector<Candidate>& cands, float px, float pz, floa
             continue;
         }
         // Right up against it (within most of its reach), facing doesn't matter.
-        if (d > std::max(kAnyAngleRange, c.reach * 0.75f)) {
+        if (!c.wanted && d > std::max(kAnyAngleRange, c.reach * 0.75f)) {
             float cosA = (dx * fx + dz * fz) / d;
             float half = (kConeHalfDeg + (held ? 12.0f : 0.0f)) * 3.14159265f / 180.0f;
             if (cosA < cosf(half)) continue;
         }
-        float score = d - (held ? 0.3f : 0.0f);   // the current one wins a near tie
+        float score = d - (held ? 0.3f : 0.0f) - (c.wanted ? 10.0f : 0.0f);   // the current one wins a near tie
         if (score < bestD) { bestD = score; best = &c; }
     }
     if (!best) best = bestArea;

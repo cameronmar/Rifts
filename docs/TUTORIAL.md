@@ -85,3 +85,26 @@ creator, and a lesson that moves on by itself (seen once, for dodge).
 - The loyalist: Meshy, 29 credits (concept 9, model 15, rig 5), then `tools/races/build_race.sh Human loyalist loyalist`
   and `add_enemy_clips.sh`. Baton: `tools/props/make_baton.py`.
 - HUD icons: one Meshy sheet, 9 credits (`tools/ui/cut_hud_icons.py`).
+
+## The first boss, and the healing potion (17 Dec 2026)
+
+Cameron: "It should be enemy, learn some controls and then minor quest, then boss battle ... Give them more life and hard
+hits. Players have to dodge and heal. Make the first boss one that if a truly skilled player beats it they get a reward
+that's a decent boost to power and if they don't it's the expected normal outcome." And: "introduce the healing potion as well".
+
+The opening is now: the loyalists and the lessons, the wolves (the minor quest), **the Proctor**, then Harvest Week. DRAFT lines.
+
+- **The Proctor** (`p_proctor`, fight `proctor` at (4, 17)). The truck that drove off after the first fight comes back with one man,
+  Proctor Dunmore, a Captain at your level. No bound shade helps. `Encounter::losesAtPlayer`: at 4% health you're down, Hale and Rewi
+  see him off, and the story goes on with nothing lost (`fell_proctor`). Beaten (`beat_proctor`), he leaves a Unique weapon of
+  the kind you carry, two levels ahead, and a fourth potion for good. Saves already at Harvest Week skip him.
+- **The healing potion.** Rewi gives you three with the wolves quest. X (D-Down on a controller; the bag has no controller button
+  now) drinks one: 0.8 s at half speed, no swinging, then 40% of your health over 1.2 s. A blow or a roll stops the drink and the
+  potion is kept. They fill again 4 s after a fight; an elite or better gives one back. The first time you're hurt, the lesson
+  panel asks for it till you've drunk one (`drank_potion`). `kFlasks`, `kDrinkFor`, `kFlaskHeals` in SimShared.h.
+- **Every boss** (Captain and up, and the one-off bosses): 1.6 times the health and 1.25 times the damage (`kBossHealth`,
+  `kBossDamage`). Their heavy blows (a deep red mark on the ground) go through a held guard. Below half health they press harder.
+  A perfect parry's bite out of them is 15%, 12% and 8% by class (25, 18 and 12 before).
+
+Checks: TEST MODES, Story, "The Boundary Fence" and "The Proctor"; `live autoheal 1`. `opening_test.cpp` plays him won and lost.
+PC only so far: the phone has no potion button yet.
