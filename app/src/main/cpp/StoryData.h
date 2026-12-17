@@ -268,7 +268,7 @@ public:
             { {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2}, {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2},
               {R::WOLF, C::ELITE, "Old Grey", 1} }, 22.0f, 19.0f,
             { cam(tell("Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick."), "pair:enemy", {-2.2f, 1.6f, 5.5f}, {0, 0.5f, 0}, {-1.8f, 1.3f, 4.2f}, {0, 0.5f, 0}, 6.0f),   // DRAFT
-              cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.5f, 0.75f, 2.4f}, {0, 0.65f, 0}, {0.35f, 0.7f, 1.8f}, {0, 0.65f, 0}, 5.0f) },   // DRAFT
+              cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.7f, 1.25f, 3.6f}, {0, 1.05f, 0.4f}, {0.5f, 1.2f, 2.9f}, {0, 1.1f, 0.4f}, 5.0f) },   // DRAFT
             { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f),   // DRAFT
               // The second fork (DRAFT, Cameron 18 Dec).
               witnessed(ask("", "One of them hasn't gone. A young one, hung up by the back leg in the bottom wire. It has stopped pulling. It watches you come.", {
@@ -300,25 +300,25 @@ public:
                       {"Sgt. Rewi", "Pvt. Hale"})),
                   unlessSet("gave_up_boy", cam(say("Proctor Dunmore", "He's ours next month. I can wait a month. But nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 7.0f)),
                   onlyIf("gave_up_boy", cam(say("Proctor Dunmore", "It doesn't matter. Nobody lays hands on the collective and walks home."), "enemy", {0.45f, 1.8f, 1.9f}, {0, 1.65f, 0}, {0.35f, 1.75f, 1.5f}, {0, 1.65f, 0}, 6.0f)) },
-                { sayIf("beat_proctor", "", "He goes down on one knee. He looks at you as if you'd said something in another language, and then he goes the rest of the way down."),
+                { onlyIf("beat_proctor", cam(tell("He goes down on one knee. He looks at you as if you'd said something in another language, and then he goes the rest of the way down."), "player", {1.6f, 1.9f, 2.6f}, {0, 1.3f, 0}, {1.3f, 1.8f, 2.1f}, {0, 1.35f, 0}, 7.0f)),
                   sayIf("beat_proctor", "Pvt. Hale", "Sarge. Sarge, did you see that?"),
                   sayIf("beat_proctor", "Sgt. Rewi", "I saw it. Take what he was carrying, Farmer. You've earned it."),
                   // What winning is worth to someone who gave the boy up.
-                  sayIf("beat_proctor&gave_up_boy", "", "There's somebody in the cab of the truck. It's the boy, with his knees up to his chin and his seat belt done up."),
-                  onlyIf("beat_proctor&gave_up_boy", witnessed(ask("The Boy", "Are you taking me back?", {
+                  onlyIf("beat_proctor&gave_up_boy", cam(tell("The cab door of the truck opens. It's the boy. He gets down and stands there with one hand on the step."), "world", {4.5f, 1.9f, 23.0f}, {11.0f, 1.5f, 28.5f}, {5.5f, 1.8f, 24.0f}, {10.5f, 1.4f, 28.0f}, 7.0f)),
+                  onlyIf("beat_proctor&gave_up_boy", witnessed(cam(ask("The Boy", "Are you taking me back?", {
                       moves(traits(mercy(pick("Yes. I should never have let you go.", ChoiceTone::FRIENDLY, { "boy_home" },
-                          { tell("He thinks about that. Then he undoes the seat belt.") }), 0), {Tr::Kind, Tr::Honest}, Sz::Notable), {{"The Father", 45}, {"The Mother", 60}}),
+                          { tell("He thinks about that. Then he lets go of the step.") }), 0), {Tr::Kind, Tr::Honest}, Sz::Notable), {{"The Father", 45}, {"The Mother", 60}}),
                       moves(traits(pick("Your mum's at the post. Go on, run.", ChoiceTone::NONE, { "boy_home" },
                           { tell("He runs.") }), {Tr::Practical}), {{"The Father", 40}, {"The Mother", 45}}),
                       moves(traits(iron(pick("Don't read anything into it. Out.", ChoiceTone::APATHETIC, { "boy_home" },
-                          { tell("He gets out on the far side of the truck from you.") }), 0), {Tr::Dismissive}), {{"The Father", 25}, {"The Mother", 25}}) }),
+                          { tell("He gets out on the far side of the truck from you.") }), 0), {Tr::Dismissive}), {{"The Father", 25}, {"The Mother", 25}}) }), "The Boy", {0.8f, 1.35f, 1.6f}, {0, 1.2f, 0}, {0.7f, 1.3f, 1.35f}, {0, 1.2f, 0}, 8.0f),
                       {"Sgt. Rewi", "Pvt. Hale"})),
-                  sayUnless("beat_proctor", "", "You end up on your back in the stubble, looking at the sky. He stands over you and lifts the rod."),
+                  unlessSet("beat_proctor", cam(tell("You end up on your back in the stubble, looking at the sky. He stands over you and lifts the rod."), "player", {0.3f, 0.35f, 0.8f}, {0.6f, 3.2f, 4.0f}, {0.3f, 0.35f, 0.8f}, {0.2f, 3.6f, 4.0f}, 7.0f)),   // (your own eyes: he's already out of the fight, so never framed)
                   sayUnless("beat_proctor", "", "Two shots crack past his head. Hale and Rewi are running down the track, carbines up."),
                   sayUnless("beat_proctor", "Sgt. Rewi", "The next one isn't a warning, Proctor."),
-                  sayUnless("beat_proctor|gave_up_boy", "Proctor Dunmore", "Keep him, then. For a month."),
-                  onlyIf("gave_up_boy", sayUnless("beat_proctor", "Proctor Dunmore", "The boy stays where he is. You gave him to us, remember?")),
-                  sayUnless("beat_proctor", "", "The truck drives away. Hale gets you up by the jacket."),
+                  unlessSet("beat_proctor|gave_up_boy", cam(say("Proctor Dunmore", "Keep him, then. For a month."), "world", {3.6f, 1.7f, 21.6f}, {9.2f, 1.6f, 26.6f}, {4.6f, 1.7f, 22.5f}, {9.2f, 1.6f, 26.6f}, 7.0f)),
+                  onlyIf("gave_up_boy", unlessSet("beat_proctor", cam(say("Proctor Dunmore", "The boy stays where he is. You gave him to us, remember?"), "world", {3.6f, 1.7f, 21.6f}, {9.2f, 1.6f, 26.6f}, {4.6f, 1.7f, 22.5f}, {9.2f, 1.6f, 26.6f}, 7.0f))),
+                  unlessSet("beat_proctor", cam(tell("The truck drives away. Hale gets you up by the jacket."), "world", {16, 2.6f, 36}, {45, 2, 48}, {17, 2.6f, 36.5f}, {45, 2, 48}, 7.0f)),
                   sayUnless("beat_proctor", "Pvt. Hale", "You stood up to that for longer than I would have.") });
             e.losesAtPlayer = 0.04f;
             z[kSiloLine].encounters.push_back(e);

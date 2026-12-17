@@ -131,6 +131,8 @@ namespace {
     // The PC's guard (Cameron, 17 Dec 2026). Pressed just before a blow lands it's a perfect parry: the enemy is laid
     // open, and the next blow kills it, or takes a great bite out of a captain or a boss. Held, it only softens what
     // comes from in front, for stamina, and a kick goes past it. (Before: held, every blow did 1 point, free.)
+    constexpr float kPerfectEvade = 0.2f;             // a dodge or roll begun this close before a blow that would have hit: perfect
+    constexpr float kEvadeMashGap = 1.0f;             // ...and not this soon after the last one (mashing doesn't earn it)
     constexpr float kPerfectGuard = 0.25f;            // seconds from the press to the blow, at most
     constexpr float kGuardMash = 0.45f;               // a press this soon after the last one can't be perfect
     constexpr float kGuardHeldShare = 0.70f;          // how much of a blow the held guard takes
@@ -625,6 +627,8 @@ namespace {
     inline bool isComboTap(int set, int move) { return move >= 0 && (move < kHeavyMove || (set == ONE_HANDED_SET && move == kExtraMove)); }
     constexpr float kBowRange = 26.0f;
     constexpr float kLockOnRange = 18.0f;      // attacks and casts lock onto enemies this close
+    constexpr float kLockSideShare = 0.62f, kLockBackShare = 0.5f;   // locked on: of a run, going round the target, and back from it
+    constexpr float kLockCameraTurnRate = 4.0f;   // and the camera keeps up
     constexpr float kLockOnStickiness = 1.5f;  // another enemy must be this much nearer to steal the lock
     constexpr float kCameraTurnRate = 1.6f;    // how fast the camera swings round to the target (1/s)
 

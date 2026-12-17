@@ -186,7 +186,10 @@ public:
     void handleSpell(int index);
     void handleDodge();
     // TGT button (UI thread): the next enemy clockwise becomes the target.
+    // The target button (Cameron, 18 Dec): a press locks on to who you're facing, another takes the next one; held, it lets go.
     void handleSwitchTarget() { switchTargetRequested_.store(true); }
+    void handleUnlockTarget() { unlockTargetRequested_.store(true); }
+    bool targetLocked() const { return lockShown_.load(); }
     void handleRoll();
     void handleHeal() { healRequested_.store(true); }   // drink a healing potion (updateFlasks)
     int flasksShown() const { return flasksShown_.load(); }   // left | most << 4 | how far down this one is (0..15) << 8 | 1 << 12 once they've drunk one
@@ -1037,7 +1040,11 @@ protected:
     void updateFlasks(float dt);
     int flaskMost() const;
     static inline std::atomic<int> debugAutoHeal_{0};
-    std::atomic<bool> switchTargetRequested_{false};
+    std::atomic<bool> switchTargetRequested_{false}, unlockTargetRequested_{false}, lockShown_{false};
+    bool lockOn_ = false;       // locked on, by choice: the view, the body and every blow stay on the target till it's let go
+    float lockIdle_ = 0.0f;     // seconds with nobody to be locked on to
+    bool lockedOn() const { return lockOn_ && state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && !currentMonster_->isDead() && !inSubMap_ && !unseen(enemyBrain_); }
+    void updateLock(float dt);
     // A target picked with the TGT button stays the target (auto lock-on
     // won't steal it) until it dies or the player leaves lock range.
     bool targetPinned_ = false;
@@ -1136,6 +1143,13 @@ protected:
     int throwingAxes_ = 3;
     // Debug builds' test aid (--ez tough true): enemies take 8x the beating, the player none.
     inline static std::atomic<bool> debugTough_{false};
+    // Debug: the game plays itself, but for the talking ("live play 1" a beginner, 2 one who parries): goes where the story
+    // points, does each lesson, fights, drinks when hurt. For going through the opening in one go (docs/TEST_MODES.md).
+    inline static std::atomic<int> debugPlay_{0};
+    float playWait_ = 0.0f, playSay_ = 0.0f;
+    bool playDodged_ = false;
+    std::string playEnc_;   // (the masher comes to each story fight at full health, so the test is fair)
+    void updatePlayItself(float dt);
     // The katana: 0 iaijutsu (fights from the scabbard), 1 kenjutsu. The chakram: 0 Nihang throws, 1 held.
     int katStyle() const;
     bool katArmed() const;
@@ -1174,6 +1188,11 @@ public:
     // The PC's F key, held: the player guards, every blow cut to 1 point (Character::guarded). The phone never sets it.
     static inline std::atomic<bool> pcGuard_{false}, pcGuardTap_{false};   // held now; pressed since the last frame
     static void pressGuard(bool down) { if (down) pcGuardTap_.store(true); pcGuard_.store(down); }
+    float evadeAt_ = -10.0f, evadePrev_ = -10.0f, evadeCost_ = 0.0f, evadePaid_ = -10.0f;   // (blowClock_) when the last two dodges or rolls began
+    float sureCritUntil_ = -1.0f;   // a perfect dodge: the next blow before then is a critical
+    float drinkSafeUntil_ = -1.0f;  // a perfect roll: a drink begun before then can't be knocked away
+    inline static std::atomic<int> debugAutoEvade_{0};   // debug: 1 dodges, 2 rolls, just before each blow lands ("live autoevade N")
+    void perfectEvade(bool roll);
     float parryUntil_ = -1.0f;      // a blow up to then (blowClock_) is parried
     static inline std::atomic<int> debugAutoGuard_{0};   // checks: 1 presses the guard as each blow is about to land
 protected:
@@ -1342,6 +1361,7 @@ protected:
     virtual void solidsCollide(Vector3& pos, float radius, float below = -1e9f) const = 0;   // (solids whose tops are under `below` don't count)
     // Where auto-track runs to: the tracked quest's waypoint (the compass's target).
     virtual bool autoTrackTarget(float& x, float& z) { return false; }
+    virtual bool autoTrackPerson() const { return false; }   // it's someone to talk to: up to them, not just near
     // A territory battle ended: the owner updates the campaign and returns
     // "TITLE|line" for the result card.
     virtual std::string onTerritoryBattle(int territory, bool won, bool defend) { return "BATTLE OVER|"; }

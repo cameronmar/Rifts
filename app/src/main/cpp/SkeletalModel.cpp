@@ -690,15 +690,16 @@ std::shared_ptr<SkeletalModel> SkeletalModel::load(
 
 bool SkeletalModel::learn(const std::string &clipName, const SkeletalModel &from) {
     auto src = from.clips_.find(clipName);
-    if (src == from.clips_.end() || clips_.count(clipName) || joints_.size() != from.joints_.size()) return false;
-    for (size_t j = 0; j < joints_.size(); j++)
+    if (src == from.clips_.end() || clips_.count(clipName) || joints_.size() < from.joints_.size()) return false;
+    for (size_t j = 0; j < from.joints_.size(); j++)
         if (joints_[j].name != from.joints_[j].name || joints_[j].parent != from.joints_[j].parent) return false;
     AnimationClip c = src->second;
+    c.jointTracks.resize(joints_.size());
     // Each joint turns from its own rest as the other's turned from its. (Within 1 to 4 degrees of the maker's own retarget,
     // measured on the clips both have.) A joint at rest some other way altogether - the lizard's long neck - keeps how it
     // holds itself in its own blow.
     auto own = clips_.find("charged");
-    for (size_t j = 0; j < c.jointTracks.size() && j < joints_.size(); j++) {
+    for (size_t j = 0; j < from.joints_.size(); j++) {
         JointTrack &t = c.jointTracks[j];
         const Quaternion &a = from.joints_[j].bindRotation, &b = joints_[j].bindRotation;
         float same = std::fabs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);

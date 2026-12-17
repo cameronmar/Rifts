@@ -74,3 +74,18 @@ Each test was started from a fresh launch with saving off. The save, scores and 
 "try again" in a small line and do nothing; now it waits and starts by itself. The fifth group (World) sat below the screen's
 edge; the group cards are shorter so all five show. (A script reading the screen with uiautomator can't read Headquarters:
 the holo table never goes idle.)
+
+## The game plays itself (18 Dec 2026)
+
+Debug, on the PC with `--script`: `live play N` plays the opening without hands, but for the talking (`talk a|b|c` picks
+the answers). It goes where the story points, does each lesson and fights.
+- `play 1`: a beginner. Sees two blows in five coming and dodges or rolls; drinks when hurt.
+- `play 2`: one who parries.
+- `play 3`: a button-masher. The lessons (the story waits on them), then only the attack button: no guard, dodge, roll or
+  potion. It comes to each story fight at full health, so the test is fair.
+  Cameron: someone who only mashes should die to the bosses. Measured 18 Dec, both routes of the family fork:
+  the Proctor puts the masher down with 60-65% of his health left. Old Grey (the wolves' leader, an Elite, not a boss)
+  still falls to it, with a quarter to a third of its health left.
+- Bosses (a captain or worse, a story boss) hold their swing through a critical's flinch, so lucky crits don't
+  cancel their big blows; a parry or a heavy blow still does.
+- `live autoevade 1|2`: dodges (1) or rolls (2) just before each blow lands, to test the perfect dodge and roll.

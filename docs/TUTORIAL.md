@@ -43,7 +43,7 @@ wave is two loyalists.
 | --- | --- |
 | Spell, dodge, roll | Its lesson |
 | Journal and auto-run | The first fight is won |
-| Switch target | The wolves quest is taken |
+| Lock on / switch target | The wolves quest is taken |
 | Full lion menu, empty spell buttons | The wolves are done |
 | Dungeons | Silo Seven is done, or you're in Eden |
 | Forge | The camp raid is done |

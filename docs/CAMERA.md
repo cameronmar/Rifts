@@ -88,3 +88,16 @@ Neither the wheel fix nor the bob has been tried on the phone yet.
   world is held. A drag still turns the close view directly.
 - Measured: camera jerks over two scripted fights 1-4 -> 0.
 
+## Lock-on (18 Dec 2026)
+
+Cameron: the target button should lock a target, so the view and the attacks go the right way.
+- **Tap** (PC: Tab, or the pad's target button): locks the nearest enemy. Tapped again: the next one round. With only
+  one enemy there, a second tap lets go. **Hold** (0.4 s on PC, long-press on the phone): lets go.
+- While locked the body always faces the target and swings steer to it. Sideways and back are footwork
+  (strafeL, strafeR, back; slower than a run: `kLockSideShare`, `kLockBackShare`). The camera stays behind the player,
+  facing the target; a drag holds it only for a moment.
+- When the target dies the lock goes to the nearest enemy left. It drops beyond 22 m, or after 4 s with nobody to fight.
+- Shown by a second, blue ring under the target, "Locked on" on its card and a blue tint on the phone's button.
+- Test: `live lockinfo` (how far body and camera are off the target), `live unlock`.
+- Measured: body within 3 degrees of the target moving in every direction; camera within about 20, more when
+  standing right against it.

@@ -231,7 +231,8 @@ void Shell::drawHud() {
         ui.panel(tc, "ui_panel_small");
         ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, card.size() > 7 && atoi(card[7].c_str()) > 0 ? rankColour(atoi(card[7].c_str())) : col::goldLight, Align::CENTER);
         ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, col::hp);
-        ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
+        if (card.size() > 8 && card[8] == "1") ui.c.imageFit(ui.tex("hud_target"), {tc.x + ui.dp(12), tc.y + ui.dp(5), ui.dp(18), ui.dp(18)});   // locked on
+        ui.text((card.size() > 8 && card[8] == "1" ? "Locked on  \xC2\xB7  You hit " : "You hit ") + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
     }
     // In the target's place on the town's ground: TOWN VIEW (WALK while up), and ROTATE beside it while up.
     else if (bx.target.w > ui.dp(120) && (townOn_ || (stack_.empty() && r.townViewAvailable()))) {
@@ -414,7 +415,7 @@ void Shell::drawHud() {
         hint(Act::GUARD, "Guard");
         if (has(HudUnlock::ROLL)) hint(Act::ROLL, "Roll");
         if (has(HudUnlock::DODGE)) hint(Act::DODGE, "Dodge");
-        if (has(HudUnlock::TARGET)) hint(Act::TARGET, "Target");
+        if (has(HudUnlock::TARGET)) hint(Act::TARGET, r.targetLocked() ? "Next (hold: let go)" : "Lock on");
         auto wide = [&](float sz) {
             float w = ui.dp(10) + std::max(0, (int) hints.size() - 1) * ui.dp(8);
             for (auto& [k, what] : hints) w += ui.textWidth(k, sz) + ui.dp(3) + ui.textWidth(what, sz);

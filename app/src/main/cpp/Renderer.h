@@ -913,6 +913,7 @@ private:
     int riftZone_ = -1;
     std::atomic<float> cineBars_{0.0f}, cineFade_{0.0f}, cineWhite_{0.0f};
     void cineCamera(float realDt, Vector3& camEye);
+    void clearShot(CamShot& shot);
     void frameShot(CamShot& shot);   // a framed shot's eye and look, from the person's height
     void cineCue(const std::string& cue, float seconds);
     bool cineAnchor(const std::string& anchor, Vector3& at, Vector3& right, Vector3& fwd);
@@ -1126,6 +1127,8 @@ private:
         x = navTargetX_; z = navTargetZ_;
         return true;
     }
+    bool autoTrackPerson() const override { return navPerson_.load(); }
+    std::atomic<bool> navPerson_{false};
     bool hasEnemyRig(MonsterRace race) const override;
     bool pointsDraftOpen() const override;
     float heldBladeLength() const override;

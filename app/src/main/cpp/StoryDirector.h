@@ -925,6 +925,8 @@ private:
         std::vector<StoryChoice> out;
         const Standing::NpcDef* def = Standing::npc(npc);
         if (!def || def->enemy) return out;
+        // (Not while the opening's still teaching: Rewi handing over the potions ended on "Give a gift".)
+        if (zone_ == StoryData::kSiloLine && !playedLocked("p_wolves")) return out;
         auto& L = qm_->standing;
         long long day = dayLocked();
         bool anyGift = false;

@@ -66,7 +66,7 @@ comes back down; a fight, a scene or leaving the ground does by itself. Script v
 ## Controls
 
 WASD move, hold the right mouse button to look, wheel zoom, left click attack (hold for heavy), 1-4 skills,
-R and T the ultimates, F guard (pressed as a blow lands, a perfect parry; held, it takes 70% of blows from the front for stamina) - Q (or Space) roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
+R and T the ultimates, F guard (pressed as a blow lands, a perfect parry; held, it takes 70% of blows from the front for stamina) - Q (or Space) roll, Shift dodge, Tab lock a target / next target (hold: let go), E talk / use / build / loot, V camera view.
 Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
 frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 

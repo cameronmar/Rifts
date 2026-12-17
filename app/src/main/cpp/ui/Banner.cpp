@@ -68,7 +68,9 @@ const Texture& Shell::glowTexture() {
 void Shell::drawBanner(float W, float H) {
     if (banners_.empty()) return;
     static double heldTill = 0;   // the first boss's waits for what's said over him
-    if (banners_.front().kind == 6 && (talking() || r.storyFight() == "proctor")) heldTill = time + 0.5;
+    // (And none comes down over a story's fight: "Daily task complete" hid the first boss mid-swing.)
+    if (banners_.front().kind == 6 && talking()) heldTill = time + 0.5;
+    if (!r.storyFight().empty()) heldTill = time + 0.5;
     if (time < heldTill) { bannerAt_ = time; return; }
     glowTexture();
     // The ray: a thin wedge from its apex, fading outward.

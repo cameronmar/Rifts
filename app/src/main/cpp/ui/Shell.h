@@ -217,6 +217,7 @@ public:
     void drawApprovals(float dt);
     std::vector<std::pair<std::string, std::string>> approvals_;   // who made what of your last answer, and its colour's letter
     float approvalsT_ = 0.0f;                                       // seconds left of it
+    const std::vector<std::string>& saying() const { return reply_; }
     void answer(const std::string& with);   // a script's: the answer with that in it, else the first
 private:
     enum class TestRun { NONE, WAIT_READY, SETTLE, IN } testRun_ = TestRun::NONE;

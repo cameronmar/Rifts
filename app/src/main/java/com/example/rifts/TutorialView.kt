@@ -148,7 +148,7 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
         fun tip(bit: Int, t: String, l: String, i: Int) { if (gained and bit != 0) tips.addLast(Tip(t, l, i)) }
         tip(HudUnlock.HEAL, "Healing potions", "Tap the red bottle to drink one. You carry three, and they fill again after a fight.", R.drawable.act_potion)
         tip(HudUnlock.QUESTS, "Quests", "The book is your journal. The winged boots run you to the next objective.", R.drawable.hud_quests)
-        tip(HudUnlock.TARGET, "Switch target", "Fighting more than one? This picks who you face.", R.drawable.hud_target)
+        tip(HudUnlock.TARGET, "Lock on", "Tap to lock on to an enemy. Tap again for the next one. Hold to let go.", R.drawable.hud_target)
         tip(HudUnlock.MENU, "Your menu", "Tap the lion for your character, pack and skills. You have points to spend.", R.drawable.lion_icon_character)
         tip(HudUnlock.DUNGEONS, "Dungeons", "Replay a dungeon's stages from the lion menu.", R.drawable.hq_icon_dungeons)
         tip(HudUnlock.FORGE, "The forge", "Make and improve your gear. It's in the lion menu.", R.drawable.lion_icon_forge)

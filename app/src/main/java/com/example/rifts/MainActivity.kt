@@ -2302,7 +2302,7 @@ class MainActivity : GameActivity() {
         }
         iconButton(R.id.btn_dodge, R.drawable.act_dodge, "Dodge")
         iconButton(R.id.btn_roll, R.drawable.act_roll, "Roll")
-        iconButton(R.id.btn_switch_target, R.drawable.hud_target, "Switch target")
+        iconButton(R.id.btn_switch_target, R.drawable.hud_target, "Lock on")
         iconButton(R.id.btn_guard, R.drawable.act_parry, "Guard")
         iconButton(R.id.btn_heal, R.drawable.act_potion, "Healing potion")
         iconButton(R.id.btn_quests, R.drawable.hud_quests, "Quests")
@@ -2327,7 +2327,11 @@ class MainActivity : GameActivity() {
 
         hud.findViewById<Button>(R.id.btn_dodge).setOnClickListener { onDodgeClicked() }
         hud.findViewById<Button>(R.id.btn_roll).setOnClickListener { onRollClicked() }
-        hud.findViewById<Button>(R.id.btn_switch_target).setOnClickListener { onSwitchTargetClicked() }
+        // A tap locks on, or takes the next enemy; held, it lets go.
+        hud.findViewById<Button>(R.id.btn_switch_target).apply {
+            setOnClickListener { onSwitchTargetClicked() }
+            setOnLongClickListener { onUnlockTarget(); true }
+        }
         // On the touch, not the lift: a perfect parry is all timing. (A potion too: no waiting for the finger.)
         hud.findViewById<Button>(R.id.btn_guard).setOnTouchListener { v, e ->
             when (e.actionMasked) {
@@ -2583,16 +2587,16 @@ class MainActivity : GameActivity() {
         container.layoutParams = params
     }
 
-    private var bossBanner: String? = null
+    private val heldBanners = ArrayDeque<String>()
     private fun startMapUpdates() {
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 if (currentUIState == UIState.HUD || currentUIState == UIState.DIALOGUE) minimapView.refresh()
                 if (isEngineReady() && currentUIState != UIState.START_SCREEN && currentUIState != UIState.CREATOR) {
-                    takeBoardCelebrations()?.forEach { if (it.startsWith("6|")) bossBanner = it else rewardBanner.add(arrayOf(it)) }
-                    // The first boss's waits for what's said over him.
-                    bossBanner?.takeIf { currentUIState == UIState.HUD && storyFight() != "proctor" && !campDialogue.isOpen() && !storySceneWaiting() }
-                        ?.let { bossBanner = null; rewardBanner.add(arrayOf(it)) }
+                    takeBoardCelebrations()?.forEach { heldBanners.add(it) }
+                    // None comes down over a story's fight or what's said after it (the first boss's, a daily task's).
+                    if (heldBanners.isNotEmpty() && storyFight().isEmpty() && !campDialogue.isOpen() && !storySceneWaiting())
+                        { rewardBanner.add(heldBanners.toTypedArray()); heldBanners.clear() }
                     takeStageResult().takeIf { it.isNotEmpty() }?.let { dungeonScreen.showResult(it) }
                     // Every 10 s in play: the territory map's news (the Broker's moves, reports) on the HUD.
                     if (++territoryPollTick >= 40 && currentUIState == UIState.HUD) {
@@ -2901,6 +2905,7 @@ class MainActivity : GameActivity() {
     private external fun onSpellClicked(index: Int)
     private external fun onDodgeClicked()
     private external fun onSwitchTargetClicked()
+    private external fun onUnlockTarget()
     private external fun onGuard(down: Boolean)          // held while the button is
     private external fun onHealClicked()
     private external fun flasksShown(): Int              // left | most << 4 | into a drink << 8 | drunk one before << 12
@@ -3092,7 +3097,10 @@ class MainActivity : GameActivity() {
                     val rank = f.getOrNull(7)?.toIntOrNull() ?: 0   // its rank's colour, as gear's
                     name.setTextColor(if (rank > 0) InventoryScreen.rankColours[rank.coerceIn(0, 6)] else androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.rifts_gold))
                     bar.progress = f[2].toIntOrNull() ?: 0
-                    line.text = "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
+                    val locked = f.getOrNull(8) == "1"
+                    hudView.findViewById<Button>(R.id.btn_switch_target)?.background?.mutate()?.colorFilter =
+                        if (locked) android.graphics.PorterDuffColorFilter(android.graphics.Color.rgb(150, 215, 255), android.graphics.PorterDuff.Mode.MULTIPLY) else null
+                    line.text = (if (locked) "Locked on  ·  " else "") + "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
                 }
                 if (currentUIState == UIState.HUD && storyDemoEnded() && !testRun) showDemoEnd()   // (test runs start past it: taken, not shown)
                 if ((currentUIState == UIState.HUD || currentUIState == UIState.FORGE_CRAFT) && pollAutosave()) saveGame(quiet = true)

@@ -447,6 +447,11 @@ Java_com_example_rifts_MainActivity_legendKind(JNIEnv *env, jobject thiz, jstrin
 }
 
 JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_onUnlockTarget(JNIEnv *env, jobject thiz) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->handleUnlockTarget();
+}
+
+JNIEXPORT void JNICALL
 Java_com_example_rifts_MainActivity_onSwitchTargetClicked(JNIEnv *env, jobject thiz) {
     if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->handleSwitchTarget();
 }

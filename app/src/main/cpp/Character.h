@@ -1116,6 +1116,7 @@ public:
     void update(float deltaTime);
 
     // --- Stamina (dodge/roll gate) ---
+    void refundStamina(float amount) { currentStamina_ = std::min(maxStamina_, currentStamina_ + amount); }
     bool consumeStamina(float amount) {
         amount *= staminaCostMult_;   // heavy armour without the Constitution for it
         if (currentStamina_ < amount) return false;

@@ -683,6 +683,12 @@ inline const ZoneWorld& forZone(int zone) {
             {-6.4f, 17.6f, 1.9f, true, 1, 0.0f, "p_back_block", "under", "The Mother", "back_block"},
             {-7.0f, 16.5f, 1.8f, false, 1, 0.0f, "p_back_block", "under", "The Boy", "back_block", 0.84f},
             {-7.6f, 18.0f, 1.8f, true, 2, 0.0f, "p_back_block", "under", "The Girl", "back_block", 0.72f}};
+        // The Proctor's truck, down the paddock track from when the wolves are done till he is; and the boy beside it, if you
+        // gave him up and won him back (Renderer's placeFiguresGone_).
+        land = Place{"", "Proctor", 12.0f, 29.0f, 0.0f, 0.0f, {}, {}, {}};
+        land.pieces.push_back({FARM_GRAIN_TRUCK, 13.0f, 30.0f, -2.2f, 1.0f, "p_proctor", 0.0f, "p_wolves"});
+        land.people = {{9.4f, 26.6f, -2.65f, false, 1, 0.0f, "p_proctor", "under", "The Boy", "proctor", 0.84f}};
+        w.places.push_back(land);
         w.places.push_back(family);
         w.stands = {{"Sister Mary", -36.5f, 2.5f, -25.0f, 10.0f}};   // under the depot lamp
         w.wake = {w.hub.x + 1.5f, w.hub.z - 5.5f};

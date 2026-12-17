@@ -619,7 +619,7 @@ void Renderer::render() {
             camYawRad_ = remainderf(camYawRad_ - odx * kOrbitPerPixel, 6.2831853f);
             camPitch_ = std::clamp(camPitch_ - ody * kOrbitPerPixel * 0.7f, 0.05f, 0.95f);
             if (firstPersonPicked()) fpPitch_ = std::clamp(fpPitch_ - ody * kOrbitPerPixel * 0.7f, -0.7f, 1.45f);
-            orbitHold_ = 1.5f;   // the lock-on waits before it swings back
+            orbitHold_ = lockedOn() ? 0.35f : 1.5f;   // the lock-on waits before it swings back (locked on by choice, hardly)
         }
         orbitHold_ = std::max(0.0f, orbitHold_ - deltaTime);
         float want = camYawRad_;
@@ -632,7 +632,7 @@ void Renderer::render() {
         // The turn's speed eases in and out (it jumped to full the moment a target was taken up or changed);
         // a drag turns the view directly, as before.
         float yawDt = std::min(wallDt, 0.05f);
-        float wantVel = diff * kCameraTurnRate;
+        float wantVel = diff * (lockedOn() ? kLockCameraTurnRate : kCameraTurnRate);
         if (third && orbitHold_ > 0.0f) camYawVel_ = 0.0f;
         else camYawVel_ += (wantVel - camYawVel_) * std::min(1.0f, yawDt * 6.0f);
         if (deltaTime <= 0.0f) camYawVel_ = 0.0f;   // the world held (a menu, the story): no drift
@@ -1090,7 +1090,9 @@ void Renderer::render() {
         // signal; values above 1.0 blow the channel out toward white once
         // clamped at the framebuffer (see uTintColor in the fragment shader).
         Vector4 playerTint = {1.0f, 1.0f, 1.0f, 1.0f};
-        if (playerHitTimer_ > 0.0f) {
+        if (cineBlend_ > 0.2f) {
+            // A scene: you as you are. (The clock stands still in it, so the last blow's flash, or a bleed's red, stayed on.)
+        } else if (playerHitTimer_ > 0.0f) {
             // (first person: hardly any - your own armour fills the screen, and went white with it; the red edges tell you)
             float flash = playerHitTimer_ / kHitFlashDuration * (1.0f - 0.9f * smoothStep(fpBlend_));
             playerTint = {1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f + flash * 2.5f, 1.0f};
@@ -1597,7 +1599,7 @@ void Renderer::render() {
         }
 
         // 7. Level-up light burst and blast wave
-        if (playerLevelUpTimer_ > 0) {
+        if (playerLevelUpTimer_ > 0 && cineBlend_ <= 0.2f) {   // (a scene holds the world, and the flash froze over you; it plays after)
             drawLevelUpEffect(viewProjection, playerGroundedPos, kLevelUpDuration - playerLevelUpTimer_);
         }
     }
@@ -2289,10 +2291,10 @@ void Renderer::refreshTargetCard(float deltaTime) {
         // only a rift's named enemies show both.)
         std::string who = foeName(m);
         if (m.raging()) who += ", berserk";
-        snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
+        snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
-                 (int) roundf(blowOnPlayer(m.getDamage())), (int) m.rank());
+                 (int) roundf(blowOnPlayer(m.getDamage())), (int) m.rank(), lockedOn() ? 1 : 0);
         card = line;
     }
     std::lock_guard<std::mutex> lock(targetCardMutex_);
@@ -2725,6 +2727,7 @@ void Renderer::drawTelegraphs(const float* viewProj) {
 }
 
 void Renderer::drawThreatMarkers(const float* viewProj) {
+    if (cineBlend_ > 0.2f) return;   // (not over a scene's shots)
     if (creatorMode_ || state_ != GameState::COMBAT || threats_.empty() || !player_) return;
     if (!markerQuad_) {
         // An arrowhead pointing along +v, dark-edged so it reads on any ground.
@@ -2818,9 +2821,17 @@ void Renderer::drawLockOnRing(const float* viewProj, float timeSeconds) {
     shader_->activate();
     shader_->setProjectionMatrix(mvp);
     if (parryCue) shader_->setTintColor(1.0f, 0.97f, 0.85f, 0.95f);
-    else shader_->setTintColor(1.0f, 0.82f, 0.45f, 0.6f);
+    else shader_->setTintColor(1.0f, 0.82f, 0.45f, lockedOn() ? 1.0f : 0.6f);
     shader_->setEmissive(1.0f);
     shader_->drawModel(*effectRing_);
+    if (lockedOn()) {   // locked: a second ring round it, so it's plain at a glance
+        float r2 = r * 1.28f;
+        Utility::buildModelMatrix(model, {enemyPos_.x, groundHeight(enemyPos_.x, enemyPos_.z) + 0.03f, enemyPos_.z}, {0, 0, 0}, {r2, 1.0f, r2});
+        Utility::multiplyMatrices(mvp, viewProj, model);
+        shader_->setProjectionMatrix(mvp);
+        shader_->setTintColor(0.55f, 0.85f, 1.0f, 0.95f);
+        shader_->drawModel(*effectRing_);
+    }
     glDepthMask(GL_TRUE);
 }
 
@@ -5970,6 +5981,7 @@ void Renderer::refreshNav(float deltaTime) {
     std::lock_guard<std::mutex> l(navMutex_);
     navMarkers_.swap(m);
     navHasTarget_ = has;
+    navPerson_.store(has && t.kind == StoryDirector::Target::NPC);
     navTargetX_ = tx; navTargetZ_ = tz;
     navTargetKind_ = (int) t.kind;
     navPlayerX_ = playerPos_.x; navPlayerZ_ = playerPos_.z;
@@ -7295,6 +7307,10 @@ void Renderer::createModels() {
         for (auto* p : pupils)
             for (auto& l : lessons)
                 if (*p && *l.second && p->get() != l.second->get()) taught += (*p)->learn(l.first, **l.second);
+        // The player's footwork when locked on to a target (updatePlayerMovement).
+        for (auto* p : {&playerSkeletalMale_, &playerSkeletalFemale_})
+            for (const char* step : {"strafeL", "strafeR", "back"})
+                if (*p && orcSkeletalModel_) taught += (*p)->learn(step, *orcSkeletalModel_);
         aout << "AI: the races have taught each other " << taught << " blows" << std::endl;
     }
     // Skarn wears the carbine the way the Warden wears a bow: the Warden's BowBack, moved out for the
@@ -7658,7 +7674,7 @@ void Renderer::drawCamp(const float* viewProj) {
                 auto& st = placeFigures_[i++];
                 if (gone) continue;
                 float dx = playerPos_.x - f.x, dz = playerPos_.z - f.z;
-                if (dx * dx + dz * dz > kFigureDrawDistance * kFigureDrawDistance) continue;
+                if (cineBlend_ <= 0.0f && dx * dx + dz * dz > kFigureDrawDistance * kFigureDrawDistance) continue;
                 float s = kPlayerDrawScale * (f.female ? 1.70f / 1.80f : 1.0f) * f.scale;
                 Vector3 pos = {f.x, groundHeight(f.x, f.z) + f.lift, f.z};
                 float yaw = f.yaw * 57.2957795f;
@@ -8265,7 +8281,8 @@ void Renderer::drawStory(const float* viewProj) {
         if (!story_.npcPresent(k)) continue;
         Vector3 at = storyNpcPos(k);
         float dx = playerPos_.x - at.x, dz = playerPos_.z - at.z;
-        if (dx * dx + dz * dz > kCampDrawDistance * kCampDrawDistance) continue;
+        // (In a scene the camera goes to whoever speaks, however far off you are: Hale's lines were over an empty field.)
+        if (cineBlend_ <= 0.0f && dx * dx + dz * dz > kCampDrawDistance * kCampDrawDistance) continue;
         StoryLook look = storyLook(z->npcs[k]);
         auto& st = storyNpcs_[k];
         if (!st.placed) { st.yawDeg = storyNpcRestYaw(k, at); st.placed = true; }
@@ -8446,8 +8463,10 @@ void Renderer::syncWorld() {
     gateTimer_ -= frameDeltaTime_;
     if (gateTimer_ <= 0.0f) {
         gateTimer_ = 0.5f;
+        // (The Proctor's truck stays for his last scene: the quest's done as the fight ends.)
+        auto gateQuestDone = [this](const std::string& id) { return story_.questDone(id) && !(id == "p_proctor" && story_.busy()); };
         // ("town:" gates are the player's settlement: Settlement::detail::freeGround.)
-        props_.refreshGates([this](const std::string& id) {
+        props_.refreshGates([this, &gateQuestDone](const std::string& id) {
             if (id.rfind("camp:", 0) == 0) return campGate(id);   // a slaver camp's (SlaverCamps.h)
             if (id.rfind("flag:obj:", 0) == 0) {   // a world object's state (Interactables.h)
                 for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1))
@@ -8455,7 +8474,7 @@ void Renderer::syncWorld() {
                 return false;
             }
             if (id.rfind("flag:", 0) == 0) return story_.hasFlag(id.substr(5));
-            return id.rfind("town:", 0) == 0 ? townGate(id) : story_.questDone(id);
+            return id.rfind("town:", 0) == 0 ? townGate(id) : gateQuestDone(id);
         });
         props_.refreshRise([this](const std::string& id) { return townRise(id); });
         // The places' people go the same way (Hale's cage rolled off, the cages emptied).
@@ -8463,10 +8482,11 @@ void Renderer::syncWorld() {
         for (const auto& place : Terrain::world().places)
             for (const auto& f : place.people)
                 placeFiguresGone_.push_back((!f.goneAfter.empty() &&
-                                             (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : story_.questDone(f.goneAfter))) ||
+                                             (f.goneAfter.rfind("camp:", 0) == 0 ? campGate(f.goneAfter) : gateQuestDone(f.goneAfter))) ||
                                             (f.shownFrom[0] && story_.encounterId() != f.shownFrom &&
                                              !story_.hasFlag(std::string("cleared_") + f.shownFrom)) ||
-                                            (f.name && std::string(f.name) == "The Boy" && story_.hasFlag("gave_up_boy")));   // the opening's fork
+                                            (f.name && std::string(f.name) == "The Boy" &&   // the opening's fork: given up, he's in the Proctor's truck, if you can win him back
+                                             (std::string(f.shownFrom) == "proctor" ? !(story_.hasFlag("gave_up_boy") && story_.hasFlag("beat_proctor")) : story_.hasFlag("gave_up_boy"))));
     }
 }
 
@@ -8574,6 +8594,37 @@ void Renderer::frameShot(CamShot& shot) {
     std::copy(a, a + 3, shot.at0); std::copy(a, a + 3, shot.at1);
 }
 
+// A framed shot with something standing between the eye and whoever it's on (Rewi behind the ammo locker, from out on the
+// stubble) goes round them to the nearest side that's clear.
+void Renderer::clearShot(CamShot& shot) {
+    Vector3 at, right, fwd;
+    if (!cineAnchor(shot.anchor, at, right, fwd)) return;
+    auto turned = [](const float e[3], float a, float out[3]) { out[0] = e[0] * cosf(a) + e[2] * sinf(a); out[1] = e[1]; out[2] = -e[0] * sinf(a) + e[2] * cosf(a); };
+    auto clear = [&](float a) {
+        float e[3];
+        turned(shot.eye0, a, e);
+        Vector3 eye{at.x + right.x * e[0] + fwd.x * e[2], at.y, at.z + right.z * e[0] + fwd.z * e[2]};
+        for (float k = 0.35f; k <= 1.25f; k += 0.15f) {   // (and a little behind the eye)
+            Vector3 p{at.x + (eye.x - at.x) * k, at.y, at.z + (eye.z - at.z) * k}, q = p;
+            solidsCollide(q, 0.3f);
+            siloCollide(q, 0.3f);
+            if (fabsf(q.x - p.x) + fabsf(q.z - p.z) > 0.02f) return false;
+        }
+        return true;
+    };
+    for (float deg : {0.0f, 35.0f, -35.0f, 70.0f, -70.0f, 105.0f, -105.0f, 140.0f, -140.0f, 180.0f}) {
+        float a = deg * 0.0174533f;
+        if (!clear(a)) continue;
+        if (deg != 0.0f) {
+            float e0[3], e1[3];
+            turned(shot.eye0, a, e0); turned(shot.eye1, a, e1);
+            std::copy(e0, e0 + 3, shot.eye0); std::copy(e1, e1 + 3, shot.eye1);
+            aout << "CINE: round " << deg << " degrees, clear of what's in the way" << std::endl;
+        }
+        return;
+    }
+}
+
 void Renderer::cineCue(const std::string& cue, float seconds) {
     if (cue.empty()) return;
     if (cue == "black_in" || cue == "white_in") { fadeWhite_ = cue == "white_in"; fadeAmt_ = 1.0f; fadeTarget_ = 0.0f; fadeRate_ = 1.0f / 2.2f; }
@@ -8624,7 +8675,7 @@ void Renderer::cineCamera(float realDt, Vector3& camEye) {
             aout << "CINE: shot " << serial << " holds (no " << shot.anchor << ")" << std::endl;
         } else {
             cineShot_ = shot;
-            if (shot.frame) frameShot(cineShot_);
+            if (shot.frame) { frameShot(cineShot_); clearShot(cineShot_); }
             cineTime_ = 0.0f;
             cineCue(shot.cue, shot.seconds);
             aout << "CINE: shot " << serial << " on " << shot.anchor << std::endl;
@@ -8919,7 +8970,7 @@ void Renderer::gatherLights(float clock) {
         Vector3 c = elementColour(activeCast_.element);
         Lighting::offer(offhandX_.load(), offhandY_.load(), offhandZ_.load(), 4.0f, c.x, c.y, c.z);
     }
-    if (playerLevelUpTimer_ > 0.0f) {
+    if (playerLevelUpTimer_ > 0.0f && cineBlend_ <= 0.2f) {
         float k = std::min(1.0f, playerLevelUpTimer_ / kLevelUpDuration);
         Lighting::offer(playerPos_.x, playerPos_.y + 1.5f, playerPos_.z, 9.0f, 1.2f * k, 1.05f * k, 0.7f * k);
     }
@@ -9541,6 +9592,17 @@ std::string Renderer::debugLive(const std::string& cmd) {
         return foeName(*currentMonster_);
     }
     if (cmd.rfind("tough ", 0) == 0) { debugTough_.store(atoi(cmd.c_str() + 6) != 0); return cmd; }   // enemies 8x health, blows don't hurt you (what their skills leave still does)
+    if (cmd == "lockinfo") {   // how squarely you and the camera face the target, and what the legs play
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+        float to = yawDegFromDirection(dx, dz), body = std::fmod(to - playerYawDeg_ + 540.0f, 360.0f) - 180.0f;
+        float cam = remainderf(atan2f(-dx, -dz) - camYawRad_, 6.2831853f) * 57.29578f;
+        char s[220];
+        snprintf(s, sizeof s, "%s %s, %.1f m, body off %.0f, camera off %.0f, speed %.2f, %s at %.2f", lockedOn() ? "locked on" : "not locked", currentMonster_ ? foeName(*currentMonster_).c_str() : "-",
+                 sqrtf(dx * dx + dz * dz), body, cam, sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z),
+                 playerAnim_.oneShot.empty() ? playerAnim_.clip.c_str() : playerAnim_.oneShot.c_str(), fpBlend_);
+        return s;
+    }
+    if (cmd == "unlock") { handleUnlockTarget(); return cmd; }
     if (cmd.rfind("foemove ", 0) == 0 && currentMonster_) {   // "foemove slam": the engaged enemy plays that clip where it stands
         const SkeletalModel* s = currentEnemySkeletal();
         std::string c = cmd.substr(8);
@@ -9549,6 +9611,8 @@ std::string Renderer::debugLive(const std::string& cmd) {
         enemyBrain_.ai = EnemyAI::Notice;
         return c + (s->learned(c) ? " (learned)" : " (its own)");
     }
+    if (cmd.rfind("autoevade ", 0) == 0) { debugAutoEvade_.store(atoi(cmd.c_str() + 10)); return cmd; }   // 1 dodges, 2 rolls, just before each blow
+    if (cmd.rfind("play ", 0) == 0) { debugPlay_.store(atoi(cmd.c_str() + 5)); if (debugPlay_.load() == 0) debugAutoGuard_.store(false); return cmd; }   // the game plays itself (Simulation::updatePlayItself)
     if (cmd.rfind("skills ", 0) == 0) { debugSkills_.store(atoi(cmd.c_str() + 7)); return cmd; }   // 1: every enemy uses its skill whenever it can; 2: and swings nothing else
     if (cmd.rfind("guardrating ", 0) == 0) { debugGuardRating_.store(atoi(cmd.c_str() + 12)); return cmd; }   // -1: your own
     if (cmd.rfind("rare ", 0) == 0) { debugRare_.store(atoi(cmd.c_str() + 5)); return cmd; }   // every enemy from now that many ranks up; 0 as usual, -1 never

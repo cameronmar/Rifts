@@ -84,7 +84,7 @@ Replace the v1 content in `StoryData.h` and `WorldSystem.h` with v2. The engine 
 
 ### Task 3: Several monsters at once
 - [x] Replace `currentMonster_` with a list. Done in the live game: whole waves fight at once (`updateEnemyBrain`). Field packs, dungeon pulls and raid adds come with Task 1.
-- [x] Targeting: nearest, with a switch-target button.
+- [x] Targeting: nearest, with a target button that locks on (docs/CAMERA.md, Lock-on).
 
 **Done when:** 10 or more enemies on screen at 60 fps (the Stage 1 goal).
 

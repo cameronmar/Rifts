@@ -296,8 +296,8 @@ public:
     bool hasRootMotion(const std::string &clipName) const;
 
     bool hasClip(const std::string &clipName) const { return clips_.count(clipName) != 0; }
-    // Takes a clip it hasn't got from another rig with the same joints, turned to its own frame and stature. False if it
-    // has one of that name, the other hasn't, or the joints differ.
+    // Takes a clip it hasn't got from another rig with the same joints (it may have more after them: the player's fingers),
+    // turned to its own frame and stature. False if it has one of that name, the other hasn't, or the joints differ.
     bool learn(const std::string &clipName, const SkeletalModel &from);
     bool learned(const std::string &clipName) const { return learned_.count(clipName) != 0; }
     // A clip laid out with its own timing (tools/warden/moves.py, polish.py): played as it is, without cineWarp.

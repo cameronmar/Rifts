@@ -166,9 +166,34 @@ struct App {
     double now() const { return SDL_GetTicks() / 1000.0; }
     bool world() const { return shell && shell->worldInput(); }
 
+    std::vector<std::string> talkWith;
+    double talkNext = 0, playShot = 0, usedAt = 0;
+    int talkShots = 0;
+    std::string lastLine;
+    void runTalk() {
+        if (talkWith.empty() || !shell) return;
+        char name[16];
+        auto snap = [&] { snprintf(name, sizeof name, "y%03d.bmp", talkShots++); pendingShot = name; aout << "PLAY: picture " << name << std::endl; };
+        if (shell->talking() && shell->saying().size() > 1) {
+            if (shell->saying()[1] != lastLine) { lastLine = shell->saying()[1]; talkNext = shell->time + 1.3; }
+            if (shell->time > talkNext - 0.4 && playShot < talkNext) { playShot = talkNext; snap(); }
+            if (shell->time < talkNext) return;
+            std::string with;
+            for (auto& a : talkWith) for (size_t i = 2; i < shell->saying().size(); i++) if (a.size() > 1 && shell->saying()[i].find(a) != std::string::npos) with = a;
+            lastLine.clear();
+            playShot = 0;
+            shell->answer(with);
+            return;
+        }
+        if (shell->time > playShot + 4) { playShot = shell->time; snap(); }
+        auto f = split(renderer->interactTarget(), '|');
+        if (f.size() >= 4 && f[0] != "0" && f[1] == "1" && shell->time > usedAt + 3 &&
+            (renderer->pcHud_.objective.find("Talk to") == 0 || renderer->pcHud_.objective.find("Return to") == 0)) { usedAt = shell->time; shell->interact(); }
+    }
     double scriptBase = -1;   // no test: the script's clock starts with the title screen
     void runScript() {
         if (!shell) return;
+        runTalk();
         double t;
         if (shell->testReadyNow()) t = shell->time - shell->testInAt();
         else if (startTestName.empty() && scriptBase >= 0) t = shell->time - scriptBase;
@@ -215,6 +240,9 @@ struct App {
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
             else if (verb == "shot" && w.size() > 1) pendingShot = w[1];
             else if (verb == "choose" && w.size() > 1) shell->choose(atoi(w[1].c_str()) - 1);
+            else if (verb == "talk") {   // "talk a|b|c": from now on the talking goes by itself, with those answers where they're offered, a picture of each line and one every 4 s
+                talkWith = split(s.what.substr(4) + "|", '|'); talkNext = shell->time + 1.3;
+            }
             else if (verb == "answer") shell->answer(s.what.size() > 7 ? s.what.substr(7) : "");   // the answer with that in it if it's offered, else the first
             else if (verb == "use") shell->interact();
             else if (verb == "continue") { shell->savesOff = true; shell->continueGame(w.size() > 1 ? atoi(w[1].c_str()) : 1); }   // a save, never written back
@@ -345,7 +373,7 @@ struct App {
             case Act::GUARD: Renderer::pressGuard(true); break;   // pressed in time, a perfect parry; held, a guard (Simulation::guardTakes)
             case Act::ROLL: renderer->handleRoll(); break;
             case Act::DODGE: renderer->handleDodge(); break;
-            case Act::TARGET: renderer->handleSwitchTarget(); break;
+            case Act::TARGET: targetDownAt = now(); break;   // (on the lift: held, it lets go of the lock)
             case Act::HEAL: renderer->handleHeal(); break;
             case Act::SKILL1: case Act::SKILL2: case Act::SKILL3: case Act::SKILL4: spell((int) a - (int) Act::SKILL1); break;
             case Act::ULT1: spell(4); break;
@@ -366,10 +394,12 @@ struct App {
         if (a == Act::ATTACK) attackUp();
         else if (a == Act::HEAVY) { if (attackDownAt >= 0) { if (now() - attackDownAt >= kHeavy) attackUp(); else heavyUp = true; } }
         else if (a == Act::GUARD) Renderer::pcGuard_.store(false);
+        else if (a == Act::TARGET && targetDownAt >= 0) { if (now() - targetDownAt < 0.4) renderer->handleSwitchTarget(); else renderer->handleUnlockTarget(); targetDownAt = -1; }
         else if (a == Act::LOOK) stopLook();
     }
     // The heavy button tapped: the wind-up still takes as long as holding the attack does.
     static constexpr double kHeavy = 0.55;
+    double targetDownAt = -1;   // the target button's press
     void heavyStep() { if (heavyUp && attackDownAt >= 0 && now() - attackDownAt >= kHeavy) attackUp(); }
     void startLook() { renderer->queueLook(0, 1, mouseX, mouseY); lookDragging = true; lookX = mouseX; lookY = mouseY; }
     void stopLook() { if (lookDragging) { renderer->queueLook(2, 1, lookX, lookY); lookDragging = false; } }

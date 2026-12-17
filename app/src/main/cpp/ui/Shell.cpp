@@ -135,6 +135,7 @@ void Shell::frame(int w, int h, float dtIn, const Input& in) {
     ui.navGather = true; ui.drawModal(); ui.navGather = false;
     ui.drawNav();
     if (inGame()) drawApprovals(dt);
+    if (talking()) ui.toastArea = {w * 0.2f, ui.dp(6), w * 0.6f, ui.dp(44)};   // up in the bars, not over what's being said
     ui.drawToast(dt);
     if (inGame()) drawBanner((float) w, (float) h);
     if (inGame()) drawCutIn((float) w, (float) h);   // over the toasts: it's gone in under a second
@@ -178,7 +179,10 @@ void Shell::pollEngine() {
     // The HUD's controls appear as the story gives them; the moment one is given says what it does.
     int now = r.hudUnlocks();
     if (unlocked_ != -1 && (now & ~unlocked_)) {
-        introduce(now & ~unlocked_);   // (what a save already had when it loaded isn't news)
+        // Nor are the lessons' own buttons: they teach them (as on the phone).
+        int news = now & ~unlocked_;
+        if (r.tutorialShown() & 15) news &= ~(int) (HudUnlock::MAGIC | HudUnlock::DODGE | HudUnlock::ROLL);
+        introduce(news);   // (what a save already had when it loaded isn't news)
     }
     unlocked_ = now;
     // The first boss: what's different about him.

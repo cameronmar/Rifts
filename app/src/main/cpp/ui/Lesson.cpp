@@ -43,7 +43,7 @@ void Shell::introduce(int gained) {
     tip(HudUnlock::ROLL, "Roll", k(Act::ROLL) + " rolls you clear.", "act_roll");
     tip(HudUnlock::HEAL, "Healing potions", k(Act::HEAL) + " drinks one. You carry three, and they fill again after a fight.", "icons/items/health_potion.png");
     tip(HudUnlock::QUESTS, "Quests", k(Act::JOURNAL) + " opens your journal. AUTO runs you to the next objective.", "hud_quests");
-    tip(HudUnlock::TARGET, "Switch target", "Fighting more than one? " + k(Act::TARGET) + " picks who you face.", "hud_target");
+    tip(HudUnlock::TARGET, "Lock on", k(Act::TARGET) + " locks you on to an enemy. Again for the next one. Hold it to let go.", "hud_target");
     tip(HudUnlock::MENU, "Your menu", "Click the lion for your character, pack and skills (" + k(Act::CHARACTER) + ", " + k(Act::INVENTORY) + ", " + k(Act::SKILLS) + "). You have points to spend.", "lion_icon_character");
     tip(HudUnlock::DUNGEONS, "Dungeons", "Replay a dungeon's stages from the lion's menu.", "hq_icon_dungeons");
     tip(HudUnlock::FORGE, "The forge", "Make and improve your gear. It's in the lion's menu.", "lion_icon_forge");

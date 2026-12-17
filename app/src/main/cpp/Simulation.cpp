@@ -136,6 +136,7 @@ void Simulation::step(float deltaTime) {
     updateMining(deltaTime);
     updateAshPiles(deltaTime);
     updateTutorial(deltaTime);
+    if (debugPlay_.load()) updatePlayItself(deltaTime);
     updateFlasks(deltaTime);
     player_->update(deltaTime);
     blowClock_ += deltaTime;
@@ -299,10 +300,15 @@ void Simulation::step(float deltaTime) {
                 bool promoted = false;
                 {
                     std::lock_guard<std::mutex> lock(squadMutex_);
-                    auto next = std::find_if(squadMonsters_.begin(), squadMonsters_.end(),
-                                             [](const SquadMonster& m) { return !m.falling(); });
+                    auto next = squadMonsters_.end();   // whoever's nearest takes its place
+                    float nearest = 1e18f;
+                    for (auto it = squadMonsters_.begin(); it != squadMonsters_.end(); ++it) {
+                        if (it->falling()) continue;
+                        float dx = it->pos.x - playerPos_.x, dz = it->pos.z - playerPos_.z, d2 = dx * dx + dz * dz + (unseen(it->brain) ? 1e9f : 0.0f);
+                        if (d2 < nearest) { nearest = d2; next = it; }
+                    }
                     if (next != squadMonsters_.end()) {
-                        targetPinned_ = false;
+                        targetPinned_ = lockOn_;   // (locked on, the lock goes to it)
                         currentMonster_ = std::move(next->monster);
                         currentMonsterRace_ = next->race;
                         enemyAnim_ = next->anim;
@@ -506,6 +512,70 @@ bool bossPresses(const Monster& m) { return bossFoe(m) && m.getHealth() <= kBoss
 
 int Simulation::flaskMost() const { return kFlasks + (story_.hasFlag("beat_proctor") ? 1 : 0); }
 
+void Simulation::updatePlayItself(float dt) {
+    const int level = debugPlay_.load();
+    if ((playSay_ -= dt) <= 0.0f) {
+        playSay_ = 5.0f;
+        aout << "PLAY: at " << (int) playerPos_.x << "," << (int) playerPos_.z << " health " << player_->getHealthPercent() << "% potions " << flasks_ << " lesson "
+             << (int) tutorial_.step << (currentMonster_ ? ", facing " + foeName(*currentMonster_) + " " + std::to_string((int) (100.0f * currentMonster_->getHealth() / std::max(1.0f, currentMonster_->getMaxHealth()))) + "%" : std::string(", nobody"))
+             << ", " << story_.encounterId() << std::endl;
+    }
+    if (level >= 3) {
+        std::string enc = story_.encounterId();
+        if (enc != playEnc_ && !enc.empty()) { player_->heal(1.0f); aout << "PLAY: full health for " << enc << std::endl; }
+        playEnc_ = enc;
+    }
+    if (playerDying_ || story_.busy()) return;
+    const bool fight = currentMonster_ && !isMonsterDying_ && squadAlerted_;
+    const auto step = tutorial_.step;
+    const bool mash = level >= 3;   // 3: a button-masher - the lessons, then nothing but the attack button (Cameron: they should die)
+    const bool parry = level == 2 || step == Tutorial::PARRY;
+    if (debugAutoGuard_.load() && !parry) pcGuard_.store(false);
+    debugAutoGuard_.store(parry);
+    if (!fight) {
+        float tx = 0.0f, tz = 0.0f;
+        if (!autoTrack_.load() && (playWait_ -= dt) <= 0.0f && autoTrackTarget(tx, tz) && sqrtf((tx - playerPos_.x) * (tx - playerPos_.x) + (tz - playerPos_.z) * (tz - playerPos_.z)) > 2.6f) {
+            playWait_ = 1.0f; setAutoTrack(true);
+        }
+        return;
+    }
+    if (autoTrack_.load()) { setAutoTrack(false); handleMove(0, 0); }
+    if (!mash && player_->getHealthPercent() < 45 && !tutorial_.learning()) handleHeal();
+    float close = 0.0f;   // the swing nearest landing on me
+    for (const auto& t : threats_) {
+        float d = sqrtf((t.pos.x - playerPos_.x) * (t.pos.x - playerPos_.x) + (t.pos.z - playerPos_.z) * (t.pos.z - playerPos_.z));
+        if (t.windup >= 0.0f && d < t.reach + 0.4f) close = std::max(close, t.windup);
+    }
+    if (close < 0.3f) playDodged_ = false;
+    if (close > 0.62f && !playDodged_) {   // a beginner sees two in five coming
+        playDodged_ = true;
+        if (step == Tutorial::DODGE) { handleDodge(); return; }
+        if (step == Tutorial::ROLL) { handleRoll(); return; }
+        if (!tutorial_.learning() && level < 2 && aiRand() < 0.4f) { if (aiRand() < 0.5f) handleDodge(); else handleRoll(); return; }
+    }
+    if (step == Tutorial::DODGE || step == Tutorial::ROLL || step == Tutorial::PARRY || drinkT_ >= 0.0f) return;
+    if ((playWait_ -= dt) > 0.0f) return;
+    playWait_ = mash ? 0.2f + 0.1f * aiRand() : 0.75f + 0.3f * aiRand();
+    if (step == Tutorial::MAGIC || (!mash && !tutorial_.learning() && story_.hasFlag("earth_magic") && aiRand() < 0.2f)) { handleSpell(0); return; }
+    float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z, d = sqrtf(dx * dx + dz * dz);
+    if (d > 6.0f) { playerYawDeg_ = yawDegFromDirection(dx, dz); }
+    handleAttackHold(true); handleAttackHold(false); handleAttack(false, 120);
+}
+
+// Perfect dodge and perfect roll (Cameron, 18 Dec; the project's perfect-dodge notes): begun just before a blow that
+// would have hit. Both give the stamina back and slow the moment. The dodge (you stay close) makes your next blow a
+// critical; the roll (you get clear) buys a few seconds when a drink can't be knocked out of your hand.
+void Simulation::perfectEvade(bool roll) {
+    if (!player_ || evadePaid_ == evadeAt_) return;   // (one dodge through two blows at once is still one)
+    evadePaid_ = evadeAt_;
+    player_->refundStamina(evadeCost_);
+    slowMo_ = std::max(slowMo_, roll ? 0.5f : 0.7f);
+    if (roll) { drinkSafeUntil_ = blowClock_ + 3.0f; flashNotice("Perfect roll. Time to drink."); }
+    else { sureCritUntil_ = blowClock_ + 2.0f; flashNotice("Perfect dodge. Your next blow is a critical."); }
+    player_->addSkillExperience("Luck", 4.0f);
+    aout << "COMBAT: perfect " << (roll ? "roll" : "dodge") << std::endl;
+}
+
 // The healing potion: a moment to drink, then health back over a second or so. Getting hit, or rolling, stops the drink
 // and the flask stays full; so it wants a gap in the enemy's swings.
 void Simulation::updateFlasks(float dt) {
@@ -524,7 +594,7 @@ void Simulation::updateFlasks(float dt) {
     }
     if (drinkT_ >= 0.0f) {
         drinkT_ += dt;
-        if (hp < drinkFrom_ - 0.5f || now == "roll" || isDodgeClip(now) || playerDying_) { drinkT_ = -1.0f; aout << "FLASK: stopped" << std::endl; }
+        if ((hp < drinkFrom_ - 0.5f && blowClock_ > drinkSafeUntil_) || now == "roll" || isDodgeClip(now) || playerDying_) { drinkT_ = -1.0f; aout << "FLASK: stopped" << std::endl; }
         else if (drinkT_ >= kDrinkFor) {
             drinkT_ = -1.0f;
             flasks_--;
@@ -1171,6 +1241,10 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 }
                 break;
             }
+            if (debugAutoEvade_.load() && !foe && !brain.strikeDone && !brain.feint && dist <= mReach + 0.5f &&
+                e.anim.oneShotTime >= impact - 0.15f && e.anim.oneShotTime < impact && blowClock_ - evadeAt_ > 1.2f) {
+                if (debugAutoEvade_.load() == 2) handleRoll(); else handleDodge();
+            }
             if (debugAutoGuard_.load() && !foe && !brain.strikeDone && !brain.feint && dist <= mReach) {
                 if (e.anim.oneShotTime >= impact - 0.12f && e.anim.oneShotTime < impact) pressGuard(true);
             }
@@ -1227,6 +1301,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     aout << "COMBAT: a blinded enemy swings wide" << std::endl;
                 } else if (evaded && dist <= mReach) {
+                    if ((facing >= kOrcReachCos || mv.aoe) && blowClock_ - evadeAt_ <= kPerfectEvade + 0.05f && evadeAt_ - evadePrev_ >= kEvadeMashGap)
+                        perfectEvade(playerAnim_.oneShot == "roll");
                     activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     aout << "COMBAT: Dodged the orc's swing" << std::endl;
                     playSfx(SFX_DODGE);
@@ -2179,7 +2255,10 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
       playSfxAt(kImpact[weaponSoundClass()], enemyPos_, 0.8f); }
-    if (rocked && !noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
+    // A boss holds its swing through a flinch (Cameron: mashing a boss should get you killed); a parry or a heavy blow still stops it.
+    const bool holdsSwing = bossFoe(*currentMonster_) && enemyBrain_.ai == EnemyAI::Attack && !enemyBrain_.strikeDone;
+    if (rocked && holdsSwing) aout << "COMBAT: " << foeName(*currentMonster_) << " shrugs it off mid-swing" << std::endl;
+    if (rocked && !holdsSwing && !noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up). A story boss at its health
     // floor (Monster::setHealthFloor) shrugs the blow off: "Blocked" (-3), not a number.
@@ -2356,7 +2435,8 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         else if (!fight && !playerDying_) {
             float dx = tx - playerPos_.x, dz = tz - playerPos_.z;
             float d = sqrtf(dx * dx + dz * dz);
-            if (d < 2.5f) { autoTrack_.store(false); autoArrived_.store(true); }
+            const float there = autoTrackPerson() ? Camp::kTalkRange - 0.4f : 2.5f;   // (2.5 m from Rewi, the ammo locker was what you could use)
+            if (d < there) { autoTrack_.store(false); if (!story_.inEncounter()) autoArrived_.store(true); }   // (said over a fight or its closing scene, it's only in the way)
             else {
                 float ux = dx / d, uz = dz / d;
                 // Stuck (barely moved in a second while running): go round the other way.
@@ -2409,6 +2489,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     // Button presses queued by the UI thread (consumed every frame so a
     // press during another action is dropped rather than buffered).
     bool wantDodge = dodgeRequested_.exchange(false);
+    updateLock(deltaTime);
     if (switchTargetRequested_.exchange(false)) cycleTarget();
     bool wantRoll = rollRequested_.exchange(false);
     bool wantAttack = attackAnimRequested_.exchange(false) && drinkT_ < 0.0f;   // (not with a flask at your lips)
@@ -2433,12 +2514,12 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         }
         // A swing, a dodge or a roll leaves you open: the guard is only up once the body is free.
         if (debugAutoGuard_.load() && guard && blowClock_ - guardAt_ > 0.3f) pcGuard_.store(false);
-        guardUp_ = guard && guardOut_ <= 0.0f && !isAttackClip(now) && !isDodgeClip(now) && now != "roll";
+        guardUp_ = guard && guardOut_ <= 0.0f && !isCastClip(now) && !isAttackClip(now) && !isDodgeClip(now) && now != "roll";
         // A perfect parry is in the press: for kPerfectGuard after it, held or let go (a tap counts).
         if (guardUp_ && guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard) parryUntil_ = guardAt_ + kPerfectGuard;
         else if (isAttackClip(now)) parryUntil_ = -1.0f;   // swinging instead
         if (player_) player_->setGuarding(guardUp_);
-        if (guardUp_ && stick <= 0.0f && !firstPerson()) {
+        if (guardUp_ && stick <= 0.0f && !firstPerson() && !lockedOn()) {
             // Standing with the guard up, you turn to whoever is swinging at you (the swing nearest landing), or else to the
             // nearest of them: it only holds what comes from in front. (In first person you look where you look.)
             const Threat* to = nullptr;
@@ -2453,6 +2534,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         }
         bool inGuard = now == "guard_x";
         if (guard && skel && skel->hasClip("guard_x") && !inGuard &&
+            !isCastClip(now) &&   // (a spell cast with the guard still held used to be lost to it)
             !isAttackClip(now) && !isDodgeClip(now) && now != "roll") {   // (a swing, dodge or roll finishes first)
             triggerOneShot(playerAnim_, skel, "guard_x");
             currentMove_ = -1;
@@ -2521,6 +2603,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         float dodgeCost = (wantRoll ? kRollStaminaCost : kDodgeStaminaCost) * player_->perks().dodgeCostMult();
         if (wantRoll && player_->perks().has(UtilityPerks::ATH_FEATHERFOOT) && rand() % 3 == 0) dodgeCost = 0.0f;
         if (player_->consumeStamina(dodgeCost)) {
+            evadePrev_ = evadeAt_; evadeAt_ = blowClock_; evadeCost_ = dodgeCost;
             if (wantRoll) {
                 Vector3 dir = (stick > 0.0f) ? stickDir : facing;
                 playerYawDeg_ = yawDegFromDirection(dir.x, dir.z);
@@ -2861,7 +2944,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
             float fy = playerYawDeg_ * 0.0174533f;
             float ahead = td > 0.01f ? (stick > 0.0f ? (stickDir.x * tx + stickDir.z * tz) / td
                                                      : (sinf(fy) * tx + cosf(fy) * tz) / td) : 0.0f;
-            if (td < kStepInReach + 1.0f && ahead > 0.5f) { want = yawDegFromDirection(tx, tz); turn = true; }   // aim at the foe ahead
+            if (lockedOn() || (td < kStepInReach + 1.0f && ahead > 0.5f)) { want = yawDegFromDirection(tx, tz); turn = true; }   // aim at the foe ahead
         }
         if (!turn && stick > 0.0f) { want = yawDegFromDirection(stickDir.x, stickDir.z); turn = true; }
         if (turn) {
@@ -2953,6 +3036,14 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         if (playerAnim_.oneShot == "guard_x") targetSpeed *= kGuardMoveShare;   // the PC's held guard: half speed
         if (drinkT_ >= 0.0f) targetSpeed *= 0.5f;                               // drinking
         if (bowAtFull_) targetSpeed = std::min(targetSpeed, walkSpeed * 0.5f);  // at full draw
+        // Locked on, you go round your target or back from it facing it: not as fast as running at it.
+        const bool locked = lockedOn();
+        if (locked && stick > 0.0f) {
+            float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z, el = std::max(0.01f, sqrtf(ex * ex + ez * ez));
+            float along = (stickDir.x * ex + stickDir.z * ez) / el;   // 1 straight at it, -1 straight back
+            float share = along > 0.7f ? 1.0f : along > -0.5f ? kLockSideShare : kLockBackShare;
+            targetSpeed = std::min(targetSpeed, runSpeed * share);
+        }
         Vector3 targetVel = {stickDir.x * targetSpeed, 0, stickDir.z * targetSpeed};
         float currentSpeed = sqrtf(playerVelocity_.x * playerVelocity_.x + playerVelocity_.z * playerVelocity_.z);
         float rate = (targetSpeed > currentSpeed) ? kMoveAcceleration : kMoveDeceleration;
@@ -2970,6 +3061,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // soon as the thumb moves, at a capped rate so it reads as a turn.
         // Until the spell leaves the hand a cast faces its target, whichever way the legs go.
         bool aiming = isCastClip(current) && !castReleased_ && spellTarget();
+        aiming = aiming || locked;
         if ((stick > 0.0f || aiming) && !holdStill) {
             float targetYaw = aiming ? yawDegFromDirection(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z)
                                      : yawDegFromDirection(stickDir.x, stickDir.z);
@@ -3011,6 +3103,28 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool swLoco = !gsOut && skel && movesetInHand() == ONE_HANDED_SET && skel->hasClip("sw_walk");
     playerAnim_.walkClip = gsOut ? gsClip("walk") : swLoco ? "sw_walk" : "walk";
     playerAnim_.runClip = gsOut ? gsClip("run") : swLoco ? "sw_run" : "run";
+    if (lockedOn() && moving && skel) {
+        // Its footwork while it faces its target: the step whose travel is nearest the way it's going, at that pace.
+        float yaw = playerYawDeg_ * (3.14159265f / 180.0f), cy = cosf(yaw), sy = sinf(yaw);
+        float lx = (cy * playerVelocity_.x - sy * playerVelocity_.z) / speed, lz = (sy * playerVelocity_.x + cy * playerVelocity_.z) / speed;
+        if (lz < 0.7f) {
+            const char* step = nullptr;
+            float best = 0.35f;
+            for (const char* c : {"strafeL", "strafeR"}) {
+                if (!skel->hasClip(c)) continue;
+                const LocoClip& l = locoClip(skel, c);
+                float d = l.x * lx + l.z * lz;
+                if (l.speed > 0.0f && d > best) { best = d; step = c; }
+            }
+            if (lz < -0.8f && skel->hasClip("back")) {   // straight back: the fighting step back (in place, about 1.5 m/s as drawn)
+                playerAnim_.walkClip = playerAnim_.runClip = "back";
+                playbackRate = std::clamp(speed / 1.5f, 0.6f, 1.9f);
+            } else if (step) {
+                playerAnim_.walkClip = playerAnim_.runClip = step;
+                playbackRate = std::clamp(speed / (locoClip(skel, step).speed * playerBodyScale()), 0.6f, 2.6f);
+            } else if (lz < -0.3f) playbackRate = -fabsf(playbackRate);
+        }
+    }
     {   // which walk plays, when it changes (a check for the weapon's own walk)
         static std::string lastWalk;
         if (playerAnim_.walkClip != lastWalk) { lastWalk = playerAnim_.walkClip; aout << "ANIM: walk " << lastWalk << " (moveset " << movesetInHand() << ")" << std::endl; }
@@ -4332,7 +4446,7 @@ void Simulation::lockOnNearest() {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || inSubMap_) return;
     auto dist2 = [&](const Vector3& p) { float dx = p.x - playerPos_.x, dz = p.z - playerPos_.z; return dx * dx + dz * dz; };
     // A pinned target (TGT button) holds while it's in range.
-    if (targetPinned_ && dist2(enemyPos_) > (kLockOnRange + 4.0f) * (kLockOnRange + 4.0f)) targetPinned_ = false;
+    if (targetPinned_ && dist2(enemyPos_) > (kLockOnRange + 4.0f) * (kLockOnRange + 4.0f)) targetPinned_ = lockOn_ = false;
     if (!targetPinned_) {
         std::lock_guard<std::mutex> lock(squadMutex_);
         float best = sqrtf(dist2(enemyPos_)) - kLockOnStickiness;
@@ -4350,23 +4464,47 @@ void Simulation::lockOnNearest() {
     }
 }
 
-// TGT button: the next enemy clockwise around the player (within lock
-// range) becomes the target, and stays it until it dies or is left behind.
+// The lock, each frame: held off with the button, dropped when the target's left behind or the fight's been over a while.
+void Simulation::updateLock(float dt) {
+    if (unlockTargetRequested_.exchange(false) && lockOn_) { lockOn_ = targetPinned_ = false; aout << "COMBAT: lock let go" << std::endl; }
+    if (lockOn_) {
+        if (lockedOn()) {
+            lockIdle_ = 0.0f;
+            float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+            if (dx * dx + dz * dz > (kLockOnRange + 4.0f) * (kLockOnRange + 4.0f)) { lockOn_ = targetPinned_ = false; aout << "COMBAT: lock lost, too far" << std::endl; }
+        } else if ((lockIdle_ += dt) > 4.0f) { lockOn_ = targetPinned_ = false; aout << "COMBAT: lock off, nobody left" << std::endl; }
+    }
+    lockShown_.store(lockedOn());
+}
+
+// The target button: locks on to the nearest; locked already, the next enemy clockwise around the player (within lock
+// range) becomes the target, and stays it until it dies (then the nearest is) or is left behind. With only one about, a
+// second press lets go.
 void Simulation::cycleTarget() {
     if (state_ != GameState::COMBAT || !currentMonster_ || isMonsterDying_ || inSubMap_) return;
+    if (!lockOn_) {
+        targetPinned_ = false;
+        lockOnNearest();   // (turns to it, if it's in range)
+        float dx = enemyPos_.x - playerPos_.x, dz = enemyPos_.z - playerPos_.z;
+        if (unseen(enemyBrain_) || dx * dx + dz * dz > kLockOnRange * kLockOnRange) return;
+        lockOn_ = targetPinned_ = true;
+        aout << "COMBAT: locked on to " << foeName(*currentMonster_) << std::endl;
+        return;
+    }
     std::lock_guard<std::mutex> lock(squadMutex_);
     float a0 = atan2f(enemyPos_.x - playerPos_.x, enemyPos_.z - playerPos_.z);
     float best = 1e9f;
     int pick = -1;
     for (int i = 0; i < (int) squadMonsters_.size(); i++) {
-        if (squadMonsters_[i].falling()) continue;
+        if (squadMonsters_[i].falling() || unseen(squadMonsters_[i].brain)) continue;
         float dx = squadMonsters_[i].pos.x - playerPos_.x, dz = squadMonsters_[i].pos.z - playerPos_.z;
         if (dx * dx + dz * dz > kLockOnRange * kLockOnRange) continue;
         float delta = fmodf(atan2f(dx, dz) - a0 + 4.0f * 3.14159265f, 2.0f * 3.14159265f);
         if (delta < 1e-3f) delta += 2.0f * 3.14159265f;
         if (delta < best) { best = delta; pick = i; }
     }
-    if (pick >= 0) swapEngagedWith(pick);
+    if (pick < 0) { lockOn_ = targetPinned_ = false; aout << "COMBAT: lock let go" << std::endl; return; }
+    swapEngagedWith(pick);
     targetPinned_ = true;
     aout << "COMBAT: target switched (" << squadMonsters_.size() + 1 << " in the warband)" << std::endl;
 }
@@ -4599,7 +4737,8 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
       playSfxAt(kImpact[weaponSoundClass()], m.pos, 0.8f); }
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
-    if (rocked && !noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
+    const bool holdsSwing = bossFoe(*m.monster) && m.brain.ai == EnemyAI::Attack && !m.brain.strikeDone;   // (as above)
+    if (rocked && !holdsSwing && !noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
     activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true, false, crit});
     aout << "COMBAT: a squad enemy is hit! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
     if (player_ && !skill.empty()) player_->addCombatSkillExperience(skill, 5.0f, heavy);
@@ -4622,6 +4761,7 @@ bool Simulation::rollCrit(const std::string& skill) {
     critRolled_ = -1;
     if (rolled >= 0) return rolled > 0;
     if (!player_ || allyBlow_ || noFlinch_ || skill.empty()) return false;   // (an ally's, a blocked one, a burn's tick)
+    if (blowClock_ <= sureCritUntil_) { sureCritUntil_ = -1.0f; return true; }   // a perfect dodge's
     int forced = debugCrit_.load();
     return aiRand() < (forced >= 0 ? (float) forced / 100.0f : player_->getCritChance());
 }
@@ -5878,7 +6018,7 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
         enemyBrain_ = EnemyBrain{};
         squadAlerted_ = false;
         swingGap_ = 0.0f;
-        targetPinned_ = false;
+        targetPinned_ = lockOn_;
         first = 1;
         adds = false;
     }
