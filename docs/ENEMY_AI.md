@@ -42,6 +42,20 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
 - **Parried, stunned** (15 Dec 2026). A parry (the timed press or a parrying weapon's window) stuns the enemy for
   `kParryStunMin`-`kParryStunMax` (1-3 s, at random; `stunFromParry`): it reels, stands, doesn't turn to follow you
   and can't strike. (Before: 1.6 s or 0.8 s of recovery, turning to face you.)
+- **The perfect parry** (17 Dec 2026; the PC, which has a guard button). Cameron: the fights were too easy, with no
+  skill in them. The guard pressed within `kPerfectGuard` (0.25 s) of a blow landing stops it, from any side, and lays
+  the enemy open for `kOpenFor` (2.5 s; it pulses gold): the next blow kills it, or takes a quarter or less of a
+  captain's, boss's or named enemy's health (`openedBlow`). A press within `kGuardMash` of the last one can't be
+  perfect, and a feint still baits it. An attack press no longer parries on the PC (the phone, with no guard, keeps it).
+  Held, the guard takes 70% of blows from in front, each costing stamina, which comes back slowly behind it; a kick
+  goes past it, and with no stamina it breaks for 1.5 s. Checks: `live autoguard 1`, `live captain`.
+- **Critical hits, and swinging through** (17 Dec 2026). Cameron: "give a crit chance and that gives the slight
+  stagger. Everything else allows them to swing through." A crit (8%, + 1% a point of Luck, + 0.5% a point of Dexterity, + the weapon's
+  nature: `Item::kindCrit`, + what blacksmiths added: `Item::addedCrit`, 20% at most together or 35% with a mythical
+  piece on; 50% at most in all; half as much damage again, `Character::getCritChance`) staggers the enemy and stops its swing. Any other blow only rocks it: no
+  hit clip, and the swing comes on (`throughSwing`). A heavy blow still drives back one that isn't swinging; a
+  cinematic skill's or a spell's own throw and a perfect parry work as before. (Before: every blow cancelled the
+  swing, so mashing attack kept a crowd from ever hitting.) Check: `live crit 100`.
 - **The chance** (15 Dec 2026). An enemy waiting its turn swings as soon as the player is within its reach and
   within `kChanceAim` (40 degrees) of where it faces: no turn limit, no urge to run down, only the `kSwingGap`
   between two enemies' swings. Not archers, and not one backing off after its own swing.

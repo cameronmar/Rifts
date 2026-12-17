@@ -1359,6 +1359,7 @@ void Renderer::render() {
                 // Race recolor, boosted toward white while the hit-flash
                 // timer is running - same priority order as playerTint.
                 Vector4 enemyTint = roleTint(enemyRaceTint(currentMonsterRace_), *currentMonster_);
+                if (enemyBrain_.opened) enemyTint = openTint(enemyTint);
                 if (float lit = emergeLight(enemyBrain_); lit < 1.0f) enemyTint = {enemyTint.r * lit, enemyTint.g * lit, enemyTint.b * lit, enemyTint.a};
                 if (monsterHitTimer_ > 0.0f) {
                     float flash = monsterHitTimer_ / kHitFlashDuration;
@@ -1412,6 +1413,7 @@ void Renderer::render() {
                 if (cutInHides(squadMember.pos) || unseen(squadMember.brain)) continue;   // in the cut-in's way, or still in the dark
                 EnemyKind kind = kindFor(squadMember.race, MonsterClass::FOOT_SOLDIER);
                 Vector4 squadTint = squadMember.monster ? roleTint(enemyRaceTint(squadMember.race), *squadMember.monster) : enemyRaceTint(squadMember.race);
+                if (squadMember.brain.opened) squadTint = openTint(squadTint);
                 if (float lit = emergeLight(squadMember.brain); lit < 1.0f) squadTint = {squadTint.r * lit, squadTint.g * lit, squadTint.b * lit, squadTint.a};
                 if (squadMember.hitFlash > 0.0f) {
                     float flash = squadMember.hitFlash / kHitFlashDuration;
@@ -1543,7 +1545,7 @@ void Renderer::render() {
                 if (cw <= 0.01f) continue;
                 float sx = (cx / cw * 0.5f + 0.5f) * width_ * surfaceToWindow();
                 float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow();
-                popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : 0.0f});
+                popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : dt.crit ? 0.25f : 0.0f});   // (under a half: not the player's)
             }
             // The nameplate: the player's name and worn title over their head (TitleTree.h). Not in
             // first person, the creator, or with no name yet.
@@ -4834,7 +4836,17 @@ std::vector<std::string> Renderer::gearRows() {
         int used = 0;
         for (const auto& so : it->getSockets()) if (so != "Empty") used++;
         std::string traits;
-        for (const auto& a : it->getMagicAttributes()) traits += (traits.empty() ? "" : ";") + a;
+        {
+            auto whole = [](float v) { return std::to_string((int) lroundf(v * 100.0f)) + "%"; };
+            float base = it->baseCrit(), added = it->addedCrit();
+            if (base + added >= 0.005f)
+                traits = "Critical hits +" + whole(base + added) + (added < 0.005f ? " (this kind of weapon)" :
+                         std::string(" (") + (base >= 0.005f ? "weapon " + whole(base) + ", smith's work " + whole(added) : std::string("smith's work")) + ")");
+        }
+        for (std::string a : it->getMagicAttributes()) {
+            if (size_t at = a.find("hit chance"); at != std::string::npos) a.replace(at, 10, "critical hits");   // (a rank-up from before)
+            traits += (traits.empty() ? "" : ";") + a;
+        }
         if (int lg = it->getLegend()) {   // Legendary.h
             std::string line = std::string("Legendary: ") + Legend::def(lg).text;
             if (it->giftsLeft() == 1) line += " (can be given to another character once)";
@@ -4878,7 +4890,10 @@ std::vector<std::string> Renderer::gearRows() {
             atk += p.attack; intel += p.intelligence; con += p.constitution; mana += p.maxMana; sta += p.maxStamina;
             magic += p.magicDamage; red += p.damageReduction;
         }
-        for (const auto& a : it->getMagicAttributes()) traits.push_back(a + "  (" + it->getName() + ")");
+        for (std::string a : it->getMagicAttributes()) {
+            if (size_t at = a.find("hit chance"); at != std::string::npos) a.replace(at, 10, "critical hits");
+            traits.push_back(a + "  (" + it->getName() + ")");
+        }
     }
     auto n = [](float v) { return std::to_string((int) roundf(v)); };
     auto plus = [&](float v) { return (v >= 0 ? "+" : "") + n(v); };
@@ -4928,6 +4943,103 @@ std::vector<std::string> Renderer::gearRows() {
     return out;
 }
 
+// The smithy's Keen Edge: a blacksmith works critical chance into a piece you own (Cameron, 17 Dec 2026: "you just need
+// the blacksmith skill plus luck plus the same level of mana stone ... Luck bonus is always able to break material and
+// skill limits"). The smith's skill and the stone each set a limit, and the work comes out at 60-100% of the lower one.
+// Luck's bonus goes on top, past either. Nothing passes the piece's own cap (Item::critCap), and the better of the old
+// work and the new is kept.
+namespace {
+    constexpr int kWornIndex = 1000;   // a worn piece's index: this and its slot; under it, its place in the pack
+    constexpr float kEdgeStoneLimit[4] = {0.05f, 0.10f, 0.15f, 0.20f};   // Common .. Legendary
+    constexpr int kEdgeGold[4] = {100, 300, 800, 2000};
+    constexpr float kEdgeLuck = 0.005f;                                  // at most, a point of Luck; at least half that
+    const char* const kEdgeStone[4] = {"Common", "Uncommon", "Rare", "Legendary"};
+    float edgeSkillLimit(int level) { return 0.05f + 0.15f * (float) std::clamp(level - 1, 0, 99) / 99.0f; }   // Smithing 1 .. 100
+    float edgeWhole(float v) { return roundf(v * 100.0f) / 100.0f; }     // (to whole percents, as it's shown)
+    struct EdgeOdds { float lo, hi, cap; };   // what the work can come to, luck and all
+    EdgeOdds edgeOdds(const ForgeCraft::Smith& s, int stone, bool mythical) {
+        float cap = Item::critCap(mythical), scale = cap / Item::critCap(false);   // (a mythical takes all of it deeper)
+        float limit = std::min(edgeSkillLimit(s.level), kEdgeStoneLimit[stone]) * scale, luck = kEdgeLuck * (float) s.luck;
+        return {edgeWhole(std::min(cap, 0.6f * limit + 0.5f * luck)), edgeWhole(std::min(cap, limit + luck)), cap};
+    }
+    std::string wholePct(float v) { return std::to_string((int) lroundf(v * 100.0f)); }
+}
+
+std::shared_ptr<Item> Renderer::edgePiece(int index) const {
+    if (!player_ || index < 0) return nullptr;
+    if (index >= kWornIndex) return player_->getEquippedItem((Slot) (index - kWornIndex));
+    const auto& inv = player_->getInventory();
+    return index < (int) inv.size() ? inv[index] : nullptr;
+}
+
+// "Smithing level|the skill's limit %|Luck|Luck's bonus at most %", then each stone's "name|limit %|held|gold"
+std::vector<std::string> Renderer::critEdgeSmith() {
+    std::vector<std::string> out, names;
+    if (!player_) return out;
+    auto s = smithOf(*player_, names);
+    out.push_back(std::to_string(s.level) + "|" + wholePct(edgeSkillLimit(s.level)) + "|" + std::to_string(s.luck) + "|" + wholePct(kEdgeLuck * (float) s.luck));
+    for (int k = 0; k < 4; k++)
+        out.push_back(std::string(kEdgeStone[k]) + "|" + wholePct(kEdgeStoneLimit[k]) + "|" + std::to_string(player_->getManaStoneCount((ManaStoneRank) k)) + "|" +
+                      std::to_string((int) lroundf((float) kEdgeGold[k] * s.goldMult)));
+    return out;
+}
+
+// "index|name|rank|added now %|its grade|the piece's cap %|this stone's least %|most %|can (1/0)|why not|worn (1/0)"
+std::vector<std::string> Renderer::critEdgeRows(int stone) {
+    std::vector<std::string> out, names;
+    if (!player_) return out;
+    stone = std::clamp(stone, 0, 3);
+    auto s = smithOf(*player_, names);
+    int gold = (int) lroundf((float) kEdgeGold[stone] * s.goldMult), held = player_->getManaStoneCount((ManaStoneRank) stone);
+    bool safe = inSafePlace();
+    auto row = [&](int index, const std::shared_ptr<Item>& it) {
+        if (!it) return;
+        float now = it->addedCrit();
+        EdgeOdds odds = edgeOdds(s, stone, it->isMythical());
+        std::string why;
+        if (now >= odds.cap - 0.0005f) why = "As keen as it can be";
+        else if (odds.hi <= now + 0.0005f) why = "Already better than this stone can do";
+        else if (!safe) why = "Not while you're fighting";
+        else if (held < 1) why = std::string("You have no ") + kEdgeStone[stone] + " mana stone";
+        else if (player_->getGold() < gold) why = "Needs " + std::to_string(gold) + " gold";
+        out.push_back(std::to_string(index) + "|" + it->getName() + "|" + std::to_string((int) it->getRank()) + "|" + wholePct(now) + "|" +
+                      std::to_string(now > 0.0005f ? (int) Item::critGrade(now) : -1) + "|" + wholePct(odds.cap) + "|" + wholePct(odds.lo) + "|" + wholePct(odds.hi) + "|" +
+                      (why.empty() ? "1" : "0") + "|" + why + "|" + (index >= kWornIndex ? "1" : "0"));
+    };
+    for (const auto& [slot, it] : player_->getEquipment()) row(kWornIndex + (int) slot, it);
+    const auto& inv = player_->getInventory();
+    for (int i = (int) inv.size() - 1; i >= 0; i--) row(i, inv[i]);
+    return out;
+}
+
+// "grade|what came of it": the grade is -1 if nothing was tried, or the work was no better than what's there.
+std::string Renderer::critEdgeAdd(int index, int stone) {
+    auto it = edgePiece(index);
+    if (!it) return "-1|That piece is gone.";
+    stone = std::clamp(stone, 0, 3);
+    std::vector<std::string> names;
+    auto s = smithOf(*player_, names);
+    EdgeOdds odds = edgeOdds(s, stone, it->isMythical());
+    float now = it->addedCrit();
+    if (odds.hi <= now + 0.0005f) return "-1|" + it->getName() + ": that stone can't better it.";
+    if (!inSafePlace()) return "-1|Not while you're fighting.";
+    if (player_->getManaStoneCount((ManaStoneRank) stone) < 1) return "-1|You don't have the mana stone for that.";
+    if (!player_->spendGold((int) lroundf((float) kEdgeGold[stone] * s.goldMult), "forge")) return "-1|You don't have the gold for that.";
+    player_->grantManaStone((ManaStoneRank) stone, -1);
+    auto rnd = [] { return (float) rand() / (float) RAND_MAX; };
+    float limit = std::min(edgeSkillLimit(s.level), kEdgeStoneLimit[stone]) * odds.cap / Item::critCap(false);
+    float work = limit * (0.6f + 0.4f * rnd()), luck = kEdgeLuck * (float) s.luck * (0.5f + 0.5f * rnd());
+    float got = edgeWhole(std::min(odds.cap, work + luck));
+    bool broke = got > edgeWhole(limit) + 0.0005f;
+    aout << "SMITHING: keen edge on " << it->getName() << ", " << kEdgeStone[stone] << " stone, limit " << limit << ", work " << work << " + luck " << luck
+         << " = " << got << " (was " << now << ")" << std::endl;
+    if (got <= now + 0.0005f) return "-1|It came out at +" + wholePct(got) + "%, no better than the +" + wholePct(now) + "% it has. The old work stays.";
+    it->getStats().critChance += got - now;
+    player_->recalculateStats();
+    return std::to_string((int) Item::critGrade(got)) + "|" + it->getName() + ": critical hits +" + wholePct(got) + "%." +
+           (broke ? " Luck carried it past the limit!" : "");
+}
+
 std::vector<Renderer::PackMark> Renderer::packMarks() const {
     std::vector<PackMark> out;
     if (player_) for (const auto& it : player_->getInventory()) out.push_back({it.get(), it && it->isFresh()});
@@ -4958,6 +5070,12 @@ std::vector<std::string> Renderer::derivedStats() {
     out.push_back("Offence|Strike power|" + n(c.getStrikePower()));
     out.push_back("Offence|Attack|" + n(c.getTotalAttack()));
     out.push_back("Offence|Intelligence|" + n(c.getTotalInt()));
+    {
+        std::string from;
+        auto part = [&](const char* what, float v) { if (v >= 0.005f) from += (from.empty() ? "" : ", ") + std::string(what) + " " + pc(v); };
+        part("Luck", c.critFromLuck()); part("Dex", c.critFromDex()); part("weapon", c.critFromWeapon()); part("smith", c.critFromSmith());
+        out.push_back("Offence|Crit chance|" + pc(c.getCritChance()) + (from.empty() ? "" : "  (" + from + ")"));
+    }
     out.push_back("Offence|Spell damage|+" + pc(c.getMagicDamageMult() - 1.0f));
     out.push_back("Defence|Health|" + n(c.getMaxHealth()));
     out.push_back("Defence|Armour Defence|" + n(c.getArmourDefence()) + "  (blows " + pc(1.0f - c.armourDamageMult()) + " softer)");
@@ -7225,6 +7343,14 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
 }
 
 // Elite modifiers show in the body's colour, and a berserker pulses red (docs/ENEMY_ROLES.md).
+// Laid open by a perfect parry: it pulses gold until it's struck or comes round.
+Vector4 Renderer::openTint(Vector4 t) const {
+    double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    float p = 0.5f + 0.5f * sinf((float) std::fmod(secs, 100.0) * 12.0f);
+    t.r = t.r * 1.3f + 0.5f + 0.7f * p; t.g = t.g * 1.15f + 0.35f + 0.5f * p; t.b *= 0.7f;
+    return t;
+}
+
 Vector4 Renderer::roleTint(Vector4 t, const Monster& m) const {
     if (uint8_t a = m.affixes()) {
         // The first modifier it has: Swift amber, Ironhide steel, Frenzied rust, Vampiric wine, Unstoppable gold.
@@ -9307,6 +9433,67 @@ std::string Renderer::debugLive(const std::string& cmd) {
         player_->takeDamage(player_->getMaxHealth() * (1.0f - std::clamp(atoi(cmd.c_str() + 3), 1, 100) / 100.0f));
         return "Health " + std::to_string(player_->getHealthPercent()) + "%";
     }
+    if (cmd == "captain" && currentMonster_ && !isMonsterDying_) {   // the engaged enemy becomes a captain of its race
+        currentMonster_ = std::make_unique<Monster>(currentMonster_->getRace(), MonsterClass::CAPTAIN, currentMonster_->getLevel());
+        return "A captain";
+    }
+    if (cmd == "ranks" && player_) {   // a sword of every rank in the pack, to see the colours
+        static const char* kNames[] = {"Standard Sword", "Good Sword", "Fine Sword", "Epic Sword", "Unique Sword", "Legendary Sword", "Mythical Sword"};
+        for (int r = 0; r < 7; r++) {
+            auto it = std::make_shared<Item>(kNames[r], Slot::HAND_R, (EquipmentRank) r);
+            it->setWeaponType(WeaponType::ONE_HANDED); it->setWeaponKind(WeaponKind::SWORD);
+            it->getStats().rawDamage = 10.0f + 10.0f * (float) r;
+            player_->addItemToInventory(it, "debug");
+        }
+        return "A sword of every rank";
+    }
+    if (cmd == "mythical" && player_) {   // a mythical sword in the pack, offered twice: only one is kept
+        for (int k = 0; k < 2; k++) {
+            auto it = std::make_shared<Item>("Dawnbreaker", Slot::HAND_R, EquipmentRank::MYTHICAL);
+            it->setWeaponType(WeaponType::ONE_HANDED); it->setWeaponKind(WeaponKind::SWORD);
+            it->getStats().rawDamage = 90.0f;
+            player_->addItemToInventory(it, "debug");
+        }
+        int n = 0;
+        for (const auto& it : player_->getInventory()) n += it && it->isMythical();
+        aout << "MYTHICAL: " << n << " in the pack" << std::endl;
+        return std::to_string(n) + " mythical";
+    }
+    if (cmd.rfind("edge ", 0) == 0 && player_) {   // "edge N K S": the smith's edge on row N, K times, with stone S (0 .. 3)
+        int row = 0, times = 1, stone = 0; std::string o;
+        sscanf(cmd.c_str(), "edge %d %d %d", &row, &times, &stone);
+        for (int k = 0; k < times; k++) {
+            auto rows = critEdgeRows(stone);
+            if (row < 0 || row >= (int) rows.size()) break;
+            o = critEdgeAdd(atoi(rows[row].c_str()), stone);
+        }
+        aout << "EDGE: " << o << " | crit " << player_->getCritChance() << " smith " << player_->critFromSmith() << std::endl;
+        return o;
+    }
+    if (cmd == "critforge" && player_) {   // each weapon forged with Critical, saved and loaded; and a save from before it
+        std::vector<std::string> names;
+        auto s = smithOf(*player_, names);
+        std::string o;
+        for (int metal : {0, 4}) for (int i = 0; i < (int) ForgeCraft::blueprints().size(); i += 4) {
+            auto p = planOf(0, i, metal, 0, 1, 1 << ForgeCraft::CRITICAL, 1, 1);
+            auto made = ForgeCraft::forge(s, p, {}).item;
+            std::string text = made->serialize();
+            auto back = Item::deserialize(text);
+            o += made->getName() + " " + std::to_string(made->addedCrit()) + (back && fabsf(back->addedCrit() - made->addedCrit()) < 0.001f ? " kept; " : " LOST; ");
+        }
+        auto old = Item::deserialize("Old Blade#10#0#1#1,2,3,4,0,0,50,1,0.1,0,0,0.05,1,0.2,0.2,90,100#Empty##0#1#0,1,0#0#0,-1");
+        o += old ? "old save: damage " + std::to_string(old->getStats().rawDamage) + " durability " + std::to_string(old->getStats().durability) + " crit " + std::to_string(old->addedCrit()) : "old save: FAILED";
+        o += " | old ranks:";
+        for (int r = 0; r < 7; r++) {
+            auto was = Item::deserialize("Old#10#" + std::to_string(r) + "#1#1,2,3,4,0,0,50,1,0.1,0,0,0,1,0.2,0.2,90,100#Empty##0#1#0,1,0#0#0,-1");
+            auto again = was ? Item::deserialize(was->serialize()) : nullptr;
+            o += " " + std::to_string(r) + ">" + (was ? std::to_string((int) was->getRank()) : "?") + ">" + (again ? std::to_string((int) again->getRank()) : "?");
+        }
+        aout << "CRITFORGE: " << o << std::endl;
+        return o;
+    }
+    if (cmd.rfind("crit ", 0) == 0) { debugCrit_.store(atoi(cmd.c_str() + 5)); return cmd; }   // the chance in percent; -1 the character's own
+    if (cmd.rfind("autoguard ", 0) == 0) { debugAutoGuard_.store(atoi(cmd.c_str() + 10)); return cmd; }   // 1: the guard pressed in time for every blow
     if (cmd.rfind("felled ", 0) == 0 && player_) {   // the death screen for each kind of blow: strike, heavy, kick, slam, arrow, fall
         static const char* kKinds[] = {"", "strike", "heavy", "kick", "slam", "arrow", "fall"};
         PlayerBlow b;

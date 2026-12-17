@@ -63,11 +63,11 @@ class InventoryScreen(
         // What an empty slot shows on the doll.
         val slotShort = arrayOf("Head", "Neck", "Ear", "Ear", "Shoul", "Shoul", "Chest", "Bracer", "Bracer", "Off", "Main",
             "Ring", "Ring", "Ring", "Ring", "Ring", "Ring", "Belt", "Leg", "Leg", "Shin", "Shin", "Foot", "Foot", "Cloak")
-        val rankNames = arrayOf("Standard", "Special", "Special+", "Unique", "Legendary", "Legendary II", "Godly")
-        val rankColours = intArrayOf(Color.rgb(0xED, 0xE6, 0xD6), Color.rgb(0x6F, 0xA8, 0xFF), Color.rgb(0xF2, 0xD1, 0x6B),
-            Color.rgb(0xE8, 0xA3, 0x3D), Color.rgb(0xFF, 0x8A, 0x2A), Color.rgb(0xFF, 0x70, 0x40), Color.rgb(0xD4, 0x5B, 0xFF))
+        val rankNames = arrayOf("Standard", "Good", "Fine", "Epic", "Unique", "Legendary", "Mythical")
+        val rankColours = intArrayOf(Color.rgb(0x92, 0x95, 0x9B), Color.rgb(0x62, 0xD2, 0x6F), Color.rgb(0x5A, 0xA2, 0xFF),   // grey, green, blue,
+            Color.rgb(0xBE, 0x7B, 0xFF), Color.rgb(0xFF, 0xE2, 0x4A), Color.rgb(0xFF, 0x8F, 0x2A), Color.rgb(0xFF, 0x4B, 0x40))   // purple, yellow, orange, red
         val armourNames = arrayOf("", "Light", "Medium", "Heavy")
-        val weaponNames = arrayOf("One-handed", "Two-handed", "Ranged", "")
+        val weaponNames = arrayOf("", "One-handed", "Two-handed", "Ranged")
         // Where each slot sits on the doll (fractions of its box), and big (1) or small (0).
         private val dollAt = arrayOf(
             floatArrayOf(0.50f, 0.07f, 1f),  // head
@@ -257,7 +257,7 @@ class InventoryScreen(
         if (filter == "SPELLS") {
             val on = equippedSpells() ?: emptyArray()
             for (s in knownSpells() ?: emptyArray()) {
-                val t = tile(spellIcon(s) ?: UiKit.sprite(ctx, R.drawable.act_magic), if (s in on) 2 else 0, pickedSpell == s, "")
+                val t = tile(spellIcon(s) ?: UiKit.sprite(ctx, R.drawable.act_magic), if (s in on) 4 else -1, pickedSpell == s, "")
                 t.contentDescription = s
                 t.setOnClickListener { pickedSpell = s; picked = null; buildGrid(); buildCard() }
                 add(t)
@@ -284,7 +284,7 @@ class InventoryScreen(
             text = label; textSize = 7f; gravity = Gravity.CENTER; isSingleLine = true; includeFontPadding = false
             setTextColor(Color.argb(140, 0xED, 0xE6, 0xD6))
         }, FrameLayout.LayoutParams(-1, -1))
-        if (rank > 0) addView(RankStrip(ctx, rankColours[rank.coerceIn(0, 6)]),
+        if (rank >= 0 && !dim) addView(RankStrip(ctx, rankColours[rank.coerceIn(0, 6)]),
             FrameLayout.LayoutParams(-1, px(6), Gravity.BOTTOM).apply { setMargins(px(5), 0, px(5), px(3)) })
     }
 
@@ -388,7 +388,7 @@ class InventoryScreen(
             })
         }
         card.addView(text("Tap an item or a slot to see it on its own. A rank's colour runs under each icon: " +
-            rankNames.indices.drop(1).joinToString(", ") { rankNames[it] } + ".", 9f, R.color.rifts_text_dim).apply { setPadding(0, px(10), 0, 0) })
+            rankNames.indices.joinToString(", ") { rankNames[it] } + ".", 9f, R.color.rifts_text_dim).apply { setPadding(0, px(10), 0, 0) })
     }
 
     // --- Pieces ------------------------------------------------------------------------

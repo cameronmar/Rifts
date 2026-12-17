@@ -66,7 +66,7 @@ comes back down; a fight, a scene or leaving the ground does by itself. Script v
 ## Controls
 
 WASD move, hold the right mouse button to look, wheel zoom, left click attack (hold for heavy), 1-4 skills,
-R and T the ultimates, F (held) guard - every blow does 1 point while it's held, for now - Q (or Space) roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
+R and T the ultimates, F guard (pressed as a blow lands, a perfect parry; held, it takes 70% of blows from the front for stamina) - Q (or Space) roll, Shift dodge, Tab switch target, E talk / use / build / loot, V camera view.
 Esc the pause menu (and back), I inventory, C character, K skills, J journal, M map. F2 hide the HUD, F3 the
 frame rate, F11 full screen, F12 a screenshot. In a talk: click an answer, 1-9, or Enter / E / Space.
 
@@ -114,7 +114,7 @@ props (one draw each), the Regal Beasts, water, normal maps.
 People and enemies are drawn with their full pieces within 32 m of the camera on the PC (the phone keeps 9 m,
 `kFigureFullNear` in Renderer.h), and from the overhead camera too. The low-detail (`_lod`) pieces showed
 holes and seams on a big screen: at 1080p a camp NPC's shirt had black holes through it from the usual camera.
-Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B. F held: the crossed-forearms guard (`guard_x`, the sword in reverse grip), blows do 1 point, he walks at half speed.
+Cost, Horde 1080p: draw 6.7 -> 7.4 ms. `RIFTS_LODNEAR=9` (metres) puts the old distance back for an A/B. F held: the crossed-forearms guard (`guard_x`, the sword in reverse grip), he walks at half speed.
 The build runs two compile jobs (`NINJA_ARGS="-j 8"` for more): Ninja's default ran clang-cl out of memory.
 
 ## Steady 60 (15 Dec)

@@ -66,7 +66,7 @@ inline const char* tierTitle(int tier) {
 // Name of the effect granted with that title. Free of the save format's
 // separator characters (, # | ;).
 inline const char* tierEffect(int tier) {
-    static const char* kEffects[kTierCount] = {"Keen: +5% hit chance", "Mana-charged: +5 pierce", "True-balanced: +10% hit chance",
+    static const char* kEffects[kTierCount] = {"Keen: +5% critical hits", "Mana-charged: +5 pierce", "True-balanced: +10% critical hits",
                                                "Unbreakable: +100 durability", "Mythic edge: +25% damage"};
     return kEffects[std::clamp(tier, 0, kTierCount - 1)];
 }

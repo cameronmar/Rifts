@@ -11,14 +11,16 @@ enum class Element {
     NONE
 };
 
+// Gear's ranks (Cameron, 17 Dec 2026), and their colours: grey, green, blue, purple, yellow, orange, red
+// (ui/GearRanks.h). Items save the number: Item::deserialize converts the older ladder's.
 enum class EquipmentRank {
     STANDARD,
-    SPECIAL_LOW,
-    SPECIAL_HIGH,
+    GOOD,
+    FINE,
+    EPIC,
     UNIQUE,
-    LEGENDARY_1,
-    LEGENDARY_2,
-    GODLY
+    LEGENDARY,
+    MYTHICAL     // one of a kind (Character::addItemToInventory takes no second)
 };
 
 enum class MonsterClass {

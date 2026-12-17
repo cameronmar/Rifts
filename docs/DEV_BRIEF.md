@@ -183,7 +183,7 @@ Results: both trials passed → **triple order**; one → **dual order**; none �
 | ADMINISTRATOR | Quartermaster | 2 | Existing buff, sells from the Band's stores |
 | WARRIOR | Blade | the rest | Existing buff |
 
-- **Forge level to the best craftable gear** (`EquipmentRank`): 1 Standard, 3 Special Low, 5 Special High, 7 Unique, 9 Legendary I. Legendary II and Godly gear come only from raids and events.
+- **Forge level to the best craftable gear** (`EquipmentRank`): 1 Standard, 3 Good, 5 Fine, 7 Epic or Unique, 9 Legendary. Mythical gear come only from raids and events.
 - **Pooled stores:** members donate and earn **merit**, a personal currency.
 - **Helping newer players:** mentoring XP, Band crafting and gifting, a shared armoury, the "shared lessons" research node, merit for carrying.
 - **Inactivity:** a seat passes on after 14 days of inactivity.

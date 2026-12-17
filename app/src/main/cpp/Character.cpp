@@ -591,7 +591,6 @@ void Character::takeDamage(float amount) {
     if (amount <= 0.0f) return;
     using namespace UtilityPerks;
     amount *= perks_.hurtMult(lowHealth());                                  // Stoneskin, Beast Aspect
-    amount = guarded(amount);                                                // the PC's guard (F held): 1 at most
     if (inFight_) {
         practise(UtilityPerks::ALTERATION, 0.5f);                            // blows taken change you
         if (lowHealth()) practise(UtilityPerks::TRANSFIGURATION, 0.5f);      // and the beast wakes near the end
@@ -776,7 +775,7 @@ void Character::update(float deltaTime) {
     }
 
     const float kStaminaRegenPerSecond = 20.0f;
-    currentStamina_ = std::min(maxStamina_, currentStamina_ + kStaminaRegenPerSecond * perks_.staminaRegenMult(inFight_) * deltaTime);
+    currentStamina_ = std::min(maxStamina_, currentStamina_ + kStaminaRegenPerSecond * perks_.staminaRegenMult(inFight_) * (guarding_ ? kGuardRegenShare : 1.0f) * deltaTime);
     // Athleticism's Second Wind: once a minute in a fight, stamina refills when it runs dry.
     if (perks_.has(UtilityPerks::ATH_SECOND_WIND) && inFight_ && !secondWindUsed_ && currentStamina_ < 1.0f) {
         secondWindUsed_ = true;

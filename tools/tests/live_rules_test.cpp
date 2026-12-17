@@ -803,7 +803,7 @@ int main() {
         CHECK(Legend::COUNT - 1 == 13 && everyKind && Legend::forKind(WeaponKind::SHIELD) == Legend::NONE);
         auto g = LegendaryItems::named(WeaponKind::GREATSWORD, 10, 40.0f);
         CHECK(g && g->getLegend() == Legend::FAULTLINE && g->giftsLeft() == 1 && g->getWeaponKind() == WeaponKind::GREATSWORD &&
-              g->getStats().rawDamage >= 48.0f && g->getRank() == EquipmentRank::LEGENDARY_1);
+              g->getStats().rawDamage >= 48.0f && g->getRank() == EquipmentRank::LEGENDARY);
         auto back = Item::deserialize(g->serialize());
         CHECK(back && back->getLegend() == Legend::FAULTLINE && back->giftsLeft() == 1 && back->getName() == "Faultline");
         Item plain("Iron Sword", Slot::HAND_R);

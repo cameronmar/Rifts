@@ -256,6 +256,7 @@ public:
         float timer;
         bool active = true;
         bool onPlayer = false;
+        bool crit = false;
     };
 
     std::atomic<bool> worldPaused_{false};
@@ -544,6 +545,7 @@ protected:
         float emerge = 0.0f;
         EnemyAI ai = EnemyAI::Idle;
         float timer = 0.0f;
+        bool opened = false;         // by a perfect parry, while the stun lasts: the next blow kills, or bites deep
         float stun = 0.0f;           // seconds left stunned by a parry (stunFromParry)
         int attackVariant = 0;
         bool strikeDone = true;
@@ -591,6 +593,8 @@ protected:
         Vector3 rmPrev{0, 0, 0};
         float rmT = 0.0f, rmYaw = 0.0f;
     };
+    bool guardTakes(float toFront, float cost, bool kick, bool& perfect);   // what the PC's guard does with a blow landing now
+    float openedBlow(const Monster& m, EnemyBrain& brain, float damage);    // the blow on an enemy a perfect parry laid open
     void stunFromParry(EnemyBrain& brain);   // a parry stuns it kParryStunMin..kParryStunMax
 
     // Extra enemies alongside currentMonster_ for a wave - 4 concurrent
@@ -743,6 +747,13 @@ protected:
     float cineCool_[Cinematic::COUNT] = {};
     bool cineBusy_ = false;
     int forceTier_ = -1;
+    // Critical hits (Character::getCritChance). Only they stagger: an enemy swings on through any other blow
+    // (throughSwing), bar a skill's or a spell's own throw and a perfect parry.
+    bool rollCrit(const std::string& skill);
+    int throughSwing(const EnemyBrain& b, int tier, bool crit) const;   // the reaction a weapon's blow gets
+    int critRolled_ = -1;        // this blow's roll, if strikeCaught has already made it
+    bool forceFlinch_ = false;   // this blow throws it back whatever the roll
+    static inline std::atomic<int> debugCrit_{-1};   // checks: the chance in percent (-1: the character's own)
     std::vector<const Monster*> visited_;   // Blade Storm: the foes already cut; Severing Moon: its marks
     // D, the ultimates' cut-in: seconds the world is held while the camera comes in close (Renderer),
     // and the cues for the HUD's overlay (CutIn.kt): a skill's name (its banner and a flash) or "!" (a flash).
@@ -1124,11 +1135,15 @@ protected:
     std::string styledCode() const;
     bool styled() const { return !styledCode().empty(); }
     bool blocking_ = false;          // the shield is raised (ATK held)
+    bool guardUp_ = false;           // the guard is up this frame (not mid-swing, not broken)
+    float guardAt_ = -10.0f, guardOut_ = 0.0f;   // when it was last pressed (blowClock_); seconds left broken
+    bool guardFresh_ = false;        // that press can still be a perfect parry
     bool pcGuardWas_ = false;        // pcGuard_ last frame
     float guardGrip_ = 0.0f;         // 0 the sword held as usual .. 1 turned over in the hand for the guard (reverse grip)
 public:
     // The PC's F key, held: the player guards, every blow cut to 1 point (Character::guarded). The phone never sets it.
     static inline std::atomic<bool> pcGuard_{false};
+    static inline std::atomic<int> debugAutoGuard_{0};   // checks: 1 presses the guard as each blow is about to land
 protected:
     bool blockWindow_ = false;       // the current move keeps the shield up (block_open..block_close)
     bool blockActive() const { return blocking_ || blockWindow_; }

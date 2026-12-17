@@ -6,7 +6,7 @@ std::shared_ptr<Item> SmithingSystem::createGear(std::string name, Slot slot, Me
 
     EquipmentRank initialRank = EquipmentRank::STANDARD;
     if (metal == MetalType::ADAMANTIUM || stoneCount >= 10) initialRank = EquipmentRank::UNIQUE;
-    else if (metal == MetalType::TITANIUM || stoneCount >= 5) initialRank = EquipmentRank::SPECIAL_HIGH;
+    else if (metal == MetalType::TITANIUM || stoneCount >= 5) initialRank = EquipmentRank::FINE;
 
     auto item = std::make_shared<Item>(name, slot, initialRank);
     item->setWeaponType(weaponType);
@@ -36,7 +36,7 @@ bool SmithingSystem::improveGear(std::shared_ptr<Item> item, int componentCount,
     item->getStats().maxDurability += 10.0f * boost;
     item->getStats().durability = item->getStats().maxDurability;
 
-    if (item->getStats().uniqueness >= 0.8f && item->getRank() < EquipmentRank::LEGENDARY_2) {
+    if (item->getStats().uniqueness >= 0.8f && item->getRank() < EquipmentRank::LEGENDARY) {
         item->setRank((EquipmentRank)((int)item->getRank() + 1));
         aout << "SMITHING SUCCESS: " << item->getName() << " ranked up to Tier " << (int)item->getRank() << "!" << std::endl;
     }

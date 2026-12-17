@@ -122,9 +122,9 @@ inline const std::vector<Blueprint>& blueprints() {
 }
 
 // The properties a smith can work in (only ones the character sheet uses).
-enum Property { ATTACK, INTELLIGENCE, CONSTITUTION, BLOCK, DURABILITY, kPropertyCount };
+enum Property { ATTACK, INTELLIGENCE, CONSTITUTION, BLOCK, DURABILITY, CRITICAL, kPropertyCount };
 inline const char* propertyName(int p) {
-    static const char* k[] = {"Attack", "Intelligence", "Constitution", "Block", "Durability"};
+    static const char* k[] = {"Attack", "Intelligence", "Constitution", "Block", "Durability", "Critical"};
     return p >= 0 && p < kPropertyCount ? k[p] : "";
 }
 
@@ -175,6 +175,7 @@ struct Plan {
 inline float smithLow(const Smith& s) { return 0.55f + std::min(s.level, 80) * 0.005f; }     // 0.55 .. 0.95
 inline float smithHigh(const Smith& s) { return 1.00f + std::min(s.level, 80) * 0.0125f; }   // 1.0 .. 2.0
 
+constexpr float kCritForged = 0.20f;   // the most critical chance a piece's range reaches (Luck may pass it, as any stat's)
 inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
     const auto& t = techniques()[p.technique];
     const auto& b = blueprints()[p.blueprint];
@@ -201,8 +202,10 @@ inline std::vector<Range> ranges(const Smith& s, const Plan& p) {
             case CONSTITUTION: v = 4.0f * metalMult; break;
             case BLOCK:        v = 0.03f * (1.0f + 0.5f * p.metal); break;
             case DURABILITY:   v = 40.0f * (1.0f + 0.5f * p.metal); break;
+            case CRITICAL:     v = 0.012f * (1.0f + 0.3f * p.metal); break;
         }
         v *= stones * t.power;
+        if (prop == CRITICAL) v = std::min(v, kCritForged / hi);   // (a piece never forges past it)
         out.push_back({propertyName(prop), v * lo, v * hi, prop});
     }
     return out;
@@ -347,9 +350,11 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
 
     MetalProperties m = Materials::getProperties((MetalType) p.metal);
     int rank = p.metal >= (int) MetalType::MITHRIL ? 4 : p.metal >= (int) MetalType::ADAMANTIUM ? 3 : p.metal >= (int) MetalType::TITANIUM ? 2 : p.metal >= (int) MetalType::ORICHALCUM ? 1 : 0;
-    rank = std::max(rank, p.technique / 2);
+    // (Adamantium starts at Unique and mithril at Legendary: Epic is titanium struck well, or the middle techniques.)
+    if (rank >= 3) rank++;
+    rank = std::max(rank, p.technique / 2 + (p.technique / 2 >= 4));
     if (played && acc >= 0.85f) rank++;
-    rank = std::min(rank, (int) EquipmentRank::LEGENDARY_1);
+    rank = std::min(rank, (int) EquipmentRank::LEGENDARY);
     if (r.flawed) rank = 0;
 
     std::string name;
@@ -378,6 +383,7 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
             case CONSTITUTION: st.constitution += out.value; break;
             case BLOCK: st.blockChanceBonus = std::min(0.5f, st.blockChanceBonus + out.value); break;
             case DURABILITY: st.maxDurability += out.value; break;
+            case CRITICAL: out.value = std::min(out.value, Item::critCap(false)); st.critChance += out.value; break;
         }
         r.stats.push_back(out);
     }
@@ -386,8 +392,8 @@ inline Result forge(const Smith& s, const Plan& p, const std::vector<float>& str
     std::string stoneName = p.stone == (int) ManaStoneRank::LEGENDARY ? "Legendary Stone" : "Common Stone";
     for (int i = 0; i < p.stones && i < (int) item->getSockets().size(); i++) item->getSockets()[i] = stoneName;
     for (int prop : p.properties) item->addMagicAttribute(std::string("Forged ") + propertyName(prop));
-    // Legendary I (docs/LEGENDARIES.md): the weapon carries its kind's move-changing effect, and its name.
-    if (rank >= (int) EquipmentRank::LEGENDARY_1 && !b.armour())
+    // Legendary (docs/LEGENDARIES.md): the weapon carries its kind's move-changing effect, and its name.
+    if (rank >= (int) EquipmentRank::LEGENDARY && !b.armour())
         if (Legend::Id lg = Legend::forKind(b.kind); lg != Legend::NONE) {
             item->setLegend(lg);
             item->setName(std::string(Legend::def(lg).name) + " (" + m.name + " " + b.name + ")");

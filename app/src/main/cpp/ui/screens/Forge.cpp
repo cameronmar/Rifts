@@ -322,7 +322,7 @@ private:
         float yy = view.y - off, w = view.w - 8 * dp;
         yy += heading(ui, stageHeading_, view.x, yy - 2 * dp) - 2 * dp;
         for (auto& r : ranges_) {
-            bool pct = r.name == "Block";
+            bool pct = r.name == "Block" || r.name == "Critical";
             auto show = [&](float v) { return pct ? std::to_string(iround(v * 100)) + "%" : v >= 10 ? std::to_string(iround(v)) : fmt("%.1f", v); };
             std::string label = !r.hasValue ? r.name + "   " + show(r.lo) + " \xE2\x80\x93 " + show(r.hi)
                                             : r.name + "   " + show(r.value) + "   (" + show(r.lo) + " \xE2\x80\x93 " + show(r.hi) + ")";

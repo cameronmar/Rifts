@@ -281,13 +281,13 @@ void Shell::drawHud() {
     std::vector<Rect> said;   // where words already are: the next one steps up clear of them
     for (size_t i = 0; i + 4 < pops.size(); i += 5) {
         float x = pops[i] * k, y = pops[i + 1] * k, dmg = pops[i + 2], age = pops[i + 3];
-        bool onPlayer = pops[i + 4] > 0.5f;
+        bool onPlayer = pops[i + 4] > 0.5f, crit = !onPlayer && pops[i + 4] > 0.1f && dmg >= 0;
         float alpha = std::clamp(1.0f - age * age, 0.0f, 1.0f);
         float pop = age < 0.15f ? 0.75f + age / 0.15f * 0.35f : 1.1f - (age - 0.15f) * 0.15f;
-        std::string t = dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
-                                                                                                                : std::to_string(std::max(1, (int) dmg));
-        Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : Color{255, 214, 120, 255};
-        float size = (dmg < 0 ? 15.0f : 20.0f) * pop;
+        std::string t = dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
+                                                                                                                : std::to_string(std::max(1, (int) dmg)) + (crit ? "!" : "");
+        Color c = dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
+        float size = (dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
         Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
         for (int tries = 0; tries < 6; tries++) {
             const Rect* hit = nullptr;

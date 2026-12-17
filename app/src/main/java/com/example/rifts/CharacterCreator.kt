@@ -75,7 +75,7 @@ class CharacterCreator(
     private val attributeNames = listOf("Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck")
     private val attributeHints = listOf(
         "Damage, reach, swing speed", "Damage taken", "Health; heavy armour needs it",
-        "Swing speed, damage, reach, evasion", "Spell power and mana", "Drops and criticals",
+        "Swing speed, damage, reach, criticals", "Spell power and mana", "Drops and criticals",
     )
     // Origin attribute leans, by Attribute (mirrors Character::applyCreation).
     private val originAttributes = listOf(

@@ -4,6 +4,7 @@
 // Rows: Renderer::gearRows ("E|slot|..." worn, "I|pack index|slot|..." carried, "T|label|value" totals,
 // "F|effect" effects in play).
 #include "../Screens.h"
+#include "../GearRanks.h"
 
 #include "Renderer.h"
 
@@ -18,11 +19,8 @@ namespace {
 const char* kSlotNames[25] = {"Head", "Necklace", "Left earring", "Right earring", "Left shoulder", "Right shoulder", "Chest",
     "Left bracer", "Right bracer", "Off hand", "Main hand", "Left ring", "Left ring", "Left ring", "Right ring", "Right ring",
     "Right ring", "Belt", "Left leg", "Right leg", "Left shin", "Right shin", "Left foot", "Right foot", "Cloak"};
-const char* kRankNames[7] = {"Standard", "Special", "Special+", "Unique", "Legendary", "Legendary II", "Godly"};
-const Color kRankColours[7] = {Color::hex(0xFFEDE6D6), Color::hex(0xFF6FA8FF), Color::hex(0xFFF2D16B), Color::hex(0xFFE8A33D),
-                               Color::hex(0xFFFF8A2A), Color::hex(0xFFFF7040), Color::hex(0xFFD45BFF)};
 const char* kArmourNames[4] = {"", "Light", "Medium", "Heavy"};
-const char* kWeaponNames[4] = {"One-handed", "Two-handed", "Ranged", ""};
+const char* kWeaponNames[4] = {"", "One-handed", "Two-handed", "Ranged"};   // by WeaponType
 // Where each slot sits on the doll (fractions of its box), and big (1) or small (0).
 const float kDollAt[25][3] = {
     {0.50f, 0.07f, 1}, {0.50f, 0.215f, 0}, {0.335f, 0.075f, 0}, {0.665f, 0.075f, 0},
@@ -56,7 +54,7 @@ std::string slugOf(const std::string& name) {
 }
 
 struct Gear {
-    bool worn = false; int index = -1, slot = 0; std::string name; int rank = -1, armour = 0, weapon = 3;
+    bool worn = false; int index = -1, slot = 0; std::string name; int rank = -1, armour = 0, weapon = 0;
     float damage = 0, defence = 0, attack = 0, intel = 0, con = 0, block = 0, durability = 0, maxDurability = 0;
     int socketsUsed = 0, sockets = 0; std::vector<std::string> traits;
     const void* id = nullptr; bool fresh = false;   // a pack piece: which one, and whether it's new
@@ -183,10 +181,10 @@ private:
         bool hov = clickable && ui.hovered(r);
         ui.panel(r, selected ? "ui_box_lit" : "ui_slot_small", hov && !selected ? Color{255, 245, 225, 255} : col::white);
         if (!icon.empty()) ui.c.imageFit(ui.tex(icon), r.inset(ui.dp(4)), dim ? Color{255, 255, 255, 72} : col::white);
-        if (rank > 0) {   // the rank's colour along its foot
+        if (rank >= 0) {   // the rank's colour along its foot
             Rect strip{r.x + ui.dp(5), r.bottom() - ui.dp(3) - ui.dp(6), r.w - ui.dp(10), ui.dp(6)};
             ui.c.fill(strip, Color{90, 70, 30, 220});
-            ui.c.fill(strip.inset(ui.dp(1)), kRankColours[std::clamp(rank, 0, 6)]);
+            ui.c.fill(strip.inset(ui.dp(1)), rankColour(rank));
             ui.c.fill({strip.x + ui.dp(1), strip.y + ui.dp(1), strip.w - ui.dp(2), ui.dp(1.5f)}, Color{255, 255, 255, 70});
         }
         return clickable && ui.clicked(r);
@@ -298,7 +296,7 @@ private:
                 if (!ui.tex(icon).ok() && s.rfind("Legendary ", 0) == 0) icon = "icons/skills/" + slugOf("Grand Master " + s.substr(10)) + ".png";
                 if (!ui.tex(icon).ok()) icon = "act_magic";
                 Rect r = at(n++);
-                if (tile(ui, r, icon, on ? 2 : 0, pickedSpell_ == s)) { pickedSpell_ = s; hasPick_ = false; note_.clear(); }
+                if (tile(ui, r, icon, on ? 4 : -1, pickedSpell_ == s)) { pickedSpell_ = s; hasPick_ = false; note_.clear(); }
                 if (ui.hovered(r)) hover_ = s;
             }
         } else {
@@ -382,13 +380,13 @@ private:
             cardH_ = y + off - body.y;
             return;
         }
-        line(g.name, 14, kRankColours[std::clamp(g.rank, 0, 6)]);
+        line(g.name, 14, rankColour(g.rank));
         std::string kind;
         auto add = [&](const std::string& s) { if (!s.empty()) kind += (kind.empty() ? "" : "  \xC2\xB7  ") + s; };
-        if (g.rank >= 0 && g.rank < 7) add(kRankNames[g.rank]);
+        if (g.rank >= 0 && g.rank < 7) add(rankName(g.rank));
         add(kSlotNames[g.slot]);
         if (g.armour > 0 && g.armour < 4) add(std::string(kArmourNames[g.armour]) + " armour");
-        if (g.weapon >= 0 && g.weapon < 3 && (g.slot == 9 || g.slot == 10)) add(kWeaponNames[g.weapon]);
+        if (g.weapon > 0 && g.weapon < 4 && (g.slot == 9 || g.slot == 10)) add(kWeaponNames[g.weapon]);
         line(kind, 10, col::textDim);
         const Gear* other = g.worn ? nullptr : worn(g.slot);
         if (!g.worn) line(other ? "Compared with your " + other->name : "Nothing worn in this slot", 10, col::textDim, ui.dp(2));
@@ -468,7 +466,7 @@ private:
             y += ui.dp(2);
         }
         std::string ranks;
-        for (int i = 1; i < 7; i++) ranks += (i > 1 ? ", " : "") + std::string(kRankNames[i]);
+        for (int i = 0; i < kRankCount; i++) ranks += (i ? ", " : "") + std::string(rankName(i));
         y += ui.dp(10);
         y += ui.textBox("Click an item or a slot to see it on its own. A rank's colour runs under each icon: " + ranks + ".",
                         {body.x, y, w, 0}, 9.5f, col::textDim);

@@ -950,6 +950,10 @@ public:
     // moving a piece between pack and body doesn't.
     void addItemToInventory(std::shared_ptr<Item> item, const char* reason = "item") {
         if (!item) return;
+        if (item->isMythical()) {   // one of a kind: never a second
+            for (const auto& it : inventory_) if (it && it->isMythical() && it->getName() == item->getName()) return;
+            for (auto const& [slot, it] : equipment_) if (it && it->isMythical() && it->getName() == item->getName()) return;
+        }
         RewardRequest r; r.items = 1; r.reason = reason;
         if (authority().grantReward(r)) { item->setFresh(true); inventory_.push_back(item); }
     }
@@ -1078,9 +1082,9 @@ public:
 
     void takeDamage(float amount);
     // Guarding (the PC's F, held): every blow taken is cut to at most 1 point.
+    static constexpr float kGuardRegenShare = 0.25f;   // stamina comes back this much as fast behind the PC's guard
     void setGuarding(bool g) { guarding_ = g; }
     bool guarding() const { return guarding_; }
-    float guarded(float amount) const { return guarding_ ? std::min(amount, 1.0f) : amount; }
     bool guarding_ = false;
     // A fight that ends before you fall (the First Beating, STORYBOARD.md A1.4b): health
     // never drops below this share while it's set. Not saved; the story sets and clears it.
@@ -1159,6 +1163,23 @@ public:
     }
     void grantManaStone(ManaStoneRank rank, int count) { manaStones_[rank] += count; }
     int getLuckLevel() const { return getAttributeValue(Attribute::LUCK); }
+    // A critical hit (Cameron, 17 Dec 2026): half as much damage again, and the only ordinary blow that staggers an
+    // enemy and stops its swing. Luck makes them likelier, Dexterity half as much, the weapon's nature,
+    // and what blacksmiths have added to what's worn (together 20% at most, 35% with a mythical piece on).
+    static constexpr float kCritBase = 0.08f, kCritMost = 0.50f, kCritDamage = 1.5f;
+    static constexpr float kCritPerLuck = 0.01f, kCritPerDex = 0.005f;
+    float critFromLuck() const { return kCritPerLuck * (float) getLuckLevel(); }
+    float critFromDex() const { return kCritPerDex * (float) getAttributeValue(Attribute::DEXTERITY); }
+    float critFromWeapon() const { auto w = getEquippedItem(Slot::HAND_R); return w ? w->baseCrit() : 0.0f; }
+    float critFromSmith() const {
+        float c = 0.0f, most = Item::critCap(false);
+        for (auto const& [slot, item] : equipment_) if (item) {
+            c += item->addedCrit();
+            if (item->isMythical()) most = Item::critCap(true);
+        }
+        return std::min(c, most);
+    }
+    float getCritChance() const { return std::clamp(kCritBase + critFromLuck() + critFromDex() + critFromWeapon() + critFromSmith(), 0.0f, kCritMost); }
     // A stronger, quicker body swings faster and reaches further: extra
     // swing speed and blade reach as fractions, on top of weapon mastery.
     static constexpr float kAttackPerStrength = 4.0f;

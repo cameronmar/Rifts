@@ -129,6 +129,17 @@ namespace {
     constexpr float kAnimCrossfadeSeconds = 0.18f;
     constexpr float kSwingCrossfadeSeconds = 0.10f;   // one swing into the next: sharper than a step's blend
     constexpr float kGuardMoveShare = 0.5f;           // walking or running in the PC's held guard: this share of the speed
+    // The PC's guard (Cameron, 17 Dec 2026). Pressed just before a blow lands it's a perfect parry: the enemy is laid
+    // open, and the next blow kills it, or takes a great bite out of a captain or a boss. Held, it only softens what
+    // comes from in front, for stamina, and a kick goes past it. (Before: held, every blow did 1 point, free.)
+    constexpr float kPerfectGuard = 0.25f;            // seconds from the press to the blow, at most
+    constexpr float kGuardMash = 0.45f;               // a press this soon after the last one can't be perfect
+    constexpr float kGuardHeldShare = 0.70f;          // how much of a blow the held guard takes
+    constexpr float kGuardStamina = 20.0f;            // what each guarded blow costs, times the move's weight
+    constexpr float kGuardBrokenFor = 1.5f;           // no stamina for a blow: the guard's down this long
+    constexpr float kOpenFor = 2.5f;                  // a perfect parry lays the enemy open this long
+    constexpr float kOpenBossMult = 4.0f;             // what the blow does to a captain or worse, at least...
+    constexpr float kOpenBossShare[] = {0.0f, 0.0f, 0.25f, 0.18f, 0.12f};   // ...or this share of its full health, by class
     constexpr float kGuardGripTurn = 0.16f;           // seconds to turn the sword over in the hand for the guard (and back)
     constexpr float kGuardHoldAt = 0.20f;             // guard_x: where the PC's held guard stops (its pose is in by 0.18)
     constexpr float kSwordEase = 0.35f;               // the starting sword's ease: speed 0.65 at the ends, 1.35 at the blow (swordWarp; 0 = off)

@@ -13,7 +13,7 @@ All numbers are placeholders.
 ## Cameron's decisions (27 Nov 2026)
 
 - **Forge and drops.**
-  - A forged weapon that reaches Legendary I carries its weapon kind's effect and takes its name, for example "Faultline (Mithril Greatsword)".
+  - A forged weapon that reaches Legendary carries its weapon kind's effect and takes its name, for example "Faultline (Mithril Greatsword)".
   - Bosses and the slaver camps' masters can drop a named legendary. A dropped legendary can be given to another character once, then it's bound (the rule in DEV_BRIEF.md).
 - **Tied to the weapon kind.** An effect works in every fighting style of that weapon.
 - **One for each of the 13 weapons** to start.
@@ -40,13 +40,13 @@ A held legendary's blade glows faintly in its element. The item's card in the in
 
 ## Where they come from
 
-- **The forge:** a weapon forged at Legendary I rank (the forge's best) carries its kind's effect.
+- **The forge:** a weapon forged at Legendary rank (the forge's best) carries its kind's effect.
 - **Drops**, when a captain or greater dies:
   - 8% chance from any captain or greater;
   - 15% from a slaver camp's master;
   - 25% from a commander or greater.
 - **The drop's weapon:** 60% of drops are for the weapon in your hand; the rest are a random kind.
-- **The drop itself:** the item is named for the legendary (for example "Faultline"), has 20% more damage than your weapon, and can be given once. A general or greater drops it at Legendary II. A "LEGENDARY FOUND" banner announces it.
+- **The drop itself:** the item is named for the legendary (for example "Faultline"), has 20% more damage than your weapon, and can be given once. A general or greater drops it at LegendaryI. A "LEGENDARY FOUND" banner announces it.
 
 ## Testing (debug builds)
 

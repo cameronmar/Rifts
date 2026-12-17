@@ -51,7 +51,7 @@ What each level adds. These are first numbers to play with, not balance.
 | Building | Level 1 | Level 2 | Level 3 | Level 4 | Level 5 |
 | --- | --- | --- | --- | --- | --- |
 | Guild centre | 10 members, 2 build sites | 20 members | 30 members, Band raids | 40 members, leagues | 50 members, Band battles |
-| Forge | Repairs, Standard gear | +5% crafting success | Special gear | Unique gear | Legendary I gear, a second anvil |
+| Forge | Repairs, Standard gear | +5% crafting success | Good gear | Unique gear | Legendary gear, a second anvil |
 | Barracks | Drills (skill XP) | Squad of 4 | Squad of 8 (raids) | Squad of 12 | Squad of 20 (Band raids) |
 | Trader | Band shop | Buys resources | Exchange stall | Lower listing fee | Two stalls |
 | Library | 3 research nodes | 6 nodes | 10 nodes, shared lessons (mentor XP) | 14 nodes | All nodes |

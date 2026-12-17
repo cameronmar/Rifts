@@ -85,7 +85,7 @@ void Shell::drawLesson(Rect box, bool visible) {
         if (praise) { title = managed ? "Well done" : "We'll move on"; line = managed ? "" : "Keep trying that one as you fight."; icon = iconFor(step - 1); }
         else switch (step) {
             case ATTACK: title = "Attack"; line = keys.press(Act::ATTACK) + " to strike him. " + std::to_string(hits) + " of 3"; break;
-            case PARRY: title = "Parry"; line = "As he swings, the ring flashes. " + keys.press(Act::ATTACK) + " right then."; break;
+            case PARRY: title = "Parry"; line = "As he swings, the ring flashes. " + keys.press(Act::GUARD) + " right then, and strike while he's open."; break;
             case MAGIC: title = "Magic"; line = keys.press(Act::SKILL1) + " to cast your new spell at him."; break;
             case DODGE: title = "Dodge"; line = keys.press(Act::DODGE) + " as he swings, and the blow misses."; break;
             case ROLL: title = "Roll"; line = "Move, then: " + keys.press(Act::ROLL) + " to roll clear."; break;
@@ -94,7 +94,7 @@ void Shell::drawLesson(Rect box, bool visible) {
         }
         if (!praise) icon = iconFor(step);
         // What to use beats until it's used: 1 the attack, 2 the first skill, 3 Shift, 4 Q.
-        if (!praise && step != FINISH) pulseWhat_ = step == MAGIC ? 2 : step == DODGE ? 3 : step == ROLL ? 4 : 1;
+        if (!praise && step != FINISH) pulseWhat_ = step == MAGIC ? 2 : step == DODGE || step == PARRY ? 3 : step == ROLL ? 4 : 1;
     }
     if (title.empty()) return;
 

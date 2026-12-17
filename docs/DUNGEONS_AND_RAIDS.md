@@ -75,7 +75,7 @@ Eight strong, two squads under one banner. Matchmade from a raid board once onli
   3. **Skarn Grey-Hide.** At two-thirds he calls the pack over the palisade; at one-third he tears off his mantle and stops calling (faster, harder hits, a telegraphed cleave). Past 5 minutes he enrages.
 - **Roles matter:** wall (holds Skarn's attention), healer, damage. The order variants already give each order its job.
 - **The weekly lockout:** the raid's chest once a week per tier. Repeat runs pay gold and XP but no chest. Tiers: Normal, Hard, Heroic.
-- **Raid-only rewards:** Legendary II gear (the forge tops out at Legendary I), rare forge materials, raid trophies for the collar wall.
+- **Raid-only rewards:** Legendary gear that hits 15% harder than the forge's, rare forge materials, raid trophies for the collar wall.
 
 ## Band raids: proposed
 
@@ -84,7 +84,7 @@ Up to 20, the whole Band. Per BandCamp.md: Band raids open at Guild centre level
 - **What they strike** (from the Multiplayer Design doc): the Deep's chain-warden marches, the bronze-giant foundries, Barzuel's outposts. Act 1's proposal: **a tithe column's escort on the steppe**: a moving fight along the column with the boss on the last wagon.
 - **Band-scale bosses** with more phases and mechanics for several squads at once: split the Band across two points, then rejoin for the finale.
 - **Weekly with a lockout; Bands ranked by clear time and the hardest tier reached.**
-- **Drops:** Legendary II gear, rare forge materials for the Band's Smith, research materials.
+- **Drops:** raid Legendary gear, rare forge materials for the Band's Smith, research materials.
 - **Raid night** (BandCamp.md): sign up at the guild centre, the mess hall's feast for XP, set out together.
 
 ## The order to build it in
@@ -93,6 +93,6 @@ Up to 20, the whole Band. Per BandCamp.md: Band raids open at Guild centre level
 2. The daily and weekly board, with the banner. **Done.**
 3. Companions: fighters beside you, enemies choosing between targets.
 4. Band dungeons with companions (four strong).
-5. The Pens as an 8-strong raid: phases, cages, the weekly lockout, Legendary II drops.
+5. The Pens as an 8-strong raid: phases, cages, the weekly lockout, raid Legendary drops.
 6. Band raids (20) once the Band camp's guild centre exists.
 7. Online: real players take companions' seats (Nakama; BUILD_ORDER step 16).

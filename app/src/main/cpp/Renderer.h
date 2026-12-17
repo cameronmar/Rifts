@@ -531,6 +531,11 @@ public:
     std::vector<PackMark> packMarks() const;
     int freshInPack() const;
     void seenInPack(const void* id);
+    // The smithy's Keen Edge: critical chance a blacksmith adds to a piece you own.
+    std::vector<std::string> critEdgeSmith();            // the skill, the luck and the stones
+    std::vector<std::string> critEdgeRows(int stone);
+    std::string critEdgeAdd(int index, int stone);       // what came of it
+    std::shared_ptr<Item> edgePiece(int index) const;
     bool unequipSlot(int slot);
     // Derived stats for the character sheet: "group|label|value".
     std::vector<std::string> derivedStats();
@@ -609,6 +614,7 @@ public:
     std::string monsterDisplayName() const;
     std::string monsterBaseName() const;
     Vector4 roleTint(Vector4 t, const Monster& m) const;
+    Vector4 openTint(Vector4 t) const;
     const Model *currentPlayerModel() const;
     const Model *currentEnemyModel() const;
 

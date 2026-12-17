@@ -10,16 +10,16 @@ class LegendaryItems {
 public:
     // A named legendary dropped by a boss or a slaver camp's master (docs/LEGENDARIES.md): the
     // weapon kind's effect, a little more than `heldDamage` (the weapon in hand), given once.
-    static std::shared_ptr<Item> named(WeaponKind kind, int level, float heldDamage, EquipmentRank rank = EquipmentRank::LEGENDARY_1) {
+    static std::shared_ptr<Item> named(WeaponKind kind, int level, float heldDamage, bool raidBoss = false) {
         Legend::Id lg = Legend::forKind(kind);
         if (lg == Legend::NONE) return nullptr;
-        auto item = std::make_shared<Item>(Legend::def(lg).name, Slot::HAND_R, rank);
+        auto item = std::make_shared<Item>(Legend::def(lg).name, Slot::HAND_R, EquipmentRank::LEGENDARY);
         item->setWeaponType(categoryOf(kind));
         item->setWeaponKind(kind);
         item->setLegend(lg);
         item->setGiftsLeft(1);
         auto& s = item->getStats();
-        s.rawDamage = std::max(heldDamage * 1.2f, 20.0f + 5.0f * (float) level) * (rank == EquipmentRank::LEGENDARY_2 ? 1.15f : 1.0f);
+        s.rawDamage = std::max(heldDamage * 1.2f, 20.0f + 5.0f * (float) level) * (raidBoss ? 1.15f : 1.0f);   // a raid boss's hits a little harder
         s.attack = 2.0f + 0.5f * (float) level;
         s.uniqueness = 1.0f;
         s.lookScore = 1.0f;
@@ -29,7 +29,7 @@ public:
     }
 
     static std::shared_ptr<Item> createHeavenBastion() {
-        auto item = std::make_shared<Item>("Heaven Bastion", Slot::HAND_L, EquipmentRank::LEGENDARY_2);
+        auto item = std::make_shared<Item>("Heaven Bastion", Slot::HAND_L, EquipmentRank::LEGENDARY);
         auto& s = item->getStats();
         s.defense = 100.0f;
         s.blockChanceBonus = 0.20f;
@@ -41,7 +41,7 @@ public:
     }
 
     static std::shared_ptr<Item> createCreatorsBlessing() {
-        auto item = std::make_shared<Item>("Creators Blessing", Slot::HAND_R, EquipmentRank::LEGENDARY_2);
+        auto item = std::make_shared<Item>("Creators Blessing", Slot::HAND_R, EquipmentRank::LEGENDARY);
         auto& s = item->getStats();
         s.rawDamage = 300.0f;
         s.hitChanceBonus = 1.0f; // 100% chance to hit

@@ -12,7 +12,7 @@ const Row kRows[(int) Act::COUNT] = {
     {"up", "Walk up", {26, 82, 0}}, {"down", "Walk down", {22, 81, 0}}, {"left", "Walk left", {4, 80, 0}}, {"right", "Walk right", {7, 79, 0}},
     {"look", "Look round (hold)", {RMB, 0, 0}}, {"view", "Change the view", {25, 0, PAD + 4}},
     {"zoomin", "Zoom in", {WHEEL_UP, 0, 0}}, {"zoomout", "Zoom out", {WHEEL_DOWN, 0, 0}},
-    {"attack", "Attack", {LMB, 0, PAD + 0}}, {"heavy", "Heavy attack", {0, 0, PAD_RT}}, {"guard", "Guard (hold)", {9, 0, PAD_LT}},
+    {"attack", "Attack", {LMB, 0, PAD + 0}}, {"heavy", "Heavy attack", {0, 0, PAD_RT}}, {"guard", "Guard / parry", {9, 0, PAD_LT}},
     {"roll", "Roll", {20, SPACE, PAD + 1}}, {"dodge", "Dodge", {225, 229, PAD + 13}}, {"target", "Next target", {43, 0, PAD + 14}},
     {"skill1", "Skill 1", {30, 0, PAD + 2}}, {"skill2", "Skill 2", {31, 0, PAD + 3}}, {"skill3", "Skill 3", {32, 0, PAD + 9}}, {"skill4", "Skill 4", {33, 0, PAD + 10}},
     {"ult1", "Ultimate 1", {21, 0, PAD + 8}}, {"ult2", "Ultimate 2", {23, 0, PAD + 7}},

@@ -168,9 +168,9 @@ A player can keep their first weapon for the whole game. Ranking it up is harder
 
 | Metal | Each attempt | Each rank adds | Title | Attribute | Effect |
 | --- | --- | --- | --- | --- | --- |
-| Steel | 2 steel, 1 stone, 100 gold | +6 damage, +2 defence | Tempered | +5 attack | Keen: +5% hit chance |
+| Steel | 2 steel, 1 stone, 100 gold | +6 damage, +2 defence | Tempered | +5 attack | Keen: +5% critical hits |
 | Orichalcum | 2 orichalcum, 2 iron, 1 stone, 200 gold | +12, +4 | Gleaming | +10 attack | Mana-charged: +5 pierce |
-| Titanium | 2 titanium, 2 iron, 1 stone, 300 gold | +18, +6 | Unyielding | +15 attack | True-balanced: +10% hit chance |
+| Titanium | 2 titanium, 2 iron, 1 stone, 300 gold | +18, +6 | Unyielding | +15 attack | True-balanced: +10% critical hits |
 | Adamantium | 2 adamantium, 2 iron, 1 stone, 400 gold | +24, +8 | Indomitable | +20 attack | Unbreakable: +100 durability |
 | Mithril | 2 mithril, 2 iron, 1 stone, 500 gold | +30, +10 | Mythic | +25 attack | Mythic edge: +25% damage |
 

@@ -33,3 +33,25 @@ touching `ashPiles_`.
 fight LOOT was offered, and the window listed 30 gold and 3 mana stones from its three enemies. TAKE ALL took both,
 closed the window and cleared the piles. Taking one row and closing when a pack attacked were tried on an earlier
 build that night. **Not checked:** gear, rarer stones, dungeons, and the two-minute limit.
+
+## Ranks (17 Dec 2026)
+
+Cameron's ladder, for all gear (`EquipmentRank`, `ui/GearRanks.h`):
+
+| Rank | Colour | Smith's crit work by that name |
+|---|---|---|
+| Standard | grey | to 4% |
+| Good | green | to 6% |
+| Fine | blue | to 8% |
+| Epic | purple | to 12% |
+| Unique | yellow | to 16% |
+| Legendary | orange | to 20% |
+| Mythical | red | to 35%, on a mythical piece only; one of a kind |
+
+**Keen Edge** (the smithy; `Renderer::critEdgeAdd`): critical chance worked into any piece. Smithing's level sets a limit
+(5% at 1, 20% at 100) and so does the mana stone (Common 5%, Uncommon 10%, Rare 15%, Legendary 20%). The work comes out at
+60-100% of the lower one, and Luck's bonus (up to 0.5% a point) goes on top, past either limit. A piece holds 20% at most,
+a mythical 35%. The better of the old and the new work is kept.
+
+Items save the number and which ladder it's on (`Item::kRankLadder`). Older saves convert as they load: Special to Good,
+Special+ to Fine, Unique stays Unique, Legendary and Legendary II to Legendary, Godly to Mythical. Nothing becomes Epic.

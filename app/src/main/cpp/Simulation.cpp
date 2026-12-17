@@ -384,6 +384,8 @@ void Simulation::step(float deltaTime) {
             if (!p.isMagic && currentMonster_) landed = currentMonster_->afterDefense(landed);
             int rl = -1;
             if (p.isMagic && currentMonster_ && !isMonsterDying_) hiddenEffect(p.element, enemyBrain_, enemyPos_, currentMonster_.get(), landed, rl);
+            if (currentMonster_ && !isMonsterDying_) landed = openedBlow(*currentMonster_, enemyBrain_, landed);
+            forceFlinch_ = rl >= 1;
             processHit(landed, p.specialEffect, p.skillName, p.isHeavy);
             if (rl >= 0 && currentMonster_ && !isMonsterDying_) startReaction(enemyBrain_, *currentMonster_, enemyPos_, rl);
         } else {
@@ -632,7 +634,7 @@ int Simulation::enemyGuard(const CharacterAnimState& a) {
 Simulation::PlayerRead Simulation::readPlayer() {
     PlayerRead r;
     if (!player_) return r;
-    r.blocking = blockActive();
+    r.blocking = blockActive() || guardUp_;
     const SkeletalModel* skel = currentPlayerSkeletal();
     const std::string& c = playerAnim_.oneShot;
     if (skel && !c.empty() && currentMove_ >= 0 && skel->hasClip(c)) {
@@ -751,7 +753,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         brain.seenSwing = playerRead_.swing;
         float py = playerYawDeg_ * (3.14159265f / 180.0f);
         float facedBy = dist > 0.001f ? -(sinf(py) * dx + cosf(py) * dz) / dist : 1.0f;
-        if (dist < 3.6f && facedBy > 0.3f && brain.defendCool <= 0.0f) {
+        if (dist < 3.6f && facedBy > 0.3f && brain.defendCool <= 0.0f && !brain.opened) {
             // {block, dodge, roll} by temperament; leaders are better at it.
             static const float kDefend[4][3] = {{0.08f, 0.0f, 0.0f}, {0.15f, 0.08f, 0.02f}, {0.03f, 0.12f, 0.08f}, {0.02f, 0.1f, 0.1f}};
             const float* c = kDefend[(int) brain.temper];
@@ -1055,7 +1057,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 beginCrossfade(e.anim);
                 e.anim.oneShot.clear();
                 e.anim.oneShotTime = 0.0f;
-                if (!foe && parryPending_.exchange(false)) {
+                bool baited = parryPending_.exchange(false) || (guardUp_ && guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard);
+                if (!foe && baited) {
                     aout << "AI: feint baited the parry - the real blow follows" << std::endl;
                     startEnemySwing(e, 1);
                 } else {
@@ -1064,6 +1067,9 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     brain.timer = 0.35f;
                 }
                 break;
+            }
+            if (debugAutoGuard_.load() && !foe && !brain.strikeDone && !brain.feint && dist <= mReach) {
+                if (e.anim.oneShotTime >= impact - 0.12f && e.anim.oneShotTime < impact) pcGuard_.store(true);
             }
             parryOpen = parryOpen || (!brain.strikeDone && e.anim.oneShotTime >= impact - kParryWindow &&
                                       dist <= mReach);
@@ -1124,10 +1130,33 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     player_->onOrderEvent(OrderSystem::ContractKind::DODGES);
                     addTrialScore(OrderSystem::kScoreDodge);
                 } else if (dist <= mReach && (facing >= kOrcReachCos || mv.aoe)) {
+                    float gy = playerYawDeg_ * (3.14159265f / 180.0f);
+                    float toFront = dist > 0.001f ? (sinf(gy) * (e.pos.x - playerPos_.x) + cosf(gy) * (e.pos.z - playerPos_.z)) / dist : 1.0f;
+                    bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick, perfect);
+                    if (perfect) {
+                        // Laid open: it reels, and the next blow ends it (openedBlow). The player turns to it.
+                        if (dist > 0.001f) playerYawDeg_ = yawDegFromDirection(e.pos.x - playerPos_.x, e.pos.z - playerPos_.z);
+                        triggerOneShot(e.anim, e.skel, "hit");
+                        e.hitFlash = kHitFlashDuration;
+                        stunFromParry(brain);
+                        brain.stun = brain.timer = kOpenFor;
+                        brain.opened = true;
+                        brain.reel.cool = 0.0f;
+                        startReaction(brain, e.monster, e.pos, 1);
+                        slowMo_ = std::max(slowMo_, 0.35f);
+                        camPunch_ = std::max(camPunch_, 0.6f);
+                        player_->addSkillExperience("Luck", 4.0f);
+                        tutorial_.parried(story_.hasFlag("awakened"));
+                        legendParry();
+                        player_->onOrderEvent(OrderSystem::ContractKind::PARRIES);
+                        addTrialScore(OrderSystem::kScoreParry);
+                        aout << "COMBAT: perfect parry - " << foeName(e.monster) << " is laid open" << std::endl;
+                        break;
+                    }
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
-                    result.damage *= mv.damage;
+                    result.damage *= mv.damage * (guarded ? 1.0f - kGuardHeldShare : 1.0f);
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
-                    bool blocked = false;
+                    bool blocked = guarded;
                     if (parryWindow_ && result.damage > 0) {
                         // A parry (the short blade, the catching hand) turns a blow from the front aside.
                         float py = playerYawDeg_ * (3.14159265f / 180.0f);
@@ -1176,7 +1205,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             e.monster.heal(e.monster.getMaxHealth() * 0.05f);
                         }
                         playerHitTimer_ = kHitFlashDuration;
-                        activeDamageTexts_.push_back({player_->guarded(result.damage), {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+                        activeDamageTexts_.push_back({result.damage, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
                         if (dist > 0.001f) {
                             playerVelocity_.x += dx / dist * mv.shove;
                             playerVelocity_.z += dz / dist * mv.shove;
@@ -1200,7 +1229,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                             }
                         } else if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit")
                             triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
-                        aout << "!!! MONSTER ATTACK! Dealt " << player_->guarded(result.damage) << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
+                        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
                              << player_->getHealthPercent() << "% !!!" << std::endl;
                     } else {
                         aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
@@ -1244,6 +1273,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 brain.vel = {0, 0, 0};
                 e.moving = e.running = false;
                 if (brain.stun > 0.0f) { brain.timer = std::max(brain.timer, brain.stun); break; }
+                brain.opened = false;
             }
             e.yawDeg = turnToward(e.yawDeg, toPlayerYaw, kOrcTurnRateDegPerSec * deltaTime);
             brain.timer -= deltaTime;
@@ -1388,7 +1418,6 @@ void Simulation::noteBlow(PlayerBlow::Kind kind, const std::string& by, const st
     constexpr float kRecent = 8.0f;
     recentBlows_.erase(std::remove_if(recentBlows_.begin(), recentBlows_.end(),
                                       [&](const RecentBlow& b) { return blowClock_ - b.at > kRecent; }), recentBlows_.end());
-    damage = player_->guarded(damage);
     recentBlows_.push_back({blowClock_, damage, from});
     PlayerBlow b;
     b.kind = kind; b.by = by; b.race = race; b.level = level; b.damage = damage;
@@ -1433,14 +1462,17 @@ void Simulation::updateEnemyArrows(float deltaTime) {
             aout << "COMBAT: an arrow thuds into the shield" << std::endl;
             continue;
         }
-        float dmg = debugTough_.load() || aegis_ > 0.0f ? 0.0f : a.damage;
+        bool perfect = false;
+        bool guarded = guardTakes(vl > 0.01f ? -(sinf(py) * a.vel.x + cosf(py) * a.vel.z) / vl : 1.0f, kGuardStamina * 0.6f, false, perfect);
+        if (perfect) { aout << "COMBAT: an arrow struck out of the air" << std::endl; continue; }
+        float dmg = debugTough_.load() || aegis_ > 0.0f ? 0.0f : a.damage * (guarded ? 1.0f - kGuardHeldShare : 1.0f);
         aout << "COMBAT: an arrow hits for " << dmg << std::endl;
         if (dmg <= 0.0f) continue;
         noteBlow(PlayerBlow::ARROW, a.by, a.race, a.level, dmg, a.from);
         player_->takeDamage(dmg);
         playerHitTimer_ = kHitFlashDuration;
-        flinchFrom({a.pos.x - a.vel.x, 0.0f, a.pos.z - a.vel.z}, dmg / std::max(1.0f, player_->getMaxHealth()));
-        activeDamageTexts_.push_back({player_->guarded(dmg), {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
+        if (!guarded) flinchFrom({a.pos.x - a.vel.x, 0.0f, a.pos.z - a.vel.z}, dmg / std::max(1.0f, player_->getMaxHealth()));
+        activeDamageTexts_.push_back({dmg, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.0f, true, true});
         playSfx(SFX_HURT);
         if (playerAnim_.oneShot.empty() || playerAnim_.oneShot == "hit") triggerOneShot(playerAnim_, currentPlayerSkeletal(), "hit");
     }
@@ -1614,7 +1646,8 @@ void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, 
         if (isMonsterDying_) return;
         auto r = CombatSystem::calculateDamageToMonster(*player_, *currentMonster_, spell);
         hiddenEffect(spell.element, enemyBrain_, enemyPos_, m, r.damage * scale, reel);
-        processHit(r.damage * scale, r.specialEffect, skill, reel >= 2);
+        forceFlinch_ = reel >= 1;
+        processHit(openedBlow(*currentMonster_, enemyBrain_, r.damage * scale), r.specialEffect, skill, reel >= 2);
         if (reel >= 0 && currentMonster_) startReaction(enemyBrain_, *currentMonster_, enemyPos_, reel);
         return;
     }
@@ -1623,7 +1656,8 @@ void Simulation::spellStrike(const Monster* m, const Spell& spell, float scale, 
         if (s.monster.get() != m || s.falling()) continue;
         auto r = CombatSystem::calculateDamageToMonster(*player_, *s.monster, spell);
         hiddenEffect(spell.element, s.brain, s.pos, m, r.damage * scale, reel);
-        hurtSquadMember(s, r.damage * scale, skill, reel >= 2);
+        forceFlinch_ = reel >= 1;
+        hurtSquadMember(s, openedBlow(*s.monster, s.brain, r.damage * scale), skill, reel >= 2);
         if (reel >= 0 && s.monster) startReaction(s.brain, *s.monster, s.pos, reel);
         return;
     }
@@ -1975,6 +2009,10 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     if (!currentMonster_ || isMonsterDying_) return;
 
     damage *= ambush(!squadAlerted_ && enemyBrain_.ai == EnemyAI::Idle);
+    const bool crit = rollCrit(skillName) && damage > 0.0f;
+    const bool rocked = crit || forceFlinch_ || forceTier_ >= 1;
+    forceFlinch_ = false;
+    if (crit) { damage *= Character::kCritDamage; hitStop_ = std::max(hitStop_, 0.07f); aout << "COMBAT: a critical hit" << std::endl; }
     float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
     drinkLife(hpBefore - currentMonster_->getHealth());
@@ -1984,12 +2022,12 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     playSfx(isHeavy ? SFX_HIT_HEAVY : SFX_HIT);
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
       playSfxAt(kImpact[weaponSoundClass()], enemyPos_, 0.8f); }
-    if (!noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
+    if (rocked && !noFlinch_ && !currentMonster_->has(AFFIX_UNSTOPPABLE)) triggerOneShot(enemyAnim_, currentEnemySkeletal(), "hit");
 
     // Add "Damage Text" proxy (a small cube that floats up). A story boss at its health
     // floor (Monster::setHealthFloor) shrugs the blow off: "Blocked" (-3), not a number.
     float shown = damage > 0.0f && currentMonster_->healthFloor() > 0.0f && hpBefore - currentMonster_->getHealth() <= 0.0f ? -3.0f : damage;
-    activeDamageTexts_.push_back({shown, {enemyPos_.x, enemyPos_.y + 2.5f, enemyPos_.z}, 1.0f, true});
+    activeDamageTexts_.push_back({shown, {enemyPos_.x, enemyPos_.y + 2.5f, enemyPos_.z}, 1.0f, true, false, crit});
 
     if (!specialEffect.empty()) aout << "COMBAT: " << specialEffect << std::endl;
     aout << "COMBAT: HIT! Damage: " << damage << " Monster HP: " << currentMonster_->getHealth() << std::endl;
@@ -2203,13 +2241,27 @@ void Simulation::updatePlayerMovement(float deltaTime) {
     bool wantRoll = rollRequested_.exchange(false);
     bool wantAttack = attackAnimRequested_.exchange(false);
     bool wantParry = parryAnimRequested_.exchange(false);
-    {   // The PC's guard (F): held, blows do 1 point, and the body holds the crossed-forearms guard (guard_x,
+    {   // The PC's guard (F; guardTakes has what it does): the body holds the crossed-forearms guard (guard_x,
         // tools/warden/guard_pose.py) - into it on the press, held while the key is, let go with it. A blow's
         // flinch or a parry doesn't break it: the guard comes straight back. Weapons without the clip show the
         // style's parry motion on the press.
         bool guard = pcGuard_.load();
-        if (player_) player_->setGuarding(guard);
         const std::string& now = playerAnim_.oneShot;
+        guardOut_ = std::max(0.0f, guardOut_ - deltaTime);
+        if (guard && !pcGuardWas_) {
+            guardFresh_ = blowClock_ - guardAt_ > kGuardMash;
+            guardAt_ = blowClock_;
+            // A swing whose blow has landed gives way to the guard, as it does to a roll.
+            if (freeMove_ && isAttackClip(now) && currentMove_ >= 0 && strikeDone_ && !gsCycling_) {
+                stepLeft_ = 0.0f; playerAnim_.layered = false; currentMove_ = -1; comboQueued_ = false;
+                beginCrossfade(playerAnim_);
+                playerAnim_.oneShot.clear(); playerAnim_.oneShotTime = 0.0f; playerAnim_.oneShotRate = 1.0f;
+            }
+        }
+        // A swing, a dodge or a roll leaves you open: the guard is only up once the body is free.
+        if (debugAutoGuard_.load() && guard && blowClock_ - guardAt_ > 0.3f) pcGuard_.store(false);
+        guardUp_ = guard && guardOut_ <= 0.0f && !isAttackClip(now) && !isDodgeClip(now) && now != "roll";
+        if (player_) player_->setGuarding(guardUp_);
         bool inGuard = now == "guard_x";
         if (guard && skel && skel->hasClip("guard_x") && !inGuard &&
             !isAttackClip(now) && !isDodgeClip(now) && now != "roll") {   // (a swing, dodge or roll finishes first)
@@ -2806,10 +2858,14 @@ void Simulation::handleAttack(bool isHeavy, long long durationMs) {
             std::chrono::steady_clock::now().time_since_epoch()).count();
     bool deliberate = now - lastAttackPressMs_ > kParryMashMs;
     lastAttackPressMs_ = now;
+#ifdef __ANDROID__
     if (fighting && deliberate && currentMove_ < 0 && parryWindowOpen_.load()) {
         if (!parryPending_.exchange(true)) parryAnimRequested_.store(true);
         return;
     }
+#else
+    (void) fighting; (void) deliberate;   // the PC has a guard to parry with: an attack is only an attack (Cameron, 17 Dec)
+#endif
 
     // The swing itself starts on the render thread (updatePlayerMovement())
     // and deals its damage there at the clip's impact moments, to whatever
@@ -3611,7 +3667,7 @@ void Simulation::dropLegendary(const Monster& monster) {
     if (Legend::forKind(kind) == Legend::NONE || aiRand() < 0.4f) kind = Legend::def(1 + (int) (aiRand() * (Legend::COUNT - 1)) % (Legend::COUNT - 1)).kind;
     bool raidBoss = monster.getMonsterClass() >= MonsterClass::GENERAL;
     auto item = LegendaryItems::named(kind, player_->getLevel(), held ? held->getStats().rawDamage : 0.0f,
-                                      raidBoss ? EquipmentRank::LEGENDARY_2 : EquipmentRank::LEGENDARY_1);
+                                      raidBoss);
     if (!item) return;
     player_->addItemToInventory(item, "legendary");
     player_->celebrate(5, item->getName(), std::string(Legend::def(item->getLegend()).text) + ";Given once, then bound");
@@ -3622,6 +3678,7 @@ void Simulation::hitFoe(const Monster* m, float damage, int tier) {
     if (!m) return;
     if (currentMonster_ && m == currentMonster_.get()) {
         if (isMonsterDying_) return;
+        forceFlinch_ = tier >= 1;
         processHit(currentMonster_->afterDefense(damage), "", strikeSkill_, tier >= 2);
         if (tier >= 0) startReaction(enemyBrain_, *currentMonster_, enemyPos_, tier);
         return;
@@ -3631,6 +3688,7 @@ void Simulation::hitFoe(const Monster* m, float damage, int tier) {
         if (s.monster.get() != m || s.falling()) continue;
         float saved = strikeDamage_;
         strikeDamage_ = damage;
+        forceFlinch_ = tier >= 1;
         strikeSquadMember(s);
         strikeDamage_ = saved;
         if (s.monster && tier >= 0) startReaction(s.brain, *s.monster, s.pos, tier);
@@ -4209,9 +4267,9 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
                     const SkeletalModel* skel) {
         if (std::find(strikeHits_.begin(), strikeHits_.end(), who) != strikeHits_.end() || !caught(pos, radius)) return false;
         strikeHits_.push_back(who);
-        int guard = enemyGuard(anim);
+        int guard = brain.opened ? 0 : enemyGuard(anim);
         if (guard == 2 && strikeHeavy_) { guard = 0; aout << "COMBAT: a heavy blow breaks the guard" << std::endl; }
-        if (guard == 0 && who->shielded() && brain.disarmed <= 0.0f && brain.guardDown <= 0.0f) {
+        if (guard == 0 && !brain.opened && who->shielded() && brain.disarmed <= 0.0f && brain.guardDown <= 0.0f) {
             // A shield bearer (docs/ENEMY_ROLES.md): a blow from its front lands on the shield,
             // unless it's heavy (knocks the shield aside for a few seconds). The hook (zw_hook_pull)
             // tears it aside the same way; from the side or behind there's no shield in the way.
@@ -4264,14 +4322,17 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
     if (currentMonster_ && !isMonsterDying_ && land(currentMonster_.get(), enemyPos_, kOrcBodyRadius * engagedSize(), enemyAnim_,
                                                    enemyYawDeg_, enemyBrain_, currentEnemySkeletal())) {
         aout << "COMBAT: Sword strike connects with the target" << std::endl;
-        int tier = blowTier(*currentMonster_, engagedSize(), noFlinch_);
+        bool crit = rollCrit(strikeSkill_);
+        int tier = throughSwing(enemyBrain_, blowTier(*currentMonster_, engagedSize(), noFlinch_), crit);
+        critRolled_ = crit; forceFlinch_ = tier >= 2;
         enemyKnock_ = shoveFrom(enemyPos_, tier);
         float through = gaps ? 0.8f : blunt ? kBluntLands : 0.0f;
-        processHit(blockedShare * plate(currentMonster_.get()) * std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through), "", strikeSkill_, strikeHeavy_);
+        processHit(openedBlow(*currentMonster_, enemyBrain_, blockedShare * plate(currentMonster_.get()) *
+                              std::max(currentMonster_->afterDefense(strikeDamage_), strikeDamage_ * through)), "", strikeSkill_, strikeHeavy_);
         if (currentMonster_) legendBlow(currentMonster_.get(), enemyPos_);
         startReaction(enemyBrain_, *currentMonster_, enemyPos_, tier);
         noFlinch_ = false;
-        if (blunt && !isMonsterDying_) {
+        if (blunt && crit && !isMonsterDying_) {
             enemyBrain_.strikeDone = true;
             if (enemyBrain_.ai != EnemyAI::Recover) { enemyBrain_.ai = EnemyAI::Recover; enemyBrain_.timer = 0.5f; }
         }
@@ -4281,7 +4342,9 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
         if (!m.monster || m.falling()) continue;
         if (!land(m.monster.get(), m.pos, kOrcBodyRadius * kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, m.anim, m.yawDeg, m.brain,
                   kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel)) continue;
-        int tier = blowTier(*m.monster, kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, noFlinch_);
+        bool crit = rollCrit(strikeSkill_);
+        int tier = throughSwing(m.brain, blowTier(*m.monster, kindFor(m.race, MonsterClass::FOOT_SOLDIER).size, noFlinch_), crit);
+        critRolled_ = crit; forceFlinch_ = tier >= 2;
         m.knock = shoveFrom(m.pos, tier);
         float saved = strikeDamage_;
         strikeDamage_ *= blockedShare * plate(m.monster.get());
@@ -4294,7 +4357,7 @@ void Simulation::strikeCaught(const std::function<bool(const Vector3&, float)>& 
 }
 
 void Simulation::strikeSquadMember(SquadMonster& m) {
-    hurtSquadMember(m, m.monster->afterDefense(strikeDamage_), strikeSkill_, strikeHeavy_);
+    hurtSquadMember(m, openedBlow(*m.monster, m.brain, m.monster->afterDefense(strikeDamage_)), strikeSkill_, strikeHeavy_);
 }
 
 // --- Utility perks in a fight (UtilityPerks.h) -----------------------------------
@@ -4352,6 +4415,10 @@ void Simulation::updateShades(float deltaTime) {
 
 void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string& skill, bool heavy) {
     dealt *= ambush(!squadAlerted_);
+    const bool crit = rollCrit(skill) && dealt > 0.0f;
+    const bool rocked = crit || forceFlinch_ || forceTier_ >= 1;
+    forceFlinch_ = false;
+    if (crit) { dealt *= Character::kCritDamage; hitStop_ = std::max(hitStop_, 0.07f); aout << "COMBAT: a critical hit" << std::endl; }
     squadAlerted_ = true;
     float hpBefore = m.monster->getHealth();
     m.monster->takeDamage(dealt);
@@ -4361,8 +4428,8 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     { static const int kImpact[5] = {SFX_IMPACT_BLADE, SFX_IMPACT_BLADE, SFX_IMPACT_BLUNT, SFX_IMPACT_AXE, SFX_IMPACT_BLADE};
       playSfxAt(kImpact[weaponSoundClass()], m.pos, 0.8f); }
     const SkeletalModel* skel = kindFor(m.race, MonsterClass::FOOT_SOLDIER).skel;
-    if (!noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
-    activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true});
+    if (rocked && !noFlinch_ && !m.monster->has(AFFIX_UNSTOPPABLE)) triggerOneShot(m.anim, skel, "hit");
+    activeDamageTexts_.push_back({dealt, {m.pos.x, m.pos.y + 2.5f, m.pos.z}, 1.0f, true, false, crit});
     aout << "COMBAT: a squad enemy is hit! Damage: " << dealt << " HP: " << m.monster->getHealth() << std::endl;
     if (player_ && !skill.empty()) player_->addCombatSkillExperience(skill, 5.0f, heavy);
     if (!m.monster->isDead()) return;
@@ -4378,6 +4445,23 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
 }
 
 // --- Cinematic combat B: enemy reactions (docs/CINEMATIC.md) -------------------------------------
+
+bool Simulation::rollCrit(const std::string& skill) {
+    int rolled = critRolled_;
+    critRolled_ = -1;
+    if (rolled >= 0) return rolled > 0;
+    if (!player_ || allyBlow_ || noFlinch_ || skill.empty()) return false;   // (an ally's, a blocked one, a burn's tick)
+    int forced = debugCrit_.load();
+    return aiRand() < (forced >= 0 ? (float) forced / 100.0f : player_->getCritChance());
+}
+
+// A crit staggers. Anything else only rocks it: it swings on. A heavy blow still drives it back if it wasn't swinging.
+int Simulation::throughSwing(const EnemyBrain& b, int tier, bool crit) const {
+    if (tier < 0 || forceTier_ >= 0 || b.opened) return tier;
+    if (crit) return std::max(tier, 1);
+    bool swinging = b.ai == EnemyAI::Attack && !b.strikeDone;
+    return !swinging && tier >= 2 ? tier : 0;
+}
 
 int Simulation::blowTier(const Monster& m, float size, bool blocked) const {
     if (m.has(AFFIX_UNSTOPPABLE)) return -1;
@@ -5526,7 +5610,7 @@ void Simulation::applyMonsterAttack() {
         player_->takeDamage(result.damage);
         playerHitTimer_ = kHitFlashDuration;
         flinchFrom(enemyPos_, result.damage / std::max(1.0f, player_->getMaxHealth()));
-        aout << "!!! MONSTER ATTACK! Dealt " << player_->guarded(result.damage) << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
+        aout << "!!! MONSTER ATTACK! Dealt " << result.damage << (player_->guarding() ? " (guarded)" : "") << " damage. Player HP: "
              << player_->getHealthPercent() << "% !!!" << std::endl;
     } else {
         aout << "!!! MONSTER ATTACK " << result.specialEffect << " !!!" << std::endl;
@@ -6649,6 +6733,45 @@ float Simulation::swordWarp(const SkeletalModel* skel, const std::string& clip, 
     }
     float x = (t - mid) / std::max(1e-3f, rest);
     return mid + rest * (x + k / pi * sinf(pi * x));
+}
+
+// The guard meets a blow. True: it's up and takes its share (kGuardHeldShare). `perfect`: it was pressed just in time,
+// and the blow does nothing, whichever side it came from (the caller turns the player to it). Held, it's no help from
+// behind, a kick goes past it, and without the stamina it breaks.
+bool Simulation::guardTakes(float toFront, float cost, bool kick, bool& perfect) {
+    perfect = false;
+    if (!guardUp_ || !player_) return false;
+    const Vector3 over{playerPos_.x, playerPos_.y + 2.2f, playerPos_.z};
+    if (guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard) {
+        perfect = true;
+        activeDamageTexts_.push_back({-5.0f, over, 1.1f, true, true});
+        playSfx(SFX_PARRY);
+        return false;
+    }
+    if (toFront < 0.0f) return false;
+    if (kick) { aout << "COMBAT: kicked past the guard" << std::endl; return false; }
+    if (!player_->consumeStamina(cost)) {
+        guardOut_ = kGuardBrokenFor; guardUp_ = false;
+        activeDamageTexts_.push_back({-4.0f, over, 1.1f, true, true});
+        aout << "COMBAT: your guard is broken" << std::endl;
+        return false;
+    }
+    return true;
+}
+
+// A perfect parry's reward: the first blow on the enemy while it's open kills it outright; a captain or worse, a named
+// or a story enemy loses a great bite instead.
+float Simulation::openedBlow(const Monster& m, EnemyBrain& brain, float damage) {
+    if (!brain.opened || allyBlow_ || damage <= 0.0f) return damage;
+    brain.opened = false;
+    int cls = (int) m.getMonsterClass();
+    bool boss = cls >= (int) MonsterClass::CAPTAIN || m.healthFloor() > 0.0f || !m.getName().empty() || m.getRace() == MonsterRace::FALLEN;
+    float out = boss ? std::max(damage * kOpenBossMult, m.getMaxHealth() * std::max(kOpenBossShare[std::clamp(cls, 0, 4)], 0.12f))
+                     : std::max(damage, m.getHealth() + 1.0f);
+    cineKill_ = boss ? cineKill_ : 2;
+    hitStop_ = std::max(hitStop_, 0.12f);
+    aout << "COMBAT: " << (boss ? "a deep blow on the open " : "one blow ends the open ") << foeName(m) << ", " << out << std::endl;
+    return out;
 }
 
 void Simulation::stunFromParry(EnemyBrain& brain) {

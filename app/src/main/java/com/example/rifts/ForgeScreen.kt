@@ -461,7 +461,7 @@ class ForgeScreen(
     // A stat's range as a bar, with where it landed (value) marked.
     private fun rangeRow(name: String, lo: Float, hi: Float, value: Float?, over: Boolean): View {
         val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, px(2), 0, px(2)) }
-        val pct = name == "Block"
+        val pct = name == "Block" || name == "Critical"
         fun show(v: Float) = if (pct) "${(v * 100).roundToInt()}%" else if (v >= 10) "${v.roundToInt()}" else String.format("%.1f", v)
         val label = if (value == null) "$name   ${show(lo)} – ${show(hi)}" else "$name   ${show(value)}   (${show(lo)} – ${show(hi)})"
         row.addView(text(label, 12f, if (over) R.color.rifts_gold else R.color.rifts_text), LinearLayout.LayoutParams(0, -2, 1f))

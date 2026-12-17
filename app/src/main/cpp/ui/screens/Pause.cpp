@@ -347,12 +347,12 @@ std::string fellTip(const Simulation::PlayerBlow& b, const Bindings& keys, int l
     if (b.kind == B::FALL) return "";
     const std::string guard = "Hold " + keys.label(Act::GUARD) + " to guard", roll = keys.label(Act::ROLL) + " to roll";
     if (b.foes >= 3) return std::to_string(b.foes) + " of them were on you at once. Use " + roll + " clear, so they come at you one at a time.";
-    if (b.kind == B::ARROW) return guard + " when the archer draws: an arrow then does almost nothing. Or go for the archers first.";
+    if (b.kind == B::ARROW) return guard + " when the archer draws, which takes most of an arrow. Or go for the archers first.";
     if (b.kind == B::SLAM) return "A slam lands all around it, so stepping aside isn't enough. " + guard + ", or use " + roll + " away as it winds up.";
     if (b.level >= level + 3) return "It is " + std::to_string(b.level - level) + " levels above you. Better armour, or a level or two, will make its blows lighter.";
-    if (b.spent) return "You had no stamina left to roll with. " + guard + " while it comes back: that costs none.";
-    if (b.kind == B::KICK) return "A kick gets past a raised shield. " + guard + " with your arms instead, or use " + roll + " out of it.";
-    return guard + ": a blow then does almost nothing. Or use " + roll + " through it.";
+    if (b.spent) return "Your stamina was spent: you couldn't roll, and a guard breaks without it. Step back and let it fill.";
+    if (b.kind == B::KICK) return "A kick gets past a held guard. Press " + keys.label(Act::GUARD) + " just as it lands to parry it, or use " + roll + " out of it.";
+    return "Press " + keys.label(Act::GUARD) + " just as a blow lands: a perfect parry lays the enemy open, and your next blow ends it.";
 }
 
 class Death : public Screen {

@@ -46,7 +46,7 @@ const Choice kKits[] = {
 };
 const char* kAttributeNames[6] = {"Strength", "Defense", "Constitution", "Dexterity", "Intelligence", "Luck"};
 const char* kAttributeHints[6] = {"Damage, reach, swing speed", "Damage taken", "Health; heavy armour needs it",
-                                  "Swing speed, damage, reach, evasion", "Spell power and mana", "Drops and criticals"};
+                                  "Swing speed, damage, reach, criticals", "Spell power and mana", "Drops and criticals"};
 const int kOriginAttributes[6][6] = {{1, 0, 1, 0, 0, 0}, {0, 0, 0, 0, 2, 0}, {1, 0, 1, 0, 0, 0},
                                      {0, 0, 0, 2, 0, 0}, {0, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 0}};
 // The first skill of every tree (SkillTreeData.h); later tiers open in game once these reach level 5.

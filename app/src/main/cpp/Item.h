@@ -39,6 +39,7 @@ struct ItemStats {
     float lookScore = 0.1f;
     float durability = 100.0f;
     float maxDurability = 100.0f;
+    float critChance = 0;     // forged in (ForgeCraft's Critical); the rest of a piece's crit is Item::getCrit
 };
 
 class Item {
@@ -50,7 +51,7 @@ public:
 
     void updateSockets() {
         // rank is an enum, we'll cast to int for socket counts
-        // Standard = 0, Special_Low = 1, ... Legendary_2 = 5
+        // Standard = 0, Good = 1, ... Mythical = 6
         maxSockets_ = (int)rank_ + 1;
         while (sockets_.size() < maxSockets_) sockets_.push_back("Empty");
     }
@@ -110,11 +111,36 @@ public:
             float f = std::max(1, level) / (float) scaledToLevel_;
             for (float* v : {&stats_.attack, &stats_.defense, &stats_.intelligence, &stats_.constitution, &stats_.dexterity,
                              &stats_.luck, &stats_.rawDamage, &stats_.blockChanceBonus, &stats_.resistBonus, &stats_.pierce,
-                             &stats_.hitChanceBonus})
+                             &stats_.hitChanceBonus, &stats_.critChance})
                 *v *= f;
         }
         stats_.durability = std::min(durability, stats_.maxDurability);
     }
+
+    // What the piece adds to the chance of a critical hit (Cameron, 17 Dec 2026): two ways only. The weapon's own nature
+    // (kindCrit), and what a blacksmith has added (forged in, ranked up, or worked on at the smithy: Renderer::critEdgeAdd):
+    // 20% at most, 35% on a mythical.
+    static float kindCrit(WeaponKind k) {
+        switch (k) {
+            case WeaponKind::DAGGERS: return 0.05f;
+            case WeaponKind::KATANA: return 0.04f;
+            case WeaponKind::TWIN_BLADES: case WeaponKind::BOW: return 0.03f;
+            default: return 0.0f;
+        }
+    }
+    float baseCrit() const { return slot_ == Slot::HAND_R && weaponType_ != WeaponType::NONE ? kindCrit(getWeaponKind()) : 0.0f; }
+    // The most a blacksmith's work can come to on one piece, whatever the skill, the stone and the luck.
+    static float critCap(bool mythical) { return mythical ? 0.35f : 0.20f; }
+    // (A finished rank-up's edge is in it too: "hit chance" in older saves, and nothing here misses.)
+    float addedCrit() const { return std::clamp(stats_.critChance + std::min(stats_.hitChanceBonus, 0.15f), 0.0f, critCap(isMythical())); }
+    // The grade of work that is, by the ranks' own names: over 16% is legendary, over 20% mythical.
+    static EquipmentRank critGrade(float added) {
+        static const float most[6] = {0.04f, 0.06f, 0.08f, 0.12f, 0.16f, 0.20f};
+        int g = 0;
+        while (g < 6 && added > most[g] + 0.0005f) g++;
+        return (EquipmentRank) g;
+    }
+    bool isMythical() const { return rank_ == EquipmentRank::MYTHICAL; }
 
     std::vector<std::string>& getSockets() { return sockets_; }
     std::vector<std::string>& getMagicAttributes() { return magicAttributes_; }
@@ -151,7 +177,18 @@ public:
         ss << "#" << scaledToLevel_;
         if (scaledToLevel_ > 0) ss << "," << statsText(full_);
         ss << "#" << legend_ << "," << gifts_;
+        ss << "#" << kRankLadder;
         return ss.str();
+    }
+
+    // Which ladder of ranks the saved number is on. 1 (no number saved): Standard, Special, Special+, Unique, Legendary,
+    // Legendary II, Godly. 2: EquipmentRank as it is now.
+    static constexpr int kRankLadder = 2;
+    static EquipmentRank rankFrom(int saved, int ladder) {
+        static const EquipmentRank old[7] = {EquipmentRank::STANDARD, EquipmentRank::GOOD, EquipmentRank::FINE, EquipmentRank::UNIQUE,
+                                             EquipmentRank::LEGENDARY, EquipmentRank::LEGENDARY, EquipmentRank::MYTHICAL};
+        saved = std::clamp(saved, 0, 6);
+        return ladder < 2 ? old[saved] : (EquipmentRank) saved;
     }
 
     static std::shared_ptr<Item> deserialize(const std::string& data) {
@@ -161,7 +198,7 @@ public:
         while (std::getline(ss, field, '#')) fields.push_back(field);
         if (fields.size() < 4) return nullptr;
 
-        auto item = std::make_shared<Item>(fields[0], (Slot)std::stoi(fields[1]), (EquipmentRank)std::stoi(fields[2]));
+        auto item = std::make_shared<Item>(fields[0], (Slot)std::stoi(fields[1]), rankFrom(std::stoi(fields[2]), fields.size() > 12 && !fields[12].empty() ? std::stoi(fields[12]) : 1));
         item->weaponType_ = (WeaponType)std::stoi(fields[3]);
 
         if (fields.size() > 4) readStats(fields[4], item->stats_);
@@ -218,7 +255,7 @@ private:
            << t.rawDamage << "," << t.weight << "," << t.blockChanceBonus << ","
            << t.resistBonus << "," << t.pierce << "," << t.hitChanceBonus << ","
            << t.recoveryMultiplier << "," << t.uniqueness << "," << t.lookScore << ","
-           << t.durability << "," << t.maxDurability;
+           << t.durability << "," << t.maxDurability << "," << t.critChance;   // (older builds stop at the 17th)
         return ss.str();
     }
     static void readStats(const std::string& text, ItemStats& t) {
@@ -227,10 +264,10 @@ private:
         float* targets[] = {
             &t.attack, &t.defense, &t.intelligence, &t.constitution, &t.dexterity, &t.luck,
             &t.rawDamage, &t.weight, &t.blockChanceBonus, &t.resistBonus, &t.pierce, &t.hitChanceBonus,
-            &t.recoveryMultiplier, &t.uniqueness, &t.lookScore, &t.durability, &t.maxDurability
+            &t.recoveryMultiplier, &t.uniqueness, &t.lookScore, &t.durability, &t.maxDurability, &t.critChance
         };
         int i = 0;
-        while (std::getline(statsStream, val, ',') && i < 17) *targets[i++] = std::stof(val);
+        while (std::getline(statsStream, val, ',') && i < 18) *targets[i++] = std::stof(val);
     }
 
     std::string name_;
