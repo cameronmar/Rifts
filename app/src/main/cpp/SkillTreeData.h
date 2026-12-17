@@ -483,6 +483,45 @@ namespace SkillTreeData {
         if (std::string(node.prerequisite).empty()) return nullptr;
         return findNode(node.prerequisite);
     }
+
+    // --- Mastery of a whole tree (Cameron, 17 Dec 2026: "I unlocked the final skill way too quickly ... you need like
+    // 50% mastery in the entire skill tree under that heading, like Fire"). An element's or a weapon's first two skills
+    // open as they did, 5 levels into the one before. The third, the fourth and the last also need this much of the tree:
+    constexpr float kTierMastery[5] = {0.0f, 0.0f, 0.10f, 0.25f, 0.50f};
+    // In an element's tree (fifteen skills) each counts up to level 20 (kMasteryCount), so half of Fire means learning it
+    // broadly; a weapon's five skills count whole. Both come to about 290 levels in all.
+    constexpr int kMasteryCount = 20;
+
+    struct TreeRef { const SkillNode* nodes = nullptr; int count = 0; };
+    inline TreeRef treeOf(const std::string& skill) {   // an element's, a hidden magic's or a weapon's; none for a utility skill
+        static const TreeRef kAll[] = {
+            {kFireTree.data(), 15}, {kWaterTree.data(), 15}, {kWindTree.data(), 15}, {kEarthTree.data(), 15}, {kBlastTree.data(), 15},
+            {kLightningTree.data(), 15}, {kIceTree.data(), 15}, {kPlantTree.data(), 15}, {kLavaTree.data(), 15}, {kSandTree.data(), 15},
+            {kOneHandedTree.data(), 5}, {kTwoHandedTree.data(), 5}, {kRangedTree.data(), 5}, {kShieldTree.data(), 5}};
+        for (const auto& t : kAll) for (int i = 0; i < t.count; i++) if (skill == t.nodes[i].name) return t;
+        return {};
+    }
+    // How much of the tree is learned, 0..1 (a new character's level 1s are none of it).
+    template<class LevelOf>
+    float masteryOf(const TreeRef& t, LevelOf levelOf) {
+        int have = 0, most = 0;
+        for (int i = 0; i < t.count; i++) {
+            int cap = capOf(t.nodes[i]), counts = t.count > 5 && cap > kMasteryCount ? kMasteryCount : cap, lv = levelOf(t.nodes[i].name);
+            most += counts - 1;
+            have += (lv < counts ? lv : counts) - 1 > 0 ? (lv < counts ? lv : counts) - 1 : 0;
+        }
+        return most > 0 ? (float) have / (float) most : 0.0f;
+    }
+    inline float masteryNeeded(const SkillNode& n) { return n.utility ? 0.0f : kTierMastery[n.tier < 5 ? n.tier : 4]; }
+    // Can points and practice go into this skill yet? One already begun stays open (characters from before the rule).
+    template<class LevelOf>
+    bool isOpen(const SkillNode& n, LevelOf levelOf) {
+        const SkillNode* pre = findPrerequisiteNode(n);
+        if (!pre || (!n.utility && levelOf(n.name) > 1)) return true;
+        if (levelOf(pre->name) < prerequisiteLevelOf(*pre)) return false;
+        float need = masteryNeeded(n);
+        return need <= 0.0f || masteryOf(treeOf(n.name), levelOf) >= need - 0.0005f;
+    }
 }
 
 #endif //RIFTS_SKILLTREEDATA_H

@@ -248,7 +248,8 @@ struct Node {
     std::string tree, category, name;
     int level = 0, cap = 0, branch = 0, tier = 0, xp = 0;
     bool unlocked = false;
-    std::string tierName;
+    std::string tierName, why;        // why it's locked
+    int treeMastery = 0, needs = 0;   // the tree's mastery, and what this skill asks of it (percent)
     bool isSpell = false;
     int slot = -1;
     bool mastered() const { return level >= cap; }
@@ -407,6 +408,7 @@ private:
                 n.tree = treeId; n.category = category; n.name = p[0];
                 n.level = toI(p[1]); n.cap = toI(p[2]); n.branch = toI(p[3]); n.tier = toI(p[4]);
                 n.xp = toI(p[6]); n.unlocked = p[7] == "1"; n.tierName = p[8];
+                if (p.size() > 11) { n.why = p[9]; n.treeMastery = toI(p[10]); n.needs = toI(p[11]); }
                 n.isSpell = element && (n.branch == 0 || (n.branch == 1 && n.tier == 0));
                 auto it = std::find(equipped.begin(), equipped.end(), n.name);
                 n.slot = it == equipped.end() ? -1 : (int) (it - equipped.begin());
@@ -468,7 +470,7 @@ private:
         bool element = false;
         for (auto& e : kElements) if (n->category == e.first) element = true;
         card_.kind = element ? n->tree + " \xC2\xB7 " + kBranchNames[std::clamp(n->branch, 0, 2)] : n->tree;
-        card_.status = !n->unlocked ? (n->category == "Utility" ? "Locked - master the rank before it" : "Locked - raise the previous skill to 5")
+        card_.status = !n->unlocked ? (n->why.empty() ? std::string("Locked") : n->why)
                      : n->mastered() ? "Mastered" : "Level " + std::to_string(n->level) + " / " + std::to_string(n->cap);
         std::string spell = n->isSpell ? (n->slot >= 0 ? "  \xC2\xB7  Spell, in " + slotLabel(n->slot) : "  \xC2\xB7  Spell") : "";
         card_.sub = card_.kind + " \xC2\xB7 " + n->tierName + "  \xC2\xB7  " + card_.status + spell;
@@ -811,7 +813,8 @@ private:
         float nx = ex + er + ui.dp(10);
         ui.text(upper(t.id), nx, in.y + ui.dp(1), 17, col::goldLight);
         ui.text(t.group + "  \xC2\xB7  " + std::to_string(t.levels) + " / " + std::to_string(t.caps) + " points  \xC2\xB7  " +
-                    std::to_string(t.mastered) + " of " + std::to_string(t.nodes) + " mastered",
+                    std::to_string(t.mastered) + " of " + std::to_string(t.nodes) + " mastered" +
+                    (t.group == "Utility" || t.chains.empty() || t.chains[0].empty() ? "" : "  \xC2\xB7  tree mastery " + std::to_string(t.chains[0][0].treeMastery) + "%"),
                 nx, in.y + ui.dp(1) + ui.lineH(17), 10, col::textDim);
 
         // The lines: a column each, rank 1 at the bottom, rising.
@@ -859,7 +862,7 @@ private:
                 if (lines.size() > 2) lines.resize(2);
                 float lh = ui.lineH(10.5f), ty = y - (lines.size() * lh + ui.lineH(9)) * 0.5f;
                 for (auto& l : lines) { ui.text(l, tx, ty, 10.5f, nameC); ty += lh; }
-                std::string lv = n.mastered() ? "Mastered" : !n.unlocked ? "Locked" : "Lv " + std::to_string(n.level) + " / " + std::to_string(n.cap);
+                std::string lv = n.mastered() ? "Mastered" : !n.unlocked ? (n.needs > n.treeMastery ? "Needs " + std::to_string(n.needs) + "%" : std::string("Locked")) : "Lv " + std::to_string(n.level) + " / " + std::to_string(n.cap);
                 std::string full = lv + "  \xC2\xB7  " + n.tierName;
                 ui.text(ui.textWidth(full, 9) <= tw ? full : lv, tx, ty, 9, n.mastered() ? col::gold : col::textDim);
                 Rect hit{x - r, y - std::max(r, rowH * 0.45f), (tx + tw) - (x - r), 2 * std::max(r, rowH * 0.45f)};

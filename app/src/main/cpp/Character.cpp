@@ -500,6 +500,7 @@ void Character::addLoot(const DropResult& loot, bool credit) {
     addGold(loot.gold, "loot");
     componentCount_ += loot.componentCount;
     manaStones_[loot.stoneRank] += loot.stoneCount;
+    if (loot.metalCount > 0) addMetal(loot.metal, loot.metalCount);
     for (auto& item : loot.gear) addItemToInventory(item, "loot");
     if (credit) reputation_.addReputation(10);
 }
@@ -512,9 +513,7 @@ void Character::investPoint(const std::string& name) {
     // entry in the table (every legacy flat skill) are ungated, same as
     // before.
     if (const auto* node = SkillTreeData::findNode(name)) {
-        if (const auto* prereq = SkillTreeData::findPrerequisiteNode(*node)) {
-            if (getSkillLevel(prereq->name) < SkillTreeData::prerequisiteLevelOf(*prereq)) return;
-        }
+        if (!isSkillOpen(*node)) return;
     }
     // Hidden magic's trees stay shut until both its elements reach Journeyman.
     if (const auto* c = HiddenMagic::comboOfSkill(name))
@@ -1103,9 +1102,8 @@ void Character::syncTreeSpells() {
             bool offensive = node.branch == Branch::OFFENSIVE;
             bool ward = node.branch == Branch::DEFENSIVE && node.tier == 0;
             if (!offensive && !ward) continue;
-            const SkillNode* prereq = findPrerequisiteNode(node);
             const bool given = tree.element == givenUltimate_ && offensive && node.tier == 4;
-            if (prereq && !given && getSkillLevel(prereq->name) < kPrerequisiteLevel) continue;   // still locked
+            if (!given && !isSkillOpen(node)) continue;   // still locked
             // Node level 1..cap -> spell level 1..10.
             int level = 1 + (std::max(1, getSkillLevel(node.name)) - 1) * 9 / std::max(1, kTierCaps[node.tier] - 1);
             Spell* existing = nullptr;

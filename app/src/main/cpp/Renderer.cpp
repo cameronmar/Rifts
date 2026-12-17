@@ -2276,10 +2276,10 @@ void Renderer::refreshTargetCard(float deltaTime) {
         // only a rift's named enemies show both.)
         std::string who = foeName(m);
         if (m.raging()) who += ", berserk";
-        snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
+        snprintf(line, sizeof line, "%s|%d|%d|%d|%d|%d|%d|%d", who.c_str(), m.getLevel(),
                  (int) ceilf(100.0f * m.getHealth() / m.getMaxHealth()), (int) ceilf(m.getHealth()),
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
-                 (int) roundf(blowOnPlayer(m.getDamage())));
+                 (int) roundf(blowOnPlayer(m.getDamage())), (int) m.rank());
         card = line;
     }
     std::lock_guard<std::mutex> lock(targetCardMutex_);
@@ -4478,7 +4478,7 @@ std::vector<std::string> Renderer::getSkillsInfo() {
 namespace {
     // Shared by every tree screen (Fire/Water/Wind/Earth's 3-branch trees,
     // and every weapon/utility singular chain) - one line per node:
-    // name|level|cap|branch|tier|prerequisite|xpProgressPercent|unlocked|tierName
+    // name|level|cap|branch|tier|prerequisite|xpProgressPercent|unlocked|tierName|why it's locked|the tree's mastery %|mastery it needs %
     // tierName is included directly (rather than making Kotlin re-derive it
     // from `kind`) since Novice/Apprentice/Adept/... (elements), Recruit/
     // Fighter/Warrior/... (weapons), and Novice/Apprentice/Journeyman/...
@@ -4490,7 +4490,20 @@ namespace {
         for (const auto& node : tree) {
             int level = player->getSkillLevel(node.name);
             const auto* prereq = SkillTreeData::findPrerequisiteNode(node);
-            bool unlocked = !prereq || player->getSkillLevel(prereq->name) >= SkillTreeData::prerequisiteLevelOf(*prereq);
+            bool unlocked = player->isSkillOpen(node);
+            auto L = [&](const std::string& n) { return player->getSkillLevel(n); };
+            int have = (int) (SkillTreeData::masteryOf(SkillTreeData::treeOf(node.name), L) * 100.0f + 0.05f), need = (int) lroundf(SkillTreeData::masteryNeeded(node) * 100.0f);
+            std::string why;
+            if (!unlocked && prereq) {
+                int level5 = SkillTreeData::prerequisiteLevelOf(*prereq);
+                if (node.utility) why = "Locked - master the rank before it";
+                else {
+                    bool low = player->getSkillLevel(prereq->name) < level5;
+                    if (low) why = std::string("raise ") + prereq->name + " to " + std::to_string(level5);
+                    if (have < need) why += (low ? " and reach " : "reach ") + std::to_string(need) + "% mastery of this tree (now " + std::to_string(have) + "%)";
+                    why = "Locked - " + why;
+                }
+            }
             float xpProgress = 0.0f;
             if (player->getSkills().count(node.name)) xpProgress = player->getSkills().at(node.name)->getXPProgress();
 
@@ -4498,7 +4511,7 @@ namespace {
             ss << node.name << "|" << level << "|" << SkillTreeData::capOf(node)
                << "|" << (int)node.branch << "|" << node.tier << "|" << node.prerequisite
                << "|" << (int)(xpProgress * 100.0f) << "|" << (unlocked ? 1 : 0)
-               << "|" << tierNames[node.tier];
+               << "|" << tierNames[node.tier] << "|" << why << "|" << have << "|" << need;
             lines.push_back(ss.str());
         }
         return lines;
@@ -5334,7 +5347,7 @@ static bool titleSpend(Character& pc, TitleTree::Circle& c, const TitleTree::Tra
     auto L = [&pc](const std::string& n) { return pc.getSkillLevel(n); };
     if (pc.getSkillPoints() <= 0) { why = "No skill points. You earn them as you level up."; return false; }
     const SkillTreeData::SkillNode* n = TitleTree::nextNode(tr, L);
-    if (!n) { why = tr.label + " is full, or its next skill waits on the one before it."; return false; }
+    if (!n) { why = tr.label + " is full, or its next skill isn't open yet: raise the tree's other skills."; return false; }
     int before = pc.getSkillLevel(n->name);
     pc.investPoint(n->name);
     if (pc.getSkillLevel(n->name) <= before) { why = "That point wouldn't go in."; return false; }
@@ -7352,13 +7365,18 @@ Vector4 Renderer::openTint(Vector4 t) const {
 }
 
 Vector4 Renderer::roleTint(Vector4 t, const Monster& m) const {
-    if (uint8_t a = m.affixes()) {
+    if (uint8_t a = m.affixes(); a && m.rareBy() == 0) {
         // The first modifier it has: Swift amber, Ironhide steel, Frenzied rust, Vampiric wine, Unstoppable gold.
         static const float kCol[AFFIX_COUNT][3] = {{1.15f, 1.0f, 0.75f}, {0.8f, 0.9f, 1.1f}, {1.15f, 0.8f, 0.7f},
                                                    {0.95f, 0.7f, 0.95f}, {1.2f, 1.1f, 0.7f}};
         int i = 0;
         while (i < AFFIX_COUNT - 1 && !(a & (1u << i))) ++i;
         t.r *= kCol[i][0]; t.g *= kCol[i][1]; t.b *= kCol[i][2];
+    }
+    if (int up = m.rareBy(); up > 0) {   // a rare one: a hint of its rank's colour, in place of its modifier's
+        static const float kCol[6][3] = {{1, 1, 1}, {0.9f, 1.15f, 0.9f}, {0.85f, 0.97f, 1.25f}, {0.95f, 0.85f, 1.28f}, {1.2f, 1.14f, 0.72f}, {1.25f, 0.98f, 0.72f}};
+        const float* c = kCol[std::clamp((int) m.rank(), 0, 5)];
+        t.r *= c[0]; t.g *= c[1]; t.b *= c[2];
     }
     if (m.raging()) {
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -9437,6 +9455,37 @@ std::string Renderer::debugLive(const std::string& cmd) {
         currentMonster_ = std::make_unique<Monster>(currentMonster_->getRace(), MonsterClass::CAPTAIN, currentMonster_->getLevel());
         return "A captain";
     }
+    if (cmd.rfind("rare ", 0) == 0) { debugRare_.store(atoi(cmd.c_str() + 5)); return cmd; }   // every enemy from now that many ranks up; 0 as usual, -1 never
+    if (cmd.rfind("drops ", 0) == 0 && player_) {   // "drops LUCK": a thousand kills of each class, what they left
+        int luck = atoi(cmd.c_str() + 6);
+        std::string o;
+        for (int c = 0; c < 5; c++) for (int rare : {0, 1}) {
+            if (rare && c > 0) continue;
+            Monster m(MonsterRace::ORC, (MonsterClass) c, 10);
+            if (rare) m.makeRare(3);
+            long gold = 0; int stones = 0, parts = 0, bars = 0, gear = 0, by[7] = {}, weapons = 0, low = 99;
+            const int N = 1000;
+            for (int k = 0; k < N; k++) {
+                auto d = LootSystem::generateLoot(m, 10, luck);
+                gold += d.gold; stones += d.stoneCount > 0; parts += d.componentCount > 0; bars += d.metalCount > 0;
+                for (auto& g : d.gear) { gear++; by[(int) g->getRank()]++; weapons += g->getStats().rawDamage > 0; low = std::min(low, (int) g->getRank()); }
+            }
+            o += "\nDROPS luck " + std::to_string(luck) + " class " + std::to_string(c) + (rare ? " rare+3" : "") + ": gold " + std::to_string(gold / N) + ", stones " +
+                 std::to_string(stones / 10) + "%, materials " + std::to_string(parts / 10) + "%, bars " + std::to_string(bars / 10) + "%, gear " + std::to_string(gear / 10) + "% (weapons " +
+                 std::to_string(weapons) + ") ranks";
+            for (int r = 0; r < 7; r++) o += " " + std::to_string(by[r]);
+        }
+        aout << o << std::endl;
+        return o;
+    }
+    if (cmd == "lootpile" && player_) {   // a piece of every rank on the ground where you stand
+        AshPile p; p.pos = playerPos_; p.delay = 0.0f; p.loot = DropResult{};
+        p.loot.gold = 120; p.loot.stoneRank = ManaStoneRank::RARE; p.loot.stoneCount = 1; p.loot.componentCount = 4; p.loot.metal = MetalType::ORICHALCUM; p.loot.metalCount = 2;
+        for (int r = 5; r >= 0; r--) p.loot.gear.push_back(LootSystem::gear((EquipmentRank) r, player_->getLevel()));
+        std::lock_guard<std::mutex> lock(lootMutex_);
+        ashPiles_.push_back(p);
+        return "A pile";
+    }
     if (cmd == "ranks" && player_) {   // a sword of every rank in the pack, to see the colours
         static const char* kNames[] = {"Standard Sword", "Good Sword", "Fine Sword", "Epic Sword", "Unique Sword", "Legendary Sword", "Mythical Sword"};
         for (int r = 0; r < 7; r++) {
@@ -9490,6 +9539,43 @@ std::string Renderer::debugLive(const std::string& cmd) {
             o += " " + std::to_string(r) + ">" + (was ? std::to_string((int) was->getRank()) : "?") + ">" + (again ? std::to_string((int) again->getRank()) : "?");
         }
         aout << "CRITFORGE: " << o << std::endl;
+        return o;
+    }
+    if (cmd == "oldskills") {   // a save from before the mastery rule: the last Fire skill open and slotted, but not begun; then begun
+        std::string o;
+        for (int begun : {1, 6}) {
+            Character c(Order::WARDEN, Gender::MALE);
+            c.debugFireSpells();
+            std::string data = c.saveData();
+            const std::string was = "Inferno Cataclysm:5";
+            if (size_t at = data.find(was); at != std::string::npos) data.replace(at, was.size(), "Inferno Cataclysm:" + std::to_string(begun));
+            Character back(Order::WARDEN, Gender::MALE);
+            back.loadData(data);
+            o += "level " + std::to_string(begun) + ": " + (back.findSpellByName("Inferno Cataclysm") ? "open" : "locked") + (back.isSpellEquipped("Inferno Cataclysm") ? ", on the bar; " : ", off the bar; ");
+        }
+        aout << "OLDSKILLS: " << o << std::endl;
+        return o;
+    }
+    if (cmd.rfind("points ", 0) == 0 && player_) {   // "points Fire 60": that many skill points into a tree, broadly; says what opened
+        char id[32] = {}; int n = 0;
+        if (sscanf(cmd.c_str(), "points %31s %d", id, &n) != 2) return "points TREE N";
+        player_->debugSkillPoints(n);
+        std::string o;
+        auto openCount = [&] { int k = 0; for (auto& l : getTreeInfo(id)) { std::stringstream ss(l); std::string f; for (int i = 0; i < 8; i++) std::getline(ss, f, '|'); k += f == "1"; } return k; };
+        int open = openCount();
+        for (int p = 1; p <= n; p++) {   // each point to the lowest open skill, as a player spreading out would
+            std::string pick; int low = 999;
+            for (auto& l : getTreeInfo(id)) {
+                std::vector<std::string> f; std::stringstream ss(l); std::string x;
+                while (std::getline(ss, x, '|')) f.push_back(x);
+                if (f.size() > 8 && f[7] == "1" && atoi(f[1].c_str()) < atoi(f[2].c_str()) && atoi(f[1].c_str()) < low) { low = atoi(f[1].c_str()); pick = f[0]; }
+            }
+            if (pick.empty()) break;
+            player_->investPoint(pick);
+            int now = openCount();
+            if (now > open) { o += " | " + std::to_string(p) + " points: " + std::to_string(now) + " open"; open = now; }
+        }
+        aout << "POINTS: " << id << o << std::endl;
         return o;
     }
     if (cmd.rfind("crit ", 0) == 0) { debugCrit_.store(atoi(cmd.c_str() + 5)); return cmd; }   // the chance in percent; -1 the character's own

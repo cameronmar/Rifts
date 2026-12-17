@@ -55,3 +55,35 @@ a mythical 35%. The better of the old and the new work is kept.
 
 Items save the number and which ladder it's on (`Item::kRankLadder`). Older saves convert as they load: Special to Good,
 Special+ to Fine, Unique stays Unique, Legendary and Legendary II to Legendary, Godly to Mythical. Nothing becomes Epic.
+
+## The drop generator (17 Dec 2026)
+
+Cameron: every enemy drops gold; "depending on the luck and the rarity, they can drop mana stones, they can drop crafting
+materials, or they can drop weapons", with minimum drops you can expect from a captain. `LootSystem::generateLoot`.
+
+An enemy has a rank on gear's ladder (`Monster::rank`), by its class, and higher for a rare one:
+
+| Enemy | Rank | Mana stones | Materials | Gear | Gear's rank |
+|---|---|---|---|---|---|
+| Foot soldier | Standard | 35% Common | 50% | 5% | Standard to Fine |
+| (rare) | Good | 50% Common | 65% | 12% | Standard to Epic |
+| Elite | Fine | 70% Uncommon | 80% | 30% | Good to Unique |
+| **Captain** | Epic | **always** Rare | **always** | **always** | **Fine** to Legendary |
+| **Commander** | Unique | **always** Legendary | **always** | **always** | **Epic** to Legendary |
+| **General** | Legendary | **always** Legendary | **always** | **always** | **Unique** to Legendary |
+
+**Luck:** each point makes every chance 4% likelier (twice at most), gold 3% more (60% at most), a piece's step up a rank 1%
+likelier (18% at no Luck, 45% at most), and a rare enemy 0.5% likelier (5% at no Luck, 25% at most).
+
+**Rare enemies** (`Simulation::maybeRare`) are one to three ranks above their class: named for it ("Epic Orc Foot Soldier"),
+its colour over them, 40% more health, 12% more damage and 60% more XP a step, and the drops of the rank they reach. Not story
+people, the lesson fight or battles for ground.
+
+**Gear:** 60% weapons, 30% armour and shields, 10% rings and amulets, its strength by the enemy's level (no more than two over
+yours) and its rank; extra stats by rank. No critical chance: that comes from the weapon's kind or a blacksmith. A legendary
+weapon is one of the named ones.
+
+**Mythical** gear never drops. Cameron: it's the prize of the online seasons' competitions. `Character::addItemToInventory`
+refuses one unless the reason is "season"; the seasons themselves need the server and aren't built.
+
+Checks: `live drops LUCK`, `live rare N`, `live lootpile`.

@@ -490,8 +490,7 @@ public:
         auto it = skills_.find(name);
         if (freeXp_ < 1.0f || it == skills_.end() || it->second->isMastered()) return r;
         if (const auto* node = SkillTreeData::findNode(name))
-            if (const auto* pre = SkillTreeData::findPrerequisiteNode(*node))
-                if (getSkillLevel(pre->name) < SkillTreeData::prerequisiteLevelOf(*pre)) return r;
+            if (!isSkillOpen(*node)) return r;
         auto& sk = it->second;
         r.prevLevel = sk->getLevel(); r.prevExp = sk->getExperience();
         float need = sk->getXPToNextLevel() - sk->getExperience();
@@ -517,9 +516,22 @@ public:
         recalculateStats();
         return true;
     }
-    // A skill can't drop below what a later skill in its tree stands on.
+    bool isSkillOpen(const SkillTreeData::SkillNode& node) const {
+        return SkillTreeData::isOpen(node, [this](const std::string& n) { return getSkillLevel(n); });
+    }
+    // A skill can't drop below what a later skill in its tree stands on: the level, or the tree's mastery.
     bool canLowerTo(const std::string& name, int level) const {
         const auto* self = SkillTreeData::findNode(name);
+        if (auto tree = SkillTreeData::treeOf(name); tree.count) {
+            auto now = [this](const std::string& n) { return getSkillLevel(n); };
+            auto then = [&](const std::string& n) { return n == name ? level : getSkillLevel(n); };
+            float have = SkillTreeData::masteryOf(tree, now), left = SkillTreeData::masteryOf(tree, then);
+            for (int i = 0; i < tree.count; i++) {
+                const auto& n = tree.nodes[i];
+                float need = SkillTreeData::masteryNeeded(n);
+                if (need > 0.0f && then(n.name) > 1 && have >= need - 0.0005f && left < need - 0.0005f) return false;
+            }
+        }
         if (level >= (self ? SkillTreeData::prerequisiteLevelOf(*self) : SkillTreeData::kPrerequisiteLevel)) return true;
         for (const auto& [other, sk] : skills_) {
             const auto* node = SkillTreeData::findNode(other);
@@ -567,6 +579,7 @@ public:
         for (const auto& node : tree) {
             if (xp <= 0.0f) return;
             if (node.branch != branch) continue;
+            if (!isSkillOpen(node)) break;   // (not yet: what's left is free XP, for the tree's other lines)
             if (skills_.count(node.name) && !skills_.at(node.name)->isMastered()) xp = feedSkill(node.name, xp);
         }
         freeXp_ += xp;
@@ -950,7 +963,8 @@ public:
     // moving a piece between pack and body doesn't.
     void addItemToInventory(std::shared_ptr<Item> item, const char* reason = "item") {
         if (!item) return;
-        if (item->isMythical()) {   // one of a kind: never a second
+        if (item->isMythical()) {   // the online seasons' prizes only (reason "season"), and one of a kind: never a second
+            if (std::string(reason) != "season" && std::string(reason) != "debug") return;
             for (const auto& it : inventory_) if (it && it->isMythical() && it->getName() == item->getName()) return;
             for (auto const& [slot, it] : equipment_) if (it && it->isMythical() && it->getName() == item->getName()) return;
         }
@@ -1052,6 +1066,7 @@ public:
         setSpellSlot(kSkillSlots, tree[4].name);
         currentMana_ = maxMana_;
     }
+    void debugSkillPoints(int n) { skillPoints_ += n; }
     void debugMasterSmith(int body) {
         for (const auto& node : SkillTreeData::kSmithingTree)
             if (skills_.count(node.name)) skills_[node.name]->setLevel(SkillTreeData::capOf(node));

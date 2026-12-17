@@ -82,6 +82,6 @@ EnemyCards::Stats EnemyCards::stats(MonsterRace r, MonsterClass c, int level) {
     float hp = rc.boss ? rc.health : rc.health * cc.health;
     float dmg = rc.boss ? rc.damage : rc.damage * cc.damage;
     float def = rc.boss ? rc.defense : rc.defense + cc.defense;
-    return {hp * (1.0f + growth.health * past), dmg * (1.0f + growth.damage * past),
+    return {hp * (1.0f + growth.health * past), EnemyCards::kHitHarder * dmg * (1.0f + growth.damage * past),
             def * (1.0f + growth.defense * past), rc.xp * cc.xp * (1.0f + growth.xp * past), cc.resistAll};
 }

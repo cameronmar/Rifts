@@ -8,6 +8,7 @@
 //
 // For a picture with no pile to hand: RIFTS_LOOT_DEMO=1 in the environment fills it with sample rows.
 #include "../Screens.h"
+#include "../GearRanks.h"
 
 #include "Renderer.h"
 
@@ -73,7 +74,7 @@ public:
             float countW = r.count > 1 ? ui.textWidth(std::to_string(r.count), 14) + ui.dp(8) : 0;
             float tx = slot.right() + ui.dp(10), tw = row.right() - ui.dp(12) - countW - tx;
             ui.c.pushClip({tx, row.y, tw, row.h});
-            ui.text(r.name, tx, row.cy() - ui.lineH(13) * 0.42f, 13, col::text);
+            ui.text(r.name, tx, row.cy() - ui.lineH(13) * 0.42f, 13, r.rank >= 0 ? rankColour(r.rank) : col::text);
             ui.c.popClip();
             if (r.count > 1) ui.text(std::to_string(r.count), row.right() - ui.dp(12), row.cy() - ui.lineH(14) * 0.42f, 14, col::goldLight, Align::RIGHT);
             if (ui.clicked(row)) { take(sh, r.kind, r.key); return; }
@@ -87,7 +88,7 @@ public:
     }
 
 private:
-    struct Row { int kind = 0, key = 0, count = 1; std::string name; };
+    struct Row { int kind = 0, key = 0, count = 1; std::string name; int rank = -1; };   // rank: a piece of gear's
 
     static bool demo() { static bool d = std::getenv("RIFTS_LOOT_DEMO") != nullptr; return d; }
 
@@ -96,6 +97,7 @@ private:
         std::vector<std::string> raw;
         if (demo()) raw = demoRows_;
         else raw = sh.r.lootRows();
+        auto ranks = demo() ? std::vector<int>{} : sh.r.lootGearRanks();
         rows_.clear();
         for (auto& s : raw) {
             // "kind|key|count|name" (the name may hold anything after the third bar)
@@ -107,6 +109,7 @@ private:
             r.count = std::atoi(s.substr(b + 1, c - b - 1).c_str());
             if (r.count <= 0) r.count = 1;
             r.name = s.substr(c + 1);
+            if (r.kind == 3 && r.key >= 0 && r.key < (int) ranks.size()) r.rank = ranks[r.key];
             rows_.push_back(r);
         }
     }

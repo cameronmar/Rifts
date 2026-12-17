@@ -1,6 +1,7 @@
 // The HUD (hud_overlay.xml, MainActivity.updateHUD, DamagePopupView, UltMeterView, ActionButton): drawn by
 // the Shell under the screens. The PC's controls are keys, so the phone's touch buttons become key-marked
 // sockets: the four skills (1-4), the attack (mouse / F), the ultimates (R, T).
+#include "GearRanks.h"
 #include "Shell.h"
 #include "Screens.h"
 
@@ -223,7 +224,7 @@ void Shell::drawHud() {
     if (card.size() >= 7 && bx.target.w > ui.dp(120)) {
         Rect tc = Rect::centered(bx.target.cx(), bx.target.cy(), std::min(ui.dp(300), bx.target.w), bx.target.h);
         ui.panel(tc, "ui_panel_small");
-        ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, col::goldLight, Align::CENTER);
+        ui.text(card[0] + "  Lv " + card[1], tc.cx(), tc.y + ui.dp(8), 12, card.size() > 7 && atoi(card[7].c_str()) > 0 ? rankColour(atoi(card[7].c_str())) : col::goldLight, Align::CENTER);
         ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, col::hp);
         ui.text("You hit " + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
     }

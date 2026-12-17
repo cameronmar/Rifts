@@ -21,6 +21,8 @@ namespace EnemyCards {
         Element attack = Element::NONE;
         float resist[(int) Element::NONE + 1] = {};
     };
+    // Every enemy's blow, over what enemies.json gives it (Cameron, 17 Dec 2026: the fights were too easy).
+    constexpr float kHitHarder = 2.0f;
     struct Stats { float health, damage, defense, xp, resistAll; };
 
     void load(const std::string& json);

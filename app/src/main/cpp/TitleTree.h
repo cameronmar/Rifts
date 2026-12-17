@@ -227,8 +227,7 @@ template<class LevelOf>
 const SkillTreeData::SkillNode* nextNode(const Track& t, LevelOf levelOf) {
     for (const auto* n : t.nodes) {
         if (levelOf(n->name) >= SkillTreeData::capOf(*n)) continue;
-        if (const auto* pre = SkillTreeData::findPrerequisiteNode(*n))
-            if (levelOf(pre->name) < SkillTreeData::prerequisiteLevelOf(*pre)) return nullptr;
+        if (!SkillTreeData::isOpen(*n, levelOf)) return nullptr;
         return n;
     }
     return nullptr;

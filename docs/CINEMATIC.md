@@ -624,3 +624,19 @@ bending slightly, make the animations of fighting with objects more sharper and 
   1.5 through the middle, 0.5 getting up; the body's travel follows the same curve (root motion), so the feet
   stay with the ground. Same length, same distance, the evade window unchanged (real time). The player only.
 
+## When a tree's skills open (17 Dec 2026)
+
+Cameron: the last skill came "way too quickly"; the first two should come fairly quickly, and the last want about half the
+whole tree mastered. For the elements', the hidden magics' and the weapons' trees (`SkillTreeData::isOpen`):
+
+| Skill | Opens with |
+|---|---|
+| 1st | the tree |
+| 2nd | the 1st at level 5 |
+| 3rd | the 2nd at 5, and 10% of the tree |
+| 4th | the 3rd at 5, and 25% |
+| 5th | the 4th at 5, and 50% |
+
+The share is of the whole heading (all three lines of Fire). In an element's tree each skill counts up to level 20, so it
+wants breadth; a weapon's five count whole. Half is about 145 points either way. A skill already begun stays open. Practice
+that a closed skill can't take becomes free XP. A cinematic skill still comes at its own rank's 5th level.

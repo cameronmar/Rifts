@@ -862,7 +862,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         aout << "AI: a coward flees, badly hurt" << std::endl;
                     } else if (brain.move == Move::Hold) {
                         brain.urge -= thought;
-                        int cap = rush_ > 0.0f || rage ? 99 : brain.temper == Temper::Brute ? 3 : 2;
+                        int cap = rush_ > 0.0f || rage ? 99 : 3;   // (2, and 3 for brutes, before 17 Dec)
                         bool opening = playerRead_.open && dist < reach + 3.0f && brain.temper != Temper::Coward &&
                                        (brain.temper == Temper::Opportunist || aiRand() < 0.3f);
                         if (opening || ((brain.urge <= 0.0f || rush_ > 0.0f) && attackers_ < cap)) {
@@ -1077,7 +1077,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 // The blow falls on an ally.
                 brain.strikeDone = true;
                 if (dist <= mReach) {
-                    float dmg = e.monster.getDamage() * mv.damage * (brain.disarmed > 0.0f ? 0.5f : 1.0f);
+                    float dmg = e.monster.getDamage() / EnemyCards::kHitHarder * mv.damage * (brain.disarmed > 0.0f ? 0.5f : 1.0f);
                     foe->hp -= dmg;
                     foe->hitFlash = kHitFlashDuration;
                     activeDamageTexts_.push_back({dmg, {foe->pos.x, foe->pos.y + 2.2f, foe->pos.z}, 1.0f, true, true});
@@ -1155,6 +1155,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     }
                     auto result = CombatSystem::calculateMonsterAttack(e.monster, *player_);
                     result.damage *= mv.damage * (guarded ? 1.0f - kGuardHeldShare : 1.0f);
+                    if (storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block")
+                        result.damage /= EnemyCards::kHitHarder;   // the lesson fight teaches at the old strength
                     if (brain.disarmed > 0.0f) result.damage *= 0.5f;   // its weapon was torn aside
                     bool blocked = guarded;
                     if (parryWindow_ && result.damage > 0) {
@@ -1409,7 +1411,9 @@ void Simulation::updateEnemies(float deltaTime) {
 std::string Simulation::foeName(const Monster& m) {
     std::string who = m.getName().empty()
         ? EnemyCards::race(m.getRace()).name + " " + EnemyCards::className(m.getMonsterClass()) : m.getName();
-    return m.affixes() ? m.affixTitle() + " " + who : who;
+    if (m.affixes()) who = m.affixTitle() + " " + who;
+    static const char* kRank[7] = {"Standard", "Good", "Fine", "Epic", "Unique", "Legendary", "Mythical"};
+    return m.rareBy() > 0 ? std::string(kRank[(int) m.rank()]) + " " + who : who;   // a rare one says what it is
 }
 
 // Called just before a blow takes its health.
@@ -1582,6 +1586,7 @@ void Simulation::spawnMonster() {
     if (hasEnemyRig(MonsterRace::FALLEN) && mc >= MonsterClass::COMMANDER && !inSubMap_) race = MonsterRace::FALLEN;
 
     currentMonster_ = std::make_unique<Monster>(race, mc, currentWave_);
+    maybeRare(*currentMonster_);
     if (debugTough_.load()) currentMonster_->debugToughen(8.0f);
     currentMonsterRace_ = race;
     // The wave gathers a few strides ahead of wherever the player stands.
@@ -1610,6 +1615,7 @@ void Simulation::spawnMonster() {
                 pos.y = groundHeight(pos.x, pos.z);
                 SquadMonster member{std::make_unique<Monster>(squadRace, MonsterClass::FOOT_SOLDIER, currentWave_), squadRace, pos};
                 if (debugTough_.load()) member.monster->debugToughen(8.0f);
+                maybeRare(*member.monster);
                 if (currentWave_ >= 6 && aiRand() < 0.1f) member.monster->rollAffixes(1);   // now and then, late in a run
                 member.anim.time = (float)(rand() % 100) / 100.0f * 1.5f; // stagger idle phase so they don't move in lockstep
                 squadMonsters_.push_back(std::move(member));
@@ -2067,7 +2073,7 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
             fx({FxEvent::DUST, {pos.x, deathGroundY + 1, pos.z}, vel});
         }
 
-    auto drops = LootSystem::generateLoot(monster, player_->getLuckLevel(), player_->getAppraisalLevel(), &player_->perks());
+    auto drops = LootSystem::generateLoot(monster, player_->getLevel(), player_->getLuckLevel(), &player_->perks());
     player_->practise(UtilityPerks::APPRAISAL, 1.0f + (float) (int) monster.getMonsterClass());
     {
         // The pile or pouch is there once the death clip ends (the soulless go to ash then).
@@ -2110,7 +2116,8 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
              << " skill points available !!!" << std::endl;
     }
 
-    aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones." << std::endl;
+    aout << "LOOT DROPPED: " << drops.gold << " Gold, " << drops.stoneCount << " Mana Stones, " << drops.componentCount << " Components, "
+         << drops.metalCount << " bars, " << (drops.gear.empty() ? std::string("no gear") : drops.gear[0]->getName()) << " (rank " << (int) monster.rank() << ")." << std::endl;
 
     // Spawn Loot Particles
     for (int i = 0; i < 10; ++i) {
@@ -3661,7 +3668,7 @@ void Simulation::dropLegendary(const Monster& monster) {
     bool master = n == "Slave-Master" || n == "Slave-Driver";
     float chance = monster.getMonsterClass() >= MonsterClass::COMMANDER ? 0.25f : master ? 0.15f : 0.08f;
     if (forceLegendDrop_) { chance = 1.0f; forceLegendDrop_ = false; }
-    if (aiRand() >= chance) return;
+    if (aiRand() >= chance * LootSystem::luckMult(player_->getLuckLevel())) return;
     auto held = player_->getEquippedItem(Slot::HAND_R);
     WeaponKind kind = held ? held->getWeaponKind() : WeaponKind::NONE;
     if (Legend::forKind(kind) == Legend::NONE || aiRand() < 0.4f) kind = Legend::def(1 + (int) (aiRand() * (Legend::COUNT - 1)) % (Legend::COUNT - 1)).kind;
@@ -5662,6 +5669,7 @@ void Simulation::spawnGroup(const std::vector<EncounterWave>& group, bool adds, 
         int lv = StoryData::scalesToPlayer(w.name) && player_ ? std::max(1, player_->getLevel()) : level;
         auto m = std::make_unique<Monster>(w.race, w.cls, lv);
         m->setName(w.name);
+        maybeRare(*m);
         if (debugTough_.load()) m->debugToughen(8.0f);
         // A rift's currents (RiftRuns.h) on everything that comes through it: the modifiers on every
         // enemy, elites rolling their own back (setName cleared them), Thick Hides and Sharp Teeth.
@@ -6217,7 +6225,7 @@ std::vector<std::string> Simulation::lootRows() {
     std::lock_guard<std::mutex> lock(lootMutex_);
     float px = playerPos_.x - lootAt_.x, pz = playerPos_.z - lootAt_.z;
     if (!lootOpen_ || battle_.load() || px * px + pz * pz > kLootReach * kLootReach) { lootOpen_ = false; return {}; }
-    int gold = 0, parts = 0, stones[8] = {}, gear = 0;
+    int gold = 0, parts = 0, stones[8] = {}, bars[8] = {}, gear = 0;
     std::vector<std::string> items, rows;
     for (const auto& p : ashPiles_) {
         float dx = p.pos.x - lootAt_.x, dz = p.pos.z - lootAt_.z;
@@ -6225,15 +6233,39 @@ std::vector<std::string> Simulation::lootRows() {
         gold += p.loot.gold;
         parts += p.loot.componentCount;
         stones[std::clamp((int) p.loot.stoneRank, 0, 7)] += p.loot.stoneCount;
+        bars[std::clamp((int) p.loot.metal, 0, 7)] += p.loot.metalCount;
         for (const auto& g : p.loot.gear) items.push_back("3|" + std::to_string(gear++) + "|1|" + (g ? g->getName() : std::string("Gear")));
     }
     static const char* kStone[] = {"Common mana stone", "Uncommon mana stone", "Rare mana stone", "Legendary mana stone"};
     if (gold > 0) rows.push_back("0|0|" + std::to_string(gold) + "|Gold");
     for (int r = 3; r >= 0; --r) if (stones[r] > 0) rows.push_back("1|" + std::to_string(r) + "|" + std::to_string(stones[r]) + "|" + kStone[r]);
     if (parts > 0) rows.push_back("2|0|" + std::to_string(parts) + "|Components");
+    for (int m = 7; m >= 0; --m) if (bars[m] > 0) rows.push_back("4|" + std::to_string(m) + "|" + std::to_string(bars[m]) + "|" + Materials::getProperties((MetalType) m).name + " Ingot");
     rows.insert(rows.end(), items.begin(), items.end());
     if (rows.empty()) lootOpen_ = false;
     return rows;
+}
+
+std::vector<int> Simulation::lootGearRanks() {
+    std::lock_guard<std::mutex> lock(lootMutex_);
+    std::vector<int> out;
+    if (!lootOpen_) return out;
+    for (const auto& p : ashPiles_) {
+        float dx = p.pos.x - lootAt_.x, dz = p.pos.z - lootAt_.z;
+        if (!p.burst || p.hall != inHall_ || dx * dx + dz * dz > kLootGather * kLootGather) continue;
+        for (const auto& g : p.loot.gear) out.push_back(g ? (int) g->getRank() : 0);
+    }
+    return out;
+}
+
+// Rare enemies (Cameron, 17 Dec 2026: Luck brings them). Not a story's own people, the lesson fight's, or a battle for ground.
+void Simulation::maybeRare(Monster& m) {
+    if (!player_ || (!m.getName().empty() && m.getMonsterClass() != MonsterClass::FOOT_SOLDIER) || (dungeon_.on && dungeon_.territory >= 0)) return;
+    if (storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block") return;
+    int forced = debugRare_.load(), luck = player_->getLuckLevel();
+    if (forced > 0) m.makeRare(forced);
+    else if (forced == 0 && aiRand() < LootSystem::rareChance(luck)) m.makeRare(LootSystem::rareSteps(luck));
+    if (m.rareBy() > 0) aout << "RARE: " << foeName(m) << ", rank " << (int) m.rank() << std::endl;
 }
 
 void Simulation::takeLoot(int kind, int key) {

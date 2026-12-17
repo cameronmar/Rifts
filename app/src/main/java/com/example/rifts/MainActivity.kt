@@ -1294,7 +1294,7 @@ class MainActivity : GameActivity() {
             val tier = p[4].toIntOrNull() ?: 0
             SkillWebView.Node(treeId, category, p[0], p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0, branch, tier,
                 p[6].toIntOrNull() ?: 0, p[7] == "1", p[8], element && (branch == 0 || (branch == 1 && tier == 0)))
-                .also { it.slot = equipped.indexOf(it.name) }
+                .also { it.slot = equipped.indexOf(it.name); it.why = p.getOrElse(9) { "" } }
         }
 
     private fun refreshSkillWeb() {
@@ -1341,7 +1341,7 @@ class MainActivity : GameActivity() {
         card.findViewById<TextView>(R.id.card_name).text = node.name
         val kind = if (node.category in elementTrees.map { it.first }) "${node.tree} · ${branchNames.getOrElse(node.branch) { "" }}" else node.tree
         val status = when {
-            !node.unlocked -> if (node.category == "Utility") "Locked - master the rank before it" else "Locked - raise the previous skill to 5"
+            !node.unlocked -> node.why.ifEmpty { "Locked" }
             node.mastered -> "Mastered"
             else -> "Level ${node.level} / ${node.cap}"
         }

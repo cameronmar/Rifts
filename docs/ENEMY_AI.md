@@ -28,7 +28,8 @@ the Fallen 20/40/40/0. Captains and above are never cowards.
 - **Hold** (waiting its turn). It circles at its waiting distance, drifting in and out, and turns back now and
   then. Enemies push apart so no two wait in the same spot. All but the flankers stay within about 70° of where
   the player faces.
-- **Engage.** At most 2 enemies close in and swing at once (3 if brutes). The leader's war cry lifts the limit.
+- **Engage.** At most 3 enemies close in and swing at once (2, and 3 if brutes, before 17 Dec 2026; every blow also hits twice
+  as hard since, `EnemyCards::kHitHarder`, but for the lesson fight's). The leader's war cry lifts the limit.
 - **Retreat.** It backs off 2.5 m further than its waiting distance, then comes back.
 - Bodies ease into their pace instead of snapping to it. Circling turns the body partly into the direction of
   travel. Backing off plays the walk backwards, still facing the player. There are no strafe clips yet.

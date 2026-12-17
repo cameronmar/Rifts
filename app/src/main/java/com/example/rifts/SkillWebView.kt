@@ -37,6 +37,7 @@ class SkillWebView @JvmOverloads constructor(context: Context, attrs: AttributeS
         var level: Int, val cap: Int, val branch: Int, val tier: Int,
         var xp: Int, var unlocked: Boolean, val tierName: String, val isSpell: Boolean,
     ) {
+        var why = ""   // why it's locked
         var x = 0f
         var y = 0f
         var slot = -1 // HUD spell slot it's equipped in, -1 = none

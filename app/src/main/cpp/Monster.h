@@ -57,6 +57,23 @@ public:
     MonsterClass getMonsterClass() const { return class_; }
     int getLevel() const { return level_; }
     float getXPReward() const { return xpReward_; }
+    // Its rank, on gear's ladder: its class's, and more for a rare one (LootSystem: what it's sure to drop).
+    static EquipmentRank classRank(MonsterClass c) {
+        static const EquipmentRank k[5] = {EquipmentRank::STANDARD, EquipmentRank::FINE, EquipmentRank::EPIC, EquipmentRank::UNIQUE, EquipmentRank::LEGENDARY};
+        return k[std::clamp((int) c, 0, 4)];
+    }
+    EquipmentRank rank() const { return (EquipmentRank) std::min((int) classRank(class_) + rareBy_, (int) EquipmentRank::LEGENDARY); }
+    int rareBy() const { return rareBy_; }
+    // A rare one, `steps` ranks above its class: tougher, hits harder, worth more, and from two steps up with a modifier.
+    void makeRare(int steps) {
+        steps = std::min(steps, (int) EquipmentRank::LEGENDARY - (int) classRank(class_));
+        if (steps <= 0 || rareBy_ > 0) return;
+        rareBy_ = steps;
+        maxHealth_ *= 1.0f + 0.4f * (float) steps; currentHealth_ = maxHealth_;
+        damage_ *= 1.0f + 0.12f * (float) steps;
+        xpReward_ *= 1.0f + 0.6f * (float) steps;
+        if (steps >= 2 && !affixes_) rollAffixes(1);
+    }
     // A story name ("Skarn Grey-Hide"); empty for plain wave enemies.
     const std::string& getName() const { return name_; }
     void setName(const std::string& name) { name_ = name; affixes_ = 0; }   // story enemies are as written
@@ -94,6 +111,7 @@ private:
     float maxHealth_, currentHealth_, damage_, defense_, xpReward_, resistAll_;
     float healthFloor_ = 0.0f;
     uint8_t affixes_ = 0;
+    int rareBy_ = 0;
     bool shielded_ = false;
     bool archer_ = false;
 };

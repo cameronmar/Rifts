@@ -280,6 +280,7 @@ public:
     // once it's all taken, a fight starts, or you've walked off.
     bool openLoot(int serial);
     std::vector<std::string> lootRows();
+    std::vector<int> lootGearRanks();        // the loot window's gear, in its rows' order
     void takeLoot(int kind, int key);                          // kind -1: all of it
     void closeLoot();
     int ultShown() const { return ultShown_.load(); }
@@ -721,6 +722,7 @@ protected:
     void legendArrow(const Vector3& from, const Vector3& to);  // an arrow was loosed
     void stepLegends(float dt);
     void dropLegendary(const Monster& monster);
+    void maybeRare(Monster& m);              // an enemy just made may be a rare one (LootSystem::rareChance)
     struct LegendEvent {
         enum Kind { HIT, AREA, WAVE, LINE, CHAIN, KNIFE } kind;
         float t = 0.0f;
@@ -753,6 +755,7 @@ protected:
     int throughSwing(const EnemyBrain& b, int tier, bool crit) const;   // the reaction a weapon's blow gets
     int critRolled_ = -1;        // this blow's roll, if strikeCaught has already made it
     bool forceFlinch_ = false;   // this blow throws it back whatever the roll
+    static inline std::atomic<int> debugRare_{0};   // checks: every enemy that many ranks up (-1: none)
     static inline std::atomic<int> debugCrit_{-1};   // checks: the chance in percent (-1: the character's own)
     std::vector<const Monster*> visited_;   // Blade Storm: the foes already cut; Severing Moon: its marks
     // D, the ultimates' cut-in: seconds the world is held while the camera comes in close (Renderer),
