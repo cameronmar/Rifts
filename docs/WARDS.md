@@ -34,3 +34,12 @@ Cameron, 18 Dec 2026. The design and what's still to decide are in the project's
 ## Not yet
 - Captains and mages raising wards of their own; the five ward skills' differences; each element's small extra;
   a ward keeping off the matching enemy skill; the effects on bosses halving with repeats.
+
+## Enemy wards (18 Dec 2026, [placeholder] rules)
+- A captain or worse whose race has an element raises a ward of it as the fight starts: a quarter of its health
+  (`Simulation::enemyRaisesWard`). Not the story's own bosses, whose fights are tuned as they are. Mages too, once
+  there are enemy mages.
+- Your blows wear it as yours is worn (`MagicSystem::wardTakes`): your spell's element against its, weapons x1.
+  Broken: "<name>'s ward breaks.", and what's left of the blow goes through.
+- Drawn as the player's shield is, in front of it and facing you, fainter as it wears.
+- Seen: a beast-man captain raised a wind ward of 252 and it broke under blows 15 s later.

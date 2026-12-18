@@ -778,10 +778,29 @@ void Ui::confirm(const std::string& title, const std::string& body, std::functio
     modal_ = {true, title, body, yes, no, std::move(answer)};
 }
 
+void Ui::choice(const std::string& title, const std::string& body, std::vector<std::string> options, std::function<void(int)> chosen) {
+    modal_ = {}; modal_.open = true; modal_.title = title; modal_.body = body; modal_.options = std::move(options); modal_.chosen = std::move(chosen);
+}
+
 void Ui::drawModal() {
     if (!modal_.open) return;
     blocked_ = false;
     dim(Color{0, 0, 0, 150});
+    if (!modal_.options.empty()) {   // a list of answers, one under another
+        float w = std::min((float) width() - dp(40), dp(520)), bh = dp(40), gap = dp(8);
+        float bodyH = modal_.body.empty() ? 0.0f : font.wrap(modal_.body, dp(14), w - dp(60)).size() * lineH(14);
+        float listH = modal_.options.size() * (bh + gap);
+        Rect p = Rect::centered(width() * 0.5f, height() * 0.5f, w, dp(86) + bodyH + listH);
+        panel(p);
+        text(modal_.title, p.cx(), p.y + dp(24), 18, col::gold, Align::CENTER);
+        if (bodyH > 0) textBox(modal_.body, {p.x + dp(30), p.y + dp(56), p.w - dp(60), bodyH}, 14, col::text, Align::CENTER);
+        float y = p.y + dp(62) + bodyH;
+        for (size_t i = 0; i < modal_.options.size(); ++i, y += bh + gap)
+            if (button({p.x + dp(30), y, p.w - dp(60), bh}, modal_.options[i], i == 0 ? goldButton() : ButtonStyle{})) {
+                auto c = modal_.chosen; modal_ = {}; if (c) c((int) i); return;
+            }
+        return;
+    }
     float w = std::min((float) width() - dp(40), dp(460));
     float bodyH = font.wrap(modal_.body, dp(14), w - dp(60)).size() * lineH(14);
     Rect p = Rect::centered(width() * 0.5f, height() * 0.5f, w, dp(130) + bodyH);

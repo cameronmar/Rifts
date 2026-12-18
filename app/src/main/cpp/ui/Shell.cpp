@@ -173,6 +173,12 @@ void Shell::pollEngine() {
     if (hudShowing && r.takeDemoEnded() && !savesOff)
         ui.confirm("The end of the demo", "That's the end of Act 1 for now. You can keep exploring the steppe.", nullptr, "Continue", "");
     if (r.takeAutoArrived()) toast("You've reached the waypoint");
+    // A beaten boss awaiting your verdict (kill, trial, collar...): asked as the phone asks it (MainActivity.showFateDialog).
+    if (hudShowing && talkingTo_ < 0 && !ui.modalOpen() && time >= fateNext_) {
+        fateNext_ = time + 0.5;
+        std::string f = r.pendingFate();
+        if (!f.empty()) showFate(f);
+    }
     { auto res = r.takeStageResult(); if (!res.empty()) if (auto sc = makeStageResult(res)) { closeTalk(); push(std::move(sc)); } }
     for (auto& c : r.takeBoardCelebrations()) addBanner(c);
     if (stack_.empty() && r.pollAutosave()) saveGame(true);
@@ -540,6 +546,24 @@ void Shell::continueGame(int slot) {
     closeAll();
 }
 
+void Shell::showFate(const std::string& pending) {
+    std::vector<std::string> f;
+    { std::string part; for (char ch : pending + "|") { if (ch == '|') { f.push_back(part); part.clear(); } else part += ch; } }
+    if (f.size() < 2) return;
+    std::vector<std::string> opts, labels;
+    { std::string o; for (char ch : f[1] + ",") { if (ch == ',') { if (!o.empty()) opts.push_back(o); o.clear(); } else o += ch; } }
+    const std::string gold = f.size() > 2 ? f[2] : "?", hours = f.size() > 3 ? f[3] : "?";
+    for (const auto& o : opts)
+        labels.push_back(o == "kill" ? "Kill (feared)" : o == "trial" ? "Put on trial: " + gold + " gold, " + hours + " h (just)"
+                         : o == "collar" ? "Collar (they fight for you)" : o == "guard" ? "Stand guard (Templar)"
+                         : o == "release" ? "Let them go (Warden)" : o == "expose" ? "Expose them (Sentinel)" : o);
+    r.setWorldPaused(true);
+    ui.choice("The fate of " + f[0], "", labels, [this, opts](int i) {
+        std::string res = r.chooseFate(opts[i]);
+        toast(res.substr(res.find('|') + 1), 4.0f);
+        r.setWorldPaused(false);
+    });
+}
 void Shell::newGame(int slot) {
     activeSlot = slot;
     Renderer::beginCreator();

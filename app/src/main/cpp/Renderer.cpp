@@ -10352,7 +10352,9 @@ std::string Renderer::onTerritoryBattle(int t, bool won, bool defend) {
 void Renderer::onBossDefeated(const std::string& id, const std::string& name) {
     if (!player_) return;
     std::lock_guard<std::mutex> lock(territoryMutex_);
-    player_->fates().await("boss_" + id, name, -1);
+    // A raid's boss is a main boss, a dungeon's a medium one (the Collar Room holds so many of each: FateSystem.h).
+    const Encounter* e = StoryData::encounter(story_.zone(), id);
+    player_->fates().await("boss_" + id, name, -1, e && e->kind == EncounterKind::RAID);
 }
 
 std::string Renderer::pendingFate() {
@@ -10384,7 +10386,8 @@ std::string Renderer::chooseFate(const std::string& choice) {
         if (ch == Fate::Choice::TRIAL && player_->getGold() < Fate::Book::trialGold(c, sentinel))
             return "0|A trial needs " + std::to_string(Fate::Book::trialGold(c, sentinel)) + " gold";
         int t = book.pending.territory;
-        auto o = book.choose(ch, now, c, player_->getOrder(), player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), sentinel);
+        const int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::HALL) : 0;
+        auto o = book.choose(ch, now, c, player_->getOrder(), player_->knowsOrder(Order::TEMPLAR), player_->knowsOrder(Order::WARDEN), sentinel, hall);
         if (!o.ok) return "0|" + o.message;
         if (o.goldCost > 0) player_->spendGold(o.goldCost, "trial");
         auto& sys = player_->territory();
@@ -10783,6 +10786,19 @@ void Renderer::drawInteractHighlight(const float* viewProj, float timeSeconds) {
 
 void Renderer::drawWardShield(float dt) {
     if (!player_) return;
+    // Enemies' wards: the same shield, in front of them, facing you.
+    auto enemyWard = [&](const EnemyBrain& b, const Vector3& p, float size) {
+        if (b.ward <= 0.0f) return;
+        float dx = playerPos_.x - p.x, dz = playerPos_.z - p.z, l = std::max(0.01f, sqrtf(dx * dx + dz * dz));
+        Vector3 f = {dx / l, 0.0f, dz / l};
+        float g = groundHeight(p.x, p.z);
+        spellFx_.wardShield(b.wardEl, {p.x + f.x * 0.8f * size, g + 1.2f * size, p.z + f.z * 0.8f * size}, f, g, 0.35f + 0.65f * b.ward / std::max(1.0f, b.wardMax), 1.0f, b.wardFlare, dt);
+    };
+    if (currentMonster_ && !isMonsterDying_) enemyWard(enemyBrain_, enemyPos_, engagedSize());
+    {
+        std::lock_guard<std::mutex> lock(squadMutex_);
+        for (const auto& s : squadMonsters_) if (!s.falling()) enemyWard(s.brain, s.pos, kindFor(s.race, MonsterClass::FOOT_SOLDIER).size);
+    }
     float yaw = playerYawDeg_ * (3.14159265f / 180.0f);
     Vector3 face = {sinf(yaw), 0.0f, cosf(yaw)};
     float ground = playerGroundedPos_.y;

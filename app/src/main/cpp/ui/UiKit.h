@@ -270,6 +270,8 @@ public:
     // A modal question: Yes/No (or one OK). The answer comes back once, through the callback.
     void confirm(const std::string& title, const std::string& body, std::function<void(bool)> answer,
                  const std::string& yes = "Yes", const std::string& no = "No");
+    // A modal with a list of answers, one button each; the chosen one's index comes back once (a boss's verdict).
+    void choice(const std::string& title, const std::string& body, std::vector<std::string> options, std::function<void(int)> chosen);
     bool modalOpen() const { return modal_.open; }
     void drawModal();
 
@@ -310,7 +312,7 @@ private:
     Rect pressedIn_{-1, -1, 0, 0};
     bool pressedAny_ = false;
     std::string sliding_;
-    struct Modal { bool open = false; std::string title, body, yes, no; std::function<void(bool)> answer; } modal_;
+    struct Modal { bool open = false; std::string title, body, yes, no; std::function<void(bool)> answer; std::vector<std::string> options; std::function<void(int)> chosen; } modal_;
     std::string toast_; float toastLeft_ = 0;
     Rect toastAt_{0, 0, 0, 0};   // over a menu: where it found room (it stays there while nothing is under it)
     float time_ = 0;

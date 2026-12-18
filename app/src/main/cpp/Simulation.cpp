@@ -468,7 +468,8 @@ void Simulation::rollTemper(EnemyFighter& e) {
     using T = EnemyBrain::Temper;
     EnemyBrain& b = e.brain;
     b.rolled = true;
-    const bool first = e.monster.getName() == "Proctor Dunmore";   // (the first boss is tuned as he is: no skill, no tricks)
+    if (e.monster.getName() == "Old Grey") { e.monster.debugToughen(0.8f); e.monster.scaleDamage(0.85f); }   // a captain, eased: the lunge is what's meant to hurt (tested: masher loses, parry-and-roll wins)
+    const bool first = e.monster.getName() == "Proctor Dunmore" || e.monster.getName() == "Old Grey";   // (the first bosses are tuned as they are: no skill; Old Grey has his lunge)
     b.iq = first ? 0.1f : EnemySkills::iq(e.monster, harder());
     b.skill = !first && aiRand() < (debugSkills_.load() ? 1.0f : EnemySkills::knows(e.monster)) ? EnemySkills::forRace(e.monster.getRace()) : 0;
     b.skillCool = 2.0f + 3.0f * aiRand();
@@ -541,7 +542,7 @@ void Simulation::updatePlayItself(float dt) {
         return;
     }
     if (autoTrack_.load()) { setAutoTrack(false); handleMove(0, 0); }
-    if (!mash && player_->getHealthPercent() < 45 && !tutorial_.learning()) handleHeal();
+    if (!mash && flasks_ > 0 && player_->getHealthPercent() < 45 && !tutorial_.learning()) handleHeal();
     float close = 0.0f;   // the swing nearest landing on me
     for (const auto& t : threats_) {
         float d = sqrtf((t.pos.x - playerPos_.x) * (t.pos.x - playerPos_.x) + (t.pos.z - playerPos_.z) * (t.pos.z - playerPos_.z));
@@ -552,7 +553,7 @@ void Simulation::updatePlayItself(float dt) {
     if (level == 2 && !playDodged_)
         for (const auto& t : threats_) {
             float d = sqrtf((t.pos.x - playerPos_.x) * (t.pos.x - playerPos_.x) + (t.pos.z - playerPos_.z) * (t.pos.z - playerPos_.z));
-            if (t.unparry && t.windup > 0.55f && d < t.reach + 0.6f) { playDodged_ = true; handleRoll(); return; }
+            if (t.unparry && t.windup > 0.55f && d < t.reach + 2.5f) { playDodged_ = true; handleRoll(); return; }
         }
     if (close > 0.62f && !playDodged_) {   // a beginner sees two in five coming
         playDodged_ = true;
@@ -750,6 +751,13 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
             if (v > best) { best = v; chosen = avail[k]; }
         }
     }
+    // Old Grey: every third swing his lunging bite, wound up slower so it can be seen and dodged.
+    if (e.monster.getName() == "Old Grey" && pick == 0 && !b.casting) {
+        int at = -1;
+        for (int k = 0; k < n; k++) if (std::string(kMoves[avail[k]]) == "attack2") at = avail[k];
+        if (at >= 0 && (++greySwings_ % 3 == 0) && blowClock_ - greyLungeAt_ >= kGreyLungeGap) { chosen = at; greyLungeAt_ = blowClock_; }
+        else if (at >= 0 && chosen == at && n > 1) for (int k = 0; k < n; k++) if (avail[k] != at) { chosen = avail[k]; break; }
+    }
     // The Proctor's lessons: every other swing is the next one's kind, plain ones between.
     if (isProctor(e.monster)) {
         bossLessonSwing_ = 0;
@@ -761,6 +769,7 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
     }
     b.lastSwing = chosen;
     triggerOneShot(e.anim, e.skel, kMoves[chosen]);
+    if (greyLunge(e.monster, kMoves[chosen])) { e.anim.oneShotRate = 0.6f; aout << "AI: Old Grey gathers for his lunge" << std::endl; }
     // Now and then a cry as it comes in (a heavy move always).
     if (chosen >= 4 || rand() % 3 == 0) if (int cry = raceCry(e.monster.getRace(), false); cry >= 0) playSfxAt(cry, e.pos, 0.8f);
     b.strikeDone = false;
@@ -899,6 +908,8 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     float reach = kOrcAttackStart * e.size;
     bool reacting = e.anim.oneShot == "hit";
     brain.disarmed = std::max(0.0f, brain.disarmed - deltaTime);
+    brain.wardFlare = std::max(0.0f, brain.wardFlare - deltaTime * 2.5f);
+    if (!brain.wardRaised && squadAlerted_ && !e.monster.isDead()) enemyRaisesWard(e);
     brain.guardDown = std::max(0.0f, brain.guardDown - deltaTime);
     brain.slow = std::max(0.0f, brain.slow - deltaTime);    // hidden magic (HiddenMagic.h)
     brain.root = std::max(0.0f, brain.root - deltaTime);
@@ -1250,6 +1261,18 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     break;
                 }
             }
+            if (brain.move == Move::Engage && !foe && isCollarMaster(e.monster) && brain.pounceCool <= 0.0f && dist > reach + 1.0f && dist < 5.5f &&
+                aim < 30.0f && swingGap_ <= 0.0f && e.skel && e.skel->hasClip("hook")) {
+                // The Collar-Master throws his collar on its chain at one who keeps out of reach.
+                triggerOneShot(e.anim, e.skel, "hook");
+                e.anim.oneShotRate = 0.65f;   // (wound up slow enough to see, the red "!" over him)
+                brain.strikeDone = false; brain.hitIndex = 0; brain.rmYaw = e.yawDeg; brain.ai = EnemyAI::Attack; brain.lastSwing = -1; brain.casting = 0;
+                brain.pounceCool = 8.0f;
+                brain.vel = {0, 0, 0};
+                swingGap_ = kSwingGap;
+                aout << "AI: the Collar-Master throws his collar" << std::endl;
+                break;
+            }
             if (!foe && brain.move == Move::Hold && dist <= reach && aim < kChanceAim && !e.monster.archer()) {
                 // The chance (15 Dec): the player has come within its reach in front of it. It
                 // doesn't wait for its turn: it swings (once the last enemy's swing is kSwingGap old).
@@ -1266,6 +1289,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 // (and the more you parry, the more the clever feint)
                 brain.feint = !brain.punish && !foe && debugSkills_.load() == 0 && aiRand() < std::min(0.55f, feintChance(brain.temper) + iq * (0.08f + 0.12f * parryHabit_));
                 int pick = brain.punish ? 1 : (playerRead_.blocking && brain.temper == Temper::Brute) ? 2 : 0;
+                if (collarFollow_ && isCollarMaster(e.monster)) { pick = 2; collarFollow_ = false; }   // dragged in: his heaviest
                 if (debugSkills_.load() == 2) pick = 0;
                 if (!startEnemySwing(e, pick)) break;
                 if (brain.punish) aout << "AI: punishes an opening" << std::endl;
@@ -1278,7 +1302,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
         }
         case EnemyAI::Attack: {
             // Small tracking turn during the wind-up only.
-            const EnemyMoveInfo& mv = enemyMove(e.skel, e.anim.oneShot);
+            const EnemyMoveInfo mv = moveOf(e.monster, e.skel, e.anim.oneShot);
             float impact = mv.hits[std::min(brain.hitIndex, mv.nHits - 1)];
             float mReach = kOrcReach * e.size * mv.reach;
             bool wasDone = brain.strikeDone;
@@ -1470,6 +1494,17 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     if (bossLessonNow_ && isProctor(e.monster)) result.damage *= kBossLessonHurts;   // a lesson's blow lands gently
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
                     result.damage = player_->wardAbsorb(result.damage, e.monster.getAttackElement());   // the ward takes what gets past the guard
+                    if (collarThrow(e.monster, e.anim.oneShot) && dist > 1.8f) {
+                        // Caught by the collar: dragged to his feet, and his heaviest comes next.
+                        Vector3 to = {playerPos_.x - e.pos.x, 0.0f, playerPos_.z - e.pos.z};
+                        float l = std::max(0.01f, sqrtf(to.x * to.x + to.z * to.z));
+                        playerPos_.x = e.pos.x + to.x / l * 1.5f; playerPos_.z = e.pos.z + to.z / l * 1.5f;
+                        playerVelocity_ = {0, 0, 0};
+                        collarFollow_ = true;
+                        brain.punish = true;
+                        flashNotice("The collar catches you. He drags you in.");
+                        aout << "COMBAT: caught by the Collar-Master's collar, dragged in" << std::endl;
+                    }
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
                         noteBlow(mv.aoe ? PlayerBlow::SLAM : mv.kick ? PlayerBlow::KICK : mv.damage >= 1.4f ? PlayerBlow::HEAVY : PlayerBlow::STRIKE,
@@ -1601,7 +1636,7 @@ void Simulation::noteThreat(const EnemyFighter& e) {
     if (e.brain.ai == EnemyAI::Attack || (e.brain.ai == EnemyAI::Chase && e.brain.move == EnemyBrain::Move::Engage)) ++attackersTally_;
     Threat t{e.pos, e.yawDeg, kOrcReach * e.size, -1.0f};
     if (e.brain.ai == EnemyAI::Attack && !e.brain.strikeDone && !e.anim.oneShot.empty()) {
-        const EnemyMoveInfo& mv = enemyMove(e.skel, e.anim.oneShot);
+        const EnemyMoveInfo mv = moveOf(e.monster, e.skel, e.anim.oneShot);
         int i = std::min(e.brain.hitIndex, mv.nHits - 1);
         float from = i > 0 ? mv.hits[i - 1] : 0.0f, impact = mv.hits[i];
         t.reach *= mv.reach;
@@ -2337,6 +2372,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     if (!currentMonster_ || isMonsterDying_) return;
 
     damage *= ambush(!squadAlerted_ && enemyBrain_.ai == EnemyAI::Idle);
+    if (player_ && !allyBlow_) damage *= player_->fates().collarDamageMult();   // the generals in your collars (FateSystem.h)
     if (isProctor(*currentMonster_)) {
         proctorMeet(*currentMonster_);
         // His baton's stuck: from his back, every blow's a critical. Nothing says so; they find it.
@@ -2351,6 +2387,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     forceFlinch_ = false;
     if (crit) { damage *= Character::kCritDamage; hitStop_ = std::max(hitStop_, 0.07f); aout << "COMBAT: a critical hit" << std::endl; }
     if (isProctor(*currentMonster_)) damage = proctorBlow(*currentMonster_, damage, isHeavy, enemyBrain_.opened);
+    damage = enemyWardTakes(enemyBrain_, *currentMonster_, damage, skillName);   // its ward first, if it has one
     float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
     drinkLife(hpBefore - currentMonster_->getHealth());
@@ -4836,6 +4873,7 @@ void Simulation::hurtSquadMember(SquadMonster& m, float dealt, const std::string
     forceFlinch_ = false;
     if (crit) { dealt *= Character::kCritDamage; hitStop_ = std::max(hitStop_, 0.07f); aout << "COMBAT: a critical hit" << std::endl; }
     squadAlerted_ = true;
+    dealt = enemyWardTakes(m.brain, *m.monster, dealt, skill);   // its ward first, if it has one
     float hpBefore = m.monster->getHealth();
     m.monster->takeDamage(dealt);
     drinkLife(hpBefore - m.monster->getHealth());
@@ -6004,6 +6042,34 @@ void Simulation::updateBlockWard(bool up) {
     }
 }
 
+// Enemy wards ([placeholder] claude/placeholder-designs.md): a captain or worse of an element raises one as the fight
+// starts, a quarter of its health. Not the story's own bosses (their fights are tuned as they are).
+void Simulation::enemyRaisesWard(EnemyFighter& e) {
+    EnemyBrain& b = e.brain;
+    if (b.wardRaised) return;
+    b.wardRaised = true;
+    const Element el = e.monster.getAttackElement();
+    if (el == Element::NONE || e.monster.getMonsterClass() < MonsterClass::CAPTAIN) return;
+    if (storyBoundTo_ && !hordeMode_ && story_.inEncounter()) return;
+    b.wardEl = el; b.wardMax = b.ward = 0.25f * e.monster.getMaxHealth();
+    playSfxAt(SFX_SPELL, e.pos, 0.8f);
+    aout << "AI: " << foeName(e.monster) << " raises a " << MagicSystem::getElementName(el) << " ward (" << (int) b.ward << ")" << std::endl;
+}
+
+float Simulation::enemyWardTakes(EnemyBrain& b, const Monster& m, float damage, const std::string& skill) {
+    if (b.ward <= 0.0f || damage <= 0.0f) return damage;
+    Element by = Element::NONE;
+    for (int i = 0; i < (int) Element::NONE; ++i) if (!skill.empty() && MagicSystem::getElementName((Element) i) == skill) by = (Element) i;
+    const float k = MagicSystem::wardTakes(b.wardEl, by), hit = damage * k;
+    b.wardFlare = 1.0f;
+    if (hit < b.ward) { b.ward -= hit; return 0.0f; }
+    const float through = (hit - b.ward) / std::max(0.01f, k);
+    b.ward = 0.0f;
+    flashNotice(foeName(m) + "'s ward breaks.");
+    aout << "COMBAT: " << foeName(m) << "'s ward breaks" << (k > 1.0f ? " (its counter)" : "") << std::endl;
+    return through;
+}
+
 void Simulation::wardEvents() {
     if (!player_) return;
     wardShown_.store(player_->isWardActive() ? std::clamp((int) std::lround(100.0f * player_->wardShield() / std::max(1.0f, player_->getMaxHealth())), 1, 100) | ((int) player_->getCurrentWard() + 1) << 8 : 0);
@@ -6765,6 +6831,24 @@ void Simulation::bossLessonDone(int which, bool managed) {
 }
 
 void Simulation::updateTutorial(float dt) {
+    // The Proctor wrenches his baton out with a shove that clears the space round him (claude/boss-types.md): you can't
+    // stay greedy behind him.
+    {
+        const bool stuck = blowClock_ <= proctorStuckUntil_;
+        if (proctorWasStuck_ && !stuck && currentMonster_ && isProctor(*currentMonster_) && !isMonsterDying_ && player_) {
+            float dx = playerPos_.x - enemyPos_.x, dz = playerPos_.z - enemyPos_.z, d = sqrtf(dx * dx + dz * dz);
+            if (d < 2.2f) {
+                float k = (2.4f - d) / std::max(0.05f, d);
+                playerPos_.x += dx * k; playerPos_.z += dz * k;
+                playerVelocity_ = {0, 0, 0};
+                flinchFrom(enemyPos_, 0.15f);
+                camShake_ = std::max(camShake_, 0.35f);
+                player_->takeDamage(0.03f * player_->getMaxHealth());
+                aout << "COMBAT: the Proctor wrenches his baton free and shoves you off" << std::endl;
+            }
+        }
+        proctorWasStuck_ = stuck;
+    }
     // The Proctor's lessons: the slowed blow has landed (or been turned); three tries each, then it moves on.
     if (bossLessonNow_ && (!currentMonster_ || !isProctor(*currentMonster_) || isMonsterDying_ || enemyBrain_.strikeDone || enemyBrain_.ai != EnemyAI::Attack)) {
         int w = bossLessonNow_;

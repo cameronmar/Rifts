@@ -40,7 +40,13 @@ namespace Fate {
     }
 
     // Who's waiting for a verdict (one at a time).
-    struct Pending { std::string id, name; int territory = -1; bool active = false; };
+    struct Pending { std::string id, name; int territory = -1; bool active = false; bool main = false; };
+
+    // Collared bosses ("generals"), held in the Hall's Collar Room (Cameron, 18 Dec: "X main bosses, X medium bosses"
+    // by the room's level). [placeholder] One main and two medium to start, one more of each per Hall level. Each gives
+    // a small boost while collared ([placeholder] +2% damage a main boss, +1% a medium one).
+    inline int mainRoom(int hall) { return 1 + std::max(0, hall); }
+    inline int mediumRoom(int hall) { return 2 + std::max(0, hall); }
     struct Trial { std::string name; long long resolveAt = 0; };
 
     struct Outcome {
@@ -57,6 +63,7 @@ namespace Fate {
     public:
         int feared = 0, just = 0, likeHim = 0, collarCount = 0, trust = 0, released = 0;
         std::vector<std::string> collarWall;
+        std::vector<std::string> generals;   // collared bosses: "M:name" (a main boss) or "m:name" (medium)
         std::vector<Trial> trials;
         Pending pending;
 
@@ -70,14 +77,31 @@ namespace Fate {
             return o;
         }
 
-        void await(const std::string& id, const std::string& name, int territory) { pending = {id, name, territory, true}; }
+        void await(const std::string& id, const std::string& name, int territory, bool mainBoss = false) { pending = {id, name, territory, true, mainBoss}; }
+        bool pendingIsBoss() const { return pending.id.rfind("boss_", 0) == 0; }
+        int generalsOf(bool mainBoss) const { int n = 0; for (auto& g : generals) n += (g[0] == 'M') == mainBoss; return n; }
+        // Room for the pending one, if it's a boss.
+        bool roomFor(bool mainBoss, int hall) const { return generalsOf(mainBoss) < (mainBoss ? mainRoom(hall) : mediumRoom(hall)); }
+        float collarDamageMult() const { float k = 1.0f; for (auto& g : generals) k += g[0] == 'M' ? 0.02f : 0.01f; return k; }
+        // [placeholder] Free one (they stay with you if you treated them well: more trust than fear; else they go back to
+        // the enemy) or kill one, to make room.
+        std::string letGo(const std::string& name, bool kill) {
+            for (auto it = generals.begin(); it != generals.end(); ++it)
+                if (it->substr(2) == name) {
+                    generals.erase(it);
+                    if (kill) { feared++; return name + " is dead. The peg is empty."; }
+                    released++;
+                    return trust >= feared ? name + " walks free, and stays on your side." : name + " walks free, and goes back to the enemy.";
+                }
+            return "";
+        }
 
         // What a trial would cost now (Sentinel halves it).
         static int trialGold(const GameConfig& c, bool sentinel) { return (int) (c.trialGold * (sentinel ? c.orderSoftening : 1.0f)); }
         static float trialHours(const GameConfig& c, bool sentinel) { return c.trialHours * (sentinel ? c.orderSoftening : 1.0f); }
 
         // `ownOrder`: the player's starting order; `taught`: orders Mary taught.
-        Outcome choose(Choice ch, long long now, const GameConfig& c, Order ownOrder, bool templar, bool warden, bool sentinel) {
+        Outcome choose(Choice ch, long long now, const GameConfig& c, Order ownOrder, bool templar, bool warden, bool sentinel, int hall = 0) {
             Outcome o;
             if (!pending.active) { o.message = "No one awaits your verdict"; return o; }
             auto opts = options(templar, warden, sentinel);
@@ -96,6 +120,12 @@ namespace Fate {
                                 std::to_string((int) trialHours(c, sentinel)) + " h). The Free Cities take note.";
                     break;
                 case Choice::COLLAR:
+                    if (pendingIsBoss() && !roomFor(pending.main, hall)) {
+                        o.message = "Your Collar Room is full (" + std::to_string(mainRoom(hall)) + " main, " + std::to_string(mediumRoom(hall)) +
+                                    " medium). Free or kill one of your generals, or build up the Hall.";
+                        return o;
+                    }
+                    if (pendingIsBoss()) generals.push_back(std::string(pending.main ? "M:" : "m:") + who);
                     likeHim++; collarCount++;
                     collarWall.push_back(who);
                     o.collarSoldiers = c.collarSoldiers;
@@ -147,7 +177,9 @@ namespace Fate {
             for (size_t i = 0; i < collarWall.size(); ++i) s << (i ? "^" : "") << clean(collarWall[i]);
             s << ";";
             for (size_t i = 0; i < trials.size(); ++i) s << (i ? "^" : "") << clean(trials[i].name) << "@" << trials[i].resolveAt;
-            s << ";" << clean(pending.id) << "@" << clean(pending.name) << "@" << pending.territory << "@" << (pending.active ? 1 : 0);
+            s << ";" << clean(pending.id) << "@" << clean(pending.name) << "@" << pending.territory << "@" << (pending.active ? 1 : 0) << "@" << (pending.main ? 1 : 0);
+            s << ";";
+            for (size_t i = 0; i < generals.size(); ++i) s << (i ? "^" : "") << generals[i].substr(0, 2) << clean(generals[i].substr(2));
             return s.str();
         }
         void deserialize(const std::string& text) {
@@ -165,7 +197,8 @@ namespace Fate {
             }
             if (part.size() > 1) for (auto& n : split(part[1], '^')) if (!n.empty()) collarWall.push_back(n);
             if (part.size() > 2) for (auto& t : split(part[2], '^')) { auto f = split(t, '@'); if (f.size() == 2) trials.push_back({f[0], num(f[1])}); }
-            if (part.size() > 3) { auto f = split(part[3], '@'); if (f.size() == 4) pending = {f[0], f[1], (int) num(f[2]), f[3] == "1"}; }
+            if (part.size() > 3) { auto f = split(part[3], '@'); if (f.size() >= 4) pending = {f[0], f[1], (int) num(f[2]), f[3] == "1", f.size() > 4 && f[4] == "1"}; }
+            if (part.size() > 4) for (auto& g : split(part[4], '^')) if (g.size() > 2) generals.push_back(g);
         }
 
     private:

@@ -172,3 +172,15 @@ the ground is the deep red as well (kicks were white before). These go through a
 parry too (guardTakes): dodge or roll them. So white is "parry it", red with the "!" is "get out of the way".
 A lesson blow of the Proctor's that lands does 30% of its damage. Measured: the masher still loses; a player who parries
 the white and rolls the red beats both his stages with 73% health left.
+
+## Old Grey (18 Dec 2026)
+
+Cameron: a button-masher should lose to Old Grey too, and "make Old Grey have a strong attack that you have to dodge.
+If you do not dodge, it'll take a huge chunk of life."
+- A captain now (a boss's poise: he holds his swing through a critical's flinch), eased to 80% health and 85% on his
+  ordinary bites, and no skill of his own.
+- His lunge: every third swing, not within 6 s of the last, wound up slowly (the clip at 0.6) with the red "!". No
+  guarding or parrying it; landed, it's 1.9 times his bite, about a quarter of your health, and throws you back.
+- Measured (live play, from full health): the masher dies with him on 73-82%; the beginner dies with him on 60%; one
+  who parries and rolls the red ones beats him with about a tenth of their health left.
+- The wolf rig was mended for it (docs/RIG_AUDIT.md): his lunge pulled the chest into a web and tore a sheet off a paw.

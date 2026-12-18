@@ -594,6 +594,8 @@ protected:
         int hitIndex = 0;            // which of its move's blows comes next (a combo has two)
         float defendCool = 0.0f;     // seconds before it may dodge or block again
         float pounceCool = 3.0f;     // seconds before it may leap at the player again
+        // Its ward (claude/wards.md: "captains and mages raise wards too"): worn down like the player's, by element.
+        float ward = 0.0f, wardMax = 0.0f, wardFlare = 0.0f; Element wardEl = Element::NONE; bool wardRaised = false;
         int seenSwing = -1;          // the player's swing it last weighed up
         float iq = 0.0f;             // how clever it fights, 0..1 (EnemySkills.h)
         int skill = 0;               // its race's skill, if it knows it (EnemySkills::Id)
@@ -834,6 +836,20 @@ protected:
     struct LocoClip { float x = 0.0f, z = 0.0f, speed = 0.0f; };
     static const LocoClip& locoClip(const SkeletalModel* skel, const std::string& clip);
     static const EnemyMoveInfo& enemyMove(const SkeletalModel* skel, const std::string& clip);
+    // A fighter's own version of its move: Old Grey's lunging bite (Cameron, 18 Dec: "a strong attack that you have to
+    // dodge. If you do not dodge, it'll take a huge chunk of life") - no guarding or parrying it, the red "!".
+    // The Collar-Master's thrown collar on its chain ([placeholder] claude/placeholder-designs.md): a long reach, no
+    // guarding or parrying it; caught, you're dragged in and his heaviest blow follows. Roll or dodge it.
+    static bool isCollarMaster(const Monster& m) { return m.getName() == "The Collar-Master"; }
+    static bool collarThrow(const Monster& m, const std::string& clip) { return isCollarMaster(m) && clip == "hook"; }
+    bool collarFollow_ = false;   // he's just dragged you in: his next swing is his heaviest, straight away
+    static bool greyLunge(const Monster& m, const std::string& clip) { return m.getName() == "Old Grey" && clip == "attack2"; }
+    static EnemyMoveInfo moveOf(const Monster& m, const SkeletalModel* skel, const std::string& clip) {
+        EnemyMoveInfo mv = enemyMove(skel, clip);
+        if (collarThrow(m, clip)) { mv.damage = 0.4f; mv.kick = true; mv.reach *= 4.0f; mv.shove = 0.0f; }
+        if (greyLunge(m, clip)) { mv.damage = 1.9f; mv.kick = true; mv.shove = 7.0f; mv.reach *= 1.25f; }
+        return mv;
+    }
     // 1: dodging (blows miss), 2: blocking (blows mostly turned), 0: open.
     static int enemyGuard(const CharacterAnimState& a);
     bool noFlinch_ = false;          // a blocked blow: the enemy doesn't play its hit clip
@@ -1199,6 +1215,7 @@ public:
     const Monster* proctor_ = nullptr;
     int proctorStage_ = 0, proctorPlates_ = 0;
     float proctorWear_ = 0.0f, proctorStuckUntil_ = -1.0f;
+    bool proctorWasStuck_ = false;   // (the frame his baton comes free: the shove)
     bool proctorHeldBack_ = false;
     static bool isProctor(const Monster& m) { return m.getName() == "Proctor Dunmore"; }
     void proctorMeet(const Monster& m);
@@ -1206,7 +1223,9 @@ public:
     void proctorRises();
     // His fight's own lessons (Cameron: "the first chance for perfect roll/dodge/parry slows down and gives the button"):
     // 1 parry (a plain swing), 2 dodge (a kick), 3 roll (his heavy). Once each, kept in story flags pl_parry, pl_dodge, pl_roll.
-    int bossLessonSwing_ = 0, bossLessonNow_ = 0, bossLessonTries_[4] = {}, proctorSwings_ = 0;
+    int bossLessonSwing_ = 0, bossLessonNow_ = 0, bossLessonTries_[4] = {}, proctorSwings_ = 0, greySwings_ = 0;
+    float greyLungeAt_ = -100.0f;   // (blowClock_) his last lunge: not again for kGreyLungeGap
+    static constexpr float kGreyLungeGap = 6.0f;
     std::atomic<bool> bossLessonSlow_{false};
     static constexpr float kBossLessonSlow = 0.1f;   // the world's speed while the lesson's blow comes in
     static constexpr float kBossLessonFloor = 0.7f;
@@ -1275,6 +1294,8 @@ protected:
     // Pays for a ward and queues its cast (docs/CINEMATIC.md section N); raiseWard puts it up.
     bool queueWard(const Spell& spell);
     void raiseWard(Element element, int level = 1);
+    void enemyRaisesWard(EnemyFighter& e);                                      // a captain, as the fight starts
+    float enemyWardTakes(EnemyBrain& b, const Monster& m, float damage, const std::string& skill);   // what gets past it
     void updateBlockWard(bool guardUp);
     bool blockWardUp_ = false;
 public:

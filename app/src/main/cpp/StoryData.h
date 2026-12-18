@@ -266,7 +266,7 @@ public:
         // some wolves or something"): wolves at the Petersens' ewes, on the boundary fence by the paddock. ---
         z[kSiloLine].encounters.push_back(at("boundary", "The Boundary Fence",
             { {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2}, {R::WOLF, C::FOOT_SOLDIER, "Plains Wolf", 2},
-              {R::WOLF, C::ELITE, "Old Grey", 1} }, 22.0f, 19.0f,
+              {R::WOLF, C::CAPTAIN, "Old Grey", 1} } /* (Cameron, 18 Dec: a button-masher should lose to him too: a captain, and his lunge - Simulation::greyLunge) */, 22.0f, 19.0f,
             { cam(tell("Three ewes are down against the boundary fence. Grey shapes are working along the wire, low and quick."), "pair:enemy", {-2.2f, 1.6f, 5.5f}, {0, 0.5f, 0}, {-1.8f, 1.3f, 4.2f}, {0, 0.5f, 0}, 6.0f),   // DRAFT
               cam(tell("Wolves, down off the foothills in a dry year. One lifts its muzzle from the wool and looks at you."), "enemy", {0.7f, 1.25f, 3.6f}, {0, 1.05f, 0.4f}, {0.5f, 1.2f, 2.9f}, {0, 1.1f, 0.4f}, 5.0f) },   // DRAFT
             { cam(tell("The last of the pack goes over the fence and away across the stubble."), "player", {2.5f, 2.2f, 3.5f}, {0, 1, 0}, {3.0f, 2.6f, 4.2f}, {0, 1, 0}, 6.0f),   // DRAFT
@@ -437,7 +437,7 @@ public:
                           tell("Mary gives you a quick look, and a nod.") }), {"Sister Mary"}) } },
                 { "arms_wagons", "The Arms Wagons", EncounterKind::DUNGEON,
                   { {R::KOBOLD, C::FOOT_SOLDIER, "Wagon Hand", 3}, {R::WEREWOLF, C::FOOT_SOLDIER, "Wagon Guard", 2},
-                    {R::ORC, C::ELITE, "The Collar-Master", 1} },
+                    {R::ORC, C::CAPTAIN, "The Collar-Master", 1} }, /* a heavy boss, the first you can collar (Simulation::collarThrow) */
                   false,
                   { tell("The tribute wagons stand in a ring for the night, tarps lashed down tight."), // DRAFT
                     say("Haska", "Whatever they're guarding that hard, I want to see it.") },          // DRAFT

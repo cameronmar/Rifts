@@ -83,6 +83,8 @@ std::vector<TestGroup> testGroups() {
         m.then = [](Shell& sh) { live(sh, "rift open 10"); live(sh, "rift salvage 40"); sh.push(makeDungeons(true)); }; t.modes.push_back(m);
         m = mode("The Pens raid", "The Act 1 raid, started, with you at the Pens' gate.");
         m.skip = "a1_pens"; m.quest = "a1_pens"; m.place = 2; m.hint = "The raid on the Pens."; t.modes.push_back(m);
+        m = mode("The arms wagons", "The Collar-Master's wagons (The Collar-Smith), started: a heavy boss, his thrown collar, then your verdict.");
+        m.skip = "a1_smith"; m.quest = "a1_smith"; m.place = 0; m.hint = "Raid the arms wagons."; t.modes.push_back(m);
         m = mode("The camp raid", "The night the beasts break the camp: the cutscene, then the fight.");
         m.skip = "a1_raid"; m.place = 0; m.hint = "The raid on the Horizon Camp."; t.modes.push_back(m);
         m = mode("Slaver camps", "The four camps on the steppe are held. The first is just ahead.");
