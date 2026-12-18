@@ -1126,7 +1126,8 @@ private:
     std::shared_ptr<SkeletalModel> oldGreySkeletalModel_;   // the wolves' leader, his own model (2026-12-18)
     std::shared_ptr<SkeletalModel> loyalistSkeletalModel_;
     std::shared_ptr<SkeletalModel> proctorSkeletalModel_;
-    std::shared_ptr<SkeletalModel> collarMasterSkeletalModel_;   // his own model (Meshy); the orc captain stands in
+    std::shared_ptr<SkeletalModel> collarMasterSkeletalModel_;
+    std::shared_ptr<SkeletalModel> skarnSkeletalModel_;   // Skarn Grey-Hide (Meshy); the werewolf stands in   // his own model (Meshy); the orc captain stands in
     std::shared_ptr<TextureAsset> proctorPlatesTex_;   // proctor_plates.png   // Proctor Dunmore, his own Meshy model (2026-12-18)
     std::shared_ptr<Model> batonModel_, coinModel_, pouchModel_;
     std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;

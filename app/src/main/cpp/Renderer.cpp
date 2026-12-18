@@ -7336,6 +7336,8 @@ void Renderer::createModels() {
     // The Collar-Master: his own model (Meshy, build_enemy.sh, the orc captain's clips); the captain stands in if missing.
     collarMasterSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "collar_master.glb"), "", {}, 120, 105, 90, orcClips);
     if (collarMasterSkeletalModel_) collarMasterSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "collar_master_sockets.json"));
+    // Skarn Grey-Hide: his own model, the carbine across his back (the werewolf's clips).
+    skarnSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "skarn.glb"), "", {}, 110, 110, 110, orcClips);
     coinModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "coin.glb"), 232, 184, 78, false);
     pouchModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pouch.glb"), 122, 82, 50, false);
     batonModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "baton.glb"), 48, 50, 55, false);
@@ -7357,7 +7359,7 @@ void Renderer::createModels() {
         int taught = 0;
         const std::shared_ptr<SkeletalModel>* pupils[] = {&orcSkeletalModel_, &captainSkeletalModel_, &lizardSkeletalModel_, &trollSkeletalModel_,
             &bogLizardSkeletalModel_, &fallenSkeletalModel_, &sythaelSkeletalModel_, &boudaSkeletalModel_, &koboldSkeletalModel_,
-            &werewolfSkeletalModel_, &loyalistSkeletalModel_, &proctorSkeletalModel_, &collarMasterSkeletalModel_};
+            &werewolfSkeletalModel_, &loyalistSkeletalModel_, &proctorSkeletalModel_, &collarMasterSkeletalModel_, &skarnSkeletalModel_};
         const std::pair<const char*, const std::shared_ptr<SkeletalModel>*> lessons[] = {{"bash", &orcSkeletalModel_}, {"upslash", &orcSkeletalModel_},
             {"reap", &orcSkeletalModel_}, {"triple", &orcSkeletalModel_}, {"slam", &trollSkeletalModel_}, {"leapslam", &trollSkeletalModel_},
             {"sweep", &lizardSkeletalModel_}};
@@ -7395,7 +7397,7 @@ void Renderer::createModels() {
         {&lizardSkeletalModel_, "lizardman.glb"}, {&trollSkeletalModel_, "frost_troll.glb"},
         {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
         {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
-        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}, {&loyalistSkeletalModel_, "loyalist.glb"}, {&proctorSkeletalModel_, "proctor.glb"}, {&collarMasterSkeletalModel_, "collar_master.glb"}};
+        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}, {&loyalistSkeletalModel_, "loyalist.glb"}, {&proctorSkeletalModel_, "proctor.glb"}, {&collarMasterSkeletalModel_, "collar_master.glb"}, {&skarnSkeletalModel_, "skarn.glb"}};
     // (The wolf has no LOD: it is light already, about 9k triangles.)
     for (const auto& [model, file] : lods)
         if (*model)
@@ -7611,6 +7613,8 @@ void Renderer::loadBodyType(AAssetManager* assetManager, int g, int t) {
 Renderer::EnemyKind Renderer::namedKind(const Monster& m, EnemyKind byRace) const {
     if (collarMasterSkeletalModel_ && isCollarMaster(m))   // 2.3 m, a head over the orc captain's crew
         return {collarMasterSkeletalModel_.get(), captainWeaponModel_.get(), kOrcDrawScale * 2.3f / 2.1f, 1.12f};
+    if (skarnSkeletalModel_ && m.getName() == "Skarn Grey-Hide")   // the werewolf captain's size
+        return {skarnSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * 1.12f, 1.25f};
     return byRace;
 }
 
