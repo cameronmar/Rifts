@@ -996,8 +996,22 @@ protected:
         float hitFlash = 0.0f;
         float watch = 0.0f, detour = 0.0f;   // steering round solid things (as EnemyBrain)
         int detourSide = 1;
+        int guildmate = -1;       // an answered guild call's helper (kGuildmates), -1 a hired hand
         bool down() const { return hp <= 0.0f; }
     };
+    // Guild calls, offline first (claude/economy-guild-pitch.md; Cameron 18 Dec): against a boss, call your guild
+    // and up to eight guildmates who are "ready to help" join on autoplay with their real gear and skills. Loot
+    // goes by the work done; a boss's first clear pays more, and its card says so. [placeholder] Until there are
+    // real guilds, the guildmates are stand-ins (kGuildmates) built from the player's level; once per boss fight.
+    struct Guildmate { const char* name; int levelOffset; bool mage; bool female; bool ready; };
+    static const Guildmate kGuildmates[8];
+    bool guildCallable() const;            // a boss is engaged and the guild hasn't been called on it
+    std::string callGuild();               // brings in the ready ones; the line for the screen
+    const Monster* guildCalledOn_ = nullptr;
+    // Damage on the engaged boss: the player's own and the guild's (for the shares).
+    const Monster* dealtOn_ = nullptr;
+    float dealtPlayer_ = 0.0f, dealtGuild_ = 0.0f;
+    bool guildBlow_ = false;
     std::vector<Ally> allies_;
     void spawnAllies(int soldiers, int mages);
     // Utility perks in a fight (UtilityPerks.h): Sneak's ambush, the Drinker Rune, Summoning's shades.
@@ -1222,6 +1236,7 @@ public:
     // The Proctor's fills in after a first meeting, and names his back only once they've found it (three sure
     // crits from behind). [placeholder wording]
     std::string bossHint(const Monster& m) const;
+    std::string bossCardLine(const Monster& m) const;   // bossHint + the first-clear reward
     bool proctorKnown_ = false;   // met before this fight (story flag proctor_fought)
     int proctorBackCrits_ = 0;
     void proctorMeet(const Monster& m);

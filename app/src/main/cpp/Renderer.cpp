@@ -2322,7 +2322,7 @@ void Renderer::refreshTargetCard(float deltaTime) {
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
                  (int) roundf(blowOnPlayer(m.getDamage())), (int) m.rank(), lockedOn() ? 1 : 0);
         card = line;
-        card += "|" + bossHint(m);   // [9] a boss's line (Simulation::bossHint), empty for the rest
+        card += "|" + bossCardLine(m);   // [9] a boss's line (Simulation::bossHint), empty for the rest
     }
     std::lock_guard<std::mutex> lock(targetCardMutex_);
     targetCard_ = card;
@@ -9674,6 +9674,8 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
+    if (cmd == "callguild") return callGuild();
+    if (cmd == "guild?") return guildCallable() ? "1" : "0";
     if (cmd == "fillroom" && player_) {   // a full Collar Room for the medium bosses (two stand-in generals), to test making room
         std::lock_guard<std::mutex> lock(territoryMutex_);
         auto& g = player_->fates().generals;

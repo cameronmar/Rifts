@@ -3121,7 +3121,15 @@ class MainActivity : GameActivity() {
         val name = hudView.findViewById<TextView>(R.id.text_enemy_name)
         val bar = hudView.findViewById<ProgressBar>(R.id.bar_enemy_health)
         val line = hudView.findViewById<TextView>(R.id.text_wave)
-        box.setOnClickListener { openEnemyCards(targetLevel, 0, UIState.HUD) }
+        box.setOnClickListener {
+            // Against a boss: call the guild (Simulation::callGuild), once a fight; else the enemy cards.
+            if (debugLive("guild?") == "1")
+                android.app.AlertDialog.Builder(this)
+                    .kitItems(arrayOf("Call the guild", "Enemy cards")) { _, which ->
+                        if (which == 0) UiKit.toast(this, debugLive("callguild")) else openEnemyCards(targetLevel, 0, UIState.HUD)
+                    }.show()
+            else openEnemyCards(targetLevel, 0, UIState.HUD)
+        }
         mapUpdateHandler.post(object : Runnable {
             override fun run() {
                 val f = getTargetCard().split("|")

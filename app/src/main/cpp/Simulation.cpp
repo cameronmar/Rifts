@@ -590,6 +590,14 @@ std::string Simulation::bossHint(const Monster& m) const {
     return "";
 }
 
+// A boss's card line with its first-clear reward while it stands (claude/economy-guild-pitch.md).
+std::string Simulation::bossCardLine(const Monster& m) const {
+    std::string h = bossHint(m);
+    if (bossFoe(m) && !m.getName().empty() && !story_.hasFlag("first_" + m.getName()))
+        h += std::string(h.empty() ? "" : "  ") + "First clear pays triple.";
+    return h;
+}
+
 void Simulation::proctorMeet(const Monster& m) {
     if (&m == proctor_) return;
     proctorKnown_ = story_.hasFlag("proctor_fought");
@@ -2411,6 +2419,9 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     damage = enemyWardTakes(enemyBrain_, *currentMonster_, damage, skillName);   // its ward first, if it has one
     float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
+    if (dealtOn_ != currentMonster_.get()) { dealtOn_ = currentMonster_.get(); dealtPlayer_ = dealtGuild_ = 0.0f; }
+    if (guildBlow_) dealtGuild_ += hpBefore - currentMonster_->getHealth();   // (hired hands are the player's own)
+    else dealtPlayer_ += hpBefore - currentMonster_->getHealth();
     drinkLife(hpBefore - currentMonster_->getHealth());
     if (player_ && !allyBlow_ && player_->unarmed()) player_->practise(UtilityPerks::TRANSFIGURATION, 0.5f);
     if (!allyBlow_) tutorial_.landed(story_.hasFlag("awakened"));   // the lessons count the player's own blows only
@@ -2468,6 +2479,27 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
         }
 
     auto drops = LootSystem::generateLoot(monster, player_->getLevel(), player_->getLuckLevel(), &player_->perks());
+    // A guild call's shares (by the work done) and a boss's first clear (claude/economy-guild-pitch.md).
+    float share = 1.0f;
+    if (guildCalledOn_ == &monster && dealtOn_ == &monster && dealtPlayer_ + dealtGuild_ > 0.0f) {
+        share = dealtPlayer_ / (dealtPlayer_ + dealtGuild_);
+        auto part = [share](int n) { return (int) floorf((float) n * share); };
+        drops.gold = part(drops.gold); drops.stoneCount = part(drops.stoneCount);
+        drops.componentCount = part(drops.componentCount); drops.metalCount = part(drops.metalCount);
+        if (share < 0.3f) drops.gear.clear();   // [placeholder] a carried player doesn't take the gear
+        flashNotice("Your share of the work: " + std::to_string((int) roundf(100.0f * share)) + "%. The guild takes the rest.");
+        aout << "GUILD: share " << share << " (you " << (int) dealtPlayer_ << ", guild " << (int) dealtGuild_ << ")" << std::endl;
+    }
+    if (guildCalledOn_ == &monster)   // the guild goes home with the boss down
+        allies_.erase(std::remove_if(allies_.begin(), allies_.end(), [](const Ally& a) { return a.guildmate >= 0; }), allies_.end());
+    float firstClear = 1.0f;
+    if (bossFoe(monster) && !monster.getName().empty() && !story_.hasFlag("first_" + monster.getName())) {
+        story_.setFlag("first_" + monster.getName());
+        firstClear = 3.0f;   // [placeholder] the first clear pays triple
+        drops.gold *= 3;
+        flashNotice("First clear: triple the reward.");
+        aout << "GUILD: first clear of " << monster.getName() << std::endl;
+    }
     player_->practise(UtilityPerks::APPRAISAL, 1.0f + (float) (int) monster.getMonsterClass());
     {
         // The pile or pouch is there once the death clip ends (the soulless go to ash then).
@@ -2514,7 +2546,7 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
     addTrialScore(OrderSystem::kScorePerKillRank * (killClass + 1));
 
     int levelBeforeXP = player_->getLevel();
-    float xpReward = monster.getXPReward();
+    float xpReward = monster.getXPReward() * share * (firstClear > 1.0f ? 2.0f : 1.0f);
     player_->addOverallExperience(xpReward, "kill");
     aout << "XP GAINED: " << xpReward << " (" << player_->getExperience() << "/" << player_->getXPToNextLevel()
          << " to Level " << (player_->getLevel() + 1) << ")" << std::endl;
@@ -6312,6 +6344,48 @@ namespace {
     constexpr float kAllySwing = 1.3f, kMageSwing = 1.9f;
 }
 
+// [placeholder] Stand-in guildmates until there are real guilds: names, levels round yours, who's ready to help.
+const Simulation::Guildmate Simulation::kGuildmates[8] = {
+    {"Tavi Rook", 2, false, true, true}, {"Brannoc", 4, false, false, true}, {"Sefa Quill", 1, true, true, true},
+    {"Old Hemm", 6, false, false, true}, {"Ilka", 0, true, true, false}, {"Jory Vance", 3, false, false, true},
+    {"Marrow", 5, true, false, true}, {"Nell Ashby", -1, false, true, false}};
+
+bool Simulation::guildCallable() const {
+    return state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && bossFoe(*currentMonster_) && guildCalledOn_ != currentMonster_.get();
+}
+
+std::string Simulation::callGuild() {
+    if (!guildCallable() || !player_) return "No boss to call the guild on.";
+    guildCalledOn_ = currentMonster_.get();
+    const int level = player_->getLevel();
+    int n = 0;
+    std::string names;
+    for (int i = 0; i < 8; i++) {
+        const Guildmate& g = kGuildmates[i];
+        if (!g.ready) continue;
+        Ally a;
+        a.guildmate = i;
+        a.mage = g.mage; a.female = g.female; a.look = i;
+        // Built like a character of their level (their real gear and skills, once there are guilds): sturdier and
+        // harder-hitting than hired hands.
+        const float lv = (float) std::max(1, level + g.levelOffset), k = lv / (float) std::max(1, level);
+        a.maxHp = a.hp = player_->getMaxHealth() * 0.8f * k;
+        a.damage = (g.mage ? 14.0f : 10.0f) + (g.mage ? 5.0f : 4.0f) * lv;
+        const float ang = 6.2831853f * (float) n / 6.0f;
+        a.pos = {playerPos_.x + 3.0f * sinf(ang), 0.0f, playerPos_.z + 3.0f * cosf(ang)};
+        a.pos.y = groundHeight(a.pos.x, a.pos.z);
+        a.yawDeg = playerYawDeg_;
+        a.swing = 0.3f * (float) n;
+        if (!a.mage) { a.anim.idleClip = "ls_lich_idle"; a.anim.walkClip = "ls_walk"; }
+        allies_.push_back(a);
+        names += (names.empty() ? "" : ", ") + std::string(g.name);
+        n++;
+    }
+    aout << "GUILD: called on " << foeName(*currentMonster_) << ", " << n << " answer: " << names << std::endl;
+    flashNotice(std::to_string(n) + " of your guild answer the call: " + names + ".");
+    return std::to_string(n) + " answer the call";
+}
+
 void Simulation::spawnAllies(int soldiers, int mages) {
     allies_.clear();
     shadesOut_ = false;
@@ -6428,8 +6502,9 @@ void Simulation::updateAllies(float deltaTime) {
             a.swing = a.mage ? kMageSwing : kAllySwing;
             if (engaged) {
                 allyBlow_ = true;   // not the player's: no ambush, no Drinker Rune
+                guildBlow_ = a.guildmate >= 0;
                 processHit(currentMonster_->afterDefense(a.damage), "", "", false);
-                allyBlow_ = false;
+                allyBlow_ = guildBlow_ = false;
             } else if (sq) {
                 std::lock_guard<std::mutex> lock(squadMutex_);
                 if (sq->monster && !sq->falling()) { allyBlow_ = true; hurtSquadMember(*sq, sq->monster->afterDefense(a.damage), "", false); allyBlow_ = false; }

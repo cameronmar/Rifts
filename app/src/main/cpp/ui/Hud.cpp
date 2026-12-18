@@ -240,6 +240,10 @@ void Shell::drawHud() {
         ui.text((card.size() > 8 && card[8] == "1" ? "Locked on  \xC2\xB7  You hit " : "You hit ") + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
         if (card.size() > 9 && !card[9].empty())   // a boss's line, under the card
             ui.textShadow(card[9], tc.cx(), tc.bottom() + ui.dp(4), 10, col::goldLight, Align::CENTER);
+        if (r.canCallGuild()) {   // a guild call (Simulation::callGuild), once a boss fight
+            Rect gb = Rect::centered(tc.cx(), tc.bottom() + ui.dp(34), ui.dp(150), ui.dp(30));
+            if (ui.button(gb, "CALL THE GUILD", steelButton())) { sfx("blip"); toast(r.callGuildNow()); }
+        }
     }
     // In the target's place on the town's ground: TOWN VIEW (WALK while up), and ROTATE beside it while up.
     else if (bx.target.w > ui.dp(120) && (townOn_ || (stack_.empty() && r.townViewAvailable()))) {

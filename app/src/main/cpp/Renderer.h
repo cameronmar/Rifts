@@ -148,6 +148,9 @@ public:
     static void debugDump() { debugDumpPending_.store(true); }
     // The debug panel's live-systems commands (main.cpp debugLive).
     std::string debugLive(const std::string& cmd);
+    // Guild calls (Simulation::callGuild): the HUD's button while a boss is engaged.
+    bool canCallGuild() const { return guildCallable(); }
+    std::string callGuildNow() { return callGuild(); }
     // The territory map (TerritorySystem.h; TerritoryMapScreen.kt). Rows:
     //   W|player soldiers|mages|effective|broker soldiers|mages|effective|held|share|free soldiers|free mages|gold|finale share|marshal share
     //   K|route gold|post gold|fortify gold|hire soldier gold|hire mage gold|reports to scout
