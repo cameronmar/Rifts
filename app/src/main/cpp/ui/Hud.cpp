@@ -238,6 +238,8 @@ void Shell::drawHud() {
         ui.bar({tc.x + ui.dp(16), tc.y + ui.dp(26), tc.w - ui.dp(32), ui.dp(11)}, atoi(card[2].c_str()) / 100.0f, col::hp);
         if (card.size() > 8 && card[8] == "1") ui.c.imageFit(ui.tex("hud_target"), {tc.x + ui.dp(12), tc.y + ui.dp(5), ui.dp(18), ui.dp(18)});   // locked on
         ui.text((card.size() > 8 && card[8] == "1" ? "Locked on  \xC2\xB7  You hit " : "You hit ") + card[4] + ", heavy " + card[5] + "  \xC2\xB7  It hits " + card[6], tc.cx(), tc.y + ui.dp(40), 9, col::textDim, Align::CENTER);
+        if (card.size() > 9 && !card[9].empty())   // a boss's line, under the card
+            ui.textShadow(card[9], tc.cx(), tc.bottom() + ui.dp(4), 10, col::goldLight, Align::CENTER);
     }
     // In the target's place on the town's ground: TOWN VIEW (WALK while up), and ROTATE beside it while up.
     else if (bx.target.w > ui.dp(120) && (townOn_ || (stack_.empty() && r.townViewAvailable()))) {

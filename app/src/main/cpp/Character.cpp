@@ -785,8 +785,9 @@ void Character::update(float deltaTime) {
     const float kManaRegenPerSecond = 4.0f;
     wardBroken_ = std::max(0.0f, wardBroken_ - deltaTime);
     if (!isWardActive_ && blockWardHP_ >= 0.0f) blockWardHP_ = std::min(wardMax_, blockWardHP_ + kBlockWardMends * wardMax_ * deltaTime);
-    if (isWardActive_) {   // a ward up drains mana, and none comes back
-        currentMana_ -= kWardDrain * maxMana_ * deltaTime;
+    if (isWardActive_) {   // a ward up drains mana, and none comes back (the 3rd ward skill drains less)
+        currentMana_ -= kWardDrain * (1.0f - 0.5f * wardSkill(currentWard_, 2)) * maxMana_ * deltaTime;
+        if (currentWard_ == Element::WATER) currentHealth_ = std::min(maxHealth_, currentHealth_ + kWardWaterHeals * maxHealth_ * deltaTime);
         if (currentMana_ <= 0.0f) { currentMana_ = 0.0f; isWardActive_ = false; wardEnded_ = 2; }
     } else currentMana_ = std::min(maxMana_, currentMana_ + kManaRegenPerSecond * deltaTime);
 }
@@ -799,8 +800,23 @@ float Character::wardAbsorb(float amount, Element attack) {
     float hit = amount * k;
     if (hit < wardHP_) { wardHP_ -= hit; return 0.0f; }
     float through = (hit - wardHP_) / std::max(0.01f, k);
-    wardHP_ = 0.0f; isWardActive_ = false; wardBroken_ = kWardBrokenFor; wardEnded_ = 1;
+    wardHP_ = 0.0f; isWardActive_ = false; wardEnded_ = 1;
+    wardBroken_ = kWardBrokenFor * (1.0f - 0.6f * wardSkill(currentWard_, 3));   // the 4th ward skill: back sooner
+    wardBurst_ = 0.35f * wardMax_ * wardSkill(currentWard_, 4);                  // the 5th: it bursts
     return through;
+}
+
+float Character::wardSkill(Element e, int tier) const {
+    using namespace SkillTreeData;
+    const std::array<SkillNode, 15>* nodes = e == Element::FIRE ? &kFireTree : e == Element::WATER ? &kWaterTree
+        : e == Element::WIND ? &kWindTree : e == Element::EARTH ? &kEarthTree : HiddenMagic::isHidden(e) ? &HiddenMagic::nodes(e) : nullptr;
+    if (!nodes || tier < 1 || tier > 4) return 0.0f;
+    for (const auto& n : *nodes)
+        if (n.branch == Branch::DEFENSIVE && n.tier == tier) {
+            int lv = getSkillLevel(n.name);
+            return lv <= 0 ? 0.0f : std::clamp((float) lv / (float) kTierCaps[tier], 0.0f, 1.0f);
+        }
+    return 0.0f;
 }
 
 float Character::getGearRatingMultiplier() const {

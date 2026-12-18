@@ -121,7 +121,7 @@ class CharacterCreator(
     // Sent in the preview call's face slot; the tattoo in its hairStyle slot (main.cpp creatorUpdate).
     private val bodyNames = listOf(
         listOf("Lean", "Athletic", "Broad", "Heavy"),
-        listOf("Lean", "Athletic", "Strong", "Sturdy"),
+        listOf("Agile", "Toned", "Warrior", "Amazon"),
     )
     // Tattoos [placeholder designs], inked on the arms and shoulders.
     private val tattooNames = listOf("None", "Banded arms", "Rune sleeve", "Shoulder mark")

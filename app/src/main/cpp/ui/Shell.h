@@ -190,6 +190,7 @@ private:
     Tip tip_;
     double tipUntil_ = 0, lessonPopAt_ = -100;
     double fateNext_ = 0;   // when to look for a boss awaiting your verdict (Renderer::pendingFate)
+    std::string fateFull_;  // generals who could make room in a full Collar Room ("a,b"), asked next frame
     void showFate(const std::string& pending);
     int lessonShown_ = -1, pulseWhat_ = 0;
     void introduce(int gained);

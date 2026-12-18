@@ -67,7 +67,7 @@ struct Appearance {
     float muscle = 0.0f;
     // Body types (Cameron, 18 Dec 2026, claude/body-types.md): four whole people per gender, made like the Proctor,
     // instead of the face presets and sliders. 0 lean, 1 athletic, 2 broad (men) / strong (women), 3 heavy / sturdy;
-    // -1 the Warden body with a face preset (saves from before; and any type not built yet falls back to it).
+    // (women, 19 Dec: 0 agile, 1 toned, 2 warrior, 3 amazon); -1 the Warden body with a face preset (saves from before; and any type not built yet falls back to it).
     int bodyType = -1;
     int tattoo = 0;   // 0 none, else a design (Renderer's tattoo layer)
 };
@@ -878,8 +878,8 @@ public:
             else if (e == Element::EARTH) addTreeExperience(kEarthTree, Branch::DEFENSIVE, amount);
             else if (HiddenMagic::isHidden(e)) addTreeExperience(HiddenMagic::nodes(e), Branch::DEFENSIVE, amount);
         }
-        if (active) { wardMax_ = maxHealth_ * std::clamp(0.3f + 0.05f * (float) (level - 1), 0.3f, 0.8f); wardHP_ = wardMax_; }
         currentWard_ = e;
+        if (active) { wardMax_ = wardStrength(level); wardHP_ = wardMax_; }
         isWardActive_ = active;
     }
     // The ward as a shield over your health (claude/wards.md): blows wear it by their element (MagicSystem::wardTakes),
@@ -887,6 +887,22 @@ public:
     // mana doesn't come back; at none it fades.
     static constexpr float kWardDrain = 0.02f;       // of full mana, a second
     static constexpr float kWardBrokenFor = 4.0f;    // seconds
+    // The five ward skills of an element (claude/wards.md, 19 Dec): the first is the ward itself; the others, by
+    // their level (0..1 of their cap): 2nd stronger (up to +50%), 3rd cheaper (up to half the drain), 4th quicker
+    // back after it breaks (up to 60% sooner), 5th bursts when it breaks (its element, on everyone close).
+    // [placeholder] The big version that covers allies waits for fights with allies (guild calls).
+    float wardSkill(Element e, int tier) const;
+    // Per element (claude/wards.md "a small extra"): fire burns whoever hits it, water heals a little while up,
+    // wind quickens your step, earth is the strongest (+25%) but slows your step.
+    static constexpr float kWardFireBurns = 0.15f;   // of what the ward takes, back on the attacker
+    static constexpr float kWardWaterHeals = 0.01f;  // of full health, a second
+    float wardStrength(int level) const {
+        float k = 1.0f + 0.5f * wardSkill(currentWard_, 1);
+        if (currentWard_ == Element::EARTH) k *= 1.25f;
+        return maxHealth_ * std::clamp(0.3f + 0.05f * (float) (level - 1), 0.3f, 0.8f) * k;
+    }
+    // A shattered ward's burst (5th skill): its strength, taken once (Simulation::wardEvents).
+    float takeWardBurst() { float b = wardBurst_; wardBurst_ = 0.0f; return b; }
     float wardAbsorb(float amount, Element attack);  // returns what gets through
     float wardShield() const { return isWardActive_ ? wardHP_ : 0.0f; }
     float wardShieldMax() const { return wardMax_; }
@@ -900,9 +916,10 @@ public:
     const std::string& blockWard() const { return blockWard_; }
     void setBlockWard(const std::string& spell) { blockWard_ = spell; blockWardHP_ = -1.0f; }
     void raiseBlockWard(Element e, int level) {
-        wardMax_ = maxHealth_ * std::clamp(0.3f + 0.05f * (float) (level - 1), 0.3f, 0.8f);
+        currentWard_ = e;
+        wardMax_ = wardStrength(level);
         wardHP_ = blockWardHP_ < 0.0f ? wardMax_ : std::min(wardMax_, blockWardHP_);
-        currentWard_ = e; isWardActive_ = wardHP_ > 0.5f;
+        isWardActive_ = wardHP_ > 0.5f;
     }
     void lowerBlockWard() { blockWardHP_ = isWardActive_ ? wardHP_ : std::max(0.0f, blockWardHP_ < 0.0f ? 0.0f : std::min(blockWardHP_, wardHP_)); isWardActive_ = false; }
     bool isWardActive() const { return isWardActive_; }
@@ -1673,7 +1690,7 @@ private:
     std::string savedTracked_;
     StatusEffectManager effects_;
     bool isWardActive_;
-    float wardHP_ = 0.0f, wardMax_ = 0.0f, wardBroken_ = 0.0f, blockWardHP_ = -1.0f;
+    float wardHP_ = 0.0f, wardMax_ = 0.0f, wardBroken_ = 0.0f, blockWardHP_ = -1.0f, wardBurst_ = 0.0f;
     std::string blockWard_;
     int wardEnded_ = 0;
     int wardHits_ = 0;

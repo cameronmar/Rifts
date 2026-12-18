@@ -1218,6 +1218,12 @@ public:
     bool proctorWasStuck_ = false;   // (the frame his baton comes free: the shove)
     bool proctorHeldBack_ = false;
     static bool isProctor(const Monster& m) { return m.getName() == "Proctor Dunmore"; }
+    // A boss's card line (claude/boss-types.md: "a boss's card hints at the type, so a loss teaches something").
+    // The Proctor's fills in after a first meeting, and names his back only once they've found it (three sure
+    // crits from behind). [placeholder wording]
+    std::string bossHint(const Monster& m) const;
+    bool proctorKnown_ = false;   // met before this fight (story flag proctor_fought)
+    int proctorBackCrits_ = 0;
     void proctorMeet(const Monster& m);
     float proctorBlow(Monster& m, float damage, bool heavy, bool opened);
     void proctorRises();

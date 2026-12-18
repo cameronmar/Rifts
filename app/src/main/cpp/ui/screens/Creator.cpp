@@ -78,7 +78,7 @@ const uint32_t kHairColors[] = {0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B
 const uint32_t kEyeColors[] = {0, 0x3B2414, 0x7A5A2A, 0x4E7A3A, 0x3D6FA8, 0x7C8A96, 0xB8862A, 0x5B4A8A};
 // Body types (Cameron, 18 Dec 2026: four whole people per gender, recoloured for skin and hair, with tattoos;
 // claude/body-types.md - the names are placeholders). Appearance::bodyType; a type not built yet shows the Warden.
-const std::vector<std::string> kBodyNames[2] = {{"Lean", "Athletic", "Broad", "Heavy"}, {"Lean", "Athletic", "Strong", "Sturdy"}};
+const std::vector<std::string> kBodyNames[2] = {{"Lean", "Athletic", "Broad", "Heavy"}, {"Agile", "Toned", "Warrior", "Amazon"}};
 // Tattoos [placeholder designs]: Appearance::tattoo, inked on the arms and shoulders.
 const std::vector<std::string> kTattooNames = {"None", "Banded arms", "Rune sleeve", "Shoulder mark"};
 const char* kRandomNames[] = {"Aren", "Kaela", "Doran", "Mira", "Tamsin", "Corvin", "Ysolde", "Bran",

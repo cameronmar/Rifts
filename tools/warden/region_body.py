@@ -38,8 +38,11 @@ def main():
                       or "middle" in n or "ring" in n or "pinky" in n or "finger" in n or "shoulder" in n or n == "spine")
                      for n in low], float)   # (shoulders and the chest's top: bare round a sleeveless top, whose dark cloth hue rules out)
     head = np.array([("head" in n) for n in low], float)
+    # The midriff a crop top leaves bare (the f2_ bodies, 19 Dec): the lower spine joints. The trousers' waistband
+    # sits there too, so only the skin hue decides on it (no brightness rule).
+    belly = np.array([n in ("spine01", "spine02") for n in low], float)
 
-    P, U, T, BW, HW, base = [], [], [], [], [], 0
+    P, U, T, BW, HW, MW, base = [], [], [], [], [], [], 0
     for m in g.json["meshes"]:
         for p in m["primitives"]:
             a = p["attributes"]
@@ -47,12 +50,12 @@ def main():
             uv = arr(g, a["TEXCOORD_0"]); jj = arr(g, a["JOINTS_0"]).astype(int); ww = arr(g, a["WEIGHTS_0"])
             idx = arr(g, p["indices"]).astype(np.int64).ravel()
             U.append(uv); T.append(idx[:len(idx) // 3 * 3].reshape(-1, 3) + base); base += len(uv)
-            BW.append((bare[jj] * ww).sum(1)); HW.append((head[jj] * ww).sum(1))
-    U, T, BW, HW = np.vstack(U), np.vstack(T), np.concatenate(BW), np.concatenate(HW)
+            BW.append((bare[jj] * ww).sum(1)); HW.append((head[jj] * ww).sum(1)); MW.append((belly[jj] * ww).sum(1))
+    U, T, BW, HW, MW = np.vstack(U), np.vstack(T), np.concatenate(BW), np.concatenate(HW), np.concatenate(MW)
 
     # Rasterise the per-vertex "bare" and "head" weights into UV space.
     W = H = size
-    bare_img = np.zeros((H, W), np.float32); head_img = np.zeros((H, W), np.float32)
+    bare_img = np.zeros((H, W), np.float32); head_img = np.zeros((H, W), np.float32); belly_img = np.zeros((H, W), np.float32)
     footprint = np.zeros((H, W), bool)   # texels some triangle covers
     for tri in T:
         uv = U[tri] * [W, H]
@@ -71,6 +74,8 @@ def main():
         b = l0 * BW[tri[0]] + l1 * BW[tri[1]] + l2 * BW[tri[2]]
         h = l0 * HW[tri[0]] + l1 * HW[tri[1]] + l2 * HW[tri[2]]
         footprint[y0:y1 + 1, x0:x1 + 1] |= inside
+        m = l0 * MW[tri[0]] + l1 * MW[tri[1]] + l2 * MW[tri[2]]
+        sm = belly_img[y0:y1 + 1, x0:x1 + 1]; sm[inside] = np.maximum(sm[inside], m[inside])
         sb = bare_img[y0:y1 + 1, x0:x1 + 1]; sh = head_img[y0:y1 + 1, x0:x1 + 1]
         sb[inside] = np.maximum(sb[inside], b[inside]); sh[inside] = np.maximum(sh[inside], h[inside])
 
@@ -97,6 +102,8 @@ def main():
     # brightness decides (pinkish highlights fell outside the hue test and stayed pale on a dark swatch).
     body_skin = np.clip((v - 0.22) / 0.08, 0, 1) * on_bare * (1 - on_head)
     skin = np.maximum(skin, body_skin)
+    on_belly = ramp(belly_img, 0.35, 0.7) * (1 - on_bare)
+    skin = np.maximum(skin, warm * (1 - hairish) * on_belly)
     luma = 0.299 * r + 0.587 * gg + 0.114 * bb
     means = [round(float((w * luma).sum() / max(w.sum(), 1e-6)), 3) for w in (skin, hair)] + [0.35]
     # Seams: Meshy's texture has thin light or dark lines along its seams and the island edges blur into
@@ -109,7 +116,7 @@ def main():
     def grow(a, k):
         return np.asarray(Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(k)),
                           np.float32) / 255.0
-    skin = np.maximum(skin, close(skin, 5) * on_bare)
+    skin = np.maximum(skin, close(skin, 5) * np.maximum(on_bare, on_belly))
     hair = np.maximum(hair, close(hair, 5) * on_head)
     gutter = ~footprint
     skin = np.where(gutter, grow(skin, 9), skin)

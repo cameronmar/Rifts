@@ -174,6 +174,29 @@ void Shell::pollEngine() {
         ui.confirm("The end of the demo", "That's the end of Act 1 for now. You can keep exploring the steppe.", nullptr, "Continue", "");
     if (r.takeAutoArrived()) toast("You've reached the waypoint");
     // A beaten boss awaiting your verdict (kill, trial, collar...): asked as the phone asks it (MainActivity.showFateDialog).
+    // The Collar Room is full: make a place (free or kill a general of the same kind), then the collar goes on.
+    if (!fateFull_.empty() && !ui.modalOpen()) {
+        std::vector<std::string> names, labels;
+        { std::string n; for (char ch : fateFull_ + ",") { if (ch == ',') { if (!n.empty()) names.push_back(n); n.clear(); } else n += ch; } }
+        fateFull_.clear();
+        std::vector<std::string> acts;
+        for (const auto& n : names) {
+            labels.push_back("Free " + n); acts.push_back("free:" + n);
+            labels.push_back("Kill " + n); acts.push_back("kill:" + n);
+        }
+        labels.push_back("Back to the verdict"); acts.push_back("");
+        r.setWorldPaused(true);
+        ui.choice("Your Collar Room is full", "Make a place: free one of your generals (they stay with you if they trust you more than they fear you) "
+                  "or kill one. Building up the Hall makes more room.", labels, [this, acts](int i) {
+            if (!acts[i].empty()) {
+                std::string a = r.chooseFate(acts[i]);
+                std::string res = r.chooseFate("collar");
+                toast(a.substr(a.find('|') + 1) + " " + res.substr(res.find('|') + 1), 5.0f);
+            }
+            fateNext_ = time + 0.5;   // "Back": the verdict is asked again
+            r.setWorldPaused(false);
+        });
+    }
     if (hudShowing && talkingTo_ < 0 && !ui.modalOpen() && time >= fateNext_) {
         fateNext_ = time + 0.5;
         std::string f = r.pendingFate();
@@ -559,6 +582,10 @@ void Shell::showFate(const std::string& pending) {
                          : o == "release" ? "Let them go (Warden)" : o == "expose" ? "Expose them (Sentinel)" : o);
     r.setWorldPaused(true);
     ui.choice("The fate of " + f[0], "", labels, [this, opts](int i) {
+        if (opts[i] == "collar") {
+            std::string room = r.chooseFate("room?");
+            if (room.rfind("full|", 0) == 0) { fateFull_ = room.substr(5); r.setWorldPaused(false); return; }   // asked next frame
+        }
         std::string res = r.chooseFate(opts[i]);
         toast(res.substr(res.find('|') + 1), 4.0f);
         r.setWorldPaused(false);

@@ -473,3 +473,15 @@ time,endpoint,task_id,label,status,credits
 2026-12-19 01:05,/v1/rigging,01a28941-7585-764a-b79f-c90db3b81616,rig 01a28939,SUCCEEDED,5
 2026-12-19 01:05,/v1/rigging,01a28941-7506-7625-8645-5ca8226a0e8a,rig 01a28939,SUCCEEDED,5
 2026-12-19 01:05,/v1/rigging,01a28941-7506-7624-bf8f-7fdf9ae9ca14,rig 01a28939,SUCCEEDED,5
+2026-12-19 08:00,/v1/image-to-image,01a28abd-3cb5-7442-abb4-0feccd871c22,concept.png,SUCCEEDED,9
+2026-12-19 08:00,/v1/image-to-image,01a28abd-3c8b-711b-93bd-3ddb52389737,concept.png,SUCCEEDED,9
+2026-12-19 08:00,/v1/image-to-image,01a28abd-3c9a-746f-8603-ab26161780db,concept.png,SUCCEEDED,9
+2026-12-19 08:00,/v1/image-to-image,01a28abd-3cdd-76e1-b26d-4461e9e7904a,concept.png,SUCCEEDED,9
+2026-12-19 08:05,/v1/image-to-3d,01a28ac1-0c8f-73d1-9b64-01083616f5d6,model,SUCCEEDED,35
+2026-12-19 08:05,/v1/image-to-3d,01a28ac1-0c14-7226-aedc-fce3a0aba5b2,model,SUCCEEDED,35
+2026-12-19 08:05,/v1/image-to-3d,01a28ac1-0bf6-7223-b8f1-0a9b254bbf78,model,SUCCEEDED,35
+2026-12-19 08:06,/v1/image-to-3d,01a28ac1-0c17-73af-a4cf-d236e424816c,model,SUCCEEDED,35
+2026-12-19 08:07,/v1/rigging,01a28ac4-02ce-72ca-8446-c3688b0918f2,rig 01a28ac1,SUCCEEDED,5
+2026-12-19 08:07,/v1/rigging,01a28ac4-02cc-7593-b9f0-d3e411ed2642,rig 01a28ac1,SUCCEEDED,5
+2026-12-19 08:07,/v1/rigging,01a28ac4-02ca-7548-959d-365ef09be3db,rig 01a28ac1,SUCCEEDED,5
+2026-12-19 08:07,/v1/rigging,01a28ac4-02cb-7066-902a-b589474d2d4f,rig 01a28ac1,SUCCEEDED,5

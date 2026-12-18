@@ -2995,11 +2995,39 @@ class MainActivity : GameActivity() {
         fateDialog = android.app.AlertDialog.Builder(this)
             .setTitle("The fate of $name")
             .kitItems(opts.map { label[it] ?: it }.toTypedArray()) { _, which ->
+                // A full Collar Room: make a place first (Renderer::chooseFate "room?").
+                val room = if (opts[which] == "collar") chooseFate("room?") else ""
+                if (room.startsWith("full|")) {
+                    window.decorView.post { showCollarRoomFull(room.substringAfter("|").split(",").filter { it.isNotEmpty() }) }
+                    return@kitItems
+                }
                 val r = chooseFate(opts[which])
                 UiKit.toast(this, r.substringAfter("|"), true)
             }
             .setCancelable(false)
             .setOnDismissListener { fateDialog = null; setWorldPaused(false) }
+            .show()
+    }
+
+    // The Collar Room is full: free or kill a general of the same kind, then the collar goes on. "Back" leaves the
+    // verdict waiting (it is asked again).
+    private fun showCollarRoomFull(names: List<String>) {
+        val acts = names.flatMap { listOf("free:$it", "kill:$it") } + ""
+        val labels = names.flatMap { listOf("Free $it", "Kill $it") } + "Back to the verdict"
+        setWorldPaused(true)
+        // (A dialog with a list can't also hold a message: the reason goes in a toast.)
+        UiKit.toast(this, "Make a place: free a general (they stay if they trust you more than they fear you) or kill one. A bigger Hall holds more.", true)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Your Collar Room is full")
+            .kitItems(labels.toTypedArray()) { _, which ->
+                if (acts[which].isNotEmpty()) {
+                    val a = chooseFate(acts[which])
+                    val r = chooseFate("collar")
+                    UiKit.toast(this, a.substringAfter("|") + " " + r.substringAfter("|"), true)
+                }
+            }
+            .setCancelable(false)
+            .setOnDismissListener { setWorldPaused(false) }
             .show()
     }
     private var territoryPollTick = 0
@@ -3108,7 +3136,8 @@ class MainActivity : GameActivity() {
                     val locked = f.getOrNull(8) == "1"
                     hudView.findViewById<Button>(R.id.btn_switch_target)?.background?.mutate()?.colorFilter =
                         if (locked) android.graphics.PorterDuffColorFilter(android.graphics.Color.rgb(150, 215, 255), android.graphics.PorterDuff.Mode.MULTIPLY) else null
-                    line.text = (if (locked) "Locked on  ·  " else "") + "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}"
+                    line.text = (if (locked) "Locked on  ·  " else "") + "You hit ${f[4]}, heavy ${f[5]}  ·  It hits ${f[6]}" +
+                        (f.getOrNull(9)?.takeIf { it.isNotEmpty() }?.let { "\n$it" } ?: "")   // a boss's line (Simulation::bossHint)
                 }
                 if (currentUIState == UIState.HUD && storyDemoEnded() && !testRun) showDemoEnd()   // (test runs start past it: taken, not shown)
                 if ((currentUIState == UIState.HUD || currentUIState == UIState.FORGE_CRAFT) && pollAutosave()) saveGame(quiet = true)

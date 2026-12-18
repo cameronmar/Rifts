@@ -2310,6 +2310,7 @@ void Renderer::refreshTargetCard(float deltaTime) {
                  (int) roundf(playerBlowOn(m.getDefense(), 0)), (int) roundf(playerBlowOn(m.getDefense(), kHeavyMove)),
                  (int) roundf(blowOnPlayer(m.getDamage())), (int) m.rank(), lockedOn() ? 1 : 0);
         card = line;
+        card += "|" + bossHint(m);   // [9] a boss's line (Simulation::bossHint), empty for the rest
     }
     std::lock_guard<std::mutex> lock(targetCardMutex_);
     targetCard_ = card;
@@ -7453,7 +7454,9 @@ const Renderer::BodyType* Renderer::playerBodyType() const {
 // The body types' files (tools/warden/build_body.sh). Names follow claude/body-types.md [placeholders].
 // Only noted here: a body type (~13 MB, its clips, and four refitted armour sets) is loaded the first time the
 // player wears it or the creator shows it (ensurePlayerBody), so the phone doesn't hold all eight.
-static const char* kBodyDirs[2][4] = {{"m_lean", "m_athletic", "m_broad", "m_heavy"}, {"f_lean", "f_athletic", "f_strong", "f_sturdy"}};
+static const char* kBodyDirs[2][4] = {{"m_lean", "m_athletic", "m_broad", "m_heavy"}, {"f2_agile", "f2_toned", "f2_warrior", "f2_amazon"}};
+// (Cameron, 19 Dec: the women don't mirror the men - feminine, muscular, anime-inspired builds. The first four
+// women, f_lean .. f_sturdy, stay in "3D Assets" but are no longer shipped.)
 
 void Renderer::loadBodyTypes(AAssetManager* assetManager) {
     int n = 0;
@@ -9654,6 +9657,13 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
+    if (cmd == "fillroom" && player_) {   // a full Collar Room for the medium bosses (two stand-in generals), to test making room
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& g = player_->fates().generals;
+        g.push_back("m:Grisk the Tally"); g.push_back("m:Old Mother Vane");
+        player_->fates().await("boss_test", "The Collar-Master", -1, false);   // a medium boss awaiting your verdict
+        return "Collar Room: " + std::to_string(g.size()) + " generals";
+    }
     if (cmd.rfind("body ", 0) == 0 && player_) {   // "body <gender 0|1> <type 0-3|-1> [tattoo 0-3] [skin hex] [hair hex]"
         std::stringstream bs(cmd.substr(5));
         int g = 0, t = -1, k = 0; std::string skin, hair;
@@ -10495,6 +10505,23 @@ std::string Renderer::pendingFate() {
 std::string Renderer::chooseFate(const std::string& choice) {
     using namespace Territory;
     if (!player_) return "0|No character";
+    // A full Collar Room (Cameron's limits, docs/COLLARS.md): "room?" asks whether collaring the one awaiting
+    // judgement needs a place made, and who could make it ("full|name,name" or "ok|"); "free:<name>" and
+    // "kill:<name>" let one of those generals go. The PC and the phone ask the same way.
+    if (choice == "room?" || choice.rfind("free:", 0) == 0 || choice.rfind("kill:", 0) == 0) {
+        std::lock_guard<std::mutex> lock(territoryMutex_);
+        auto& book = player_->fates();
+        const int hall = player_->getTown().founded() ? player_->getTown().level(BuildingType::HALL) : 0;
+        if (choice == "room?") {
+            if (!book.pending.active || !book.pendingIsBoss() || book.roomFor(book.pending.main, hall)) return "ok|";
+            std::string names;
+            for (const auto& g : book.generals)
+                if ((g[0] == 'M') == book.pending.main) names += (names.empty() ? "" : ",") + g.substr(2);
+            return "full|" + names;
+        }
+        std::string msg = book.letGo(choice.substr(5), choice[0] == 'k');
+        return msg.empty() ? "0|No such general" : "1|" + msg;
+    }
     Fate::Choice ch;
     if (!Fate::parse(choice, ch)) return "0|Unknown choice";
     const GameConfig& c = authority().config();

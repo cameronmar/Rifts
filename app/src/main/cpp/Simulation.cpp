@@ -580,8 +580,20 @@ void Simulation::updatePlayItself(float dt) {
 }
 
 // Proctor Dunmore (Cameron, 18 Dec: "make him basically a heavy... a little bit of armor... able to be rooted").
+std::string Simulation::bossHint(const Monster& m) const {
+    if (isProctor(m)) {
+        if (!proctorKnown_) return "Heavy.";
+        return std::string("Heavy. Rolls get away from him. ") + (story_.hasFlag("proctor_back") ? "Behind him, when he's stuck." : "Something about his back...");
+    }
+    if (isCollarMaster(m)) return "Heavy. Keeps you at the end of his chain. Get inside it.";
+    if (m.getName() == "Old Grey") return "Beast. Every third bite he lunges: dodge or roll it.";
+    return "";
+}
+
 void Simulation::proctorMeet(const Monster& m) {
     if (&m == proctor_) return;
+    proctorKnown_ = story_.hasFlag("proctor_fought");
+    if (!proctorKnown_) story_.setFlag("proctor_fought");
     proctor_ = &m; proctorStage_ = 1; proctorPlates_ = kProctorPlates; proctorWear_ = 0.0f;
     proctorStuckUntil_ = -1.0f; proctorHeldBack_ = false;
 }
@@ -1493,7 +1505,14 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     if (brain.casting && result.damage > 0.0f && aegis_ <= 0.0f) { landSkill(e, blocked); brain.casting = 0; }
                     if (bossLessonNow_ && isProctor(e.monster)) result.damage *= kBossLessonHurts;   // a lesson's blow lands gently
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
-                    result.damage = player_->wardAbsorb(result.damage, e.monster.getAttackElement());   // the ward takes what gets past the guard
+                    {
+                        const bool burns = player_->isWardActive() && player_->getCurrentWard() == Element::FIRE && result.damage > 0.0f;
+                        const float before = result.damage;
+                        result.damage = player_->wardAbsorb(result.damage, e.monster.getAttackElement());   // the ward takes what gets past the guard
+                        if (burns && before > result.damage) {   // a fire ward burns whoever strikes it
+                            allyBlow_ = true; hitFoe(&e.monster, Character::kWardFireBurns * (before - result.damage), -1); allyBlow_ = false;
+                        }
+                    }
                     if (collarThrow(e.monster, e.anim.oneShot) && dist > 1.8f) {
                         // Caught by the collar: dragged to his feet, and his heaviest comes next.
                         Vector3 to = {playerPos_.x - e.pos.x, 0.0f, playerPos_.z - e.pos.z};
@@ -2380,6 +2399,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
         if (blowClock_ <= proctorStuckUntil_ && d > 0.01f && (sinf(a) * dx + cosf(a) * dz) / d <= kBehindCos && damage > 0.0f) {
             critRolled_ = 1;
             aout << "COMBAT: from behind the stuck Proctor, a sure critical" << std::endl;
+            if (!story_.hasFlag("proctor_back") && ++proctorBackCrits_ >= 3) story_.setFlag("proctor_back");   // found: his card says so
         }
     }
     const bool crit = rollCrit(skillName) && damage > 0.0f;
@@ -2534,6 +2554,10 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         runSpeed *= pace;
         if (player_->perks().has(UtilityPerks::MAP_PATHFINDER)) walkSpeed *= 1.03f;
         if (player_->slowed()) { walkSpeed *= 0.65f; runSpeed *= 0.6f; }   // an enemy's skill (EnemySkills.h); a roll is still a roll
+        if (player_->isWardActive()) {   // a ward's extra (claude/wards.md): wind quickens your step, earth weighs it
+            const float k = player_->getCurrentWard() == Element::WIND ? 1.1f : player_->getCurrentWard() == Element::EARTH ? 0.92f : 1.0f;
+            walkSpeed *= k; runSpeed *= k;
+        }
     }
     if (playerDying_) {
         // Hold the last frame of the fall instead of standing back up.
@@ -6074,7 +6098,20 @@ void Simulation::wardEvents() {
     if (!player_) return;
     wardShown_.store(player_->isWardActive() ? std::clamp((int) std::lround(100.0f * player_->wardShield() / std::max(1.0f, player_->getMaxHealth())), 1, 100) | ((int) player_->getCurrentWard() + 1) << 8 : 0);
     int n = player_->takeWardEnded();
-    if (n == 1) { flashNotice("Your ward shatters."); playSfxAt(SFX_IMPACT_BLUNT, playerPos_, 1.0f); aout << "COMBAT: the ward shatters" << std::endl; }
+    if (n == 1) {
+        flashNotice("Your ward shatters.");
+        playSfxAt(SFX_IMPACT_BLUNT, playerPos_, 1.0f);
+        aout << "COMBAT: the ward shatters" << std::endl;
+        // The 5th ward skill: it bursts on everyone close, in its element (fire leaves the ground burning).
+        if (float burst = player_->takeWardBurst(); burst > 0.5f) {
+            const Element el = player_->getCurrentWard();
+            int hit = 0;
+            for (const auto& [m, at] : foesNear(playerPos_, 3.5f)) { allyBlow_ = true; hitFoe(m, burst, -1); allyBlow_ = false; hit++; }
+            if (el == Element::FIRE) lavaPools_.push_back({{playerPos_.x, groundHeight(playerPos_.x, playerPos_.z), playerPos_.z}, 3.0f, 0.15f * burst, 0.0f});
+            fx({FxEvent::SPELL_IMPACT, {playerPos_.x, playerPos_.y + 1.0f, playerPos_.z}, {0, 0, 0}, el, 1});
+            aout << "COMBAT: the ward bursts for " << (int) burst << " on " << hit << std::endl;
+        }
+    }
     else if (n == 2) { flashNotice("Out of mana: your ward fades."); aout << "COMBAT: the ward fades, no mana left" << std::endl; }
 }
 

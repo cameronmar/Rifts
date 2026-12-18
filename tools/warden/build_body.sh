@@ -80,7 +80,7 @@ line=[l for l in open(sys.argv[1]) if 'region mean luma' in l][-1]
 means=[float(x) for x in re.findall(r'[0-9.]+', line.split(':',1)[1])][:3]
 json.dump({'luma':means,'height':float(sys.argv[3])}, open(sys.argv[2],'w'))" "$W/regions.log" "$W/${NAME}_look.json" \
     "$(case "$DIR" in m_lean) echo 1.86;; m_broad) echo 1.82;; m_heavy) echo 1.84;; f_lean) echo 1.74;; f_strong) echo 1.72;;
-          f_sturdy) echo 1.68;; f_*) echo 1.70;; *) echo 1.80;; esac)"   # [placeholder heights, metres]
+          f_sturdy) echo 1.68;; f2_agile|f2_toned) echo 1.70;; f2_warrior) echo 1.72;; f2_amazon) echo 1.80;; f_*) echo 1.70;; *) echo 1.80;; esac)"   # [placeholder heights, metres]
 python "$HERE/tattoo_bake.py" "$W/body.glb" "$W/${NAME}_regions.png" "$W/${NAME}_tattoo.png" | sed 's/^/  /' \
     || echo "  (tattoo_bake failed)"
 python "$HERE/pad_textures.py" "$W/body.glb" > /dev/null 2>&1 || true
