@@ -1434,6 +1434,8 @@ protected:
     virtual const SkeletalModel* playerSkeletalFor(bool female) const { return currentPlayerSkeletal(); }
     virtual const SkeletalModel* currentEnemySkeletal() const = 0;
     virtual EnemyKind kindFor(MonsterRace race, MonsterClass cls) const = 0;
+    // A named boss with a model of his own (the Collar-Master): his kind, else the race and rank's.
+    virtual EnemyKind namedKind(const Monster& m, EnemyKind byRace) const { (void)m; return byRace; }
     virtual float groundHeight(float worldX, float worldZ) const = 0;
     virtual float playerBodyScale() const = 0;
     virtual void notifyPlayerDied() = 0;

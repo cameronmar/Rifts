@@ -485,3 +485,6 @@ time,endpoint,task_id,label,status,credits
 2026-12-19 08:07,/v1/rigging,01a28ac4-02cc-7593-b9f0-d3e411ed2642,rig 01a28ac1,SUCCEEDED,5
 2026-12-19 08:07,/v1/rigging,01a28ac4-02ca-7548-959d-365ef09be3db,rig 01a28ac1,SUCCEEDED,5
 2026-12-19 08:07,/v1/rigging,01a28ac4-02cb-7066-902a-b589474d2d4f,rig 01a28ac1,SUCCEEDED,5
+2026-12-19 10:57,/v1/image-to-image,01a28b5f-ad5c-773e-a074-8b16bd59040b,concept.png,SUCCEEDED,9
+2026-12-19 11:02,/v1/image-to-3d,01a28b61-1a69-774f-948e-1a59458dd07c,collar_master,SUCCEEDED,35
+2026-12-19 11:06,/v1/rigging,01a28b67-831d-70ac-b699-b9a4529d7114,rig 01a28b61,SUCCEEDED,5

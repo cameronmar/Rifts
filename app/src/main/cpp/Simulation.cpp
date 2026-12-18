@@ -2524,7 +2524,7 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
         p.loot = drops;
         p.ash = crumbles;
         p.hall = inHall_ && dungeon_.on;
-        const SkeletalModel* skel = kindFor(monster.getRace(), monster.getMonsterClass()).skel;
+        const SkeletalModel* skel = namedKind(monster, kindFor(monster.getRace(), monster.getMonsterClass())).skel;
         p.delay = skel && skel->hasClip("death") ? std::max(0.6f, skel->clipDuration("death") - 0.1f) : 0.9f;
         std::lock_guard<std::mutex> lock(lootMutex_);
         p.serial = ++ashSerial_;
@@ -7304,7 +7304,7 @@ void Simulation::handlePlayerFallDeath() {
 
 Simulation::EnemyKind Simulation::engagedKind() const {
     if (!currentMonster_ || inSubMap_) return kindFor(MonsterRace::ORC, MonsterClass::FOOT_SOLDIER);
-    return kindFor(currentMonsterRace_, currentMonster_->getMonsterClass());
+    return namedKind(*currentMonster_, kindFor(currentMonsterRace_, currentMonster_->getMonsterClass()));
 }
 
 void Simulation::advanceAnimState(CharacterAnimState& st, const SkeletalModel* skel, bool moving, bool running, float deltaTime,

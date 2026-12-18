@@ -1126,6 +1126,7 @@ private:
     std::shared_ptr<SkeletalModel> oldGreySkeletalModel_;   // the wolves' leader, his own model (2026-12-18)
     std::shared_ptr<SkeletalModel> loyalistSkeletalModel_;
     std::shared_ptr<SkeletalModel> proctorSkeletalModel_;
+    std::shared_ptr<SkeletalModel> collarMasterSkeletalModel_;   // his own model (Meshy); the orc captain stands in
     std::shared_ptr<TextureAsset> proctorPlatesTex_;   // proctor_plates.png   // Proctor Dunmore, his own Meshy model (2026-12-18)
     std::shared_ptr<Model> batonModel_, coinModel_, pouchModel_;
     std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;
@@ -1136,6 +1137,7 @@ private:
     std::shared_ptr<SkeletalModel> sythaelSkeletalModel_;
     std::shared_ptr<Model> sythaelWeaponModel_;
     EnemyKind kindFor(MonsterRace race, MonsterClass cls) const;
+    EnemyKind namedKind(const Monster& m, EnemyKind byRace) const override;
     std::vector<float> enemyJointMatrices_; // reused per enemy draw
     std::vector<float> allyJointMatrices_;  // reused per ally draw (territory battles)
     // Low-detail bodies for allies (tools/warden/make_lod.py 0.12: ~2k vertices), posed by the full ones.
