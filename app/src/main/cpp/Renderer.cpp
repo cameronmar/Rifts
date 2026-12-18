@@ -10588,6 +10588,17 @@ std::string Renderer::chooseFate(const std::string& choice) {
              << ", collars " << book.collarCount << ")" << std::endl;
     }
     if (!flag.empty()) story_.setFlag(flag);
+    // The verdict on the reputation ledger (Mercy, Iron, collars) and the Free Cities' three [placeholder amounts]:
+    // a trial is the Watch's law and good for trade; a collar pleases the Underground and not the Watch; a kill
+    // is a little vigilante for the Watch; exposing them is the Guild's kind of justice and bad for fences.
+    {
+        using V = Standing::Ledger::Verdict;
+        if (ch == Fate::Choice::KILL) { story_.bossVerdict(V::Kill); story_.factionShift("fc_watch", -2); }
+        else if (ch == Fate::Choice::TRIAL) { story_.bossVerdict(V::Trial); story_.factionShift("fc_watch", 10); story_.factionShift("fc_guild", 5); }
+        else if (ch == Fate::Choice::COLLAR) { story_.bossVerdict(V::Collar); story_.factionShift("fc_underground", 5); story_.factionShift("fc_watch", -5); }
+        else if (ch == Fate::Choice::EXPOSE) { story_.factionShift("fc_guild", 5); story_.factionShift("fc_underground", -10); }
+        else if (ch == Fate::Choice::RELEASE) story_.factionShift("fc_underground", 3);
+    }
     requestAutosave();
     return "1|" + message;
 }

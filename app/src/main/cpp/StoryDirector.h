@@ -293,6 +293,11 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         if (qm_) qm_->standing.verdict(v);
     }
+    // A faction's standing moved by something other than talk (a boss verdict).
+    void factionShift(const std::string& id, int delta) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (qm_) qm_->standing.shiftFaction(id, delta);
+    }
     // The character sheet's rows (Renderer::derivedStats): "Reputation|Mercy|5", "People|Sgt. Rewi|Friendly".
     std::vector<std::string> standingRows() const {
         std::lock_guard<std::mutex> lock(mutex_);

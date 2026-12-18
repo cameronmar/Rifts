@@ -94,6 +94,12 @@ inline const std::vector<FactionDef>& factions() {
         {"horde", "The Horde", -30},
         {"deep", "The Deep", -30},
         {"lowmarch", "The Lowmarch", 0},
+        // The Free Cities' own three (claude/placeholder-designs.md section 8) [placeholder]: the Guild (traders,
+        // prices), the Watch (guards, law), the Underground (fences, smuggling). Boss verdicts move them
+        // (Renderer::chooseFate); their prices and guards come with the Free Cities' towns.
+        {"fc_guild", "The Guild", 0},
+        {"fc_watch", "The Watch", 0},
+        {"fc_underground", "The Underground", 0},
     };
     return k;
 }
@@ -353,6 +359,8 @@ public:
         else iron_ += kBossVerdictPoints;
         if (v == Verdict::Collar) collars_++;
     }
+    // A faction moved by something other than talk (a boss verdict: Renderer::chooseFate).
+    void shiftFaction(const std::string& id, int delta) { std::vector<Notice> out; moveFaction(id, delta, out); }
     // Interrupts and other moments that feed the meters without a choice point.
     void addMeters(int mercy, int iron) { mercy_ += std::max(0, mercy); iron_ += std::max(0, iron); }
 
