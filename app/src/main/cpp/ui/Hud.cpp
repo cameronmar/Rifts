@@ -161,6 +161,11 @@ void Shell::drawHud() {
         float top = in.y + ui.lineH(11) + ui.dp(1);
         float bh = std::min(ui.dp(13), (in.bottom() - top - ui.dp(4)) / 3.0f);
         ui.bar({in.x, top, in.w, bh}, p.health / 100.0f, col::hp, std::to_string(p.hp) + " / " + std::to_string(p.hpMax));
+        if (int w = r.wardShown(); w & 255) {   // the ward: a band in its colour over the health bar, as long as its share of full health
+            static const Color kWard[5] = {{205, 205, 255, 170}, {255, 150, 60, 170}, {95, 175, 255, 170}, {200, 245, 225, 170}, {205, 165, 95, 170}};
+            int el = (w >> 8) - 1;
+            ui.c.fill({in.x + ui.dp(1), top + ui.dp(1), (in.w - ui.dp(2)) * std::min(1.0f, (w & 255) / 100.0f), bh * 0.45f}, kWard[el >= 0 && el < 4 ? el + 1 : 0]);
+        }
         ui.bar({in.x, top + bh + ui.dp(2), in.w, bh}, p.mana / 100.0f, col::mp, std::to_string(p.mp) + " / " + std::to_string(p.mpMax));
         ui.bar({in.x, top + 2 * (bh + ui.dp(2)), in.w, bh}, p.stamina / 100.0f, col::sp, std::to_string(p.sp) + " / " + std::to_string(p.spMax));
         // The lion is the HQ button (the phone's btn_open_hq): the holo table once the menu is given, else the pause menu.

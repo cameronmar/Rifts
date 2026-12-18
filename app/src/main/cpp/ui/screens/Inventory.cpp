@@ -354,9 +354,17 @@ private:
             bool on = std::find(onBar_.begin(), onBar_.end(), s) != onBar_.end();
             line(s, 14, col::goldLight);
             line(on ? "On your spell bar" : "Known spell", 11, col::textDim);
+            if (sh.r.isWardSpell(s) && sh.r.blockWardName() == s) line("On your block", 11, col::textDim);
             if (!note_.empty()) line(note_, 11, col::gold, ui.dp(4));
             ui.endScroll();
             cardH_ = y + off - body.y;
+            // A ward can go on the block instead (or as well): it comes up whenever you guard.
+            const bool ward = sh.r.isWardSpell(s), onBlock = ward && sh.r.blockWardName() == s;
+            if (ward) {
+                Rect half{actions.x + actions.w / 2 + ui.dp(3), actions.y, actions.w / 2 - ui.dp(3), actions.h};
+                actions.w = actions.w / 2 - ui.dp(3);
+                if (ui.button(half, onBlock ? "TAKE OFF BLOCK" : "PUT ON BLOCK", steel)) { sh.r.setBlockWard(onBlock ? "" : s); note_ = onBlock ? "" : "It comes up whenever you guard, and drains mana while held."; }
+            }
             if (ui.button(actions, on ? "REMOVE FROM BAR" : "PUT ON SPELL BAR", goldSmall)) {
                 if (on || !sh.r.areSpellSlotsFull(s)) { sh.r.toggleSpellEquip(s); refresh(sh); note_.clear(); }
                 else note_ = "Its slots are full (four for skills, two for ultimates).";

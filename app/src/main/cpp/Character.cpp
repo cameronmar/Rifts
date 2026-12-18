@@ -1,4 +1,5 @@
 #include "Character.h"
+#include "MagicSystem.h"
 #include "SmithingSystem.h"
 #include "ShopSystem.h"
 #include <algorithm>
@@ -782,7 +783,24 @@ void Character::update(float deltaTime) {
     }
 
     const float kManaRegenPerSecond = 4.0f;
-    currentMana_ = std::min(maxMana_, currentMana_ + kManaRegenPerSecond * deltaTime);
+    wardBroken_ = std::max(0.0f, wardBroken_ - deltaTime);
+    if (!isWardActive_ && blockWardHP_ >= 0.0f) blockWardHP_ = std::min(wardMax_, blockWardHP_ + kBlockWardMends * wardMax_ * deltaTime);
+    if (isWardActive_) {   // a ward up drains mana, and none comes back
+        currentMana_ -= kWardDrain * maxMana_ * deltaTime;
+        if (currentMana_ <= 0.0f) { currentMana_ = 0.0f; isWardActive_ = false; wardEnded_ = 2; }
+    } else currentMana_ = std::min(maxMana_, currentMana_ + kManaRegenPerSecond * deltaTime);
+}
+
+float Character::wardAbsorb(float amount, Element attack) {
+    if (!isWardActive_ || amount <= 0.0f) return amount;
+    // A title's rank: the element's wards hold more (TitleTree.h).
+    float k = MagicSystem::wardTakes(currentWard_, attack) / (1.0f + titleBoost(MagicSystem::getElementName(currentWard_) + "/1"));
+    noteWardHit();
+    float hit = amount * k;
+    if (hit < wardHP_) { wardHP_ -= hit; return 0.0f; }
+    float through = (hit - wardHP_) / std::max(0.01f, k);
+    wardHP_ = 0.0f; isWardActive_ = false; wardBroken_ = kWardBrokenFor; wardEnded_ = 1;
+    return through;
 }
 
 float Character::getGearRatingMultiplier() const {

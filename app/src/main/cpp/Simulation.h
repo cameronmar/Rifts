@@ -1274,7 +1274,20 @@ protected:
     bool queueCast(const Spell& spell);
     // Pays for a ward and queues its cast (docs/CINEMATIC.md section N); raiseWard puts it up.
     bool queueWard(const Spell& spell);
-    void raiseWard(Element element);
+    void raiseWard(Element element, int level = 1);
+    void updateBlockWard(bool guardUp);
+    bool blockWardUp_ = false;
+public:
+    std::string blockWardName() const { return player_ ? player_->blockWard() : std::string(); }
+    void setBlockWard(const std::string& spell) { if (player_) player_->setBlockWard(spell); }
+    bool isWardSpell(const std::string& spell) const { const Spell* s = player_ ? player_->findSpellByName(spell) : nullptr; return s && s->isWard; }
+protected:
+    void wardRiposte(EnemyFighter& e);   // a perfect parry with a ward up: the attacker gets its element's effect
+    void wardEvents();                   // shattered or faded: said once; and wardShown_
+    std::atomic<int> wardShown_{0};      // the ward over the health bar: its share of full health (0..100) | element+1 << 8
+public:
+    int wardShown() const { return wardShown_.load(); }
+protected:
     // Someone to aim a spell at: the engaged enemy, alive and within lock-on range.
     bool spellTarget() const;
     // A tap of the attack button as the quick attack's spell; false: the weapon swings instead.

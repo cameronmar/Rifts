@@ -63,6 +63,16 @@ public:
     //    than the ward's (favorable/neutral matchup), 75% if the attack's
     //    element beats the ward's (unfavorable matchup).
     //  - Element::NONE (physical attacks, or no ward) is never reduced.
+    // How hard a blow of `attack` wears a ward of `ward` (Cameron, 18 Dec: "a water attack on a fire ward does
+    // massive damage... a wind attack on a fire ward doesn't do much"): its counter x2.5, its own x0.25,
+    // the one it beats x0.5, anything else (plain blows too) x1.
+    static float wardTakes(Element ward, Element attack) {
+        if (ward == Element::NONE || attack == Element::NONE) return 1.0f;
+        if (isStrongerThan(attack, ward)) return 2.5f;
+        if (attack == ward) return 0.25f;
+        if (isStrongerThan(ward, attack)) return 0.5f;
+        return 1.0f;
+    }
     static float getWardNegation(Element wardElement, Element attackElement) {
         if (wardElement == Element::NONE || attackElement == Element::NONE) return 0.0f;
         if (!canBeBlockedByMagic(attackElement)) return 0.0f;

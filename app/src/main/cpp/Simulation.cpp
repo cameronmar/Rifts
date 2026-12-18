@@ -138,6 +138,7 @@ void Simulation::step(float deltaTime) {
     updateTutorial(deltaTime);
     if (debugPlay_.load()) updatePlayItself(deltaTime);
     updateFlasks(deltaTime);
+    wardEvents();
     player_->update(deltaTime);
     blowClock_ += deltaTime;
     if (player_->isDead()) {
@@ -1401,6 +1402,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         !(brain.casting && guardRating() >= EnemySkills::rating(e.monster))), perfect);
                     if (perfect) {
                         if (isProctor(e.monster)) bossLessonDone(1, true);
+                        if (player_->isWardActive()) wardRiposte(e);
                         parryHabit_ = std::min(3.0f, parryHabit_ + 1.0f);
                         // Laid open: it reels, and the next blow ends it (openedBlow). The player turns to it.
                         if (dist > 0.001f) playerYawDeg_ = yawDegFromDirection(e.pos.x - playerPos_.x, e.pos.z - playerPos_.z);
@@ -1467,6 +1469,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     if (brain.casting && result.damage > 0.0f && aegis_ <= 0.0f) { landSkill(e, blocked); brain.casting = 0; }
                     if (bossLessonNow_ && isProctor(e.monster)) result.damage *= kBossLessonHurts;   // a lesson's blow lands gently
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
+                    result.damage = player_->wardAbsorb(result.damage, e.monster.getAttackElement());   // the ward takes what gets past the guard
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
                         noteBlow(mv.aoe ? PlayerBlow::SLAM : mv.kick ? PlayerBlow::KICK : mv.damage >= 1.4f ? PlayerBlow::HEAVY : PlayerBlow::STRIKE,
@@ -1788,6 +1791,8 @@ void Simulation::updateEnemyArrows(float deltaTime) {
         if (perfect) { aout << "COMBAT: an arrow struck out of the air" << std::endl; continue; }
         float dmg = debugTough_.load() || aegis_ > 0.0f ? 0.0f : a.damage * (guarded ? 1.0f - kGuardHeldShare : 1.0f);
         aout << "COMBAT: an arrow hits for " << dmg << std::endl;
+        if (dmg <= 0.0f) continue;
+        dmg = player_->wardAbsorb(dmg, Element::NONE);
         if (dmg <= 0.0f) continue;
         noteBlow(PlayerBlow::ARROW, a.by, a.race, a.level, dmg, a.from);
         player_->takeDamage(dmg);
@@ -2620,6 +2625,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         if (guardUp_ && guardFresh_ && blowClock_ - guardAt_ <= kPerfectGuard) parryUntil_ = guardAt_ + kPerfectGuard;
         else if (isAttackClip(now)) parryUntil_ = -1.0f;   // swinging instead
         if (player_) player_->setGuarding(guardUp_);
+        updateBlockWard(guardUp_);
         if (guardUp_ && stick <= 0.0f && !firstPerson() && !lockedOn()) {
             // Standing with the guard up, you turn to whoever is swinging at you (the swing nearest landing), or else to the
             // nearest of them: it only holds what comes from in front. (In first person you look where you look.)
@@ -2865,7 +2871,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
                  << " m; its circle " << hypotf(castFrom.x - playerPos_.x, castFrom.z - playerPos_.z) << " m ahead, "
                  << castFrom.y - groundHeight(playerPos_.x, playerPos_.z) << " m up" << std::endl;
             if (activeCast_.spell.isWard) {
-                raiseWard(activeCast_.element);
+                raiseWard(activeCast_.element, activeCast_.spell.level);
                 playSfx(SFX_SWING_HEAVY);
             } else {
             {
@@ -5850,6 +5856,16 @@ void Simulation::handleSpell(int index) {
         }
 
         if (!spell->isWard) { queueCast(*spell); return; }
+        // Pressed again while it's up: put away. Broken: not yet.
+        if (player_->isWardActive() && player_->getCurrentWard() == spell->element) {
+            player_->setWard(spell->element, false);
+            aout << "COMBAT: ward put away" << std::endl;
+            return;
+        }
+        if (player_->wardBrokenFor() > 0.0f) {
+            flashNotice("Your ward's broken. " + std::to_string((int) std::ceil(player_->wardBrokenFor())) + " s.");
+            return;
+        }
         // A ward is cast like a spell now (docs/CINEMATIC.md section N): it goes up as the cast releases.
         if (const SkeletalModel* skel = currentPlayerSkeletal(); skel && skel->hasClip("cast")) { queueWard(*spell); return; }
         if (!player_->canCastSpell(*spell)) {
@@ -5864,7 +5880,7 @@ void Simulation::handleSpell(int index) {
             // combat / +8 in combat, on the activation edge) rather than the
             // generic elemental cast-XP below, and a ward has no
             // projectile/damage - it just raises the player's guard.
-            raiseWard(spell->element);
+            raiseWard(spell->element, spell->level);
         }
     } else {
         aout << "INPUT: Empty spell slot " << index << ". Opening skill tree." << std::endl;
@@ -5955,11 +5971,52 @@ bool Simulation::queueWard(const Spell& spell) {
     return true;
 }
 
-void Simulation::raiseWard(Element element) {
+// A perfect parry with a ward up (Cameron: "if you do a perfect parry with a ward, then they get burnt... the status
+// effect associated with that ward"). On a boss, half as long.
+void Simulation::wardRiposte(EnemyFighter& e) {
+    const Element el = player_->getCurrentWard();
+    const float k = bossFoe(e.monster) ? 0.5f : 1.0f;
+    EnemyBrain& b = e.brain;
+    const char* what = "";
+    switch (el) {
+        case Element::FIRE:   // burning ground under it
+            lavaPools_.push_back({{e.pos.x, groundHeight(e.pos.x, e.pos.z), e.pos.z}, 3.0f * k, 0.06f * e.monster.getMaxHealth(), 0.0f});
+            what = "burns"; break;
+        case Element::WATER: b.slow = std::max(b.slow, 4.0f * k); what = "is soaked and slowed"; break;
+        case Element::WIND:  b.reel.cool = 0.0f; startReaction(b, e.monster, e.pos, 2); what = "is blown back"; break;
+        case Element::EARTH: b.root = std::max(b.root, 3.0f * k); what = "is rooted"; break;
+        default: { int reel = -1; hiddenEffect(el, b, e.pos, &e.monster, 0.08f * e.monster.getMaxHealth(), reel); if (reel >= 0) startReaction(b, e.monster, e.pos, reel); what = "takes the ward's magic"; break; }
+    }
+    aout << "COMBAT: ward riposte - " << foeName(e.monster) << " " << what << std::endl;
+}
+
+void Simulation::updateBlockWard(bool up) {
+    if (!player_) return;
+    const Spell* s = player_->blockWard().empty() ? nullptr : player_->findSpellByName(player_->blockWard());
+    if (up && !blockWardUp_ && s && s->isWard) {
+        blockWardUp_ = true;   // (pressed: it comes up now, or not at all this press)
+        if (player_->isWardActive() || player_->wardBrokenFor() > 0.0f || player_->getManaPercent() < 1) return;
+        player_->raiseBlockWard(s->element, s->level);
+        if (player_->isWardActive()) aout << "COMBAT: the block raises " << s->name << " (" << (int) player_->wardShield() << ")" << std::endl;
+    } else if (!up && blockWardUp_) {
+        blockWardUp_ = false;
+        if (player_->isWardActive() && s && player_->getCurrentWard() == s->element) player_->lowerBlockWard();
+    }
+}
+
+void Simulation::wardEvents() {
+    if (!player_) return;
+    wardShown_.store(player_->isWardActive() ? std::clamp((int) std::lround(100.0f * player_->wardShield() / std::max(1.0f, player_->getMaxHealth())), 1, 100) | ((int) player_->getCurrentWard() + 1) << 8 : 0);
+    int n = player_->takeWardEnded();
+    if (n == 1) { flashNotice("Your ward shatters."); playSfxAt(SFX_IMPACT_BLUNT, playerPos_, 1.0f); aout << "COMBAT: the ward shatters" << std::endl; }
+    else if (n == 2) { flashNotice("Out of mana: your ward fades."); aout << "COMBAT: the ward fades, no mana left" << std::endl; }
+}
+
+void Simulation::raiseWard(Element element, int level) {
     // Defensive Magic's XP comes from setWard() itself (+1 out of combat, +8 in combat, on the
     // activation edge); a ward has no projectile or damage, it raises the player's guard.
-    player_->setWard(element, true, state_ == GameState::COMBAT);
-    aout << "COMBAT: Ward raised!" << std::endl;
+    player_->setWard(element, true, state_ == GameState::COMBAT, level);
+    aout << "COMBAT: Ward raised! " << (int) player_->wardShield() << " over your health" << std::endl;
     if (state_ == GameState::COMBAT) player_->onOrderEvent(OrderSystem::ContractKind::WARDS);
     wardFxElement_.store((int) element);
 }

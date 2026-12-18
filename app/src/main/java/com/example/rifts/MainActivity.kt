@@ -185,6 +185,9 @@ class MainActivity : GameActivity() {
             equippedSpells = { getEquippedSpells() },
             toggleSpell = { toggleSpellEquip(it) },
             spellSlotsFull = { areSpellSlotsFull(it) },
+            isWard = { isWardSpell(it) },
+            blockWard = { blockWard() ?: "" },
+            setBlockWard = { setBlockWard(it) },
             header = { inventoryHeader() },
             fresh = { if (isEngineReady()) packFresh() else null },
             seen = { seenInPack(it) },
@@ -1657,6 +1660,7 @@ class MainActivity : GameActivity() {
         refreshConditions(conditionsShown())
         val fight = storyFight()
         if (fight != fightWas) { fightWas = fight; if (fight == "proctor") tutorialView.bossTips() }
+        barHealth.secondaryProgress = wardShown() and 255   // the ward over your health (Simulation::wardShown)
         val hurt = now and HudUnlock.HEAL != 0 && (potions shr 12) and 1 == 0 && potions and 15 > 0 && barHealth.progress in 1..64
         tutorialView.update(tutorialShown(), clear && !lootWindow.isOpen(), hurt) { step ->
             hudView.findViewById(when (step) { 2 -> R.id.btn_guard; 8 -> R.id.btn_heal; 4 -> R.id.btn_spell_1; 5 -> R.id.btn_dodge; 6 -> R.id.btn_roll; else -> R.id.btn_main_attack })
@@ -2815,6 +2819,10 @@ class MainActivity : GameActivity() {
     private external fun closeLoot()
     private external fun hudUnlocks(): Int
     private external fun tutorialShown(): Int
+    private external fun wardShown(): Int
+    private external fun isWardSpell(name: String): Boolean
+    private external fun blockWard(): String?
+    private external fun setBlockWard(name: String)
     private external fun ultShown(): Int
     private external fun magicNote(): String
     private external fun soundLoops(): FloatArray?

@@ -6,4 +6,8 @@
         <clip><shape><corners android:radius="2dp" />
             <gradient android:angle="270" android:startColor="#FFFF7A6A" android:centerColor="#FFC8302A" android:endColor="#FF7A1410" /></shape></clip>
     </item>
+    <!-- The ward (secondaryProgress): a pale band over the health, as long as its share of full health. -->
+    <item android:id="@android:id/secondaryProgress" android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="4dp">
+        <clip><shape><corners android:radius="2dp" /><solid android:color="#B8C8E0FF" /></shape></clip>
+    </item>
 </layer-list>

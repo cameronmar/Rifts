@@ -548,6 +548,29 @@ Java_com_example_rifts_MainActivity_areSpellSlotsFull(JNIEnv *env, jobject thiz,
     return full;
 }
 
+JNIEXPORT jstring JNICALL
+Java_com_example_rifts_MainActivity_blockWard(JNIEnv *env, jobject thiz) {
+    std::string n = g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->blockWardName() : std::string();
+    return env->NewStringUTF(n.c_str());
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_setBlockWard(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return;
+    const char *n = env->GetStringUTFChars(name, 0);
+    reinterpret_cast<Renderer *>(g_pApp->userData)->setBlockWard(n);
+    env->ReleaseStringUTFChars(name, n);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_example_rifts_MainActivity_isWardSpell(JNIEnv *env, jobject thiz, jstring name) {
+    if (!g_pApp || !g_pApp->userData) return false;
+    const char *n = env->GetStringUTFChars(name, 0);
+    bool w = reinterpret_cast<Renderer *>(g_pApp->userData)->isWardSpell(n);
+    env->ReleaseStringUTFChars(name, n);
+    return w;
+}
+
 JNIEXPORT jboolean JNICALL
 Java_com_example_rifts_MainActivity_isUltimate(JNIEnv *env, jobject thiz, jstring name) {
     if (!g_pApp || !g_pApp->userData) return false;
@@ -1666,6 +1689,11 @@ Java_com_example_rifts_MainActivity_closeLoot(JNIEnv *env, jobject thiz) {
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_hudUnlocks(JNIEnv *env, jobject thiz) {
     return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->hudUnlocks() : 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_example_rifts_MainActivity_wardShown(JNIEnv *env, jobject thiz) {
+    return g_pApp && g_pApp->userData ? reinterpret_cast<Renderer *>(g_pApp->userData)->wardShown() : 0;
 }
 
 JNIEXPORT jint JNICALL

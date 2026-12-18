@@ -381,6 +381,13 @@ public:
                 if (it != skills_.end() && it->second->getLevel() < Cinematic::kUnlockLevel) it->second->setLevel(Cinematic::kUnlockLevel);
             }
     }
+    // The first ward spell known of an element (NONE: any), for tests.
+    const Spell* firstWard(Element e = Element::NONE) const {
+        for (auto const& [element, spellList] : spells_)
+            for (auto const& spell : spellList)
+                if (spell.isWard && (e == Element::NONE || spell.element == e)) return &spell;
+        return nullptr;
+    }
     const Spell* findSpellByName(const std::string& name) const {
         for (auto const& [element, spellList] : spells_)
             for (auto const& spell : spellList)
@@ -847,7 +854,7 @@ public:
     // doesn't know about Renderer's game-state enum - callers pass
     // state_ == GameState::COMBAT. XP only fires on the false->true
     // activation edge, not every frame the ward happens to already be up.
-    void setWard(Element e, bool active, bool inCombat = false) {
+    void setWard(Element e, bool active, bool inCombat = false, int level = 1) {
         // "Defensive Magic" as a flat skill is gone - Offensive/Defensive
         // Magic were absorbed into each element's own Offensive/Defensive
         // branches (see SkillTreeData.h), so a ward's XP goes straight to
@@ -866,9 +873,33 @@ public:
             else if (e == Element::EARTH) addTreeExperience(kEarthTree, Branch::DEFENSIVE, amount);
             else if (HiddenMagic::isHidden(e)) addTreeExperience(HiddenMagic::nodes(e), Branch::DEFENSIVE, amount);
         }
+        if (active) { wardMax_ = maxHealth_ * std::clamp(0.3f + 0.05f * (float) (level - 1), 0.3f, 0.8f); wardHP_ = wardMax_; }
         currentWard_ = e;
         isWardActive_ = active;
     }
+    // The ward as a shield over your health (claude/wards.md): blows wear it by their element (MagicSystem::wardTakes),
+    // what's left when it breaks goes through, and it can't be raised again for a few seconds. Up, it drains mana and
+    // mana doesn't come back; at none it fades.
+    static constexpr float kWardDrain = 0.02f;       // of full mana, a second
+    static constexpr float kWardBrokenFor = 4.0f;    // seconds
+    float wardAbsorb(float amount, Element attack);  // returns what gets through
+    float wardShield() const { return isWardActive_ ? wardHP_ : 0.0f; }
+    float wardShieldMax() const { return wardMax_; }
+    float wardBrokenFor() const { return wardBroken_; }
+    // What happened to it since last asked: 1 shattered, 2 faded (out of mana).
+    int takeWardEnded() { int n = wardEnded_; wardEnded_ = 0; return n; }
+    // A ward put on the block (Cameron: "your ward can be saved to the blocking skill... every time you press block, a
+    // fire ward comes up"): up with the guard, down on letting go, draining only while held. It keeps its wear between
+    // blocks and mends slowly while down, so tapping doesn't give a fresh one.
+    static constexpr float kBlockWardMends = 0.05f;  // of its full strength, a second, while down
+    const std::string& blockWard() const { return blockWard_; }
+    void setBlockWard(const std::string& spell) { blockWard_ = spell; blockWardHP_ = -1.0f; }
+    void raiseBlockWard(Element e, int level) {
+        wardMax_ = maxHealth_ * std::clamp(0.3f + 0.05f * (float) (level - 1), 0.3f, 0.8f);
+        wardHP_ = blockWardHP_ < 0.0f ? wardMax_ : std::min(wardMax_, blockWardHP_);
+        currentWard_ = e; isWardActive_ = wardHP_ > 0.5f;
+    }
+    void lowerBlockWard() { blockWardHP_ = isWardActive_ ? wardHP_ : std::max(0.0f, blockWardHP_ < 0.0f ? 0.0f : std::min(blockWardHP_, wardHP_)); isWardActive_ = false; }
     bool isWardActive() const { return isWardActive_; }
     // Blows the ward has taken some of since the shield last looked (Renderer: it flares).
     void noteWardHit() { wardHits_++; }
@@ -1344,6 +1375,7 @@ public:
         ss << "|spells";
         for (size_t i = 0; i < equippedSpellNames_.size(); ++i) ss << (i ? "," : "") << equippedSpellNames_[i];
         if (!quickSpell_.empty()) ss << "|quick" << quickSpell_;
+        if (!blockWard_.empty()) ss << "|bward" << blockWard_;   // the ward on the block
         // The settlement, then what the character holds in materials: bars
         // and coal, ore, mana stones, components and miners. (Materials
         // weren't saved before the settlement: a reload lost them.)
@@ -1523,6 +1555,7 @@ public:
                     if (!n.empty() && !setSpellSlot(slot, n) && isUltimate(n)) moved.push_back(n);
                 for (const auto& u : moved) if (auto* c = Cinematic::byName(u); !c || knowsCinematic(c->id)) equipSpell(u);
             }
+            else if (item.rfind("bward", 0) == 0) blockWard_ = item.substr(5);
             else if (item.rfind("quick", 0) == 0) quickSpell_ = item.substr(5);   // checked below; a load never moves gear
             else if (item.rfind("sxp", 0) == 0) {
                 std::stringstream xs(item.substr(3));
@@ -1632,6 +1665,9 @@ private:
     std::string savedTracked_;
     StatusEffectManager effects_;
     bool isWardActive_;
+    float wardHP_ = 0.0f, wardMax_ = 0.0f, wardBroken_ = 0.0f, blockWardHP_ = -1.0f;
+    std::string blockWard_;
+    int wardEnded_ = 0;
     int wardHits_ = 0;
     Element currentWard_;
     float bladeCharge_;

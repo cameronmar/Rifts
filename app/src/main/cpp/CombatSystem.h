@@ -54,16 +54,7 @@ public:
 
         // Ward Check - resolved before the block roll, since a favorable
         // ward matchup can outright negate the hit.
-        if (defender.isWardActive()) {
-            float negation = MagicSystem::getWardNegation(defender.getCurrentWard(), attacker.getAttackElement());
-            // A title's rank: the element's wards hold more (TitleTree.h).
-            negation = std::min(1.0f, negation * (1.0f + defender.titleBoost(MagicSystem::getElementName(defender.getCurrentWard()) + "/1")));
-            if (negation > 0.0f) {
-                defender.noteWardHit();
-                baseDmg *= (1.0f - negation);
-                if (baseDmg <= 0.01f) return { 0, "WARDED!" };
-            }
-        }
+        // (The ward is a shield now, worn down after the guard: Character::wardAbsorb, from Simulation.)
 
         // Auto-Block Check
         float blockChance = defender.getBlockChance();

@@ -6395,7 +6395,7 @@ void Renderer::updateUI() {
             const char* kNames[4] = {"Fire ward", "Water ward", "Wind ward", "Earth ward"};
             int e = (int) player_->getCurrentWard();
             bool known = e >= 0 && e < 4;
-            pcHud_.conditions.push_back({known ? kNames[e] : "Ward", known ? std::string("icons/skills/element_") + kWards[e] + ".png" : "ui_gem_blue", false, 0, 0});
+            pcHud_.conditions.push_back({known ? kNames[e] : "Ward", known ? std::string("icons/skills/element_") + kWards[e] + ".png" : "ui_gem_blue", false, 0, player_->wardShield()});   // (its strength left, as the Aegis shows)
         }
         if (player_->getShield() >= 1.0f) pcHud_.conditions.push_back({"Aegis", "ui/icons/shield.png", false, 0, player_->getShield()});
     }
@@ -9938,6 +9938,13 @@ std::string Renderer::debugLive(const std::string& cmd) {
             }
         return "No ward found";
     }
+    if (cmd == "blockward" && player_) {   // the first ward known on the block (to test it)
+        const Spell* s = player_->firstWard();
+        if (!s) return "No ward known";
+        player_->setBlockWard(s->name);
+        return "On the block: " + s->name;
+    }
+    if (cmd == "wardinfo" && player_) return "ward " + std::string(player_->isWardActive() ? "up " : "down ") + std::to_string((int) player_->wardShield()) + " of " + std::to_string((int) player_->wardShieldMax()) + ", mana " + std::to_string(player_->getManaPercent()) + "%" + ", broken for " + std::to_string(player_->wardBrokenFor());
     if (cmd == "wardhit" && player_) { player_->noteWardHit(); return "The ward takes a blow"; }
     if (cmd == "mastersmith" && player_) {   // Forge: master smith (TEST MODES)
         player_->debugMasterSmith(60);
