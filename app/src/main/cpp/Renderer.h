@@ -783,9 +783,12 @@ private:
         std::shared_ptr<TextureAsset> tattoos;     // a design per channel (tools/warden/tattoo_bake.py)
         float luma[3] = {0.7f, 0.4f, 0.35f};       // the regions' mean luminance (<name>_look.json)
         float height = 1.80f;                      // metres (drawn against the Warden's 1.80)
+        bool available = false, tried = false;     // its files are there / loading was attempted
     };
     BodyType bodyTypes_[2][4];
     void loadBodyTypes(AAssetManager* assetManager);
+    void loadBodyType(AAssetManager* assetManager, int gender, int type);
+    void ensurePlayerBody();
     // The body the player wears: 0 / 1 the Warden bodies, kBodyTypeBase + gender * 4 + type a body type.
     int playerBodyIndex() const;
     const BodyType* playerBodyType() const;

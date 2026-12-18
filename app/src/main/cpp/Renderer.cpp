@@ -1107,6 +1107,7 @@ void Renderer::render() {
             playerTint = {0.8f, 0.95f, 1.25f, 1.0f};
         }
 
+        ensurePlayerBody();   // a body type is loaded the first time it is worn
         const SkeletalModel* pSkel = currentPlayerSkeletal();
         if (pSkel) {
             if (creatorMode_) updateCreatorDraw(frameDeltaTime_);
@@ -7450,18 +7451,41 @@ const Renderer::BodyType* Renderer::playerBodyType() const {
 }
 
 // The body types' files (tools/warden/build_body.sh). Names follow claude/body-types.md [placeholders].
+// Only noted here: a body type (~13 MB, its clips, and four refitted armour sets) is loaded the first time the
+// player wears it or the creator shows it (ensurePlayerBody), so the phone doesn't hold all eight.
+static const char* kBodyDirs[2][4] = {{"m_lean", "m_athletic", "m_broad", "m_heavy"}, {"f_lean", "f_athletic", "f_strong", "f_sturdy"}};
+
 void Renderer::loadBodyTypes(AAssetManager* assetManager) {
-    static const char* kDirs[2][4] = {{"m_lean", "m_athletic", "m_broad", "m_heavy"}, {"f_lean", "f_athletic", "f_strong", "f_sturdy"}};
     int n = 0;
     for (int g = 0; g < 2; g++)
         for (int t = 0; t < 4; t++) {
-            std::string name = std::string("body_") + kDirs[g][t];
-            std::string glb = modelFile(assetManager, name + ".glb");
+            std::string glb = modelFile(assetManager, std::string("body_") + kBodyDirs[g][t] + ".glb");
             if (AAsset* probe = AAssetManager_open(assetManager, glb.c_str(), AASSET_MODE_UNKNOWN)) AAsset_close(probe);
             else continue;   // not built yet: the Warden stands in
+            bodyTypes_[g][t].available = true;
+            n++;
+        }
+    aout << "Bodies: " << n << " body types built (loaded when worn)" << std::endl;
+}
+
+void Renderer::ensurePlayerBody() {
+    if (!player_) return;
+    const Appearance& a = player_->getAppearance();
+    if (a.bodyType < 0 || a.bodyType > 3) return;
+    int g = a.gender == Gender::FEMALE ? 1 : 0;
+    BodyType& b = bodyTypes_[g][a.bodyType];
+    if (!b.available || b.tried) return;
+    b.tried = true;
+    loadBodyType(app_->activity->assetManager, g, a.bodyType);
+}
+
+void Renderer::loadBodyType(AAssetManager* assetManager, int g, int t) {
+    {
+        {
+            std::string name = std::string("body_") + kBodyDirs[g][t];
             BodyType& b = bodyTypes_[g][t];
             b.model = loadPlayerBody(assetManager, name, false);
-            if (!b.model) continue;
+            if (!b.model) return;
             b.height = g ? 1.70f : 1.80f;
             std::string regions = modelFile(assetManager, name + "_regions.png");
             if (AAsset* probe = AAssetManager_open(assetManager, regions.c_str(), AASSET_MODE_UNKNOWN)) {
@@ -7484,10 +7508,10 @@ void Renderer::loadBodyTypes(AAssetManager* assetManager) {
             }
             int body = kBodyTypeBase + g * 4 + t;
             for (const char* set : {"warden", "vanguard", "sentinel", "templar"})
-                loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear_" + kDirs[g][t] + ".json"), g == 1, body);
-            n++;
+                loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear_" + kBodyDirs[g][t] + ".json"), g == 1, body);
+            aout << "Bodies: loaded " << name << std::endl;
         }
-    aout << "Bodies: " << n << " body types loaded" << std::endl;
+    }
 }
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {
