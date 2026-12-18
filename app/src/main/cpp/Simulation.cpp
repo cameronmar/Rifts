@@ -547,6 +547,12 @@ void Simulation::updatePlayItself(float dt) {
         if (t.windup >= 0.0f && d < t.reach + 0.4f) close = std::max(close, t.windup);
     }
     if (close < 0.3f) playDodged_ = false;
+    // One who parries knows the red "!" (Threat::unparry): those they roll out of instead.
+    if (level == 2 && !playDodged_)
+        for (const auto& t : threats_) {
+            float d = sqrtf((t.pos.x - playerPos_.x) * (t.pos.x - playerPos_.x) + (t.pos.z - playerPos_.z) * (t.pos.z - playerPos_.z));
+            if (t.unparry && t.windup > 0.55f && d < t.reach + 0.6f) { playDodged_ = true; handleRoll(); return; }
+        }
     if (close > 0.62f && !playDodged_) {   // a beginner sees two in five coming
         playDodged_ = true;
         if (step == Tutorial::DODGE) { handleDodge(); return; }
@@ -1459,6 +1465,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                         aout << "COMBAT: caught sheathing" << std::endl;
                     }
                     if (brain.casting && result.damage > 0.0f && aegis_ <= 0.0f) { landSkill(e, blocked); brain.casting = 0; }
+                    if (bossLessonNow_ && isProctor(e.monster)) result.damage *= kBossLessonHurts;   // a lesson's blow lands gently
                     if (debugTough_.load() || aegis_ > 0.0f) result.damage = 0;   // (last, so blocks and parries still log); the aegis (cinematic skills)
                     playSfx(result.damage > 0 && !blocked ? SFX_HURT : blocked ? SFX_CLANG : SFX_BLOCK);
                     if (result.damage > 0) {
@@ -1598,6 +1605,8 @@ void Simulation::noteThreat(const EnemyFighter& e) {
         t.ring = mv.aoe;
         t.skill = e.brain.casting;
         t.heavy = bossFoe(e.monster) && mv.damage >= kBossHeavy;
+        t.unparry = mv.kick || (t.heavy && !(e.brain.casting && guardRating() >= EnemySkills::rating(e.monster)));   // as guardTakes' kick (Cameron: which can't be parried wasn't plain)
+        t.head = 2.35f * e.size;
         if (impact > from) t.windup = std::clamp((e.anim.oneShotTime - from) / (impact - from), 0.0f, 1.0f);
     }
     threats_.push_back(t);
@@ -7191,7 +7200,8 @@ bool Simulation::guardTakes(float toFront, float cost, bool kick, bool& perfect)
     perfect = false;
     if (!player_) return false;
     const Vector3 over{playerPos_.x, playerPos_.y + 2.2f, playerPos_.z};
-    if (blowClock_ <= parryUntil_) {
+    // A kick, a boss's heavy, a skill past your rating: no parrying it, perfect or not - dodge or roll (the red "!").
+    if (blowClock_ <= parryUntil_ && !kick) {
         perfect = true;
         activeDamageTexts_.push_back({-5.0f, over, 1.1f, true, true});
         playSfx(SFX_PARRY);

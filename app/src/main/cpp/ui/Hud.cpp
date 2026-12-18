@@ -291,18 +291,19 @@ void Shell::drawHud() {
         bool onPlayer = pops[i + 4] > 0.5f, crit = !onPlayer && pops[i + 4] > 0.1f && dmg >= 0;
         float alpha = std::clamp(1.0f - age * age, 0.0f, 1.0f);
         float pop = age < 0.15f ? 0.75f + age / 0.15f * 0.35f : 1.1f - (age - 0.15f) * 0.15f;
-        std::string t = dmg < -9.5f ? "+" + std::to_string((int) (-dmg - 10.0f)) : dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
+        const bool bang = dmg < -8.5f && dmg > -9.5f;   // a blow that can't be parried, coming (Renderer: -9)
+        std::string t = bang ? "!" : dmg < -9.5f ? "+" + std::to_string((int) (-dmg - 10.0f)) : dmg < -4.5f ? "Perfect parry" : dmg < -3.5f ? "Guard broken" : dmg < -2.5f ? "Blocked" : dmg < -1.5f ? "Parried" : dmg < 0 ? "Dodged"
                                                                                                                 : std::to_string(std::max(1, (int) dmg)) + (crit ? "!" : "");
-        Color c = dmg < -9.5f ? Color{120, 235, 130, 255} : dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
+        Color c = bang ? Color{255, 45, 35, 255} : dmg < -9.5f ? Color{120, 235, 130, 255} : dmg < 0 ? Color{170, 220, 255, 255} : onPlayer ? col::hurt : crit ? Color{255, 138, 42, 255} : Color{255, 214, 120, 255};
         // An enemy's skill (EnemySkills.h): its name as it winds up (-6.n), what it left on you (-7.n), or kept off (-8).
-        bool skill = dmg < -5.5f && dmg > -9.5f;
+        bool skill = dmg < -5.5f && dmg > -8.5f;
         if (skill) {
             const auto& s = EnemySkills::def((int) std::lround((-dmg - std::floor(-dmg + 0.01f)) * 10.0f));
             t = dmg < -7.9f ? "Held off" : dmg < -6.9f ? std::string(s.does) + "!" : s.name;
             y = std::max(y, bx.conditions.bottom() + ui.lineH(18) * 0.8f);   // clear of the target's card and what's on you
             if (dmg >= -7.9f) c = {(uint8_t) (90 + 165 * s.r), (uint8_t) (90 + 165 * s.g), (uint8_t) (90 + 165 * s.b), 255};
         }
-        float size = (skill ? 18.0f : dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
+        float size = (bang ? 58.0f : skill ? 18.0f : dmg < 0 ? 15.0f : crit ? 28.0f : 20.0f) * pop;
         Rect at = Rect::centered(x, y - ui.lineH(size) * 0.3f, ui.textWidth(t, size) + ui.dp(4), ui.lineH(size) * 0.8f);
         for (int tries = 0; tries < 6; tries++) {
             const Rect* hit = nullptr;
@@ -311,6 +312,7 @@ void Shell::drawHud() {
             at.y = hit->y - at.h - 1;
         }
         said.push_back(at);
+        if (bang) for (float o : {-1.0f, 1.0f}) ui.c.text(ui.font, t, x + o * ui.dp(2), at.cy() - ui.lineH(size) * 0.5f, ui.dp(size), c.alpha(alpha), Align::CENTER);   // (thickened)
         ui.textShadow(t, x, at.cy() - ui.lineH(size) * 0.5f, size, c.alpha(alpha), Align::CENTER);
     }
     auto np = splitBar(r.getNameplate());

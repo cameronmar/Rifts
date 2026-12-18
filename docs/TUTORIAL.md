@@ -162,3 +162,13 @@ project's notes (boss-types, perfect-dodge).
   from he can't go below 70% and can't put you down. "Lessons: skip" in the creator skips them.
 - Measured (live play): a masher still loses, after sitting through the lessons; a parrier gets him to his second
   stage and through it; a roller sticks his baton.
+
+## What can't be parried: the red "!" (18 Dec 2026)
+
+Cameron: "the boss colors are confusing. I wasn't sure which was a parryable attack or not... have a red exclamation
+mark appear above." A blow that can't be parried, a kick or a boss's heavy, now shows a big red "!" over the head of
+whoever is swinging it, all through the wind-up and following them (PC: Hud.cpp; phone: DamagePopupView). Its mark on
+the ground is the deep red as well (kicks were white before). These go through a held guard and, now, through a perfect
+parry too (guardTakes): dodge or roll them. So white is "parry it", red with the "!" is "get out of the way".
+A lesson blow of the Proctor's that lands does 30% of its damage. Measured: the masher still loses; a player who parries
+the white and rolls the red beats both his stages with 73% health left.

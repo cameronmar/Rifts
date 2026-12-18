@@ -1554,6 +1554,18 @@ void Renderer::render() {
                 float sy = (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow();
                 popups.insert(popups.end(), {sx, sy, dt.damage, 1.0f - std::max(0.0f, dt.timer), dt.onPlayer ? 1.0f : dt.crit ? 0.25f : 0.0f});   // (under a half: not the player's)
             }
+            // A blow that can't be parried, winding up: a red "!" over the one swinging it, all through the wind-up (-9).
+            for (const auto& t : threats_) {
+                if (t.windup < 0.0f || !t.unparry) continue;
+                const float* m = viewProjection;
+                Vector3 at = {t.pos.x, t.pos.y + t.head, t.pos.z};
+                float cx = m[0] * at.x + m[4] * at.y + m[8] * at.z + m[12];
+                float cy = m[1] * at.x + m[5] * at.y + m[9] * at.z + m[13];
+                float cw = m[3] * at.x + m[7] * at.y + m[11] * at.z + m[15];
+                if (cw <= 0.01f) continue;
+                popups.insert(popups.end(), {(cx / cw * 0.5f + 0.5f) * width_ * surfaceToWindow(), (1.0f - (cy / cw * 0.5f + 0.5f)) * height_ * surfaceToWindow(),
+                                             -9.0f, 0.15f, 0.0f});
+            }
             // The nameplate: the player's name and worn title over their head (TitleTree.h). Not in
             // first person, the creator, or with no name yet.
             std::string plate;
@@ -2707,7 +2719,7 @@ void Renderer::drawTelegraphs(const float* viewProj) {
             shader_->drawModel(t.ring ? *skillRing_ : *skillQuad_);
             return;
         }
-        if (t.heavy) shader_->setTintColor(1.0f, 0.32f, 0.12f, std::min(1.0f, alpha * 1.6f));   // a boss's heavy blow: deeper red, no guarding it
+        if (t.heavy || t.unparry) shader_->setTintColor(1.0f, 0.32f, 0.12f, std::min(1.0f, alpha * 1.6f));   // no parrying it (a boss's heavy, a kick): deeper red, and the "!"
         else shader_->setTintColor(1.0f, 1.0f, 1.0f, alpha);
         shader_->drawModel(t.ring ? *telegraphRing_ : *telegraphQuad_);
     };

@@ -854,6 +854,8 @@ protected:
         float windup = -1.0f;   // 0..1 through the wind-up to the impact; -1 not swinging
         bool ring = false;      // a slam: it lands all around, drawn as a ring
         bool heavy = false;     // a boss's heavy blow: it goes through a held guard
+        bool unparry = false;   // no parrying it: a kick, a boss's heavy (a red "!" over it)
+        float head = 2.6f;      // how high over its feet the "!" goes
         int skill = 0;          // the skill it carries (EnemySkills.h): the mark in its colour
     };
     std::vector<Threat> threats_;
@@ -1207,7 +1209,8 @@ public:
     int bossLessonSwing_ = 0, bossLessonNow_ = 0, bossLessonTries_[4] = {}, proctorSwings_ = 0;
     std::atomic<bool> bossLessonSlow_{false};
     static constexpr float kBossLessonSlow = 0.1f;   // the world's speed while the lesson's blow comes in
-    static constexpr float kBossLessonFloor = 0.7f;  // he can't go below this till they're done
+    static constexpr float kBossLessonFloor = 0.7f;
+    static constexpr float kBossLessonHurts = 0.3f;  // the share of a lesson's blow that lands, if it does  // he can't go below this till they're done
     static const char* bossLessonFlag(int w) { static const char* k[4] = {"", "pl_parry", "pl_dodge", "pl_roll"}; return k[w & 3]; }
     bool bossLessonsPending() const;
     void bossLessonDone(int which, bool managed);
