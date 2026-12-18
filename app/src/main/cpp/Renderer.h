@@ -1115,7 +1115,8 @@ private:
     std::shared_ptr<SkeletalModel> wolfSkeletalModel_;
     std::shared_ptr<SkeletalModel> oldGreySkeletalModel_;   // the wolves' leader, his own model (2026-12-18)
     std::shared_ptr<SkeletalModel> loyalistSkeletalModel_;
-    std::shared_ptr<SkeletalModel> proctorSkeletalModel_;   // Proctor Dunmore, his own Meshy model (2026-12-18)
+    std::shared_ptr<SkeletalModel> proctorSkeletalModel_;
+    std::shared_ptr<TextureAsset> proctorPlatesTex_;   // proctor_plates.png   // Proctor Dunmore, his own Meshy model (2026-12-18)
     std::shared_ptr<Model> batonModel_, coinModel_, pouchModel_;
     std::shared_ptr<SkeletalModel> werewolfSkeletalModel_;
     // The Fallen: 12 ft corrupted angels, wings folded behind, a broken greatsword.

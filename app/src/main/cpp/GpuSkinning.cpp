@@ -96,6 +96,8 @@ uniform vec4 uEyeColor;
 // the skin towards a blue-black, keeping its shading.
 uniform sampler2D uTattooMap;
 uniform vec3 uTattooPick;
+uniform vec4 uPlateGone;   // a boss's fallen armour plates, by uTattooMap's channels (the Proctor)
+uniform vec3 uPlateColor;
 
 uniform vec3 uLight;   // Lighting.h
 out vec4 outColor;
@@ -135,6 +137,10 @@ void main() {
         if (dot(uTattooPick, uTattooPick) > 0.0) {
             float ink = dot(texture(uTattooMap, fragUV, lodBias).rgb, uTattooPick) * m.r;
             c.rgb = mix(c.rgb, c.rgb * vec3(0.20, 0.23, 0.28), 0.88 * ink);
+        }
+        if (dot(uPlateGone, uPlateGone) > 0.0) {
+            float gone = clamp(dot(texture(uTattooMap, fragUV, lodBias), uPlateGone), 0.0, 1.0);
+            c.rgb = mix(c.rgb, uPlateColor * (0.55 + 0.9 * luma), gone);
         }
     }
     if (uHero * uGrain > 0.0 && skin > 0.01) {
@@ -364,6 +370,8 @@ bool GpuSkinner::init() {
     uRegionColors_[1] = glGetUniformLocation(p, "uHairColor");
     uRegionColors_[2] = glGetUniformLocation(p, "uEyeColor");
     uTattooPick_ = glGetUniformLocation(p, "uTattooPick");
+    uPlateGone_ = glGetUniformLocation(p, "uPlateGone");
+    uPlateColor_ = glGetUniformLocation(p, "uPlateColor");
     glUseProgram(p);
     glUniform1i(glGetUniformLocation(p, "uTexture"), 0);
     glUniform1i(glGetUniformLocation(p, "uNormalMap"), 1);
@@ -658,6 +666,8 @@ bool GpuSkinner::draw(const SkeletalModel &skel, const std::vector<float> &skinM
     }
     bool inked = repaint && recolor->tattooMap;
     glUniform3f(uTattooPick_, inked ? recolor->tattooPick.x : 0.0f, inked ? recolor->tattooPick.y : 0.0f, inked ? recolor->tattooPick.z : 0.0f);
+    glUniform4f(uPlateGone_, inked ? recolor->plateGone.x : 0.0f, inked ? recolor->plateGone.y : 0.0f, inked ? recolor->plateGone.z : 0.0f, inked ? recolor->plateGone.w : 0.0f);
+    if (inked) glUniform3f(uPlateColor_, recolor->plateColor.x, recolor->plateColor.y, recolor->plateColor.z);
     if (inked) {
         glActiveTexture(GL_TEXTURE4);
         glBindTexture(GL_TEXTURE_2D, recolor->tattooMap);

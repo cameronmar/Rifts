@@ -1379,8 +1379,20 @@ void Renderer::render() {
                 Vector3 enemyPulseScale = {s, s, s};
                 if (eSkel) {
                     beginReaction(enemyBrain_.reel, enemyBasePos, enemyYawDeg_, reactHip(currentMonsterRace_, engagedKind()));
+                    // The Proctor's fallen plates (forearms first, then a shoulder, the other, the breastplate).
+                    GpuSkinner::Recolor plates;
+                    const GpuSkinner::Recolor* enemyRecolor = nullptr;
+                    if (proctorPlatesTex_ && eSkel == proctorSkeletalModel_.get() && isProctor(*currentMonster_)) {
+                        const int fell = proctorStage_ >= 2 ? kProctorPlates : kProctorPlates - proctorPlates_;
+                        if (fell > 0) {
+                            plates.regionMap = plates.tattooMap = proctorPlatesTex_->getTextureID();
+                            for (auto& col : plates.colors) col = {0, 0, 0, 0};   // (no skin/hair repaint: w = 0)
+                            plates.plateGone = {fell >= 4 ? 1.0f : 0.0f, fell >= 2 ? 1.0f : 0.0f, fell >= 3 ? 1.0f : 0.0f, 1.0f};
+                            enemyRecolor = &plates;
+                        }
+                    }
                     drawSkinned(*eSkel, enemyAnim_, viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint,
-                                nullptr, &enemyJointMatrices_);
+                                nullptr, &enemyJointMatrices_, 0u, enemyRecolor);
                     Model held({}, std::vector<Index>{}, nullptr);
                     if (currentMonster_->archer() && bowModel_ && eSkel->socket("LeftHand"))
                         drawHeld(*eSkel, enemyJointMatrices_, *bowModel_, nullptr, "LeftHand", viewProjection, enemyBasePos, enemyRot, enemyPulseScale, enemyTint);
@@ -7313,6 +7325,11 @@ void Renderer::createModels() {
     // Proctor Dunmore: his own model (Meshy, tools/warden/build_enemy.sh, the loyalists' clips), breastplate and plates
     // modelled on; the steel baton through his grip socket. The loyalist body stands in if it is missing.
     proctorSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "proctor.glb"), "", {}, 95, 95, 100, orcClips);
+    if (proctorSkeletalModel_)   // his plates, a channel each (tools/warden/plate_mask.py): a fallen one goes the coat's colour
+        if (AAsset* probe = AAssetManager_open(assetManager, modelFile(assetManager, "proctor_plates.png").c_str(), AASSET_MODE_UNKNOWN)) {
+            AAsset_close(probe);
+            proctorPlatesTex_ = TextureAsset::loadAsset(assetManager, modelFile(assetManager, "proctor_plates.png"));
+        }
     if (proctorSkeletalModel_) proctorSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "proctor_sockets.json"));
     coinModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "coin.glb"), 232, 184, 78, false);
     pouchModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pouch.glb"), 122, 82, 50, false);

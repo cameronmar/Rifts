@@ -51,6 +51,10 @@ public:
         // tattooPick the chosen one's channel (all 0: none). Drawn only with a regionMap.
         GLuint tattooMap = 0;
         Vector3 tattooPick = {0, 0, 0};
+        // The Proctor's plates (proctor_plates.png in tattooMap, a plate per channel, tools/warden/plate_mask.py):
+        // the fallen ones (1 in their channel) are painted in his coat's colour.
+        Vector4 plateGone = {0, 0, 0, 0};
+        Vector3 plateColor = {0.17f, 0.19f, 0.24f};
     };
 
     // The rotation (column-major 3x3) of the model matrix in the following
@@ -131,7 +135,7 @@ private:
     GLint uNormalStrength_ = -1, uRecolor_ = -1, uOrm_ = -1, uOrmAO_ = -1;
     bool ormOn_ = true;
     GLint uRegionColors_[3] = {-1, -1, -1};
-    GLint uTattooPick_ = -1;
+    GLint uTattooPick_ = -1, uPlateGone_ = -1, uPlateColor_ = -1;
     // The bones last sent to program_: a body's gear and head are drawn with
     // its pose straight after it, so they skip sending the same matrices again.
     std::vector<float> lastBones_;

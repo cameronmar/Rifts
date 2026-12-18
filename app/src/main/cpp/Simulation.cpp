@@ -611,6 +611,7 @@ float Simulation::proctorBlow(Monster& m, float damage, bool heavy, bool opened)
         proctorPlates_--;
         flashNotice(std::string(kPlate[kProctorPlates - 1 - proctorPlates_]) + " cracks and falls.");
         playSfxAt(SFX_IMPACT_BLUNT, enemyPos_, 1.0f);
+        fx({FxEvent::SPELL_IMPACT, {enemyPos_.x, enemyPos_.y + 1.4f, enemyPos_.z}, {0, 0, 0}, Element::EARTH, 1});   // the plate bursts off
         aout << "COMBAT: a plate comes off the Proctor (" << proctorPlates_ << " left)" << std::endl;
     }
     return damage;
