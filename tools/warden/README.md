@@ -289,3 +289,16 @@ The patched-scan pipeline above is kept for reference; the Warden is now built c
    marked extras.backplate and skipped on a second run. (Blender's rest-pose renders misplace the female
    pieces against the female body - check them in the engine.) Under-clothes are already per slot: an empty
    slot shows them, an armoured one never does (Renderer::wornPiece, poseFigure).
+
+29. Body types (2026-12-19; Cameron 18 Dec: four whole bodies per gender instead of face presets and sliders,
+   recoloured for skin and hair, with tattoos; project doc claude/body-types.md). Each is a Meshy person made like
+   the Proctor: `meshy.py image` (A-pose, plain sleeveless top, trousers, boots, bare arms, mid-brown hair, medium
+   skin; the Proctor's concept as the style reference), `meshy.py model --detail --polys 30000 --pose a-pose`,
+   `meshy.py rig --height 1.82|1.70`, into `3D Assets/Characters/Bodies/<dir>/model|rig`. Then
+   `build_body.sh <dir> --install` writes body_<dir>.glb (+ _lod, _sockets, _fingers, _stances, _regions.png,
+   _look.json, _tattoo.png) and refits every set but "under" as <piece>_<dir>.glb (the body wears its own clothes).
+   `region_body.py` replaces region_mask.py for these: skin only where the body is bare (joint weights), hair only
+   on the head, gaps closed and carried into the gutters (region_mask.py's hue test turned the trousers and the
+   top gold). `tattoo_bake.py` bakes the three designs, one per channel, from the arm bones. finger_rig.py now
+   tries a tighter thumb gap when no thumb stands out (the women's thumbs lie along the index finger).
+   Size: each body carries the Warden's 421 clips (~13 MB); sharing one set at load would save most of it.

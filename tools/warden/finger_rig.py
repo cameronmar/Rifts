@@ -79,9 +79,13 @@ def detect(P, hw, fr, side):
         tip_u = np.percentile(uu, 97)
         fingers.append(dict(slope=slope, icept=icept, n=np.median(nn), u1=uk, u2=uk + PIP * (tip_u - uk)))
     idx_a = lambda uu: fingers[0]["icept"] + fingers[0]["slope"] * uu
-    th = on & (u > 0.12 * L) & (u < uk + 0.015) & (side * (a - idx_a(u)) > 0.012)
+    # The thumb: what stands out past the index finger's line. A thumb held close along the index (the
+    # female body types, 19 Dec 2026) stands out less: try a tighter gap before giving up.
+    for gap, least in ((0.012, 20), (0.006, 14), (0.003, 10)):
+        th = on & (u > 0.12 * L) & (u < uk + 0.015) & (side * (a - idx_a(u)) > gap)
+        if th.sum() >= least: break
     thumb = None
-    if th.sum() >= 20:
+    if th.sum() >= least:
         T = P[th]
         cen = T.mean(0)
         _, _, vt = np.linalg.svd(T - cen)

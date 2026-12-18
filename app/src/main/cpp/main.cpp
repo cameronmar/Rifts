@@ -1396,8 +1396,12 @@ Java_com_example_rifts_MainActivity_creatorUpdate(JNIEnv *env, jobject thiz, jin
     a.skin = (uint32_t) skin & 0xFFFFFF;
     a.hair = (uint32_t) hair & 0xFFFFFF;
     a.eyes = (uint32_t) eyes & 0xFFFFFF;
-    a.face = face;
-    a.hairStyle = hairStyle;
+    // Since the body types (18 Dec 2026) the creator sends the body type in face's place and the tattoo in
+    // hairStyle's (the same call, so no Kotlin/JNI signature change).
+    a.face = 0;
+    a.hairStyle = 0;
+    a.bodyType = std::clamp((int) face, 0, 3);
+    a.tattoo = std::max(0, (int) hairStyle);
     a.height = std::clamp((float) height, 0.85f, 1.15f);
     a.build = std::clamp((float) build, 0.85f, 1.15f);
     a.muscle = std::clamp((float) muscle, -0.5f, 1.0f);

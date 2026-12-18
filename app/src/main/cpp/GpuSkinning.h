@@ -47,6 +47,10 @@ public:
     struct Recolor {
         GLuint regionMap = 0;
         Vector4 colors[3];
+        // Tattoos (a body type's <name>_tattoo.png, tools/warden/tattoo_bake.py): one design per channel,
+        // tattooPick the chosen one's channel (all 0: none). Drawn only with a regionMap.
+        GLuint tattooMap = 0;
+        Vector3 tattooPick = {0, 0, 0};
     };
 
     // The rotation (column-major 3x3) of the model matrix in the following
@@ -127,6 +131,7 @@ private:
     GLint uNormalStrength_ = -1, uRecolor_ = -1, uOrm_ = -1, uOrmAO_ = -1;
     bool ormOn_ = true;
     GLint uRegionColors_[3] = {-1, -1, -1};
+    GLint uTattooPick_ = -1;
     // The bones last sent to program_: a body's gear and head are drawn with
     // its pose straight after it, so they skip sending the same matrices again.
     std::vector<float> lastBones_;

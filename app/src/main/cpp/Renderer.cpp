@@ -1497,7 +1497,7 @@ void Renderer::render() {
                 const SkeletalModel* gear[8];
                 int gearN = 0;
                 for (const auto& g : playerGear_)
-                    if (g.set == set && g.female == a.female && g.model && gearN < 7 &&
+                    if (g.set == set && g.body == (a.female ? 1 : 0) && g.model && gearN < 7 &&
                         (fullDress || g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
                         gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
                         hide |= 1u << g.coverBit;
@@ -2374,8 +2374,9 @@ const Renderer::GearPiece* Renderer::wornPiece(Slot slot) const {
     // shows the underclothes (which have no cloak or helm).
     auto item = creatorMode_ && creatorBareBody_ ? nullptr : player_->getEquippedItem(slot);
     std::string set = item ? gearSetOf(*item) : "under";
-    bool female = playerIsFemale();
-    for (const auto& g : playerGear_) if (g.slot == slot && g.set == set && g.female == female) return &g;
+    // (A body type wears its own clothes: it has no "under" pieces, so an empty slot shows its own.)
+    int body = playerBodyIndex();
+    for (const auto& g : playerGear_) if (g.slot == slot && g.set == set && g.body == body) return &g;
     return nullptr;
 }
 
@@ -2446,7 +2447,7 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
-void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female) {
+void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female, int body) {
     size_t before = playerGear_.size();
     AAsset* asset = AAssetManager_open(assetManager, manifestPath.c_str(), AASSET_MODE_BUFFER);
     if (!asset) return;
@@ -2467,13 +2468,14 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         g.slot = slot->second;
         g.coverBit = p.value("coverBit", 0);
         g.female = female;
+        g.body = body >= 0 ? body : female ? 1 : 0;
         g.file = p.value("file", std::string());
         g.model = SkeletalModel::load(assetManager, modelFile(assetManager, g.file), "", {});
         if (!g.model) continue;
-        if (female && !g.model->hasOwnTexture()) {
+        if (g.body != 0 && !g.model->hasOwnTexture()) {
             // Refitted pieces ship without images: they wear the male piece's.
             auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
-                return !m.female && m.set == g.set && m.name == g.name; });
+                return m.body == 0 && m.set == g.set && m.name == g.name; });
             if (src == playerGear_.end()) continue;
             g.model->shareTextures(*src->model);
         }
@@ -3551,7 +3553,7 @@ void Renderer::drawTownWorkers(const float* viewProj) {
             const SkeletalModel* gear[4];
             int gearN = 0;
             for (const auto& g : playerGear_)   // working clothes: shirt and trousers
-                if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+                if (g.set == "under" && g.body == (female ? 1 : 0) && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
                     gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
                     hide |= 1u << g.coverBit;
                 }
@@ -3863,7 +3865,7 @@ void Renderer::drawTownsfolk(const float* viewProj) {
         const SkeletalModel* gear[4];
         int gearN = 0;
         for (const auto& g : playerGear_)   // everyday clothes: shirt and trousers
-            if (g.set == "under" && g.female == female && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
+            if (g.set == "under" && g.body == (female ? 1 : 0) && g.model && gearN < 3 && (g.slot == Slot::TORSO || g.slot == Slot::LEG_L)) {
                 gear[gearN++] = g.lod && !nearCam ? g.lod.get() : g.model.get();
                 hide |= 1u << g.coverBit;
             }
@@ -6315,7 +6317,7 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
 }
 
 const Renderer::HeadPreset* Renderer::playerHeadPreset() const {
-    if (!player_) return nullptr;
+    if (!player_ || playerBodyType()) return nullptr;   // a body type has its own face
     const auto& heads = playerHeads_[playerIsFemale() ? 1 : 0];
     int face = player_->getAppearance().face;
     if (face < 0 || face >= (int) heads.size() || !heads[face].model) return nullptr;
@@ -6326,8 +6328,9 @@ GpuSkinner::Recolor Renderer::playerRecolor(bool forHead) const {
     GpuSkinner::Recolor r;
     const HeadPreset* head = forHead ? playerHeadPreset() : nullptr;
     const auto& body = bodyRecolor_[playerIsFemale() ? 1 : 0];
-    const auto& map = head ? head->regionMap : body.map;
-    const float* kRegionRefLuma = head ? head->luma : body.luma;
+    const BodyType* type = playerBodyType();
+    const auto& map = head ? head->regionMap : type ? type->regions : body.map;
+    const float* kRegionRefLuma = head ? head->luma : type ? type->luma : body.luma;
     if (!player_ || (forHead && !head) || !map) return r;
     const Appearance& a = player_->getAppearance();
     const uint32_t colors[3] = {a.skin, a.hair, a.eyes};
@@ -6343,6 +6346,12 @@ GpuSkinner::Recolor Renderer::playerRecolor(bool forHead) const {
     const HeadPreset* worn = forHead ? nullptr : playerHeadPreset();
     if (!a.skin && worn && worn->skin[0] > 0.0f) {
         r.colors[0] = {worn->skin[0], worn->skin[1], worn->skin[2], kRegionRefLuma[0]};
+        any = true;
+    }
+    // Tattoos (a body type's): the chosen design's channel, drawn with the recolour pass.
+    if (type && !forHead && type->tattoos && a.tattoo >= 1 && a.tattoo <= 3) {
+        r.tattooMap = type->tattoos->getTextureID();
+        r.tattooPick = {a.tattoo == 1 ? 1.0f : 0.0f, a.tattoo == 2 ? 1.0f : 0.0f, a.tattoo == 3 ? 1.0f : 0.0f};
         any = true;
     }
     if (any) r.regionMap = map->getTextureID();
@@ -6917,10 +6926,10 @@ void Renderer::useHeroModels(bool on) {
             auto& p = playerGear_[i];
             if (p.file.empty() || !hasHero(p.file)) continue;
             if (auto hero = SkeletalModel::load(assetManager, modelFile(assetManager, p.file, true), "", {})) {
-                if (p.female && !hero->hasOwnTexture()) {
+                if (p.body != 0 && !hero->hasOwnTexture()) {
                     // A refitted piece wears the male piece's images (as loadGear()).
                     auto src = std::find_if(playerGear_.begin(), playerGear_.end(), [&](const GearPiece& m) {
-                        return !m.female && m.set == p.set && m.name == p.name; });
+                        return m.body == 0 && m.set == p.set && m.name == p.name; });
                     if (src == playerGear_.end()) continue;
                     hero->shareTextures(*src->model);
                 }
@@ -7071,6 +7080,7 @@ void Renderer::createModels() {
             loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear.json"));
             if (playerSkeletalFemale_) loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear_f.json"), true);
         }
+        loadBodyTypes(assetManager);
         playerCloak_.init(*playerSkeletalMale_);
         playerRightHandJoint_ = playerSkeletalMale_->jointIndex("RightHand");
         playerLeftHandJoint_ = playerSkeletalMale_->jointIndex("LeftHand");
@@ -7311,6 +7321,12 @@ void Renderer::createModels() {
             {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"attack", "attack"}, {"attack2", "attack2"},
              {"hit", "hit"}, {"death", "death"}, {"taunt", "taunt"}, {"back", "back"},
              {"strafeL", "strafeL"}, {"strafeR", "strafeR"}});
+    // Old Grey, the wolves' leader: his own model (Meshy detail model, rigged and keyed by wolf_rig.py, smoothed by
+    // tools/rig/rig_fix.py), the same clip names. The plains wolf stands in if it is missing.
+    oldGreySkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "old_grey.glb"), "", {}, 200, 200, 205,
+            {{"idle", "idle"}, {"walk", "walk"}, {"run", "run"}, {"attack", "attack"}, {"attack2", "attack2"},
+             {"hit", "hit"}, {"death", "death"}, {"taunt", "taunt"}, {"back", "back"},
+             {"strafeL", "strafeL"}, {"strafeR", "strafeR"}});
     carbineModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "carbine.glb"), 90, 70, 50, false);
     // Every race has its own few blows; the clever ones have learned the others' too (EnemySkills.h, startEnemySwing).
     {
@@ -7410,11 +7426,68 @@ bool Renderer::playerIsFemale() const {
 }
 
 float Renderer::playerBodyScale() const {
+    if (const BodyType* t = playerBodyType()) return kPlayerDrawScale * t->height / 1.80f;
     return kPlayerDrawScale * (playerIsFemale() ? 1.70f / 1.80f : 1.0f);
 }
 
 const SkeletalModel* Renderer::currentPlayerSkeletal() const {
+    if (const BodyType* t = playerBodyType()) return t->model.get();
     return playerIsFemale() ? playerSkeletalFemale_.get() : playerSkeletalMale_.get();
+}
+
+int Renderer::playerBodyIndex() const {
+    if (player_) {
+        const Appearance& a = player_->getAppearance();
+        int g = a.gender == Gender::FEMALE ? 1 : 0;
+        if (a.bodyType >= 0 && a.bodyType < 4 && bodyTypes_[g][a.bodyType].model) return kBodyTypeBase + g * 4 + a.bodyType;
+    }
+    return playerIsFemale() ? 1 : 0;
+}
+
+const Renderer::BodyType* Renderer::playerBodyType() const {
+    int i = playerBodyIndex() - kBodyTypeBase;
+    return i >= 0 ? &bodyTypes_[i / 4][i % 4] : nullptr;
+}
+
+// The body types' files (tools/warden/build_body.sh). Names follow claude/body-types.md [placeholders].
+void Renderer::loadBodyTypes(AAssetManager* assetManager) {
+    static const char* kDirs[2][4] = {{"m_lean", "m_athletic", "m_broad", "m_heavy"}, {"f_lean", "f_athletic", "f_strong", "f_sturdy"}};
+    int n = 0;
+    for (int g = 0; g < 2; g++)
+        for (int t = 0; t < 4; t++) {
+            std::string name = std::string("body_") + kDirs[g][t];
+            std::string glb = modelFile(assetManager, name + ".glb");
+            if (AAsset* probe = AAssetManager_open(assetManager, glb.c_str(), AASSET_MODE_UNKNOWN)) AAsset_close(probe);
+            else continue;   // not built yet: the Warden stands in
+            BodyType& b = bodyTypes_[g][t];
+            b.model = loadPlayerBody(assetManager, name, false);
+            if (!b.model) continue;
+            b.height = g ? 1.70f : 1.80f;
+            std::string regions = modelFile(assetManager, name + "_regions.png");
+            if (AAsset* probe = AAssetManager_open(assetManager, regions.c_str(), AASSET_MODE_UNKNOWN)) {
+                AAsset_close(probe);
+                b.regions = TextureAsset::loadAsset(assetManager, regions);   // (a missing one would load magenta)
+            }
+            std::string tattoos = modelFile(assetManager, name + "_tattoo.png");
+            if (AAsset* probe = AAssetManager_open(assetManager, tattoos.c_str(), AASSET_MODE_UNKNOWN)) {
+                AAsset_close(probe);
+                b.tattoos = TextureAsset::loadAsset(assetManager, tattoos);
+            }
+            if (AAsset* a = AAssetManager_open(assetManager, modelFile(assetManager, name + "_look.json").c_str(), AASSET_MODE_BUFFER)) {
+                auto doc = nlohmann::json::parse(std::string((const char*) AAsset_getBuffer(a), AAsset_getLength(a)), nullptr, false);
+                AAsset_close(a);
+                if (!doc.is_discarded()) {
+                    b.height = doc.value("height", b.height);
+                    if (doc.contains("luma") && doc["luma"].size() == 3)
+                        for (int k = 0; k < 3; k++) b.luma[k] = doc["luma"][k].get<float>();
+                }
+            }
+            int body = kBodyTypeBase + g * 4 + t;
+            for (const char* set : {"warden", "vanguard", "sentinel", "templar"})
+                loadGear(assetManager, modelFile(assetManager, std::string(set) + "_gear_" + kDirs[g][t] + ".json"), g == 1, body);
+            n++;
+        }
+    aout << "Bodies: " << n << " body types loaded" << std::endl;
 }
 
 const SkeletalModel* Renderer::currentEnemySkeletal() const {
@@ -7437,6 +7510,9 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
     if (race == MonsterRace::WEREWOLF && werewolfSkeletalModel_)
         return {werewolfSkeletalModel_.get(), nullptr, kOrcDrawScale * 2.4f / 2.1f * (cls >= MonsterClass::CAPTAIN ? 1.12f : 1.0f),
                 cls >= MonsterClass::CAPTAIN ? 1.25f : 1.1f};
+    // The only wolf captain is Old Grey.
+    if (race == MonsterRace::WOLF && cls >= MonsterClass::CAPTAIN && oldGreySkeletalModel_)
+        return {oldGreySkeletalModel_.get(), nullptr, 1.15f, 0.75f};
     if (race == MonsterRace::WOLF && wolfSkeletalModel_)
         return {wolfSkeletalModel_.get(), nullptr, cls >= MonsterClass::ELITE ? 1.15f : 1.0f, 0.75f};
     // The only human captain is the Proctor: his own model when it loaded.
@@ -7637,7 +7713,7 @@ void Renderer::poseFigure(CampNpcState& st, bool female, int headIndex, const st
     std::vector<const SkeletalModel*> gear;
     uint32_t hide = head ? 1u << kHeadCoverBit : 0u;
     for (const auto& g : playerGear_)
-        if (g.set == gearSet && g.female == female && g.model) {
+        if (g.set == gearSet && g.body == (female ? 1 : 0) && g.model) {
             gear.push_back(g.lod && !full ? g.lod.get() : g.model.get());
             hide |= 1u << g.coverBit;
         }
@@ -9554,6 +9630,19 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "hour") { a.debugAdvance(3600); return "Clock +1 hour"; }
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
+    if (cmd.rfind("body ", 0) == 0 && player_) {   // "body <gender 0|1> <type 0-3|-1> [tattoo 0-3] [skin hex] [hair hex]"
+        std::stringstream bs(cmd.substr(5));
+        int g = 0, t = -1, k = 0; std::string skin, hair;
+        bs >> g >> t >> k >> skin >> hair;
+        Appearance look = player_->getAppearance();
+        look.gender = g == 1 ? Gender::FEMALE : Gender::MALE;
+        look.bodyType = std::clamp(t, -1, 3); look.tattoo = std::clamp(k, 0, 3);
+        if (!skin.empty()) look.skin = (uint32_t) std::stoul(skin, nullptr, 16);
+        if (!hair.empty()) look.hair = (uint32_t) std::stoul(hair, nullptr, 16);
+        player_->setAppearance(look);
+        playerGender_ = look.gender;
+        return "Body index " + std::to_string(playerBodyIndex()) + ", tattoo " + std::to_string(look.tattoo);
+    }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
     if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
     if (cmd.rfind("goto ", 0) == 0) {   // "goto <x> <z>": stand there

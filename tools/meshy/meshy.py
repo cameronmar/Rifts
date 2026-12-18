@@ -103,6 +103,25 @@ def generate_image(out, prompt, refs=(), aspect="1:1"):
     return t["status"] == "SUCCEEDED"
 
 
+def save_model(out, tid, log=True):
+    """Waits for an image-to-3d task and saves its model, textures, views and task.json into out."""
+    if log:
+        t = wait("/v1/image-to-3d", tid, os.path.basename(out.rstrip("/\\")))
+    else:
+        while (t := call("GET", "/v1/image-to-3d/" + tid))["status"] not in ("SUCCEEDED", "FAILED", "CANCELED"):
+            time.sleep(10)
+    if t["status"] == "SUCCEEDED":
+        fetch(t["model_urls"]["glb"], os.path.join(out, "model.glb"))
+        if t["model_urls"].get("pre_remeshed_glb"):
+            fetch(t["model_urls"]["pre_remeshed_glb"], os.path.join(out, "pre_remeshed.glb"))
+        for k, u in (t.get("texture_urls") or [{}])[0].items():
+            fetch(u, os.path.join(out, "tex_%s.png" % k))
+        for k, u in (t.get("thumbnail_urls") or {}).items():
+            fetch(u, os.path.join(out, "view_%s.png" % k))
+        json.dump(t, open(os.path.join(out, "task.json"), "w"), indent=1)
+        print("saved", out, "task", tid)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd"); ap.add_argument("out", nargs="?")
@@ -131,17 +150,14 @@ def main():
         if a.pose != "none": body["pose_mode"] = a.pose     # a-pose / t-pose for characters; none for objects
         if a.texture_prompt: body["texture_prompt"] = a.texture_prompt
         tid = call("POST", "/v1/image-to-3d", body)["result"]
-        t = wait("/v1/image-to-3d", tid, os.path.basename(a.out.rstrip("/\\")))
-        if t["status"] == "SUCCEEDED":
-            fetch(t["model_urls"]["glb"], os.path.join(a.out, "model.glb"))
-            if t["model_urls"].get("pre_remeshed_glb"):
-                fetch(t["model_urls"]["pre_remeshed_glb"], os.path.join(a.out, "pre_remeshed.glb"))
-            for k, u in (t.get("texture_urls") or [{}])[0].items():
-                fetch(u, os.path.join(a.out, "tex_%s.png" % k))
-            for k, u in (t.get("thumbnail_urls") or {}).items():
-                fetch(u, os.path.join(a.out, "view_%s.png" % k))
-            json.dump(t, open(os.path.join(a.out, "task.json"), "w"), indent=1)
-            print("saved", a.out, "task", tid)
+        print("submitted image-to-3d task", tid, flush=True)   # (to pick it up again: fetch3d <out_dir> --task <id>)
+        save_model(a.out, tid)
+    elif a.cmd == "fetch3d":
+        # Picks up an image-to-3d task already submitted (and paid for) whose download was cut off: no new charge.
+        save_model(a.out, a.task, log=False)
+    elif a.cmd == "recent":
+        for t in call("GET", "/v1/image-to-3d?page_size=5&sort_by=-created_at"):
+            print(t["id"], t["status"], time.strftime("%Y-%m-%d %H:%M", time.localtime(t["created_at"] / 1000)))
     elif a.cmd == "rig":
         if a.task.lower().endswith(".glb"):
             # A local model (tasks are deleted after 3 days): sent inline as a data URI.

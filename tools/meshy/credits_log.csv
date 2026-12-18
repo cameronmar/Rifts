@@ -446,3 +446,30 @@ time,endpoint,task_id,label,status,credits
 2026-12-18 23:14,/v1/image-to-image,01a288db-cf94-7565-bb51-f40aa36c421f,concept.png,SUCCEEDED,9
 2026-12-18 23:16,/v1/image-to-3d,01a288dc-7e6b-7221-a78f-089745e2ea71,model,SUCCEEDED,35
 2026-12-18 23:16,/v1/rigging,01a288de-26d4-703e-bc6e-eb1d5f6e9c21,rig 01a288dc,SUCCEEDED,5
+2026-12-18 23:32,/v1/image-to-image,01a288ec-4293-71fa-b438-09c319733470,concept.png,SUCCEEDED,9
+2026-12-18 23:33,/v1/image-to-3d,01a288ec-ca8f-714a-8cc5-406dfbf81b10,old_grey,SUCCEEDED,15
+2026-12-18 23:44,/v1/image-to-3d,01a288f6-6716-7236-be48-46ff14ed9f2d,take2,SUCCEEDED,35
+2026-12-18 23:48,/v1/image-to-image,01a288fa-f041-76a3-82ca-0bc4f6beacf2,concept.png,SUCCEEDED,9
+2026-12-18 23:48,/v1/image-to-image,01a288fb-77a0-7450-9eff-bdcfd034f1ca,concept.png,SUCCEEDED,9
+2026-12-18 23:49,/v1/image-to-3d,01a288fc-0272-7266-aad5-23d5488ae0a6,model (m_athletic; download cut off, fetched again),SUCCEEDED,35
+2026-12-18 23:55,/v1/image-to-3d,01a288ff-6cfa-7669-9a22-1130c7593cf7,model,SUCCEEDED,35
+2026-12-18 23:55,/v1/rigging,01a28901-d4c6-717c-a35f-10f2d32c63e3,rig 01a288fc,SUCCEEDED,5
+2026-12-18 23:56,/v1/rigging,01a28901-d4c2-72f6-83bd-a0178416ad7c,rig 01a288ff,SUCCEEDED,5
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c20-77e3-8911-59aa90f6f47d,concept.png,SUCCEEDED,9
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c12-71b4-8229-7dde7bc19000,concept.png,SUCCEEDED,9
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c2e-7369-a0aa-aface07fa896,concept.png,SUCCEEDED,9
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c26-76d3-980f-6e9918e6578c,concept.png,SUCCEEDED,9
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c34-7208-bb05-3802ceb09d1c,concept.png,SUCCEEDED,9
+2026-12-19 00:53,/v1/image-to-image,01a28936-7c26-778a-9914-0bec71b35be1,concept.png,SUCCEEDED,9
+2026-12-19 00:58,/v1/image-to-3d,01a28939-34d3-7030-8c1a-9a70637688b9,model,SUCCEEDED,35
+2026-12-19 00:58,/v1/image-to-3d,01a28939-3441-766c-ab7f-0ebd04cb332a,model,SUCCEEDED,35
+2026-12-19 00:58,/v1/image-to-3d,01a28939-34e4-74da-bd84-8fffd77a10a9,model,SUCCEEDED,35
+2026-12-19 00:58,/v1/image-to-3d,01a28939-3524-7636-b4e8-30751415820a,model,SUCCEEDED,35
+2026-12-19 00:58,/v1/image-to-3d,01a28939-3506-70c2-94e2-2ebc6733b233,model,SUCCEEDED,35
+2026-12-19 00:58,/v1/image-to-3d,01a28939-34a3-7546-9cdb-bbd0ea256c4e,model,SUCCEEDED,35
+2026-12-19 01:05,/v1/rigging,01a28941-7509-716c-8d3d-997cb4c05a87,rig 01a28939,SUCCEEDED,5
+2026-12-19 01:05,/v1/rigging,01a28941-750d-7222-bd3c-c3c6c8e1e8b0,rig 01a28939,SUCCEEDED,5
+2026-12-19 01:05,/v1/rigging,01a28941-7542-75f4-b130-5ac52ba000d8,rig 01a28939,SUCCEEDED,5
+2026-12-19 01:05,/v1/rigging,01a28941-7585-764a-b79f-c90db3b81616,rig 01a28939,SUCCEEDED,5
+2026-12-19 01:05,/v1/rigging,01a28941-7506-7625-8645-5ca8226a0e8a,rig 01a28939,SUCCEEDED,5
+2026-12-19 01:05,/v1/rigging,01a28941-7506-7624-bf8f-7fdf9ae9ca14,rig 01a28939,SUCCEEDED,5

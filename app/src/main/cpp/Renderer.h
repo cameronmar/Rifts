@@ -757,6 +757,7 @@ private:
         Slot slot = Slot::TORSO;
         uint32_t coverBit = 0;      // bit in the body's per-vertex coverMask
         bool female = false;        // fitted to the female body (manifests *_gear_f.json)
+        int body = 0;               // which body it fits: 0 the male Warden, 1 the female, kBodyTypeBase + ... a body type
         std::string file;           // its .glb (models/<tier>/<file>)
         std::shared_ptr<SkeletalModel> model;
         std::shared_ptr<SkeletalModel> lod;   // low-detail copy for small figures (tools/warden/make_lod.py)
@@ -770,8 +771,24 @@ private:
     std::vector<Vector3> gearPositions_, gearNormals_;
     // A female manifest's pieces ship without images and borrow the textures
     // of the male piece they were refitted from (loaded first).
-    void loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female = false);
+    void loadGear(AAssetManager* assetManager, const std::string& manifestPath, bool female = false, int body = -1);
     bool playerIsFemale() const;
+    // The player's body types (Appearance::bodyType; tools/warden/build_body.sh): [gender][type]. A type whose files
+    // aren't there is left empty and the player wears the Warden body of that gender instead. Other people (allies,
+    // the camp, story figures) keep the two Warden bodies and their face presets.
+    static constexpr int kBodyTypeBase = 2;
+    struct BodyType {
+        std::shared_ptr<SkeletalModel> model;
+        std::shared_ptr<TextureAsset> regions;     // skin / hair / eyes recolour map
+        std::shared_ptr<TextureAsset> tattoos;     // a design per channel (tools/warden/tattoo_bake.py)
+        float luma[3] = {0.7f, 0.4f, 0.35f};       // the regions' mean luminance (<name>_look.json)
+        float height = 1.80f;                      // metres (drawn against the Warden's 1.80)
+    };
+    BodyType bodyTypes_[2][4];
+    void loadBodyTypes(AAssetManager* assetManager);
+    // The body the player wears: 0 / 1 the Warden bodies, kBodyTypeBase + gender * 4 + type a body type.
+    int playerBodyIndex() const;
+    const BodyType* playerBodyType() const;
 
     // --- The camp (Camp.h): its people, the sanctuary and their dialogue ---
     // Camp people stand posed, not animated: each is skinned once on the CPU
@@ -1093,6 +1110,7 @@ private:
     std::shared_ptr<SkeletalModel> boudaSkeletalModel_;
     std::shared_ptr<SkeletalModel> koboldSkeletalModel_;
     std::shared_ptr<SkeletalModel> wolfSkeletalModel_;
+    std::shared_ptr<SkeletalModel> oldGreySkeletalModel_;   // the wolves' leader, his own model (2026-12-18)
     std::shared_ptr<SkeletalModel> loyalistSkeletalModel_;
     std::shared_ptr<SkeletalModel> proctorSkeletalModel_;   // Proctor Dunmore, his own Meshy model (2026-12-18)
     std::shared_ptr<Model> batonModel_, coinModel_, pouchModel_;

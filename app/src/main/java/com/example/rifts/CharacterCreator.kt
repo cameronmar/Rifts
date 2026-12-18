@@ -117,11 +117,14 @@ class CharacterCreator(
     private val skinTones = intArrayOf(0, 0xF6D5C3, 0xE3B08F, 0xC98B62, 0xA2683F, 0x7B4A2B, 0x55321D, 0x3A2215)
     private val hairColors = intArrayOf(0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B56A, 0xA9A6A1, 0xEDEBE4)
     private val eyeColors = intArrayOf(0, 0x3B2414, 0x7A5A2A, 0x4E7A3A, 0x3D6FA8, 0x7C8A96, 0xB8862A, 0x5B4A8A)
-    // Head presets by body (models/heads.json; 0 is the body's own head).
-    private val faceNames = listOf(
-        listOf("Bearded", "Clean-cut", "Veteran", "Shaven"),
-        listOf("Bun", "Pixie", "Bob", "Crown braids"),
+    // Body types (Cameron, 18 Dec 2026: four whole people per gender; claude/body-types.md, placeholder names).
+    // Sent in the preview call's face slot; the tattoo in its hairStyle slot (main.cpp creatorUpdate).
+    private val bodyNames = listOf(
+        listOf("Lean", "Athletic", "Broad", "Heavy"),
+        listOf("Lean", "Athletic", "Strong", "Sturdy"),
     )
+    // Tattoos [placeholder designs], inked on the arms and shoulders.
+    private val tattooNames = listOf("None", "Banded arms", "Rune sleeve", "Shoulder mark")
     private val randomNames = listOf(
         "Aren", "Kaela", "Doran", "Mira", "Tamsin", "Corvin", "Ysolde", "Bran",
         "Liora", "Edric", "Senna", "Halric", "Rowan", "Isra", "Caden", "Elowen",
@@ -136,7 +139,8 @@ class CharacterCreator(
     private var skin = 0
     private var hair = 0
     private var eyes = 0
-    private var face = 0
+    private var body = 1   // Appearance::bodyType
+    private var tattoo = 0
     private var height = 1.0f
     private var build = 1.0f
     private var muscle = 0.0f   // -0.5 lean .. 1 heavily muscled
@@ -193,7 +197,7 @@ class CharacterCreator(
         skipLessons = false
         showLessons()
         faceFocus = false
-        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; face = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
+        order = 1; origin = 0; kit = 0; gender = 0; skin = 0; hair = 0; eyes = 0; body = 1; tattoo = 0; height = 1.0f; build = 1.0f; muscle = 0.0f
         attributes.fill(0)
         skills.fill(0)
         nameField.setText(randomNames.random())
@@ -235,7 +239,7 @@ class CharacterCreator(
     private fun sendPreview() {
         // The Look tab shows the bare body so skin, hair and shape read clearly;
         // the weapon comes out from the Kit tab on.
-        preview(order, kit, gender, skin, hair, eyes, face, 0, height, build, muscle, tab == 2, tab >= 3)
+        preview(order, kit, gender, skin, hair, eyes, body, tattoo, height, build, muscle, tab == 2, tab >= 3)
         summary.text = "${orders[order].title}  ·  ${origins[origin].title}\n${kits[kit].title}"
         closeUp(tab == 2 && faceFocus)
     }
@@ -295,17 +299,14 @@ class CharacterCreator(
         hint.text = "Armour is set aside while you choose."
         sectionLabel("Body")
         optionRows(listOf("Male", "Female"), gender) { gender = it; faceFocus = false }
-        sectionLabel("Face and hair")
-        optionRows(faceNames[gender], face) { face = it; faceFocus = true }
+        sectionLabel("Body type")
+        optionRows(bodyNames[gender], body) { body = it; faceFocus = false }
         sectionLabel("Skin")
         swatchRow(skinTones, { skin }) { skin = it; faceFocus = true }
         sectionLabel("Hair colour")
         swatchRow(hairColors, { hair }) { hair = it; faceFocus = true }
-        sectionLabel("Eyes")
-        swatchRow(eyeColors, { eyes }) { eyes = it; faceFocus = true }
-        slider("Height", height, 0.92f, 1.08f) { height = it; faceFocus = false }
-        slider("Build", build, 0.9f, 1.1f) { build = it; faceFocus = false }
-        slider("Muscle", muscle, -0.5f, 1.0f) { muscle = it; faceFocus = false }
+        sectionLabel("Tattoos")
+        optionRows(tattooNames, tattoo) { tattoo = it; faceFocus = false }
     }
 
     // Toggle cards, two per row.

@@ -76,8 +76,11 @@ const std::vector<std::pair<const char*, int>> kOriginSkills[6] = {
 const uint32_t kSkinTones[] = {0, 0xF6D5C3, 0xE3B08F, 0xC98B62, 0xA2683F, 0x7B4A2B, 0x55321D, 0x3A2215};
 const uint32_t kHairColors[] = {0, 0x17110E, 0x3A2719, 0x7A4A22, 0x8E3B1C, 0xD8B56A, 0xA9A6A1, 0xEDEBE4};
 const uint32_t kEyeColors[] = {0, 0x3B2414, 0x7A5A2A, 0x4E7A3A, 0x3D6FA8, 0x7C8A96, 0xB8862A, 0x5B4A8A};
-// Head presets by body (models/heads.json; 0 is the body's own head).
-const std::vector<std::string> kFaceNames[2] = {{"Bearded", "Clean-cut", "Veteran", "Shaven"}, {"Bun", "Pixie", "Bob", "Crown braids"}};
+// Body types (Cameron, 18 Dec 2026: four whole people per gender, recoloured for skin and hair, with tattoos;
+// claude/body-types.md - the names are placeholders). Appearance::bodyType; a type not built yet shows the Warden.
+const std::vector<std::string> kBodyNames[2] = {{"Lean", "Athletic", "Broad", "Heavy"}, {"Lean", "Athletic", "Strong", "Sturdy"}};
+// Tattoos [placeholder designs]: Appearance::tattoo, inked on the arms and shoulders.
+const std::vector<std::string> kTattooNames = {"None", "Banded arms", "Rune sleeve", "Shoulder mark"};
 const char* kRandomNames[] = {"Aren", "Kaela", "Doran", "Mira", "Tamsin", "Corvin", "Ysolde", "Bran",
                               "Liora", "Edric", "Senna", "Halric", "Rowan", "Isra", "Caden", "Elowen"};
 const char* kTabNames[6] = {"Order", "Origin", "Look", "Kit", "Stats", "Skills"};
@@ -182,7 +185,7 @@ private:
     // --- state (fresh each time the creator opens)
     void open() {
         skipLessons_ = false; faceFocus_ = false;
-        order_ = 1; origin_ = 0; kit_ = 0; gender_ = 0; skin_ = hair_ = eyes_ = 0; face_ = 0;
+        order_ = 1; origin_ = 0; kit_ = 0; gender_ = 0; skin_ = hair_ = eyes_ = 0; body_ = 1; tattoo_ = 0;
         height_ = 1.0f; build_ = 1.0f; muscle_ = 0.0f;
         std::fill(std::begin(attributes_), std::end(attributes_), 0);
         levels_.assign(skills_.size(), 0);
@@ -203,7 +206,8 @@ private:
         Appearance a;
         a.gender = gender_ == 1 ? Gender::FEMALE : Gender::MALE;
         a.skin = skin_ & 0xFFFFFF; a.hair = hair_ & 0xFFFFFF; a.eyes = eyes_ & 0xFFFFFF;
-        a.face = face_; a.hairStyle = 0;
+        a.face = 0; a.hairStyle = 0;
+        a.bodyType = body_; a.tattoo = tattoo_;
         a.height = std::clamp(height_, 0.85f, 1.15f);
         a.build = std::clamp(build_, 0.85f, 1.15f);
         a.muscle = std::clamp(muscle_, -0.5f, 1.0f);
@@ -356,17 +360,14 @@ private:
         float y = c.y;
         y = sectionLabel(ui, c, y, "Body");
         y = optionRows(ui, c, y, {"Male", "Female"}, gender_, [&](int i) { gender_ = i; faceFocus_ = false; });
-        y = sectionLabel(ui, c, y, "Face and hair");
-        y = optionRows(ui, c, y, kFaceNames[gender_], face_, [&](int i) { face_ = i; faceFocus_ = true; });
+        y = sectionLabel(ui, c, y, "Body type");
+        y = optionRows(ui, c, y, kBodyNames[gender_], body_, [&](int i) { body_ = i; faceFocus_ = false; });
         y = sectionLabel(ui, c, y, "Skin");
         y = swatchRow(ui, c, y, kSkinTones, 8, skin_, [&](uint32_t v) { skin_ = v; faceFocus_ = true; });
         y = sectionLabel(ui, c, y, "Hair colour");
         y = swatchRow(ui, c, y, kHairColors, 8, hair_, [&](uint32_t v) { hair_ = v; faceFocus_ = true; });
-        y = sectionLabel(ui, c, y, "Eyes");
-        y = swatchRow(ui, c, y, kEyeColors, 8, eyes_, [&](uint32_t v) { eyes_ = v; faceFocus_ = true; });
-        y = slider(ui, c, y, "Height", height_, 0.92f, 1.08f, [&](float v) { height_ = v; faceFocus_ = false; });
-        y = slider(ui, c, y, "Build", build_, 0.9f, 1.1f, [&](float v) { build_ = v; faceFocus_ = false; });
-        y = slider(ui, c, y, "Muscle", muscle_, -0.5f, 1.0f, [&](float v) { muscle_ = v; faceFocus_ = false; });
+        y = sectionLabel(ui, c, y, "Tattoos");
+        y = optionRows(ui, c, y, kTattooNames, tattoo_, [&](int i) { tattoo_ = i; faceFocus_ = false; });
         return y;
     }
 
@@ -487,7 +488,7 @@ private:
 
     std::vector<SkillChoice> skills_;
     std::vector<int> levels_;
-    int order_ = 1, origin_ = 0, kit_ = 0, gender_ = 0, face_ = 0;
+    int order_ = 1, origin_ = 0, kit_ = 0, gender_ = 0, body_ = 1, tattoo_ = 0;
     uint32_t skin_ = 0, hair_ = 0, eyes_ = 0;
     float height_ = 1, build_ = 1, muscle_ = 0;
     int attributes_[6] = {};
