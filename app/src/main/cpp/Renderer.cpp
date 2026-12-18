@@ -7298,6 +7298,10 @@ void Renderer::createModels() {
     // The Collective's loyalists (the opening fight), the same way, with a steel baton.
     loyalistSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "loyalist.glb"), "", {}, 90, 90, 95, orcClips);
     if (loyalistSkeletalModel_) loyalistSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "loyalist_sockets.json"));
+    // Proctor Dunmore: his own model (Meshy, tools/warden/build_enemy.sh, the loyalists' clips), breastplate and plates
+    // modelled on; the steel baton through his grip socket. The loyalist body stands in if it is missing.
+    proctorSkeletalModel_ = SkeletalModel::load(assetManager, modelFile(assetManager, "proctor.glb"), "", {}, 95, 95, 100, orcClips);
+    if (proctorSkeletalModel_) proctorSkeletalModel_->loadSockets(assetManager, modelFile(assetManager, "proctor_sockets.json"));
     coinModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "coin.glb"), 232, 184, 78, false);
     pouchModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "pouch.glb"), 122, 82, 50, false);
     batonModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "baton.glb"), 48, 50, 55, false);
@@ -7313,7 +7317,7 @@ void Renderer::createModels() {
         int taught = 0;
         const std::shared_ptr<SkeletalModel>* pupils[] = {&orcSkeletalModel_, &captainSkeletalModel_, &lizardSkeletalModel_, &trollSkeletalModel_,
             &bogLizardSkeletalModel_, &fallenSkeletalModel_, &sythaelSkeletalModel_, &boudaSkeletalModel_, &koboldSkeletalModel_,
-            &werewolfSkeletalModel_, &loyalistSkeletalModel_};
+            &werewolfSkeletalModel_, &loyalistSkeletalModel_, &proctorSkeletalModel_};
         const std::pair<const char*, const std::shared_ptr<SkeletalModel>*> lessons[] = {{"bash", &orcSkeletalModel_}, {"upslash", &orcSkeletalModel_},
             {"reap", &orcSkeletalModel_}, {"triple", &orcSkeletalModel_}, {"slam", &trollSkeletalModel_}, {"leapslam", &trollSkeletalModel_},
             {"sweep", &lizardSkeletalModel_}};
@@ -7322,6 +7326,7 @@ void Renderer::createModels() {
                 if (*p && *l.second && p->get() != l.second->get()) taught += (*p)->learn(l.first, **l.second);
         // The Proctor's heavy overhead (the loyalists' rig has none): his perfect-roll lesson, and the blow his baton sticks from.
         if (loyalistSkeletalModel_ && orcSkeletalModel_) taught += loyalistSkeletalModel_->learn("charged", *orcSkeletalModel_);
+        if (proctorSkeletalModel_ && orcSkeletalModel_) taught += proctorSkeletalModel_->learn("charged", *orcSkeletalModel_);
         // The player's footwork when locked on to a target (updatePlayerMovement).
         for (auto* p : {&playerSkeletalMale_, &playerSkeletalFemale_})
             for (const char* step : {"strafeL", "strafeR", "back"})
@@ -7350,7 +7355,7 @@ void Renderer::createModels() {
         {&lizardSkeletalModel_, "lizardman.glb"}, {&trollSkeletalModel_, "frost_troll.glb"},
         {&bogLizardSkeletalModel_, "bog_lizard.glb"}, {&fallenSkeletalModel_, "fallen.glb"},
         {&sythaelSkeletalModel_, "sythael.glb"}, {&boudaSkeletalModel_, "bouda.glb"},
-        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}, {&loyalistSkeletalModel_, "loyalist.glb"}};
+        {&koboldSkeletalModel_, "kobold.glb"}, {&werewolfSkeletalModel_, "werewolf.glb"}, {&loyalistSkeletalModel_, "loyalist.glb"}, {&proctorSkeletalModel_, "proctor.glb"}};
     // (The wolf has no LOD: it is light already, about 9k triangles.)
     for (const auto& [model, file] : lods)
         if (*model)
@@ -7434,6 +7439,9 @@ Renderer::EnemyKind Renderer::kindFor(MonsterRace race, MonsterClass cls) const 
                 cls >= MonsterClass::CAPTAIN ? 1.25f : 1.1f};
     if (race == MonsterRace::WOLF && wolfSkeletalModel_)
         return {wolfSkeletalModel_.get(), nullptr, cls >= MonsterClass::ELITE ? 1.15f : 1.0f, 0.75f};
+    // The only human captain is the Proctor: his own model when it loaded.
+    if (race == MonsterRace::HUMAN && cls >= MonsterClass::CAPTAIN && proctorSkeletalModel_)
+        return {proctorSkeletalModel_.get(), batonModel_.get(), kOrcDrawScale * 2.08f / 2.1f, 1.14f};
     if (race == MonsterRace::HUMAN && loyalistSkeletalModel_)
         {
         bool boss = cls >= MonsterClass::CAPTAIN;   // the Proctor: a head taller
