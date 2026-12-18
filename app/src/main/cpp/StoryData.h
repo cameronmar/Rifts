@@ -455,7 +455,25 @@ public:
                   { tell("Skarn breaks off at the palisade and goes over it. Your carbine is still across his back."),   // STORYBOARD.md A1.8: he escapes (needs encounter code: break off at his last third)
                     tell("At the edge of the camp, a closed wagon waits. The man in the fine coat is watching from inside."),
                     say("The Broker", "Mark it. Earthborn, collar broken, worth watching."),
-                    tell("The wagon is driven off into the dark. The cages open, one by one.") },
+                    tell("The wagon is driven off into the dark. The cages open, one by one."),
+                    // The boy and his mother (claude/placeholder-designs.md section 8) [placeholder]: the back block was
+                    // carried through the light after you. Won back at the Proctor's line, both are here; given up, only
+                    // she is, looking for him (a hook for the collective's camp later).
+                    unlessSet("gave_up_boy", tell("In the last cage, a woman holds a boy against her side. You know them both: the back block, the night the line held.")),
+                    unlessSet("gave_up_boy", say("The Mother", "It's you. They took the whole back block through the light after you went. We thought you were dead.")),
+                    unlessSet("gave_up_boy", say("The Boy", "Your hands were glowing again, on the wall. I saw.")),
+                    unlessSet("gave_up_boy", ask("The Mother", "Where do we even go from here?", {
+                        traits(pick("Stay with the resistance. Stay near me.", ChoiceTone::FRIENDLY, {"boy_with_you"},
+                            { say("The Mother", "Near you. Yes. He'd like that more than he'll say."),
+                              tell("The boy pretends not to hear. He stands a little closer anyway.") }), {Tr::Kind}, Sz::Notable),
+                        traits(pick("The Free Cities. Mary says they take in Earthborn.", ChoiceTone::FRIENDLY, {"boy_to_free_cities"},
+                            { say("The Mother", "Then that's where we'll be. Find us when this is done."),
+                              say("The Boy", "You'll come? Promise.") }), {Tr::Practical, Tr::Honest}),
+                        traits(pick("Anywhere but here. I can't look after you.", ChoiceTone::APATHETIC, {"boy_sent_off"},
+                            { tell("She nods as if she'd expected it. The boy doesn't look back.") }), {Tr::Dismissive}) })),
+                    onlyIf("gave_up_boy", tell("In the last cage, a woman sits alone. You know her: the back block. Her son isn't with her.")),
+                    onlyIf("gave_up_boy", say("The Mother", "They took him through the light before us. The collective's people. If you see him, he's twelve now. Tell him I'm looking.")),
+                    onlyIf("gave_up_boy", say("You", "I will.")) },
                   { say("Skarn Grey-Hide", "Pack! To me!"), tell("Werewolves pour over the palisade.") },  // DRAFT
                   { tell("Skarn tears off his grey mantle. He isn't calling the pack any more.") },       // DRAFT
                   { {R::WEREWOLF, C::FOOT_SOLDIER, "Werewolf Raider", 1} } },
