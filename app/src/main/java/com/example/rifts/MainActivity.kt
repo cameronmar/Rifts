@@ -1722,6 +1722,7 @@ class MainActivity : GameActivity() {
         pauseView.findViewById<Button>(R.id.btn_pause_dungeons).setOnClickListener { openDungeons(UIState.PAUSED) }
         pauseView.findViewById<Button>(R.id.btn_pause_board).setOnClickListener { boardBack = UIState.PAUSED; boardScreen.show(); switchUI(UIState.BOARD) }
         pauseView.findViewById<Button>(R.id.btn_pause_save).setOnClickListener { saveGame() }
+        pauseView.findViewById<Button>(R.id.btn_pause_gems)?.setOnClickListener { showGemShop() }
         pauseView.findViewById<Button>(R.id.btn_pause_quit).setOnClickListener { finishAffinity() }
     }
 
@@ -3006,6 +3007,20 @@ class MainActivity : GameActivity() {
             }
             .setCancelable(false)
             .setOnDismissListener { fateDialog = null; setWorldPaused(false) }
+            .show()
+    }
+
+    // The gem shop, offline placeholder (Renderer::gemShopRows, through debugLive "gemshop" / "gembuy <id>"): dyes for
+    // the armour, gold at a poor rate, the season pass and competitions greyed. Rows "id|name|price|state|about".
+    private fun showGemShop() {
+        val rows = debugLive("gemshop").split(";").map { it.split("|") }.filter { it.size >= 5 }
+        val labels = rows.map { f ->
+            val state = f[3].toIntOrNull() ?: 0
+            f[1] + "  -  " + when (state) { 3 -> "later"; 2 -> "worn"; 1 -> "owned, tap to wear"; else -> if (f[2] == "0") "free" else "${f[2]} gems" } + "\n" + f[4]
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Gem shop  (gems: ${debugLive("gems?")})")
+            .kitItems(labels.toTypedArray()) { _, which -> UiKit.toast(this, debugLive("gembuy " + rows[which][0]), true) }
             .show()
     }
 

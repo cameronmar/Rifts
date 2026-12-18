@@ -274,7 +274,7 @@ struct App {
         else if (n == "map") s = makeMap(); else if (n == "smithy") s = makeSmithy(); else if (n == "forge") s = makeForge();
         else if (n == "rankup") s = makeRankUp(); else if (n == "counter") s = makeCounter(); else if (n == "hq") s = makeHq();
         else if (n == "territory") s = makeTerritory(); else if (n == "research") s = makeResearch(); else if (n == "board") s = makeBoard();
-        else if (n == "dungeons") s = makeDungeons(false); else if (n == "rifts") s = makeDungeons(true); else if (n == "shop") s = makeShop(1);
+        else if (n == "dungeons") s = makeDungeons(false); else if (n == "rifts") s = makeDungeons(true); else if (n == "shop") s = makeShop(1); else if (n == "gems") s = makeGemShop();
         else if (n == "cards") s = makeEnemyCards(1, 0); else if (n == "style") s = makeFightingStyle(); else if (n == "death") s = makeDeath();
         else if (n == "loot") s = makeLoot(); else if (n == "building") s = makeBuilding(std::max(0, renderer->nearbyTownPlot()));
         else if (n == "close") { shell->closeAll(); return; }

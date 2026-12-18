@@ -2428,6 +2428,8 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
         }
     }
     const int gearDbg = debugGfxOff_.load();   // debug gfx 4096: armour drawn with its distance version; 8192: not drawn
+    // A dye from the gem shop (gemShopBuy): the worn armour in its colourway [placeholder transmog].
+    const Vector4 gearTint = dyed(tint);
     for (const auto& g0 : playerGear_) {
         if (!g0.model || wornPiece(g0.slot) != &g0) continue;
         if (g0.slot == Slot::HEAD && fpHideHead()) continue;   // first person: the eye is inside the helm
@@ -2441,7 +2443,7 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
             g.model->skinWith(gpuBones_, gearPositions_, gearNormals_);
             g.cloth->step(frameDeltaTime_, gearPositions_, gearNormals_, skinJoints_, cloakFrame);
             renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
-                        viewProj, pos, rot, scale, tint);
+                        viewProj, pos, rot, scale, gearTint);
             continue;
         }
         // A glove has finger joints of its own, at its own knuckles.
@@ -2452,10 +2454,10 @@ void Renderer::drawPlayerGear(const SkeletalModel& body, const float* viewProj, 
             g.model->reposeFrom(fingers, skinJointMatrices_, &playerPose_, gearBones_);
             bones = &gearBones_;
         }
-        if (!gpuSkinner_.draw(*g.model, *bones, mvp, body.normOrigin(), body.normScale(), tint)) {
+        if (!gpuSkinner_.draw(*g.model, *bones, mvp, body.normOrigin(), body.normScale(), gearTint)) {
             g.model->skinWith(*bones, gearPositions_, gearNormals_);
             renderModel(g.model->assembleModel(gearPositions_, gearNormals_, body.normOrigin(), body.normScale()),
-                        viewProj, pos, rot, scale, tint);
+                        viewProj, pos, rot, scale, gearTint);
         }
     }
     frameStats_.skinMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -7468,6 +7470,75 @@ const Renderer::BodyType* Renderer::playerBodyType() const {
     return i >= 0 ? &bodyTypes_[i / 4][i % 4] : nullptr;
 }
 
+// --- The gem shop (offline placeholder) -----------------------------------------------------------
+namespace {
+struct GemItem { const char* id; const char* name; int price; int kind; const char* about; float r, g, b; };   // kind 0 dye, 1 gold, 2 later
+const GemItem kGemItems[] = {
+    {"dye_none", "Plain armour", 0, 0, "Your armour as it was forged.", 1.0f, 1.0f, 1.0f},
+    {"dye_dusk", "Dusk dye", 60, 0, "Every set you wear in a cold violet-grey. Looks only.", 0.78f, 0.74f, 0.98f},
+    {"dye_ember", "Ember dye", 60, 0, "Every set you wear in a burnt red-gold. Looks only.", 1.0f, 0.74f, 0.58f},
+    {"dye_bone", "Bone dye", 60, 0, "Every set you wear in pale bone. Looks only.", 1.12f, 1.06f, 0.92f},
+    {"gold_50", "500 gold", 50, 1, "Deliberately poor value: a fight pays more. Gems never buy power.", 0, 0, 0},
+    {"gold_200", "2,000 gold", 200, 1, "Deliberately poor value: a fight pays more. Gems never buy power.", 0, 0, 0},
+    {"season_pass", "Season pass", 0, 2, "Comes with the seasons.", 0, 0, 0},
+    {"comp_ticket", "Competition ticket", 0, 2, "Comes with the competitions (the tower, the arena).", 0, 0, 0},
+    {"comp_pack", "Competition pack", 0, 2, "A few resources at a discount. Comes with the competitions.", 0, 0, 0}};
+std::string wornDye() {   // (kept in the account's cosmetics as "worn:<id>", so every character shares it)
+    std::lock_guard<std::mutex> g(accountMutex());
+    for (const auto& c : account().cosmetics) if (c.rfind("worn:", 0) == 0) return c.substr(5);
+    return "dye_none";
+}
+}
+
+Vector4 Renderer::dyed(Vector4 tint) const {
+    const std::string d = wornDye();
+    for (const auto& it : kGemItems)
+        if (it.kind == 0 && d == it.id) return {tint.x * it.r, tint.y * it.g, tint.z * it.b, tint.w};
+    return tint;
+}
+
+std::vector<std::string> Renderer::gemShopRows() {
+    std::vector<std::string> rows;
+    const std::string worn = wornDye();
+    for (const auto& it : kGemItems) {
+        bool owned = false;
+        if (it.kind == 0) { std::lock_guard<std::mutex> g(accountMutex()); owned = it.price == 0 || account().cosmetics.count(it.id) > 0; }
+        int state = it.kind == 2 ? 3 : it.kind == 0 && worn == it.id ? 2 : owned ? 1 : 0;
+        rows.push_back(std::string(it.id) + "|" + it.name + "|" + std::to_string(it.price) + "|" + std::to_string(state) + "|" + it.about);
+    }
+    return rows;
+}
+
+std::string Renderer::gemShopBuy(const std::string& id) {
+    if (!player_) return "No character.";
+    for (const auto& it : kGemItems) {
+        if (id != it.id) continue;
+        if (it.kind == 2) return std::string(it.name) + ": " + it.about;
+        if (it.kind == 0) {
+            bool owned;
+            { std::lock_guard<std::mutex> g(accountMutex()); owned = it.price == 0 || account().cosmetics.count(it.id) > 0; }
+            if (!owned) {
+                if (!player_->spendShards(it.price, "gem shop")) return "Not enough gems: " + std::to_string(it.price) + " needed.";
+                std::lock_guard<std::mutex> g(accountMutex()); account().cosmetics.insert(it.id);
+            }
+            {
+                std::lock_guard<std::mutex> g(accountMutex());
+                auto& c = account().cosmetics;
+                for (auto i = c.begin(); i != c.end();) i = i->rfind("worn:", 0) == 0 ? c.erase(i) : std::next(i);
+                c.insert(std::string("worn:") + it.id);
+            }
+            requestAutosave();
+            return std::string(owned ? "Wearing: " : "Bought and wearing: ") + it.name + ".";
+        }
+        const int gold = id == "gold_50" ? 500 : 2000;
+        if (!player_->spendShards(it.price, "gem shop gold")) return "Not enough gems: " + std::to_string(it.price) + " needed.";
+        player_->addGold(gold, "gem shop");
+        requestAutosave();
+        return "+" + std::to_string(gold) + " gold for " + std::to_string(it.price) + " gems.";
+    }
+    return "Nothing called " + id + ".";
+}
+
 // The body types' files (tools/warden/build_body.sh). Names follow claude/body-types.md [placeholders].
 // Only noted here: a body type (~13 MB, its clips, and four refitted armour sets) is loaded the first time the
 // player wears it or the creator shows it (ensurePlayerBody), so the phone doesn't hold all eight.
@@ -9675,6 +9746,9 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "callguild") return callGuild();
+    if (cmd == "gemshop") { std::string s; for (const auto& r : gemShopRows()) s += (s.empty() ? "" : ";") + r; return s; }   // (the phone's gem shop)
+    if (cmd.rfind("gembuy ", 0) == 0) return gemShopBuy(cmd.substr(7));
+    if (cmd == "gems?") return std::to_string(gemCount());
     if (cmd.rfind("fight ", 0) == 0 && player_) {   // "fight <boss name>": that boss (with its usual company) before you, to test it
         const std::string who = cmd.substr(6);
         struct B { const char* name; MonsterRace race; MonsterClass cls; const char* adds; MonsterRace addRace; int n; };

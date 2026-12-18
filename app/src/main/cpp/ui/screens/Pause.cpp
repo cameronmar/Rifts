@@ -31,7 +31,7 @@ public:
                            {"FIGHTING STYLE", HudUnlock::MENU, 6, ""}}},
             {"WORLD", {{"MAP", 0, 5, k(Act::MAP)}, {"JOURNAL", HudUnlock::QUESTS, 4, k(Act::JOURNAL)}, {"ENEMY CARDS", HudUnlock::TARGET, 7, ""},
                        {"DUNGEONS", HudUnlock::DUNGEONS, 8, ""}, {"THE BOARD", HudUnlock::COMMAND, 9, ""}, {"HEADQUARTERS", HudUnlock::COMMAND, 10, ""}}},
-            {"GAME", {{"SAVE", 0, 12, ""}, {"SETTINGS", 0, 11, ""}, {"CONTROLS", 0, 15, "F1"}, {"QUIT TO TITLE", 0, 13, ""}, {"QUIT GAME", 0, 14, ""}}}};
+            {"GAME", {{"SAVE", 0, 12, ""}, {"GEM SHOP", 0, 16, ""}, {"SETTINGS", 0, 11, ""}, {"CONTROLS", 0, 15, "F1"}, {"QUIT TO TITLE", 0, 13, ""}, {"QUIT GAME", 0, 14, ""}}}};
         std::vector<Group*> shown;
         size_t rows = 0;
         for (auto& g : groups) {
@@ -91,6 +91,7 @@ private:
             case 11: sh.push(makeSettings()); break;
             case 12: sh.saveGame(false); break;
             case 15: sh.push(makeControls()); break;
+            case 16: sh.push(makeGemShop()); break;
         }
     }
 };

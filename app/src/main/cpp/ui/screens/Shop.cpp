@@ -187,4 +187,49 @@ private:
 
 std::unique_ptr<Screen> makeShop(int kind) { return std::make_unique<Shop>(kind); }
 
+// The gem shop (offline placeholder, claude/placeholder-designs.md section 9): dyes for the armour (looks only),
+// gold at a deliberately poor rate, and the season pass and competitions greyed until they exist. A row's button
+// buys it, or wears a dye already owned. Engine: Renderer::gemShopRows / gemShopBuy / gemCount.
+namespace {
+class GemShop : public Screen {
+public:
+    const char* name() const override { return "gemshop"; }
+    void draw(Ui& ui, Shell& sh) override {
+        float W = (float) ui.width(), H = (float) ui.height(), dp = ui.s;
+        if (sh.time - queriedAt_ > 0.5) { rows_ = sh.r.gemShopRows(); gems_ = sh.r.gemCount(); queriedAt_ = sh.time; }
+        ui.backdrop();
+        Rect page{W * 0.5f - 300 * dp, 16 * dp, 600 * dp, H - 32 * dp};
+        Rect head{page.x, page.y, page.w, 52 * dp};
+        ui.panel(head, "ui_title_plaque");
+        ui.text("GEM SHOP", head.x + 28 * dp, head.cy() - ui.lineH(16) * 0.5f, 16, col::gold);
+        Rect bar{head.x, head.y, head.w - 20 * dp, head.h};
+        ui.text("Gems: " + std::to_string(gems_), ui.backRect(bar).x - 12 * dp, head.cy() - ui.lineH(14) * 0.5f, 14, col::gold, Align::RIGHT);
+        if (ui.backButton(bar)) { sh.pop(); return; }
+        ui.text("Gems are earned in play (5 for each boss's first clear) until there's a store. They never buy power.",
+                page.cx(), head.bottom() + 8 * dp, 10, col::textDim, Align::CENTER);
+        float y = head.bottom() + 30 * dp; float rh = std::min(46 * dp, (page.bottom() - y) / std::max<size_t>(1, rows_.size()));   // (all rows on the page)
+        for (const auto& row : rows_) {
+            std::vector<std::string> f; { std::string p; for (char c : row + "|") { if (c == '|') { f.push_back(p); p.clear(); } else p += c; } }
+            if (f.size() < 5) continue;
+            const int state = atoi(f[3].c_str());
+            Rect r{page.x, y, page.w, rh - 6 * dp};
+            ui.panel(r, "ui_panel_small");
+            ui.text(f[1], r.x + 14 * dp, r.y + 6 * dp, 13, state == 3 ? col::textDim : col::goldLight);
+            ui.text(f[4], r.x + 14 * dp, r.y + 24 * dp, 9, col::textDim);
+            const std::string label = state == 3 ? "LATER" : state == 2 ? "WORN" : state == 1 ? "WEAR" : f[2] == "0" ? "WEAR" : f[2] + " GEMS";
+            Rect b{r.right() - 120 * dp, r.y + 7 * dp, 108 * dp, r.h - 14 * dp};
+            if (state != 3 && state != 2 && ui.button(b, label)) { sh.toast(sh.r.gemShopBuy(f[0])); queriedAt_ = -10; }
+            else if (state == 3 || state == 2) ui.text(label, b.cx(), b.cy() - ui.lineH(11) * 0.5f, 11, col::textDim, Align::CENTER);
+            y += rh;
+        }
+    }
+private:
+    std::vector<std::string> rows_;
+    int gems_ = 0;
+    double queriedAt_ = -10;
+};
+}  // namespace
+
+std::unique_ptr<Screen> makeGemShop() { return std::make_unique<GemShop>(); }
+
 }  // namespace ui

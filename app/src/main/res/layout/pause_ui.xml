@@ -112,6 +112,15 @@
                 android:textColor="@color/rifts_text" />
         </LinearLayout>
 
+        <Button
+            android:id="@+id/btn_pause_gems"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/pause_row_button"
+            android:text="GEM SHOP"
+            android:textColor="@color/rifts_text" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="46dp"

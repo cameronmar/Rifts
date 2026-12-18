@@ -150,6 +150,13 @@ public:
     std::string debugLive(const std::string& cmd);
     // Guild calls (Simulation::callGuild): the HUD's button while a boss is engaged.
     bool canCallGuild() const { return guildCallable(); }
+    // The gem shop, offline (claude/placeholder-designs.md section 9) [placeholder]: gems are the account's
+    // Creation Shards, earned in play only (a boss's first clear) until there's a store. Rows "id|name|price|state|about"
+    // (state 0 buy, 1 owned, 2 worn, 3 comes later); a buy or a choice returns the line for the screen.
+    std::vector<std::string> gemShopRows();
+    std::string gemShopBuy(const std::string& id);
+    Vector4 dyed(Vector4 tint) const;   // the worn armour's dye
+    int gemCount() const { return player_ ? player_->getShards() : 0; }
     std::string callGuildNow() { return callGuild(); }
     // The territory map (TerritorySystem.h; TerritoryMapScreen.kt). Rows:
     //   W|player soldiers|mages|effective|broker soldiers|mages|effective|held|share|free soldiers|free mages|gold|finale share|marshal share

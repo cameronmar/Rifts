@@ -2512,7 +2512,8 @@ void Simulation::grantKillRewards(const Monster& monster, const Vector3& pos, co
         story_.setFlag("first_" + monster.getName());
         firstClear = 3.0f;   // [placeholder] the first clear pays triple
         drops.gold *= 3;
-        flashNotice("First clear: triple the reward.");
+        player_->addShards(5, "first clear");   // gems are earned in play [placeholder: 5 a boss]
+        flashNotice("First clear: triple the reward, and 5 gems.");
         aout << "GUILD: first clear of " << monster.getName() << std::endl;
     }
     player_->practise(UtilityPerks::APPRAISAL, 1.0f + (float) (int) monster.getMonsterClass());
