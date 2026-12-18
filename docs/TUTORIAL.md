@@ -139,3 +139,26 @@ anywhere in the game, and the character sheet opens with Reputation, Factions an
 (`QuestManager::holds`).
 
 Checks: TEST MODES, Story, "Prologue: the very start"; `opening_test.cpp` plays the answers, the Proctor won and lost, and a save and load.
+
+## The Proctor's fight (18 Dec 2026)
+
+Cameron: the Proctor is a heavy, the first boss, and his fight is the second tutorial, about bosses. The design is in the
+project's notes (boss-types, perfect-dodge).
+- **A heavy.** He walks slower than the loyalists (rolls get away), comes straight at you, and holds his swing through a
+  critical's flinch. He has two heavy blows now, learned from other rigs (the loyalists' rig had none): the charged
+  overhead (from the orc) and the ground slam (from the troll). They go through a guard.
+- **Four plates** (forearm, two shoulders, breastplate). While any are on, an ordinary blow loses a quarter. Heavy blows
+  and a blow on him laid open by a perfect parry land in full and crack them twice as fast. One falls about every
+  eighth of his health; each says so.
+- **The stuck baton.** A perfect roll through one of his heavy blows puts the baton in the ground for 3 s. Not twice
+  running. While it's stuck, every blow from within thirty degrees of his back is a critical. Nothing says so.
+- **His second stage.** At zero health what's left of his plates comes off, he drinks, and gets up on 60% of his
+  first health, full. Lighter: quicker (x1.5), his blows at 70%, no stuck baton, and he can be driven back by heavy
+  blows. You get a potion back.
+- **His lessons** (not the thugs': theirs stay as they are). Every other swing of his is the next lesson's kind: a
+  plain one (perfect parry), a kick (perfect dodge), his heavy (perfect roll). As it comes in, time drops to a tenth and
+  the panel shows the one button. Three tries each, then it moves on. Doing one anywhere in the fight counts.
+  Kept in story flags (pl_parry, pl_dodge, pl_roll), so a second go skips them. Till all three are done or moved on
+  from he can't go below 70% and can't put you down. "Lessons: skip" in the creator skips them.
+- Measured (live play): a masher still loses, after sitting through the lessons; a parrier gets him to his second
+  stage and through it; a roller sticks his baton.

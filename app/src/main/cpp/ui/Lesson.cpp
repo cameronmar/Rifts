@@ -60,7 +60,17 @@ void Shell::drawLesson(Rect box, bool visible) {
     bool gems = false;
     int done = 0;
     pulseWhat_ = 0;
-    if (step == 0 || step == WAKE || !visible) {
+    const int boss = (word >> 16) & 3;   // the Proctor's lessons (Simulation::bossLessonNow_): the blow is coming in slowly
+    if (boss && visible) {
+        static const char* kTitle[4] = {"", "Perfect parry", "Perfect dodge", "Perfect roll"};
+        title = kTitle[boss];
+        line = boss == 1 ? keys.press(Act::GUARD) + " just as it lands. A perfect parry lays him open."
+             : boss == 2 ? keys.press(Act::DODGE) + " just as it lands. A kick goes through a guard."
+                         : keys.press(Act::ROLL) + " just as it lands. His heavy blow goes through a guard.";
+        icon = iconFor(boss == 1 ? PARRY : boss == 2 ? DODGE : ROLL);
+        pulseWhat_ = boss == 3 ? 4 : 3;
+        if (word != lessonShown_) { lessonShown_ = word; tipUntil_ = 0; lessonPopAt_ = time; sfx("coin"); }
+    } else if (step == 0 || step == WAKE || !visible) {
         lessonShown_ = -1;
         if (step != 0 || !visible) return;
         // Hurt, with a potion and never having drunk one: it says so till they do.

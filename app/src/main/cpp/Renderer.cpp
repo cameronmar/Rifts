@@ -217,6 +217,7 @@ void Renderer::render() {
     if (cutIn_ > 0.0f) { cutIn_ -= realDt; deltaTime *= 0.04f; }   // an ultimate's cut-in (D): the world all but held
     else if (hitStop_ > 0.0f) { hitStop_ -= realDt; deltaTime *= 0.03f; }
     else if (tutorial_.step == Tutorial::PARRY && parryWindowOpen_.load()) deltaTime *= Tutorial::kParrySlow;   // the parry lesson: time to see it
+    else if (bossLessonSlow_.load()) deltaTime *= kBossLessonSlow;   // the Proctor's lessons: the blow comes in slowly, the button shown
     else if (slowMo_ > 0.0f) { slowMo_ -= realDt; deltaTime *= 0.3f + 0.7f * (1.0f - std::clamp(slowMo_ / 0.2f, 0.0f, 1.0f)); }   // eases back to speed
     hitStopCooldown_ = std::max(0.0f, hitStopCooldown_ - realDt);
     frameDeltaTime_ = deltaTime;
@@ -7307,6 +7308,8 @@ void Renderer::createModels() {
         for (auto* p : pupils)
             for (auto& l : lessons)
                 if (*p && *l.second && p->get() != l.second->get()) taught += (*p)->learn(l.first, **l.second);
+        // The Proctor's heavy overhead (the loyalists' rig has none): his perfect-roll lesson, and the blow his baton sticks from.
+        if (loyalistSkeletalModel_ && orcSkeletalModel_) taught += loyalistSkeletalModel_->learn("charged", *orcSkeletalModel_);
         // The player's footwork when locked on to a target (updatePlayerMovement).
         for (auto* p : {&playerSkeletalMale_, &playerSkeletalFemale_})
             for (const char* step : {"strafeL", "strafeR", "back"})
@@ -8181,7 +8184,7 @@ void Renderer::updateStory(float deltaTime) {
             }
         }
         // The first boss, lost: you're down, and the others see him off (Encounter::losesAtPlayer).
-        if (storyEnc && storyEnc->losesAtPlayer > 0.0f && player_ && currentMonster_ && !isMonsterDying_ &&
+        if (storyEnc && storyEnc->losesAtPlayer > 0.0f && player_ && currentMonster_ && !isMonsterDying_ && !bossLessonsPending() &&
             player_->getHealthPercent() / 100.0f <= storyEnc->losesAtPlayer + 0.005f) {
             playerVelocity_ = {0, 0, 0};
             story_.setFlag("fell_" + storyEnc->id);
@@ -9610,6 +9613,10 @@ std::string Renderer::debugLive(const std::string& cmd) {
         triggerOneShot(enemyAnim_, s, c);
         enemyBrain_.ai = EnemyAI::Notice;
         return c + (s->learned(c) ? " (learned)" : " (its own)");
+    }
+    if (cmd == "stuck" && currentMonster_ && isProctor(*currentMonster_) && proctorStage_ == 1) {   // the Proctor's baton in the ground now (to test from behind)
+        proctorStuckUntil_ = blowClock_ + kBatonStuck; enemyBrain_.ai = EnemyAI::Recover; enemyBrain_.stun = enemyBrain_.timer = kBatonStuck; enemyBrain_.strikeDone = true;
+        return cmd;
     }
     if (cmd.rfind("autoevade ", 0) == 0) { debugAutoEvade_.store(atoi(cmd.c_str() + 10)); return cmd; }   // 1 dodges, 2 rolls, just before each blow
     if (cmd.rfind("play ", 0) == 0) { debugPlay_.store(atoi(cmd.c_str() + 5)); if (debugPlay_.load() == 0) debugAutoGuard_.store(false); return cmd; }   // the game plays itself (Simulation::updatePlayItself)

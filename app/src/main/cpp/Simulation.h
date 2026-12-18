@@ -1147,7 +1147,7 @@ protected:
     // points, does each lesson, fights, drinks when hurt. For going through the opening in one go (docs/TEST_MODES.md).
     inline static std::atomic<int> debugPlay_{0};
     float playWait_ = 0.0f, playSay_ = 0.0f;
-    bool playDodged_ = false;
+    bool playDodged_ = false; bool playBehind_ = false;
     std::string playEnc_;   // (the masher comes to each story fight at full health, so the test is fair)
     void updatePlayItself(float dt);
     // The katana: 0 iaijutsu (fights from the scabbard), 1 kenjutsu. The chakram: 0 Nihang throws, 1 held.
@@ -1193,6 +1193,24 @@ public:
     float drinkSafeUntil_ = -1.0f;  // a perfect roll: a drink begun before then can't be knocked away
     inline static std::atomic<int> debugAutoEvade_{0};   // debug: 1 dodges, 2 rolls, just before each blow lands ("live autoevade N")
     void perfectEvade(bool roll);
+    // Proctor Dunmore's fight: his plates, the stuck baton, his second stage.
+    const Monster* proctor_ = nullptr;
+    int proctorStage_ = 0, proctorPlates_ = 0;
+    float proctorWear_ = 0.0f, proctorStuckUntil_ = -1.0f;
+    bool proctorHeldBack_ = false;
+    static bool isProctor(const Monster& m) { return m.getName() == "Proctor Dunmore"; }
+    void proctorMeet(const Monster& m);
+    float proctorBlow(Monster& m, float damage, bool heavy, bool opened);
+    void proctorRises();
+    // His fight's own lessons (Cameron: "the first chance for perfect roll/dodge/parry slows down and gives the button"):
+    // 1 parry (a plain swing), 2 dodge (a kick), 3 roll (his heavy). Once each, kept in story flags pl_parry, pl_dodge, pl_roll.
+    int bossLessonSwing_ = 0, bossLessonNow_ = 0, bossLessonTries_[4] = {}, proctorSwings_ = 0;
+    std::atomic<bool> bossLessonSlow_{false};
+    static constexpr float kBossLessonSlow = 0.1f;   // the world's speed while the lesson's blow comes in
+    static constexpr float kBossLessonFloor = 0.7f;  // he can't go below this till they're done
+    static const char* bossLessonFlag(int w) { static const char* k[4] = {"", "pl_parry", "pl_dodge", "pl_roll"}; return k[w & 3]; }
+    bool bossLessonsPending() const;
+    void bossLessonDone(int which, bool managed);
     float parryUntil_ = -1.0f;      // a blow up to then (blowClock_) is parried
     static inline std::atomic<int> debugAutoGuard_{0};   // checks: 1 presses the guard as each blow is about to land
 protected:

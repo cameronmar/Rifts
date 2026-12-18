@@ -96,6 +96,8 @@ public:
     void setArcher(bool on) { archer_ = on; }
     void setShielded(bool on) { shielded_ = on; }
     void heal(float amount) { if (currentHealth_ > 0) currentHealth_ = std::min(maxHealth_, currentHealth_ + amount); }
+    // Up again on a smaller pool, full (the Proctor's second stage).
+    void revive(float maxShare) { maxHealth_ *= maxShare; currentHealth_ = maxHealth_; }
     void debugToughen(float k) { maxHealth_ *= k; currentHealth_ *= k; }   // debug builds' test aid (and a rift's Thick Hides)
     void scaleDamage(float k) { damage_ *= k; }                             // a rift's Sharp Teeth
     // A story boss that mustn't die here (STORYBOARD.md: Skarn escapes the Pens and can't be

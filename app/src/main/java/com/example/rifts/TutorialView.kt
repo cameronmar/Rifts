@@ -102,6 +102,24 @@ class TutorialView(context: Context, private val sound: (String) -> Unit) {
     // `hurt`: badly hurt, with a healing potion and never having drunk one: it says so till they do.
     fun update(word: Int, visible: Boolean, hurt: Boolean, button: (Int) -> View?) {
         val step = word and 15
+        // The Proctor's lessons (Simulation::bossLessonNow_): his blow comes in slowly, one button to press.
+        val boss = (word shr 16) and 3
+        if (boss != 0 && visible) {
+            if (word == shown) return
+            shown = word
+            tipUntil = 0L
+            hurtShown = false
+            gemRow.visibility = View.GONE
+            when (boss) {
+                1 -> set("Perfect parry", "Tap guard just as it lands. A perfect parry lays him open.", iconFor(PARRY))
+                2 -> set("Perfect dodge", "Tap dodge just as it lands. A kick goes through a guard.", iconFor(DODGE))
+                else -> set("Perfect roll", "Tap roll just as it lands. His heavy blow goes through a guard.", iconFor(ROLL))
+            }
+            pulse(button(if (boss == 1) PARRY else if (boss == 2) DODGE else ROLL))
+            view.visibility = View.VISIBLE
+            pop(); sound("coin")
+            return
+        }
         if (step == 0 || step == WAKE || !visible) {
             shown = -1
             if (step != 0 || !visible) { pulse(null); hurtShown = false; view.visibility = View.GONE; return }

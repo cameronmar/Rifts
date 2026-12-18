@@ -131,6 +131,13 @@ namespace {
     // The PC's guard (Cameron, 17 Dec 2026). Pressed just before a blow lands it's a perfect parry: the enemy is laid
     // open, and the next blow kills it, or takes a great bite out of a captain or a boss. Held, it only softens what
     // comes from in front, for stamina, and a kick goes past it. (Before: held, every blow did 1 point, free.)
+    // Proctor Dunmore, the first boss, a heavy (the project's boss-types notes).
+    constexpr int   kProctorPlates = 4;              // breastplate, two shoulders, a forearm
+    constexpr float kPlateSoaks = 0.25f;             // an ordinary blow loses this share to a plate that's still on
+    constexpr float kPlateWear = 2.0f;               // the plates crack by this times the share of his health a blow takes (heavy: twice)
+    constexpr float kBatonStuck = 3.0f;              // a perfect roll through his heavy: seconds his baton's in the ground
+    constexpr float kBehindCos = -0.866f;            // within thirty degrees of his back (never shown)
+    constexpr float kProctorSecond = 0.6f;           // his second stage's health, of the first's
     constexpr float kPerfectEvade = 0.2f;             // a dodge or roll begun this close before a blow that would have hit: perfect
     constexpr float kEvadeMashGap = 1.0f;             // ...and not this soon after the last one (mashing doesn't earn it)
     constexpr float kPerfectGuard = 0.25f;            // seconds from the press to the blow, at most

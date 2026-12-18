@@ -484,7 +484,7 @@ void Simulation::rollTemper(EnemyFighter& e) {
         default: break;
     }
     if (e.monster.getMonsterClass() >= MonsterClass::CAPTAIN) w[3] = 0;   // leaders don't run
-    if (e.monster.getName() == "Proctor Dunmore") { w[0] = 100; w[1] = w[2] = w[3] = 0; pace = 1.0f; }   // the first boss comes straight at you
+    if (e.monster.getName() == "Proctor Dunmore") { w[0] = 100; w[1] = w[2] = w[3] = 0; pace = proctorStage_ == 2 ? 1.25f : 0.8f; }   // straight at you; a heavy, slow (rolls get away)   // the first boss comes straight at you
     float sum = w[0] + w[1] + w[2] + w[3], r = aiRand() * sum;
     int t = 0;
     while (t < 3 && r >= w[t]) r -= w[t++];
@@ -554,6 +554,15 @@ void Simulation::updatePlayItself(float dt) {
         if (!tutorial_.learning() && level < 2 && aiRand() < 0.4f) { if (aiRand() < 0.5f) handleDodge(); else handleRoll(); return; }
     }
     if (step == Tutorial::DODGE || step == Tutorial::ROLL || step == Tutorial::PARRY || drinkT_ >= 0.0f) return;
+    // The Proctor's baton stuck: a player who knows steps round behind him (the test goes there at once, to check the crits).
+    if (!mash && blowClock_ <= proctorStuckUntil_ && !playBehind_ && playerAnim_.oneShot != "roll" && !isDodgeClip(playerAnim_.oneShot)) {
+        float a = enemyYawDeg_ * 3.14159265f / 180.0f;
+        playerPos_.x = enemyPos_.x - sinf(a) * 1.3f; playerPos_.z = enemyPos_.z - cosf(a) * 1.3f;
+        playerYawDeg_ = enemyYawDeg_;
+        playBehind_ = true;
+        aout << "PLAY: round behind the stuck Proctor" << std::endl;
+    }
+    if (blowClock_ > proctorStuckUntil_) playBehind_ = false;
     if ((playWait_ -= dt) > 0.0f) return;
     playWait_ = mash ? 0.2f + 0.1f * aiRand() : 0.75f + 0.3f * aiRand();
     if (step == Tutorial::MAGIC || (!mash && !tutorial_.learning() && story_.hasFlag("earth_magic") && aiRand() < 0.2f)) { handleSpell(0); return; }
@@ -562,12 +571,54 @@ void Simulation::updatePlayItself(float dt) {
     handleAttackHold(true); handleAttackHold(false); handleAttack(false, 120);
 }
 
+// Proctor Dunmore (Cameron, 18 Dec: "make him basically a heavy... a little bit of armor... able to be rooted").
+void Simulation::proctorMeet(const Monster& m) {
+    if (&m == proctor_) return;
+    proctor_ = &m; proctorStage_ = 1; proctorPlates_ = kProctorPlates; proctorWear_ = 0.0f;
+    proctorStuckUntil_ = -1.0f; proctorHeldBack_ = false;
+}
+
+// A blow on him: his plates take a share of an ordinary one; heavy blows and an opened one land in full and crack them
+// twice as fast. Returns what reaches him.
+float Simulation::proctorBlow(Monster& m, float damage, bool heavy, bool opened) {
+    if (proctorStage_ != 1 || proctorPlates_ <= 0 || damage <= 0.0f) return damage;
+    const bool full = heavy || opened;
+    if (!full) damage *= 1.0f - kPlateSoaks;
+    proctorWear_ += kPlateWear * (full ? 2.0f : 1.0f) * damage / std::max(1.0f, m.getMaxHealth());
+    static const char* kPlate[kProctorPlates] = {"His forearm plate", "A shoulder plate", "The other shoulder plate", "His breastplate"};
+    while (proctorPlates_ > 0 && proctorWear_ >= 1.0f / kProctorPlates) {
+        proctorWear_ -= 1.0f / kProctorPlates;
+        proctorPlates_--;
+        flashNotice(std::string(kPlate[kProctorPlates - 1 - proctorPlates_]) + " cracks and falls.");
+        playSfxAt(SFX_IMPACT_BLUNT, enemyPos_, 1.0f);
+        aout << "COMBAT: a plate comes off the Proctor (" << proctorPlates_ << " left)" << std::endl;
+    }
+    return damage;
+}
+
+// Down the first time: what's left of his plates bursts off, he drinks, and he's up again, lighter and quicker.
+void Simulation::proctorRises() {
+    proctorStage_ = 2; proctorPlates_ = 0; proctorStuckUntil_ = -1.0f;
+    currentMonster_->revive(kProctorSecond);
+    currentMonster_->scaleDamage(0.7f);
+    enemyBrain_.speedMul *= 1.5f;
+    enemyBrain_.root = 0.0f;
+    enemyBrain_.ai = EnemyAI::Recover;
+    enemyBrain_.stun = enemyBrain_.timer = 2.2f;   // (the drink)
+    enemyBrain_.strikeDone = true;
+    flasks_ = std::min(flaskMost(), flasks_ + 1);
+    flashNotice("He drinks something red, throws the bottle away, and gets up.");
+    playSfx(SFX_SPELL);
+    aout << "COMBAT: the Proctor gets up again - his second stage" << std::endl;
+}
+
 // Perfect dodge and perfect roll (Cameron, 18 Dec; the project's perfect-dodge notes): begun just before a blow that
 // would have hit. Both give the stamina back and slow the moment. The dodge (you stay close) makes your next blow a
 // critical; the roll (you get clear) buys a few seconds when a drink can't be knocked out of your hand.
 void Simulation::perfectEvade(bool roll) {
     if (!player_ || evadePaid_ == evadeAt_) return;   // (one dodge through two blows at once is still one)
     evadePaid_ = evadeAt_;
+    if (currentMonster_ && isProctor(*currentMonster_)) bossLessonDone(roll ? 3 : 2, true);
     player_->refundStamina(evadeCost_);
     slowMo_ = std::max(slowMo_, roll ? 0.5f : 0.7f);
     if (roll) { drinkSafeUntil_ = blowClock_ + 3.0f; flashNotice("Perfect roll. Time to drink."); }
@@ -672,7 +723,7 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
         for (int k = 0; k < n; k++) {
             int i = avail[k];
             w[k] = kTaste[i][(int) b.temper] * (i >= kFirstRacial ? 1.5f : 1.0f);   // a race's own moves show
-            if (e.skel->learned(kMoves[i])) w[k] *= 0.6f * tricks;
+            if (e.skel->learned(kMoves[i])) w[k] *= isProctor(e.monster) && (i == 4 || i == 11) && proctorStage_ != 2 ? 1.0f : 0.6f * tricks;   // (his heavies: the charged overhead, the slam)
             if (i == b.lastSwing && n > 1) w[k] = 0.0f;
             if (b.lunge && (i == 3 || i == 5)) w[k] *= 2.0f;               // the travelling ones carry a lunge
             if (bossPresses(e.monster) && enemyMove(e.skel, kMoves[i]).damage >= kBossHeavy) w[k] *= 2.0f;   // a boss, half spent
@@ -690,6 +741,15 @@ bool Simulation::startEnemySwing(EnemyFighter& e, int pick) {
         for (int k = 0; k < n; k++) {
             float v = enemyMove(e.skel, kMoves[avail[k]]).damage;
             if (v > best) { best = v; chosen = avail[k]; }
+        }
+    }
+    // The Proctor's lessons: every other swing is the next one's kind, plain ones between.
+    if (isProctor(e.monster)) {
+        bossLessonSwing_ = 0;
+        if (pick == 0 && !b.casting && bossLessonsPending() && proctorSwings_++ % 2 == 1) {
+            int want = !story_.hasFlag("pl_parry") ? 1 : !story_.hasFlag("pl_dodge") ? 2 : 3;
+            const char* clip = want == 1 ? "attack" : want == 2 ? "kick" : "charged";
+            for (int k = 0; k < n; k++) if (std::string(kMoves[avail[k]]) == clip) { chosen = avail[k]; bossLessonSwing_ = want; }
         }
     }
     b.lastSwing = chosen;
@@ -1241,6 +1301,12 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                 }
                 break;
             }
+            if (!foe && bossLessonSwing_ && !bossLessonNow_ && isProctor(e.monster) && !brain.strikeDone && dist <= mReach + 0.3f &&
+                e.anim.oneShotTime >= impact - 0.3f) {
+                bossLessonNow_ = bossLessonSwing_;
+                bossLessonSlow_.store(true);
+                aout << "LESSON: the Proctor's blow slows - " << bossLessonFlag(bossLessonNow_) << ", try " << bossLessonTries_[bossLessonNow_] + 1 << std::endl;
+            }
             if (debugAutoEvade_.load() && !foe && !brain.strikeDone && !brain.feint && dist <= mReach + 0.5f &&
                 e.anim.oneShotTime >= impact - 0.15f && e.anim.oneShotTime < impact && blowClock_ - evadeAt_ > 1.2f) {
                 if (debugAutoEvade_.load() == 2) handleRoll(); else handleDodge();
@@ -1302,7 +1368,21 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     aout << "COMBAT: a blinded enemy swings wide" << std::endl;
                 } else if (evaded && dist <= mReach) {
                     if ((facing >= kOrcReachCos || mv.aoe) && blowClock_ - evadeAt_ <= kPerfectEvade + 0.05f && evadeAt_ - evadePrev_ >= kEvadeMashGap)
+                    {
                         perfectEvade(playerAnim_.oneShot == "roll");
+                        // The Proctor's heavy, rolled through: the baton goes into the ground. Not twice running.
+                        if (playerAnim_.oneShot == "roll" && isProctor(e.monster) && proctorStage_ == 1 && mv.damage >= kBossHeavy) {
+                            if (proctorHeldBack_) proctorHeldBack_ = false;
+                            else {
+                                proctorHeldBack_ = true;
+                                proctorStuckUntil_ = blowClock_ + kBatonStuck;
+                                brain.ai = EnemyAI::Recover;
+                                brain.stun = brain.timer = kBatonStuck;
+                                flashNotice("His baton's stuck in the ground. Hit him.");
+                                aout << "COMBAT: the Proctor's baton sticks in the ground" << std::endl;
+                            }
+                        }
+                    }
                     activeDamageTexts_.push_back({-1.0f, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 0.9f, true, true});
                     aout << "COMBAT: Dodged the orc's swing" << std::endl;
                     playSfx(SFX_DODGE);
@@ -1314,6 +1394,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
                     bool perfect = false, guarded = guardTakes(toFront, kGuardStamina * std::clamp(mv.damage, 0.6f, 2.0f), mv.kick || (bossFoe(e.monster) && mv.damage >= kBossHeavy &&
                         !(brain.casting && guardRating() >= EnemySkills::rating(e.monster))), perfect);
                     if (perfect) {
+                        if (isProctor(e.monster)) bossLessonDone(1, true);
                         parryHabit_ = std::min(3.0f, parryHabit_ + 1.0f);
                         // Laid open: it reels, and the next blow ends it (openedBlow). The player turns to it.
                         if (dist > 0.001f) playerYawDeg_ = yawDegFromDirection(e.pos.x - playerPos_.x, e.pos.z - playerPos_.z);
@@ -2242,10 +2323,20 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
     if (!currentMonster_ || isMonsterDying_) return;
 
     damage *= ambush(!squadAlerted_ && enemyBrain_.ai == EnemyAI::Idle);
+    if (isProctor(*currentMonster_)) {
+        proctorMeet(*currentMonster_);
+        // His baton's stuck: from his back, every blow's a critical. Nothing says so; they find it.
+        float dx = playerPos_.x - enemyPos_.x, dz = playerPos_.z - enemyPos_.z, d = sqrtf(dx * dx + dz * dz), a = enemyYawDeg_ * 3.14159265f / 180.0f;
+        if (blowClock_ <= proctorStuckUntil_ && d > 0.01f && (sinf(a) * dx + cosf(a) * dz) / d <= kBehindCos && damage > 0.0f) {
+            critRolled_ = 1;
+            aout << "COMBAT: from behind the stuck Proctor, a sure critical" << std::endl;
+        }
+    }
     const bool crit = rollCrit(skillName) && damage > 0.0f;
     const bool rocked = crit || forceFlinch_ || forceTier_ >= 1;
     forceFlinch_ = false;
     if (crit) { damage *= Character::kCritDamage; hitStop_ = std::max(hitStop_, 0.07f); aout << "COMBAT: a critical hit" << std::endl; }
+    if (isProctor(*currentMonster_)) damage = proctorBlow(*currentMonster_, damage, isHeavy, enemyBrain_.opened);
     float hpBefore = currentMonster_->getHealth();
     currentMonster_->takeDamage(damage);
     drinkLife(hpBefore - currentMonster_->getHealth());
@@ -2270,6 +2361,7 @@ void Simulation::processHit(float damage, const std::string& specialEffect, cons
 
     if (player_ && !skillName.empty()) player_->addCombatSkillExperience(skillName, 5.0f, isHeavy);
 
+    if (currentMonster_->isDead() && isProctor(*currentMonster_) && proctorStage_ == 1) { proctorRises(); return; }
     if (currentMonster_->isDead()) {
         aout << "--- MONSTER DEFEATED! ---" << std::endl;
         playSfx(SFX_ENEMY_DIE);
@@ -4787,7 +4879,7 @@ int Simulation::blowTier(const Monster& m, float size, bool blocked) const {
     if (forceTier_ >= 0) tier = std::max(tier, forceTier_);   // a cinematic skill's blow (startCinematic)
     if (blocked) tier = 0;
     // The big stand their ground: a captain or worse, a troll, a story boss.
-    if (m.getMonsterClass() >= MonsterClass::CAPTAIN || size >= 1.3f || m.healthFloor() > 0.0f) tier -= 1;
+    if ((m.getMonsterClass() >= MonsterClass::CAPTAIN || size >= 1.3f || m.healthFloor() > 0.0f) && !(isProctor(m) && proctorStage_ == 2)) tier -= 1;   // (the Proctor, lighter, can be driven back)
     if (m.getMonsterClass() >= MonsterClass::GENERAL) tier = std::min(tier, 0);
     return std::max(tier, 0);
 }
@@ -6594,7 +6686,27 @@ void Simulation::takeLoot(int kind, int key) {
 
 // Ash piles (the soul rule, DIALOGUE_AND_STANDING §11): the body goes to ash as its death clip
 // ends; the pile waits two minutes to be looted (the action button), then blows away.
+bool Simulation::bossLessonsPending() const {
+    return proctorStage_ == 1 && storyBoundTo_ && !hordeMode_ && story_.encounterId() == "proctor" && !story_.hasFlag("skip_lessons") &&
+           !(story_.hasFlag("pl_parry") && story_.hasFlag("pl_dodge") && story_.hasFlag("pl_roll"));
+}
+
+void Simulation::bossLessonDone(int which, bool managed) {
+    if (story_.hasFlag(bossLessonFlag(which))) return;
+    story_.setFlag(bossLessonFlag(which));
+    if (bossLessonNow_ == which) { bossLessonNow_ = 0; bossLessonSlow_.store(false); }
+    aout << "LESSON: " << bossLessonFlag(which) << (managed ? " learned" : " moved on from") << std::endl;
+}
+
 void Simulation::updateTutorial(float dt) {
+    // The Proctor's lessons: the slowed blow has landed (or been turned); three tries each, then it moves on.
+    if (bossLessonNow_ && (!currentMonster_ || !isProctor(*currentMonster_) || isMonsterDying_ || enemyBrain_.strikeDone || enemyBrain_.ai != EnemyAI::Attack)) {
+        int w = bossLessonNow_;
+        bossLessonNow_ = 0; bossLessonSwing_ = 0; bossLessonSlow_.store(false);
+        if (!story_.hasFlag(bossLessonFlag(w)) && ++bossLessonTries_[w] >= 3) bossLessonDone(w, false);
+    }
+    if (currentMonster_ && !isMonsterDying_ && isProctor(*currentMonster_) && proctorStage_ == 1)
+        currentMonster_->setHealthFloor(bossLessonsPending() ? kBossLessonFloor : 0.0f);
     // The first loyalist is the one to learn on; the two after him are for practice.
     const bool here = player_ && storyBoundTo_ && !hordeMode_ && !dungeon_.inside && story_.encounterId() == "back_block";
     if (!here) {
@@ -6622,7 +6734,7 @@ void Simulation::updateTutorial(float dt) {
     }
     tutorialLogged_ = tutorial_.step;
     tutorialShown_.store((int) tutorial_.step | tutorial_.hits << 4 | tutorial_.lessonsDone() << 8 |
-                         (tutorial_.praise > 0.0f ? 1 << 12 : 0) | (tutorial_.managed ? 1 << 13 : 0));
+                         (tutorial_.praise > 0.0f ? 1 << 12 : 0) | (tutorial_.managed ? 1 << 13 : 0) | bossLessonNow_ << 16);
 }
 
 void Simulation::updateAshPiles(float deltaTime) {
