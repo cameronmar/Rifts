@@ -139,6 +139,10 @@ void Simulation::step(float deltaTime) {
     if (debugPlay_.load()) updatePlayItself(deltaTime);
     updateFlasks(deltaTime);
     wardEvents();
+    if (packCallLevel_ > 0) {   // a commander's call (bossTypeTick), answered here, outside the squad's loop
+        spawnGroup({{MonsterRace::BOUDA, MonsterClass::FOOT_SOLDIER, "Tracker's Hound", 2}}, true, packCallLevel_);
+        packCallLevel_ = 0;
+    }
     player_->update(deltaTime);
     blowClock_ += deltaTime;
     if (player_->isDead()) {
@@ -486,6 +490,11 @@ void Simulation::rollTemper(EnemyFighter& e) {
         default: break;
     }
     if (e.monster.getMonsterClass() >= MonsterClass::CAPTAIN) w[3] = 0;   // leaders don't run
+    // Boss types [placeholder tuning] (claude/boss-types.md): the agile one flanks, quick and clever, and slips
+    // roots; the caster keeps off at range behind its ward; the commander fights in among his pack.
+    if (agileBoss(e.monster)) { w[0] = 10; w[1] = 0; w[2] = 90; w[3] = 0; pace = 1.35f; }
+    if (casterBoss(e.monster)) { w[0] = 0; w[1] = 100; w[2] = 0; w[3] = 0; pace = 0.95f; }
+    if (commanderBoss(e.monster)) { w[0] = 30; w[1] = 50; w[2] = 20; w[3] = 0; }
     if (e.monster.getName() == "Proctor Dunmore") { w[0] = 100; w[1] = w[2] = w[3] = 0; pace = proctorStage_ == 2 ? 1.25f : 0.8f; }   // straight at you; a heavy, slow (rolls get away)   // the first boss comes straight at you
     float sum = w[0] + w[1] + w[2] + w[3], r = aiRand() * sum;
     int t = 0;
@@ -496,6 +505,8 @@ void Simulation::rollTemper(EnemyFighter& e) {
     float reach = kOrcAttackStart * e.size;
     static const float kReady[] = {0.9f, 2.2f, 1.8f, 3.0f}, kReact[] = {0.25f, 0.35f, 0.2f, 0.4f};
     b.ready = reach + kReady[t] + 0.5f * aiRand();
+    if (agileBoss(e.monster)) { b.flanker = true; b.iq = std::max(b.iq, 0.8f); }
+    if (casterBoss(e.monster)) b.ready = reach + 4.5f;   // keeps its distance (a lizard's skill and its ward do the work)
     b.react = kReact[t] * (0.8f + 0.4f * aiRand()) * (1.0f - 0.45f * b.iq);
     b.orbit = aiRand() < 0.5f ? -1.0f : 1.0f;
     b.orbitTimer = 1.0f + 3.0f * aiRand();
@@ -587,6 +598,9 @@ std::string Simulation::bossHint(const Monster& m) const {
     }
     if (isCollarMaster(m)) return "Heavy. Keeps you at the end of his chain. Get inside it.";
     if (m.getName() == "Old Grey") return "Beast. Every third bite he lunges: dodge or roll it.";
+    if (agileBoss(m)) return "Agile. Quick, and he goes for your side. Parry him; roots won't hold him.";
+    if (commanderBoss(m)) return "Commander. He calls his pack in. Thin them, or cut through to him.";
+    if (casterBoss(m)) return "Caster. Break his ward with its counter element, then close in.";
     return "";
 }
 
@@ -931,6 +945,7 @@ void Simulation::updateEnemyBrain(EnemyFighter& e, float deltaTime, bool& parryO
     brain.disarmed = std::max(0.0f, brain.disarmed - deltaTime);
     brain.wardFlare = std::max(0.0f, brain.wardFlare - deltaTime * 2.5f);
     if (!brain.wardRaised && squadAlerted_ && !e.monster.isDead()) enemyRaisesWard(e);
+    if (squadAlerted_ && !e.monster.isDead()) bossTypeTick(e, deltaTime);
     brain.guardDown = std::max(0.0f, brain.guardDown - deltaTime);
     brain.slow = std::max(0.0f, brain.slow - deltaTime);    // hidden magic (HiddenMagic.h)
     brain.root = std::max(0.0f, brain.root - deltaTime);
@@ -6079,7 +6094,9 @@ void Simulation::wardRiposte(EnemyFighter& e) {
             what = "burns"; break;
         case Element::WATER: b.slow = std::max(b.slow, 4.0f * k); what = "is soaked and slowed"; break;
         case Element::WIND:  b.reel.cool = 0.0f; startReaction(b, e.monster, e.pos, 2); what = "is blown back"; break;
-        case Element::EARTH: b.root = std::max(b.root, 3.0f * k); what = "is rooted"; break;
+        case Element::EARTH:
+            if (agileBoss(e.monster)) { what = "slips the roots"; break; }   // the agile boss can't be held (boss-types.md)
+            b.root = std::max(b.root, 3.0f * k); what = "is rooted"; break;
         default: { int reel = -1; hiddenEffect(el, b, e.pos, &e.monster, 0.08f * e.monster.getMaxHealth(), reel); if (reel >= 0) startReaction(b, e.monster, e.pos, reel); what = "takes the ward's magic"; break; }
     }
     aout << "COMBAT: ward riposte - " << foeName(e.monster) << " " << what << std::endl;
@@ -6101,13 +6118,35 @@ void Simulation::updateBlockWard(bool up) {
 
 // Enemy wards ([placeholder] claude/placeholder-designs.md): a captain or worse of an element raises one as the fight
 // starts, a quarter of its health. Not the story's own bosses (their fights are tuned as they are).
+void Simulation::bossTypeTick(EnemyFighter& e, float deltaTime) {
+    EnemyBrain& b = e.brain;
+    const float hp = e.monster.getHealth() / std::max(1.0f, e.monster.getMaxHealth());
+    // The commander whistles up his pack: at 75% and at 40%, two more each time [placeholder].
+    if (commanderBoss(e.monster) && b.calls < 2 && hp <= (b.calls == 0 ? 0.75f : 0.4f)) {
+        b.calls++;
+        flashNotice(foeName(e.monster) + " whistles. More of the pack come out of the grass.");
+        aout << "AI: " << foeName(e.monster) << " calls his pack (" << b.calls << ")" << std::endl;
+        packCallLevel_ = e.monster.getLevel();   // (they come next frame: not while the squad is being walked)
+    }
+    // The caster raises its ward again 8 s after it breaks [placeholder].
+    if (casterBoss(e.monster) && b.wardMax > 0.0f && b.ward <= 0.0f) {
+        if (b.wardBack <= 0.0f) b.wardBack = 8.0f;
+        else if ((b.wardBack -= deltaTime) <= 0.0f) {
+            b.ward = b.wardMax; b.wardBack = 0.0f;
+            playSfxAt(SFX_SPELL, e.pos, 0.8f);
+            flashNotice(foeName(e.monster) + " raises his ward again.");
+            aout << "AI: " << foeName(e.monster) << " raises his ward again" << std::endl;
+        }
+    }
+}
+
 void Simulation::enemyRaisesWard(EnemyFighter& e) {
     EnemyBrain& b = e.brain;
     if (b.wardRaised) return;
     b.wardRaised = true;
     const Element el = e.monster.getAttackElement();
     if (el == Element::NONE || e.monster.getMonsterClass() < MonsterClass::CAPTAIN) return;
-    if (storyBoundTo_ && !hordeMode_ && story_.inEncounter()) return;
+    if (storyBoundTo_ && !hordeMode_ && story_.inEncounter() && !casterBoss(e.monster)) return;   // (the caster boss: his ward is his way)
     b.wardEl = el; b.wardMax = b.ward = 0.25f * e.monster.getMaxHealth();
     playSfxAt(SFX_SPELL, e.pos, 0.8f);
     aout << "AI: " << foeName(e.monster) << " raises a " << MagicSystem::getElementName(el) << " ward (" << (int) b.ward << ")" << std::endl;

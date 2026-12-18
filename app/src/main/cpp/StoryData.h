@@ -354,7 +354,7 @@ public:
             { tell("A grey werewolf with a ruined eye stands up out of the grass. His pack fans out around you.") },
             { tell("Old Scar goes down. He's wearing three collars round his wrist like bangles, all of them cut.") }));
         z[kSteppe].encounters.push_back(at("spotted_grin", "Spotted Grin",
-            { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 1}, {R::BOUDA, C::ELITE, "Spotted Grin", 1} }, -60.0f, -10.0f,
+            { {R::BOUDA, C::FOOT_SOLDIER, "Tracker's Hound", 1}, {R::BOUDA, C::CAPTAIN /* a commander boss (claude/boss-types.md) */, "Spotted Grin", 1} }, -60.0f, -10.0f,
             { tell("The tracker has her nose to the ground. She looks up, and she grins.") },
             { tell("Spotted Grin's tally board falls in the grass. Every name on it is crossed out but one: yours.") }));
         // --- The First Beating (STORYBOARD.md A1.4b, BROKER_AND_SKARN.md scene 2): on the arms

@@ -602,6 +602,8 @@ protected:
         int casting = 0;             // the skill this swing carries
         float skillCool = 3.0f;      // seconds before it may use it again
         int chain = 0;               // blows it has followed straight on with
+        int calls = 0;               // a commander's calls for more (Spotted Grin)
+        float wardBack = 0.0f;       // a caster: seconds till its broken ward comes back (Red-Crest)
         // Root motion of a travelling move (a combo's steps, a kick, a roll).
         std::string rmClip;
         Vector3 rmPrev{0, 0, 0};
@@ -1232,6 +1234,12 @@ public:
     bool proctorWasStuck_ = false;   // (the frame his baton comes free: the shove)
     bool proctorHeldBack_ = false;
     static bool isProctor(const Monster& m) { return m.getName() == "Proctor Dunmore"; }
+    // Boss types (claude/boss-types.md): Skarn the agile one, Spotted Grin the commander, Red-Crest the caster.
+    static bool agileBoss(const Monster& m) { return m.getName() == "Skarn Grey-Hide"; }
+    static bool commanderBoss(const Monster& m) { return m.getName() == "Spotted Grin"; }
+    static bool casterBoss(const Monster& m) { return m.getName() == "Red-Crest Lieutenant"; }
+    void bossTypeTick(EnemyFighter& e, float deltaTime);
+    int packCallLevel_ = 0;   // the commander's calls, the caster's ward coming back
     // A boss's card line (claude/boss-types.md: "a boss's card hints at the type, so a loss teaches something").
     // The Proctor's fills in after a first meeting, and names his back only once they've found it (three sure
     // crits from behind). [placeholder wording]

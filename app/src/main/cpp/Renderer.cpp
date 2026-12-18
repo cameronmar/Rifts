@@ -9675,6 +9675,24 @@ std::string Renderer::debugLive(const std::string& cmd) {
     if (cmd == "day") { a.debugAdvance(86400); return "Clock +1 day"; }
     if (cmd == "gold") { if (player_) player_->addGold(1000, "debug"); return "+1000 gold"; }
     if (cmd == "callguild") return callGuild();
+    if (cmd.rfind("fight ", 0) == 0 && player_) {   // "fight <boss name>": that boss (with its usual company) before you, to test it
+        const std::string who = cmd.substr(6);
+        struct B { const char* name; MonsterRace race; MonsterClass cls; const char* adds; MonsterRace addRace; int n; };
+        static const B kBosses[] = {
+            {"Skarn Grey-Hide", MonsterRace::WEREWOLF, MonsterClass::CAPTAIN, "Pen Guard", MonsterRace::BOUDA, 2},
+            {"Spotted Grin", MonsterRace::BOUDA, MonsterClass::CAPTAIN, "Tracker's Hound", MonsterRace::BOUDA, 1},
+            {"Red-Crest Lieutenant", MonsterRace::LIZARD_MEN, MonsterClass::CAPTAIN, "Kobold Grain-Thief", MonsterRace::KOBOLD, 3},
+            {"The Collar-Master", MonsterRace::ORC, MonsterClass::CAPTAIN, "", MonsterRace::ORC, 0},
+            {"Old Grey", MonsterRace::WOLF, MonsterClass::CAPTAIN, "", MonsterRace::WOLF, 0}};
+        for (const auto& b : kBosses)
+            if (who == b.name) {
+                std::vector<EncounterWave> g = {{b.race, b.cls, b.name, 1}};
+                if (b.n > 0) g.push_back({b.addRace, MonsterClass::FOOT_SOLDIER, b.adds, b.n});
+                spawnGroup(g, false, std::max(1, player_->getLevel()));
+                return std::string("Fight: ") + b.name;
+            }
+        return "No boss called " + who;
+    }
     if (cmd == "guild?") return guildCallable() ? "1" : "0";
     if (cmd == "fillroom" && player_) {   // a full Collar Room for the medium bosses (two stand-in generals), to test making room
         std::lock_guard<std::mutex> lock(territoryMutex_);
