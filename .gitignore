@@ -37,3 +37,5 @@ __pycache__/
 # The PC build: its fetched dependencies (tools/pc/fetch_deps.sh) and its output (tools/pc/build.sh)
 /third_party/pc/
 /build-pc*/
+
+dist/

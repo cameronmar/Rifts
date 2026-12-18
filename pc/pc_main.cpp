@@ -607,6 +607,8 @@ void beforeSwap(Renderer&) {
 }
 
 std::string findAssets(const std::string& exeDir) {
+    // The packaged game (tools/package_pc.ps1): assets\ and res\raw\ beside the exe.
+    if (pcIsDir(exeDir + "/assets/models")) return exeDir + "/assets";
     std::string d = exeDir;
     for (int i = 0; i < 6; i++) {
         std::string c = d + "/app/src/main/assets";
