@@ -32,7 +32,14 @@ struct Object {
     std::string text;           // what you find or read
     std::string usedText;       // once it's done (empty: it isn't offered again)
     std::string lore;           // a ledger entry's title (Mary's ledger): adds "lore:<id>"
+    std::string needs;          // story flags (comma-separated) it waits on: not there till all are set (a secret's cache)
 };
+
+// Secrets (claude/gathering-brewing.md, "Secrets on every map") [placeholder words and places]: each map has a secret
+// chest and a set of notes. Gran's three pages (the prologue) give the hidden cauldron's recipe; the escapee's three
+// (the steppe) lead to a cache. The Wanderer's Road (StoryData "secret_wanderer") runs through them all: each map's
+// secret holds a piece of the Wanderer's legendary set (LegendaryItems::wanderer).
+inline bool isSecret(const std::string& id) { return id.rfind("secret_", 0) == 0 || id.rfind("gran_note", 0) == 0 || id.rfind("esc_", 0) == 0; }
 
 inline const std::vector<Object>& forZone(int zone) {
     using K = Interact::Kind;
@@ -56,6 +63,20 @@ inline const std::vector<Object>& forZone(int zone) {
          "CANTERBURY GRAIN CO-OP. Harvest intake, silos one to seven, open till midnight. Trucks queue on the east road. "
          "Levy post on the west road: report anything that isn't a truck.",
          "", "The harvest intake"},
+        // Secrets of the silo line.
+        {"gran_note_1", K::READ, 20.0f, -26.0f, 1.8f, "A torn page", Respawn::ONCE, 0, 15, 0, 0,
+         "Caught in the shelterbelt's roots: a page torn from a handwritten book. \"For the shakes and the fevers. Kawakawa, "
+         "the leaf with the holes in it. The bugs know the good ones...\" The rest is torn away.", "", "Gran's cure (one of three pages)"},
+        {"gran_note_2", K::READ, -20.0f, 52.0f, 1.8f, "A torn page", Respawn::ONCE, 0, 15, 0, 0,
+         "Weighted under a stone by the south trees, the same hand: \"...and manuka flower when it's out, white, the bees all "
+         "over it. Pick it in the morning...\"", "", "Gran's cure (two of three pages)"},
+        {"gran_note_3", K::READ, 55.0f, 45.0f, 1.8f, "A torn page", Respawn::ONCE, 0, 15, 0, 0,
+         "Wedged in the irrigator's wheel: \"...and a pinch of horopito, the pepper that bites back. Never yarrow with it, "
+         "never thyme: they fight. Boil it at the old swaggers' camp in the trees, out west.\"", "", "Gran's cure (three of three pages)"},
+        {"secret_chest_silo", K::OPEN, 55.0f, -12.0f, 2.2f, "Tin trunk", Respawn::ONCE, 60, 40, 2, 6,
+         "Under a sheet of roofing iron behind the irrigator: a tin trunk, the padlock rusted through. Inside, wrapped in "
+         "oilskin, a pair of boots of a make you've never seen, and a page in a hand you don't know: \"Whoever finds these, "
+         "the road goes on. I left the rest along it.\"", "", "The Wanderer's boots"},
         {"sacks_east", K::SEARCH, 24.0f, -15.0f, 2.6f, "Grain sacks", Respawn::DAILY, 4, 2, 0, 0,
          "Mostly grain. Down between two sacks, a few coins someone dropped.", "Just grain now.", ""},
         {"sacks_west", K::SEARCH, -10.0f, -15.5f, 2.6f, "Grain sacks", Respawn::DAILY, 3, 2, 0, 0,
@@ -76,6 +97,22 @@ inline const std::vector<Object>& forZone(int zone) {
          "Someone hid this in the den's ravine before the collars.", "", ""},
         {"chest_east", K::OPEN, 75.0f, 30.0f, 2.3f, "Chest", Respawn::DAILY, 35, 12, 1, 2,
          "Tribute the host never collected.", "", ""},
+        // Secrets of the steppe.
+        {"secret_chest_steppe", K::OPEN, -92.0f, 92.0f, 2.3f, "Buried chest", Respawn::ONCE, 90, 50, 3, 8,
+         "Where the downs fall away to nothing, a chest half buried under a fallen cairn. Someone put it here with care: "
+         "coin, good fittings, mana stones wrapped in felt, and one that glows deeper than the rest.", "", ""},
+        {"esc_note_1", K::READ, 88.0f, 60.0f, 1.8f, "A scrap of hide", Respawn::ONCE, 0, 20, 0, 0,
+         "Scratched into hide with a nail: \"Third night out of the Pens. A man found me in the grass. He walked like he'd "
+         "been walking for years. The Wanderer, he said, when I asked.\"", "", "The escapee's scraps (one of three)"},
+        {"esc_note_2", K::READ, -60.0f, -92.0f, 1.8f, "A scrap of hide", Respawn::ONCE, 0, 20, 0, 0,
+         "The same scratching: \"He said he'd left something for whoever comes after. Not for the Bouda. For us. For the "
+         "ones with the collars.\"", "", "The escapee's scraps (two of three)"},
+        {"esc_note_3", K::READ, 10.0f, -95.0f, 1.8f, "A scrap of hide", Respawn::ONCE, 0, 20, 0, 0,
+         "\"The far corner, where the downs drop away, south and east. Under the flat stone. My leg won't take me. You go.\"",
+         "", "The escapee's scraps (three of three)"},
+        {"esc_cache", K::OPEN, 95.0f, 95.0f, 2.3f, "Under the flat stone", Respawn::ONCE, 80, 60, 3, 8,
+         "Under the flat stone, a hollow lined with dry grass. A grey cloak, light as nothing and warm as a fire, and a page: "
+         "\"The road goes on. East of the steppe there's more.\"", "", "The Wanderer's cloak", "obj:esc_note_1,obj:esc_note_2,obj:esc_note_3"},
     };
     if (zone == StoryData::kSiloLine) return kSiloLine;
     if (zone == StoryData::kSteppe) return kSteppe;

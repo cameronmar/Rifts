@@ -33,6 +33,7 @@ class CharacterScreen(
     private val openInventory: () -> Unit,
     private val openQuests: () -> Unit,
     private val close: () -> Unit,
+    private val cycleTitle: () -> String = { "" },   // the next earned title (Character::cycleTitle); "" none worn
 ) {
     private val ctx = context
     private val dp = context.resources.displayMetrics.density
@@ -66,6 +67,11 @@ class CharacterScreen(
         for ((label, go) in listOf("SKILLS" to openSkills, "INVENTORY" to openInventory, "QUESTS" to openQuests))
             rail.addView(button(label, R.drawable.tab_inactive) { go() }.also { if (label == "SKILLS") skillsTab = it },
                 LinearLayout.LayoutParams(px(96), px(34)).apply { bottomMargin = px(4) })
+        rail.addView(button("TITLE", R.drawable.tab_inactive) {
+            val t = cycleTitle()
+            UiKit.toast(ctx, if (t.isEmpty()) "No title worn" else "Wearing: $t", false)
+            refresh()
+        }, LinearLayout.LayoutParams(px(96), px(34)).apply { bottomMargin = px(4) })
         rail.addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
         rail.addView(button("CLOSE", R.drawable.btn_fantasy) { close() }, LinearLayout.LayoutParams(px(96), px(36)))
         body.addView(rail, LinearLayout.LayoutParams(-2, -1).apply { leftMargin = px(8) })

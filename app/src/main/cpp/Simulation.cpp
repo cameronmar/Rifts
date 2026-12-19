@@ -134,6 +134,7 @@ void Simulation::step(float deltaTime) {
     }
 
     updateMining(deltaTime);
+    updateHerbs(deltaTime);
     updateAshPiles(deltaTime);
     updateTutorial(deltaTime);
     if (debugPlay_.load()) updatePlayItself(deltaTime);
@@ -524,7 +525,9 @@ bool bossFoe(const Monster& m) { return m.getMonsterClass() >= MonsterClass::CAP
 bool bossPresses(const Monster& m) { return bossFoe(m) && m.getHealth() <= kBossPressAt * m.getMaxHealth(); }
 }
 
-int Simulation::flaskMost() const { return kFlasks + (story_.hasFlag("beat_proctor") ? 1 : 0); }
+int Simulation::flaskMost() const { return kFlasks + (story_.hasFlag("beat_proctor") ? 1 : 0) + (player_ && player_->denFlask() ? 1 : 0); }
+// The draught's strength: 40% of full health, +5% for each Thicker Draught brewed (claude/gathering-brewing.md).
+float Simulation::flaskHeals() const { return kFlaskHeals + 0.05f * (float) (player_ ? player_->draughtTier() : 0); }
 
 void Simulation::updatePlayItself(float dt) {
     const int level = debugPlay_.load();
@@ -695,7 +698,7 @@ void Simulation::updateFlasks(float dt) {
             flasks_--;
             if (!story_.hasFlag("drank_potion")) story_.setFlag("drank_potion");   // (the prompt's done its work: Lesson.cpp)
             healOver_ = kFlaskOver;
-            activeDamageTexts_.push_back({-10.0f - kFlaskHeals * full, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.2f, true, true});
+            activeDamageTexts_.push_back({-10.0f - flaskHeals() * full, {playerPos_.x, playerPos_.y + 2.2f, playerPos_.z}, 1.2f, true, true});
             playSfx(SFX_SPELL);
             fx({FxEvent::CAST_BURST, {playerPos_.x, playerGroundedY_ + 1.0f, playerPos_.z}, {0, 1, 0}, Element::PLANT, 0});
             aout << "FLASK: down, " << flasks_ << " left" << std::endl;
@@ -704,7 +707,7 @@ void Simulation::updateFlasks(float dt) {
     if (healOver_ > 0.0f && !playerDying_) {
         float step = std::min(dt, healOver_);
         healOver_ -= step;
-        player_->healHealth(kFlaskHeals * full * step / kFlaskOver);
+        player_->healHealth(flaskHeals() * full * step / kFlaskOver);
     } else if (playerDying_) healOver_ = 0.0f;
     flasksShown_.store(std::clamp(flasks_, 0, 15) | most << 4 | (drinkT_ >= 0.0f ? 1 + (int) (14.0f * drinkT_ / kDrinkFor) : 0) << 8 | (story_.hasFlag("drank_potion") ? 1 << 12 : 0));
 }
@@ -2818,7 +2821,7 @@ void Simulation::updatePlayerMovement(float deltaTime) {
         // consumeStamina() is what makes stamina an actual dodge/roll gate
         // (and feeds Athleticism's stamina-depletion XP).
         // Athleticism: Light Step makes both cheaper; Featherfoot lets 1 roll in 3 go free.
-        float dodgeCost = (wantRoll ? kRollStaminaCost : kDodgeStaminaCost) * player_->perks().dodgeCostMult();
+        float dodgeCost = (wantRoll ? kRollStaminaCost : kDodgeStaminaCost) * player_->perks().dodgeCostMult() * player_->tonicDodgeCost();
         if (wantRoll && player_->perks().has(UtilityPerks::ATH_FEATHERFOOT) && rand() % 3 == 0) dodgeCost = 0.0f;
         if (player_->consumeStamina(dodgeCost)) {
             evadePrev_ = evadeAt_; evadeAt_ = blowClock_; evadeCost_ = dodgeCost;
@@ -7709,6 +7712,7 @@ void Simulation::traceBladeLeft(float deltaTime) {
 // Mining chain, which opens the harder seams and brings more out of each.
 namespace {
     constexpr float kMineReach = 2.6f;       // metres from the vein's centre
+    constexpr float kHerbReach = 2.2f;       // metres from a herb patch
     constexpr float kMineSwingTime = 1.10f;  // ax_beard_chop's length
     constexpr float kMineStrikeAt = 0.50f;   // the pick's head in the rock
     constexpr const char* kMineClip = "ax_beard_chop";
@@ -7807,6 +7811,74 @@ void Simulation::updateMining(float deltaTime) {
             mineStruck_ = false;
         } else mining_ = -1;
     }
+}
+
+// Herb patches (StoryData::herbs): the nearest ready one in reach offers HARVEST; a gathered one grows back.
+void Simulation::updateHerbs(float deltaTime) {
+    int zone = inHall_ ? -1 : storyBoundTo_ ? story_.zone() : -1;
+    const auto& hs = StoryData::herbs(zone);
+    if (herbsZone_ != zone || herbs_.size() != hs.size()) { herbs_.assign(hs.size(), HerbState{}); herbsZone_ = zone; }
+    for (int i = 0; i < (int) herbs_.size(); i++) {
+        auto& h = herbs_[i];
+        if (herbFromEarth(hs[i].kind)) { h.ready = !story_.hasFlag("herb:" + std::to_string(zone) + ":" + std::to_string(i)); continue; }   // once only
+        if (!h.ready && (h.regrow -= deltaTime) <= 0.0f) h.ready = true;
+    }
+    float ex = enemyPos_.x - playerPos_.x, ez = enemyPos_.z - playerPos_.z;
+    bool threat = state_ == GameState::COMBAT && currentMonster_ && !isMonsterDying_ && ex * ex + ez * ez < 12.0f * 12.0f;
+    bool busy = threat || playerDying_ || story_.inEncounter() || mining_ >= 0;
+    int near = -1;
+    float best = kHerbReach * kHerbReach;
+    for (int i = 0; i < (int) hs.size(); i++) {
+        if (!herbs_[i].ready) continue;
+        float dx = hs[i].x - playerPos_.x, dz = hs[i].z - playerPos_.z, d = dx * dx + dz * dz;
+        if (d < best) { best = d; near = i; }
+    }
+    nearHerb_.store(busy ? -1 : near);
+    int want = gatherRequest_.exchange(-1);
+    if (want >= 0 && !busy && want == near) gatherHerb(want);
+}
+
+void Simulation::gatherHerb(int patch) {
+    const auto& hs = StoryData::herbs(herbsZone_);
+    if (!player_ || patch < 0 || patch >= (int) hs.size() || !herbs_[patch].ready) return;
+    const HerbPatch& p = hs[patch];
+    int need = herbNeeded(p.kind);
+    if (player_->herbalismLevel() < need) {
+        flashNotice("You don't know how to take " + std::string(herbName(p.kind)) + " cleanly yet: it needs Herbalism " + std::to_string(need));
+        return;
+    }
+    using namespace UtilityPerks;
+    const Set& pk = player_->perks();
+    int levelBefore = player_->herbalismLevel();
+    player_->practise(HERBALISM, 120.0f * (1.0f + 0.5f * (float) need));   // a sweep of the Den's sage and bloodroot: about Herbalism 3
+    int lv = player_->herbalismLevel();
+    const bool earth = herbFromEarth(p.kind);
+    int count = earth ? 3 : 2 + lv / 5 + pk.herbExtra();   // Earth's: three, once (Gran's cauldron)
+    player_->addHerb((int) p.kind, count);
+    std::string got = "+" + std::to_string(count) + " " + herbName(p.kind);
+    // Rare Find: now and then a herb of the next kind up.
+    if (!earth && pk.has(HRB_RARE_FIND) && p.kind != HerbKind::HEARTGLOW && rand() % 8 == 0) {
+        HerbKind up = (HerbKind) ((int) p.kind + 1);
+        player_->addHerb((int) up, 1);
+        got += ", 1 " + std::string(herbName(up));
+    }
+    herbs_[patch].ready = false;
+    herbs_[patch].regrow = kHerbRegrow * pk.herbRegrow();
+    if (earth) story_.setFlag("herb:" + std::to_string(herbsZone_) + ":" + std::to_string(patch));
+    player_->addOverallExperience(6.0f + 4.0f * (float) need);
+    if (lv > levelBefore) {
+        got += "  \xC2\xB7  Herbalism " + std::to_string(lv);
+        for (HerbKind k : {HerbKind::IRONBARK, HerbKind::WINDWHISTLE, HerbKind::HEARTGLOW})
+            if (levelBefore < herbNeeded(k) && lv >= herbNeeded(k)) got += std::string(": you can take ") + herbName(k);
+    }
+    float y = groundHeight(p.x, p.z);
+    for (int i = 0; i < 6; i++)
+        fx({FxEvent::DUST, {p.x, y + 0.3f, p.z}, {(rand() % 100 - 50) / 50.0f, 1.0f + (rand() % 100) / 60.0f, (rand() % 100 - 50) / 50.0f}});
+    playSfxAt(SFX_HARVEST, {p.x, 0.0f, p.z});
+    flashNotice(got);
+    story_.onGather(kHerbQuestBase + (int) p.kind, count);
+    requestAutosave();
+    aout << "HERB: " << got << " (Herbalism " << lv << ")" << std::endl;
 }
 
 void Simulation::startMining(int vein) {

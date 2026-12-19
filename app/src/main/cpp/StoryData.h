@@ -56,6 +56,23 @@ inline const char* oreName(OreKind k) { static const char* n[] = {"iron ore", "s
 // The Mining level (Character::miningLevel) that can work it: steel ore at 3 (a Novice's), mana crystal at 6 (an Apprentice's).
 inline int oreMiningNeeded(OreKind k) { static const int n[] = {1, 3, 6}; return n[(int) k]; }
 
+// Herbs (claude/gathering-brewing.md) [placeholder names, places and levels]. Their patches regrow like ore veins;
+// gathering trains Herbalism (Character::herbalismLevel). Quest GATHER objectives count a herb as kHerbQuestBase + kind.
+// The first five grow on the steppe (Tamsin's brews); the last five on Earth's prologue map, one-time patches of
+// three for Gran's cauldron (the Hedge Brewer title).
+enum class HerbKind { SAGE, BLOODROOT, IRONBARK, WINDWHISTLE, HEARTGLOW, KAWAKAWA, MANUKA, HOROPITO, YARROW, THYME, COUNT };
+constexpr int kSteppeHerbKinds = 5;
+struct HerbPatch { float x, z; HerbKind kind; };
+constexpr int kHerbQuestBase = 100;
+constexpr int kWandererQuestKind = 200;   // the Wanderer's Road's GATHER objective: one a piece found
+inline const char* herbName(HerbKind k) {
+    static const char* n[] = {"steppe sage", "bloodroot", "ironbark resin", "windwhistle reed", "heartglow moss",
+                              "kawakawa leaf", "manuka flower", "horopito", "yarrow", "wild thyme"};
+    return n[(int) k];
+}
+inline int herbNeeded(HerbKind k) { static const int n[] = {1, 1, 3, 3, 6, 1, 1, 1, 1, 1}; return n[(int) k]; }
+inline bool herbFromEarth(HerbKind k) { return (int) k >= kSteppeHerbKinds; }
+
 struct StoryZone {
     std::string act, name, hub;
     int minLevel, maxLevel;
@@ -145,6 +162,10 @@ inline QuestObjective visit(const std::string& label, std::vector<std::pair<floa
 inline QuestObjective gather(OreKind kind, int n, const std::string& label, float x, float z) {
     QuestObjective o{ObjectiveType::GATHER, ""}; o.value = (int) kind; o.required = n; o.label = label; o.spots = {{x, z}}; return o;
 }
+// Gather herbs: n of a herb (StoryData::herbs); the beacon on its nearest patch.
+inline QuestObjective gatherHerb(HerbKind kind, int n, const std::string& label, float x, float z) {
+    QuestObjective o{ObjectiveType::GATHER, ""}; o.value = kHerbQuestBase + (int) kind; o.required = n; o.label = label; o.spots = {{x, z}}; return o;
+}
 inline QuestObjective escort(const std::string& who, float x, float z, const std::string& label) {
     QuestObjective o{ObjectiveType::ESCORT, who}; o.label = label; o.spots = {{x, z}}; return o;
 }
@@ -204,6 +225,32 @@ public:
         static const std::vector<OreVein> kHallVeins = {{9.0f, 22.0f, OreKind::IRON}, {9.0f, 0.0f, OreKind::STEEL}, {-9.0f, -22.0f, OreKind::MANA}};
         if (zoneIndex == kDungeonHall) return kHallVeins;
         return zoneIndex == kSteppe ? kSteppeVeins : kNone;
+    }
+
+    // The herb patches of a zone [placeholder places]. The steppe's: sage along the Den's ravine and the near downs,
+    // bloodroot in the ravine's stream and the wallows, ironbark on the thorn trees of the downs by the steel,
+    // windwhistle round the salt pan, and heartglow moss where the Heart's light soaks the ground (the packs roam).
+    static const std::vector<HerbPatch>& herbs(int zoneIndex) {
+        static const std::vector<HerbPatch> kNone;
+        static const std::vector<HerbPatch> kSteppeHerbs = [] {
+            using K = HerbKind;
+            auto denPath = Settlement::detail::den().ravine.path;
+            auto in = [&](float s, float lat, K k) { auto p = Settlement::detail::along(denPath, s, lat); return HerbPatch{p.x, p.z, k}; };
+            return std::vector<HerbPatch>{
+                in(10.0f, 6.0f, K::SAGE), in(34.0f, 6.0f, K::SAGE), {-25.0f, 9.0f, K::SAGE}, {-33.0f, -12.0f, K::SAGE}, {-13.0f, 46.0f, K::SAGE},
+                in(26.0f, 0.0f, K::BLOODROOT), in(54.0f, 0.0f, K::BLOODROOT), {-16.0f, -44.0f, K::BLOODROOT}, {-8.0f, -39.0f, K::BLOODROOT},
+                {-36.0f, 62.0f, K::IRONBARK}, {-4.0f, 90.0f, K::IRONBARK}, {8.0f, 68.0f, K::IRONBARK},
+                {-49.0f, -23.0f, K::WINDWHISTLE}, {-33.0f, -39.0f, K::WINDWHISTLE}, {-53.0f, -36.0f, K::WINDWHISTLE},
+                {67.0f, -79.0f, K::HEARTGLOW}, {78.0f, -68.0f, K::HEARTGLOW}, {59.0f, -90.0f, K::HEARTGLOW},
+            };
+        }();
+        // Earth's prologue map [placeholder places]: one patch of each, tucked into the corners and along the
+        // shelterbelts, picked once (three each: enough for three tries at Gran's cauldron).
+        static const std::vector<HerbPatch> kSiloHerbs = {
+            {-40.0f, 50.0f, HerbKind::KAWAKAWA}, {50.0f, -25.0f, HerbKind::MANUKA}, {-42.0f, -24.0f, HerbKind::HOROPITO},
+            {32.0f, 50.0f, HerbKind::YARROW}, {54.0f, 30.0f, HerbKind::THYME},
+        };
+        return zoneIndex == kSteppe ? kSteppeHerbs : zoneIndex == kSiloLine ? kSiloHerbs : kNone;
     }
 
     static const Encounter* encounter(int zoneIndex, const std::string& id) {
@@ -913,6 +960,17 @@ public:
                            tell("Behind you, the cottage light goes out.") }) }) });
             v.back().turnIn = "Sgt. Rewi";
 
+            // The Wanderer's Road (claude/gathering-brewing.md) [placeholder]: a secret line, out of the journal till its
+            // first piece is found (Renderer::useObject starts it). Each map's secret holds a piece of the Wanderer's
+            // set; the objective counts them (GATHER kind kWandererQuestKind, no beacon).
+            {
+                Quest road = quest(P, "secret_wanderer", "The Wanderer's Road", QuestType::SIDE, "", "secret", {}, 0, 0);
+                QuestObjective o{ObjectiveType::GATHER, ""};
+                o.value = kWandererQuestKind; o.required = 6; o.label = "Find the Wanderer's gear, one piece on every map";
+                road.objectives = {o};
+                v.push_back(road);
+            }
+
             // Act 1.
             addSide(side(A, "s_sage", "Steppe Sage", "Tamsin", "a1_deliberation",
                     { visit("Gather steppe sage", {{-25.0f, 5.0f}, {-15.0f, -45.0f}, {-35.0f, -15.0f}, {-10.0f, 50.0f}, {5.0f, 85.0f}}, {
@@ -992,6 +1050,55 @@ public:
                   say("Ennis Marlow", "Go back to the camp, carefully. Listen. See where it gets louder.") },
                 "Listen for the note.",
                 { say("Ennis Marlow", "The Heart. It hums and they answer."), say("Ennis Marlow", "Or something under the Heart. Something it hangs from.") });
+            // Den chores (claude/gathering-brewing.md) [placeholder words, places and pay]: small tasks open from the
+            // Deliberation, for the player who wants a head start before the First Beating.
+            {
+                auto denPath = Settlement::detail::den().ravine.path;
+                auto at = [&](float s, float lat) { auto p = Settlement::detail::along(denPath, s, lat); return std::pair<float, float>{p.x, p.z}; };
+                auto root = at(26.0f, 0.0f);
+                addSide(side(A, "c_bloodroot", "Bloodroot for the Salve", "Tamsin", "a1_deliberation",
+                        { gatherHerb(HerbKind::BLOODROOT, 4, "Gather bloodroot by the stream", root.first, root.second) },
+                        140, 20, {{10, 1}}),
+                    { say("Tamsin", "Sage takes the sting out. Bloodroot closes the skin. It grows where the stream runs slow, red at the root."),
+                      say("Tamsin", "Four roots, and I can teach you the pot by the fire.") },
+                    "Bloodroot. Where the stream runs slow.",
+                    { say("Tamsin", "Good roots. The pot's by the fire: sage and bloodroot together make the draught thicker."),
+                      tell("Tamsin shows you the brewing pot. You can brew there now.") });
+                addSide(side(A, "c_kindling", "Kindling", "Haska", "a1_deliberation",
+                        { visit("Gather thornwood on the downs", {{-26.0f, 22.0f}, {-8.0f, 34.0f}, {-40.0f, 30.0f}, {6.0f, 18.0f}}, {
+                            { tell("A dead thorn bush, grey and dry. It snaps clean.") },
+                            { tell("Thornwood, half buried in the grass. You drag it free.") },
+                            { tell("A bundle someone cut and left. Bouda marks on the cord.") },
+                            { tell("The last armful. Enough to keep the fire in all night.") } }) },
+                        150, 25, {}),
+                    { say("Haska", "The fire eats more than we do. Thornwood burns hot and slow."),
+                      say("Haska", "Four armfuls from the downs. Watch for scouts.") },
+                    "Thornwood. Four armfuls.",
+                    { say("Haska", "Warm tonight, then. Everyone will know who to thank.") });
+                addSide(side(A, "c_water", "Water for the Den", "Mother Vell", "a1_deliberation",
+                        { visit("Fill the skins along the stream", {at(12.0f, 0.0f), at(38.0f, 0.0f), at(60.0f, 0.0f)}, {
+                            { tell("The first skin fills cold and clear.") },
+                            { tell("Further down, the water's quicker. Fish scatter.") },
+                            { tell("At the ravine's end the stream goes under the rock. The last skin, full.") } }) },
+                        120, 15, {}),
+                    { say("Mother Vell", "Every cub in this ravine is thirsty and none of them listens. Fill the skins along the stream.") },
+                    "The skins. Along the stream.",
+                    { say("Mother Vell", "Good. Small work, done, is how a den stays alive.") });
+                addSide(side(A, "c_reeds", "Reeds for the Roof", "Ennis Marlow", "c_bloodroot",
+                        { gatherHerb(HerbKind::WINDWHISTLE, 4, "Cut windwhistle reed at the salt pan", -49.0f, -23.0f) },
+                        180, 30, {{10, 1}}),
+                    { say("Ennis Marlow", "The shelters leak. Windwhistle reed thatches well, and it grows at the salt pan's edge."),
+                      say("Ennis Marlow", "It's tough to cut cleanly. Learn the herbs first, then try.") },
+                    "Windwhistle reed. The salt pan.",
+                    { say("Ennis Marlow", "Dry heads tonight. And Tamsin says the reed quickens the feet, brewed right.") });
+                addSide(side(A, "c_resin", "Ironbark Resin", "Ardan", "c_bloodroot",
+                        { gatherHerb(HerbKind::IRONBARK, 3, "Take resin from the thorn trees on the downs", -36.0f, 62.0f) },
+                        180, 30, {{10, 1}}),
+                    { say("Ardan", "The old thorn trees on the downs bleed a resin. Rubbed on skin, it hardens it. We used it before fights."),
+                      say("Ardan", "Bring three lumps. Brewed, it does the same from the inside.") },
+                    "Ironbark resin. The downs.",
+                    { say("Ardan", "Good. Drink it before you fight, and the blows land softer.") });
+            }
             addSide(side(A, "s_tokens", "Den Tokens", "Mother Vell", "a1_deliberation",
                     { visit("Find the scattered den tokens", {{-20.0f, 40.0f}, {0.0f, 60.0f}, {-30.0f, 82.0f}, {-5.0f, 30.0f}}, {
                         { tell("A carved bone token on a cord: a bear's paw.") },

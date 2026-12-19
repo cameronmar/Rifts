@@ -1723,6 +1723,11 @@ Java_com_example_rifts_MainActivity_interactTarget(JNIEnv *env, jobject thiz) {
     return env->NewStringUTF(reinterpret_cast<Renderer *>(g_pApp->userData)->interactTarget().c_str());
 }
 
+extern "C" JNIEXPORT void JNICALL
+Java_com_example_rifts_MainActivity_gatherHerb(JNIEnv *env, jobject thiz, jint patch) {
+    if (g_pApp && g_pApp->userData) reinterpret_cast<Renderer *>(g_pApp->userData)->requestGather(patch);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_rifts_MainActivity_campNearbyNpc(JNIEnv *env, jobject thiz) {
     if (!g_pApp || !g_pApp->userData) return -1;

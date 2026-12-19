@@ -675,6 +675,15 @@ inline const ZoneWorld& forZone(int zone) {
         for (float x = -33.0f; x < 20.0f; x += 29.0f) edges.pieces.push_back({FARM_SHELTERBELT, x, 57.5f, kPi});
         for (float z = -8.0f; z < 56.0f; z += 13.2f) edges.pieces.push_back({FARM_IRRIGATOR, 59.0f, z, kPi * 0.5f});
         w.places.push_back(edges);
+        // Secrets (Interactables.h) [placeholder places]: the tin trunk behind the irrigator, and the old swaggers'
+        // camp in the western trees where Gran's cauldron hangs (Renderer::cauldronNear).
+        Place secrets{"", "", 0.0f, 0.0f, 0.0f, 0.0f, {}, {}, {}};
+        secrets.pieces.push_back({CHEST, 55.0f, -12.0f, 1.2f, 1.0f, "flag:obj:secret_chest_silo", 0.0f, ""});
+        secrets.pieces.push_back({CHEST_OPEN, 55.0f, -12.0f, 1.2f, 1.0f, "", 0.0f, "flag:obj:secret_chest_silo"});
+        secrets.pieces.push_back({FIREPIT, -44.0f, 18.0f, 0.0f, 0.8f});
+        secrets.pieces.push_back({SACKS, -45.6f, 19.6f, 0.7f, 0.8f});
+        secrets.pieces.push_back({CRATES, -42.2f, 20.2f, 2.1f, 0.6f});
+        w.places.push_back(secrets);
         // The family off the back block, running for the levy post (StoryData, back_block): only once
         // the loyalists catch up with them, and into the post after it.
         Place family{"", "Family", -5.0f, 17.0f, 0.0f, 0.0f, {}, {}, {}};
@@ -721,12 +730,16 @@ inline const ZoneWorld& forZone(int zone) {
         Place chests{"", "Chests", 0.0f, 0.0f, 0.0f, 0.0f, {}, {}, {}};
         const struct { const char* id; float x, z, yaw; } kChests[] = {
             {"chest_downs", -10.0f, 72.0f, 0.6f}, {"chest_road", -40.0f, -70.0f, 2.0f},
-            {"chest_ravine", -70.0f, 75.0f, -1.0f}, {"chest_east", 75.0f, 30.0f, 3.0f}};
+            {"chest_ravine", -70.0f, 75.0f, -1.0f}, {"chest_east", 75.0f, 30.0f, 3.0f},
+            {"secret_chest_steppe", -92.0f, 92.0f, 0.4f}};
         for (const auto& c : kChests) {
             std::string gate = std::string("flag:obj:") + c.id;
             chests.pieces.push_back({CHEST, c.x, c.z, c.yaw, 1.0f, gate, 0.0f, ""});
             chests.pieces.push_back({CHEST_OPEN, c.x, c.z, c.yaw, 1.0f, "", 0.0f, gate});
         }
+        // The escapee's cache (Interactables.h): there once the three scraps are read (the "esc_notes" flag).
+        chests.pieces.push_back({CHEST, 95.0f, 95.0f, -0.8f, 1.0f, "flag:obj:esc_cache", 0.0f, "flag:esc_notes"});
+        chests.pieces.push_back({CHEST_OPEN, 95.0f, 95.0f, -0.8f, 1.0f, "", 0.0f, "flag:obj:esc_cache"});
         w.places.push_back(chests);
         w.wake = den.wake;
         w.ravines.push_back(den.ravine);

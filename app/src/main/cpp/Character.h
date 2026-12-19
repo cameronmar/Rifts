@@ -91,6 +91,31 @@ public:
     void recalculateStats();
     void addLoot(const DropResult& loot, bool credit = true);   // credit: its renown (once a pile)
     void addMetal(MetalType type, int count) { metals_[type] += count; }
+    // --- Herbs and brewing (claude/gathering-brewing.md; Simulation::gatherHerb, Brewing.h) ---
+    static constexpr int kHerbKinds = 10;   // StoryData::HerbKind (five steppe, five Earth)
+    int herbCount(int k) const { return k >= 0 && k < kHerbKinds ? herbs_[k] : 0; }
+    void addHerb(int k, int n) { if (k >= 0 && k < kHerbKinds) herbs_[k] = std::max(0, herbs_[k] + n); }
+    int herbalismLevel() const {
+        int sum = 0;
+        for (const auto& node : SkillTreeData::kHerbalismTree) sum += getSkillLevel(node.name);
+        return std::max(1, sum - ((int) SkillTreeData::kHerbalismTree.size() - 1));
+    }
+    // What's been brewed for good: the draught's strength (0-3) and the Den's extra flask; tonics held, and the
+    // ones drunk for the next fight (bit 0 Bark, bit 1 Quickfoot).
+    int draughtTier() const { return draughtTier_; }
+    void setDraughtTier(int t) { draughtTier_ = std::clamp(t, 0, 3); }
+    bool denFlask() const { return denFlask_; }
+    void setDenFlask(bool b) { denFlask_ = b; }
+    int tonics(int k) const { return k >= 0 && k < 2 ? tonics_[k] : 0; }
+    void addTonic(int k, int n) { if (k >= 0 && k < 2) tonics_[k] = std::max(0, tonics_[k] + n); }
+    int tonicsActive() const { return tonicsActive_; }
+    bool drinkTonic(int k) {
+        if (k < 0 || k > 1 || tonics_[k] <= 0 || (tonicsActive_ & (1 << k))) return false;
+        tonics_[k]--; tonicsActive_ |= 1 << k; return true;
+    }
+    void endTonics() { tonicsActive_ = 0; }
+    float tonicDamageTaken() const { return (tonicsActive_ & 1) ? 0.85f : 1.0f; }   // Bark [placeholder]
+    float tonicDodgeCost() const { return (tonicsActive_ & 2) ? 0.67f : 1.0f; }     // Quickfoot [placeholder]
     // Gifts and amends (docs/story/DIALOGUE_AND_STANDING.md §10): what can be handed over, by
     // Standing::Gift order - 0 iron, 1 steel, 2 mana stones (the lowest rank first), 3 parts.
     int giftableCount(int kind) const {
@@ -119,9 +144,34 @@ public:
     }
 
     // --- Titles ---
+    // Titles you earn and wear (claude/gathering-brewing.md) [placeholder names and boosts]: one worn at a time,
+    // shown over your head in place of the old one; a worn title's XP boost lifts every XP gain.
+    struct WearTitle { const char* id; const char* name; float xpBoost; const char* about; };
+    static const std::vector<WearTitle>& wearTitles() {
+        static const std::vector<WearTitle> t = {
+            {"first_brew", "Hedge Brewer", 0.05f, "Brewed the old recipe in the prologue's hidden cauldron. +5% XP."},
+        };
+        return t;
+    }
+    static const WearTitle* wearTitle(const std::string& id) { for (const auto& t : wearTitles()) if (id == t.id) return &t; return nullptr; }
+    bool earnTitle(const std::string& id) { if (!wearTitle(id)) return false; return earnedTitles_.insert(id).second; }
+    bool hasTitle(const std::string& id) const { return earnedTitles_.count(id) > 0; }
+    void wearTitleId(const std::string& id) { wornTitle_ = id.empty() || earnedTitles_.count(id) ? id : wornTitle_; }
+    const std::string& wornTitle() const { return wornTitle_; }
+    // The next earned title, then none: what the character sheet's TITLE button does. Returns the one now worn.
+    std::string cycleTitle() {
+        std::vector<std::string> ids;
+        for (const auto& t : wearTitles()) if (earnedTitles_.count(t.id)) ids.push_back(t.id);
+        if (ids.empty()) { wornTitle_.clear(); return ""; }
+        auto it = std::find(ids.begin(), ids.end(), wornTitle_);
+        wornTitle_ = it == ids.end() ? ids[0] : (it + 1 == ids.end() ? std::string() : *(it + 1));
+        return wornTitle_;
+    }
+    float titleXpMult() const { const WearTitle* t = wearTitle(wornTitle_); return 1.0f + (t ? t->xpBoost : 0.0f); }
     void addTitle(Title t) { unlockedTitles_.push_back(t); }
     void equipTitle(int index) { if (index >= 0 && index < unlockedTitles_.size()) currentTitleIndex_ = index; recalculateStats(); }
     std::string getCurrentTitleName() const {
+        if (const WearTitle* t = wearTitle(wornTitle_)) return t->name;
         if (currentTitleIndex_ >= 0) return unlockedTitles_[currentTitleIndex_].name;
         return "";
     }
@@ -711,7 +761,7 @@ public:
     }
     void respreadUtilitySkills(const std::map<std::string, int>& saved) {
         using namespace SkillTreeData;
-        respreadChain(kSmithingTree, saved); respreadChain(kMiningTree, saved); respreadChain(kLockpickingTree, saved);
+        respreadChain(kSmithingTree, saved); respreadChain(kMiningTree, saved); respreadChain(kLockpickingTree, saved); respreadChain(kHerbalismTree, saved);
         respreadChain(kSneakTree, saved); respreadChain(kCartographerTree, saved); respreadChain(kAppraisalTree, saved);
         respreadChain(kAthleticismTree, saved); respreadChain(kTransfigurationTree, saved); respreadChain(kSupportTree, saved);
         respreadChain(kSummoningTree, saved); respreadChain(kEnchantingTree, saved); respreadChain(kAlterationTree, saved);
@@ -738,6 +788,7 @@ public:
         checkSingularChainTitles(kShieldTree);
         checkSingularChainTitles(kSmithingTree);
         checkSingularChainTitles(kMiningTree);
+        checkSingularChainTitles(kHerbalismTree);
         checkSingularChainTitles(kLockpickingTree);
         checkSingularChainTitles(kSneakTree);
         checkSingularChainTitles(kCartographerTree);
@@ -769,6 +820,7 @@ public:
         if (name == "Shield")         { addTreeExperience(kShieldTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Smithing")       { addTreeExperience(kSmithingTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Mining")         { addTreeExperience(kMiningTree, Branch::OFFENSIVE, amount); return true; }
+        if (name == "Herbalism")      { addTreeExperience(kHerbalismTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Lock picking")   { addTreeExperience(kLockpickingTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Sneak")          { addTreeExperience(kSneakTree, Branch::OFFENSIVE, amount); return true; }
         if (name == "Cartographer")   { addTreeExperience(kCartographerTree, Branch::OFFENSIVE, amount); return true; }
@@ -1078,6 +1130,7 @@ public:
     void addOverallExperience(float amount, const char* reason = "xp") {
         if (amount <= 0) return;
         amount *= town_.collarXpMult((int) fates_.collarWall.size());   // the Hall's Collar Room (TownSystem.h)
+        amount *= titleXpMult();                                         // a worn title's XP boost (Hedge Brewer)
         RewardRequest r; r.xp = amount * kTestXpMult; r.reason = reason;
         if (!authority().grantReward(r)) return;
         experience_ += amount * kTestXpMult;
@@ -1414,6 +1467,10 @@ public:
         ss << "|lab" << lab_.serialize();          // research (ResearchSystem.h)
         ss << "|ttree" << titleTree_.serialize();  // the title tree (TitleTree.h)
         { ss << "|hid"; bool first = true; for (int e : hiddenKnown_) { ss << (first ? "" : ",") << e; first = false; } }   // hidden magic told
+        { ss << "|etl"; bool first = true; for (const auto& t : earnedTitles_) { ss << (first ? "" : ",") << t; first = false; } ss << ";" << wornTitle_; }
+        ss << "|herbs";
+        for (int i = 0; i < kHerbKinds; ++i) ss << (i ? "," : "") << herbs_[i];
+        ss << "|brew" << draughtTier_ << "," << (denFlask_ ? 1 : 0) << "," << tonics_[0] << "," << tonics_[1] << "," << tonicsActive_;
         ss << "|stock" << componentCount_ << ";";
         for (int i = 0; i < Town::kMetalTiers; ++i) ss << (i ? "," : "") << getMetalCount((MetalType)i);
         ss << ";";
@@ -1625,6 +1682,21 @@ public:
                 while (std::getline(hs, h, ',')) if (!h.empty()) hiddenKnown_.insert(std::stoi(h));
             }
             else if (item.rfind("stead", 0) == 0) town_.deserialize(item.substr(5));
+            else if (item.rfind("etl", 0) == 0) {
+                std::string v = item.substr(3), list = v.substr(0, v.find(';'));
+                std::stringstream ts(list); std::string t;
+                while (std::getline(ts, t, ',')) if (!t.empty()) earnedTitles_.insert(t);
+                wornTitle_ = v.find(';') == std::string::npos ? "" : v.substr(v.find(';') + 1);
+            }
+            else if (item.rfind("herbs", 0) == 0) {
+                std::stringstream hs(item.substr(5)); std::string h; int i = 0;
+                while (std::getline(hs, h, ',') && i < kHerbKinds) herbs_[i++] = h.empty() ? 0 : std::stoi(h);
+            }
+            else if (item.rfind("brew", 0) == 0) {
+                std::stringstream bs(item.substr(4)); std::string v; int vals[5] = {0, 0, 0, 0, 0}, i = 0;
+                while (std::getline(bs, v, ',') && i < 5) vals[i++] = v.empty() ? 0 : std::stoi(v);
+                draughtTier_ = std::clamp(vals[0], 0, 3); denFlask_ = vals[1] != 0; tonics_[0] = vals[2]; tonics_[1] = vals[3]; tonicsActive_ = vals[4];
+            }
             else if (item.rfind("stock", 0) == 0) loadStock(item.substr(5));
             else if (item.rfind("rank", 0) == 0) currentRank_ = (MilitaryRank) num(4);
             else if (item.rfind("contracts", 0) == 0) contractsCompleted_ = num(9);
@@ -1681,6 +1753,12 @@ private:
     int legendaryRerollMisses_;
     std::map<ManaStoneRank, int> manaStones_;
     std::map<MetalType, int> metals_;
+    int herbs_[kHerbKinds] = {};
+    std::set<std::string> earnedTitles_;
+    bool wandererSet_ = false;   // all six of the Wanderer's pieces worn (recalculateStats)
+    std::string wornTitle_;
+    int draughtTier_ = 0, tonics_[2] = {0, 0}, tonicsActive_ = 0;
+    bool denFlask_ = false;
     std::vector<std::shared_ptr<Item>> inventory_;
     ReputationManager reputation_;
     PersonalityStats personality_;

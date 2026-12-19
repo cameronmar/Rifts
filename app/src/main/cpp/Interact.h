@@ -36,7 +36,7 @@ inline const char* label(Kind k) {
 // Where the sources come from (the id's meaning): an NPC (campNearbyNpc's
 // numbering), a vein (StoryData::veins index), a town plot (BuildingType), a
 // world object (Interactables.h index).
-enum class Source : int { NONE = 0, NPC, VEIN, PLOT, OBJECT, PILE };   // PILE: an ash pile's serial
+enum class Source : int { NONE = 0, NPC, VEIN, PLOT, OBJECT, PILE, HERB, BREW, CAULDRON };   // PILE: an ash pile's serial; HERB: a herb patch
 
 struct Candidate {
     Kind kind = Kind::NONE;

@@ -56,10 +56,16 @@ public:
         // The rail: SKILLS glows gold while points wait to be committed.
         float ry = rail.y;
         struct Go { const char* label; int id; };
-        for (Go g : {Go{"SKILLS", 0}, Go{"INVENTORY", 1}, Go{"QUESTS", 2}}) {
+        for (Go g : {Go{"SKILLS", 0}, Go{"INVENTORY", 1}, Go{"QUESTS", 2}, Go{"TITLE", 3}}) {
             bool glow = g.id == 0 && pending_ > 0;
             ButtonStyle st{glow ? "ui_tab_gold" : "ui_tab_small", "ui_tab_small_pressed", glow ? col::goldLight : col::text, 11};
             if (ui.button({rail.x, ry, rail.w, ui.dp(34)}, g.label, st)) {
+                if (g.id == 3) {   // the next earned title (Character::cycleTitle)
+                    std::string t = sh.r.cycleTitleName();
+                    sh.toast(t.empty() ? "No title worn" : "Wearing: " + t);
+                    refresh(sh);
+                    return;
+                }
                 if (g.id == 0) sh.replace(makeSkills());
                 else if (g.id == 1) sh.replace(makeInventory());
                 else sh.replace(makeJournal());

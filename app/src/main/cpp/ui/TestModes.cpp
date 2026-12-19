@@ -14,7 +14,7 @@ void live(Shell& sh, const std::string& c) { aout << "TEST: live " << c << " -> 
 // Points spread over the skill trees, committed, so the skills screen has something to show: the first skill of
 // every other tree to 5 (opening the next), and Fire's offensive line two further.
 void spreadSkills(Shell& sh) {
-    const char* trees[] = {"Fire", "Water", "Wind", "Earth", "One-Handed", "Two-Handed", "Ranged", "Shield", "Smithing", "Mining",
+    const char* trees[] = {"Fire", "Water", "Wind", "Earth", "One-Handed", "Two-Handed", "Ranged", "Shield", "Smithing", "Mining", "Herbalism",
                            "Lock picking", "Sneak", "Cartographer", "Appraisal", "Athleticism", "Transfiguration", "Support",
                            "Summoning", "Enchanting", "Alteration"};
     int k = 0;

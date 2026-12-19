@@ -4630,6 +4630,7 @@ std::vector<std::string> Renderer::getTreeInfo(const std::string& treeId) {
     if (treeId == "Summoning")      return buildTreeInfoLines(player_.get(), kSummoningTree, TreeKind::UTILITY);
     if (treeId == "Enchanting")     return buildTreeInfoLines(player_.get(), kEnchantingTree, TreeKind::UTILITY);
     if (treeId == "Alteration")     return buildTreeInfoLines(player_.get(), kAlterationTree, TreeKind::UTILITY);
+    if (treeId == "Herbalism")      return buildTreeInfoLines(player_.get(), kHerbalismTree, TreeKind::UTILITY);
     return {};
 }
 
@@ -5713,6 +5714,7 @@ static const char* utilityNodeName(UtilityPerks::Skill s, int rank) {
         case UtilityPerks::ENCHANTING:      return kEnchantingTree[rank].name;
         case UtilityPerks::ALTERATION:      return kAlterationTree[rank].name;
         case UtilityPerks::TRANSFIGURATION: return kTransfigurationTree[rank].name;
+        case UtilityPerks::HERBALISM:       return kHerbalismTree[rank].name;
         default:                            return nullptr;
     }
 }
@@ -5974,9 +5976,23 @@ void Renderer::refreshNav(float deltaTime) {
             if (nearest >= 0 && pk.has(UtilityPerks::MINE_VEIN_SENSE))
                 m.push_back("L|" + f(vs[nearest].x) + "|" + f(vs[nearest].z) + "|Nearest seam");
         }
-        if (pk.has(UtilityPerks::MAP_SECRETS))
-            for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1))
-                if ((o.gold || o.stones || o.components) && !objectUsed(o)) m.push_back("L|" + f(o.x) + "|" + f(o.z) + "|" + o.name);
+        for (const auto& o : Interactables::forZone(storyBoundTo_ ? story_.zone() : -1)) {
+            if (objectUsed(o)) continue;
+            bool loot = o.gold || o.stones || o.components;
+            if (pk.has(UtilityPerks::MAP_PRIZES) && (o.id == "secret_chest_silo" || o.id == "esc_cache"))
+                m.push_back("L|" + f(o.x) + "|" + f(o.z) + "|Wanderer's gear");
+            else if (loot && (pk.has(UtilityPerks::MAP_PRIZES) || (pk.has(UtilityPerks::MAP_SECRETS) && objectNeedsMet(o))))
+                m.push_back("L|" + f(o.x) + "|" + f(o.z) + "|" + o.name);
+            else if (!loot && !o.lore.empty() && pk.has(UtilityPerks::MAP_LORE))
+                m.push_back("L|" + f(o.x) + "|" + f(o.z) + "|" + o.name);
+        }
+        if (pk.has(UtilityPerks::MAP_LORE) && storyBoundTo_ && story_.zone() == StoryData::kSiloLine && !story_.hasFlag("cauldron_done"))
+            m.push_back("L|" + f(kCauldronX) + "|" + f(kCauldronZ) + "|Old camp");
+        if (pk.has(UtilityPerks::MAP_HERBS) || pk.has(UtilityPerks::HRB_HERB_SENSE)) {
+            const auto& hs = StoryData::herbs(herbsZone_);
+            for (int i = 0; i < (int) hs.size() && i < (int) herbs_.size(); i++)
+                if (herbs_[i].ready) m.push_back("L|" + f(hs[i].x) + "|" + f(hs[i].z) + "|" + std::string(herbName(hs[i].kind)));
+        }
     }
     const auto& w = Terrain::world();
     m.push_back("C|" + f(Camp::x()) + "|" + f(Camp::z()));
@@ -7129,6 +7145,8 @@ void Renderer::createModels() {
     {
         const char* files[4] = {"ore_iron.glb", "ore_steel.glb", "ore_mana.glb", "ore_spent.glb"};
         for (int i = 0; i < 4; i++) veinModels_[i] = GLBLoader::load(assetManager, modelFile(assetManager, files[i]), 120, 115, 110);
+        herbModels_[0] = GLBLoader::load(assetManager, modelFile(assetManager, "props/bush.glb"), 90, 120, 70);
+        herbModels_[1] = GLBLoader::load(assetManager, modelFile(assetManager, "props/reeds.glb"), 120, 130, 80);
     }
     daneAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "dane_axe.glb"), 160, 160, 170, false);
     beardedAxeModel_ = GLBLoader::load(assetManager, modelFile(assetManager, "bearded_axe.glb"), 160, 160, 170, false);
@@ -7507,6 +7525,94 @@ Vector4 Renderer::dyed(Vector4 tint) const {
     for (const auto& it : kGemItems)
         if (it.kind == 0 && d == it.id) return {tint.x * it.r, tint.y * it.g, tint.z * it.b, tint.w};
     return tint;
+}
+
+// --- Brewing (claude/gathering-brewing.md) [placeholder recipes and costs] ---------------------------------
+namespace {
+struct Brew { const char* id; const char* name; int kind; int cost[kSteppeHerbKinds]; const char* about; };
+// kind: 1-3 Thicker Draught I-III, 4 the Den's flask, 5 Bark tonic, 6 Quickfoot tonic, 7/8 drink them.
+// Costs by HerbKind: sage, bloodroot, ironbark, windwhistle, heartglow.
+const Brew kBrews[] = {
+    {"draught1", "Thicker Draught I",   1, {6, 3, 0, 0, 0},   "Every healing potion heals 45% of your health, for good (from 40%)."},
+    {"draught2", "Thicker Draught II",  2, {10, 6, 2, 0, 0},  "Every potion heals 50%, for good."},
+    {"draught3", "Thicker Draught III", 3, {14, 10, 0, 0, 2}, "Every potion heals 55%, for good."},
+    {"denflask", "A Den Flask",         4, {12, 6, 0, 0, 5},  "One more healing potion, for good."},
+    {"bark",     "Bark tonic",          5, {2, 0, 2, 0, 0},   "Brew one. Drunk, you take 15% less damage for the next fight."},
+    {"quick",    "Quickfoot tonic",     6, {0, 2, 0, 2, 0},   "Brew one. Drunk, dodges and rolls cost a third less stamina for the next fight."},
+    {"drinkbark",  "Drink a Bark tonic",      7, {0, 0, 0, 0, 0}, "15% less damage taken, until the next fight ends."},
+    {"drinkquick", "Drink a Quickfoot tonic", 8, {0, 0, 0, 0, 0}, "Cheaper dodges and rolls, until the next fight ends."},
+};
+int brewCost(const Character& c, const Brew& b, int k) {
+    int n = b.cost[k];
+    return c.perks().has(UtilityPerks::HRB_THRIFTY_BREW) ? (n * 3 + 3) / 4 : n;   // Thrifty Brewer: a quarter fewer
+}
+}  // namespace
+
+bool Renderer::brewPotNear() const {
+    if (!player_ || !storyBoundTo_ || inHall_ || story_.zone() != StoryData::kSteppe || !story_.questTaken("a1_deliberation")) return false;
+    const auto& hub = Terrain::world().hub;
+    float dx = playerPos_.x - (hub.x + 1.6f), dz = playerPos_.z - hub.z;
+    return dx * dx + dz * dz < 3.0f * 3.0f;
+}
+
+std::vector<std::string> Renderer::brewRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    std::string h = "@herbs|";
+    for (int k = 0; k < kSteppeHerbKinds; k++) h += (k ? "," : "") + std::to_string(player_->herbCount(k));
+    rows.push_back(h);
+    const Character& c = *player_;
+    for (const auto& b : kBrews) {
+        if (b.kind == 7 && c.tonics(0) == 0 && !(c.tonicsActive() & 1)) continue;   // (one at work still shows)
+        if (b.kind == 8 && c.tonics(1) == 0 && !(c.tonicsActive() & 2)) continue;
+        bool done = (b.kind >= 1 && b.kind <= 3 && c.draughtTier() >= b.kind) || (b.kind == 4 && c.denFlask())
+                 || (b.kind == 7 && (c.tonicsActive() & 1)) || (b.kind == 8 && (c.tonicsActive() & 2));
+        bool locked = b.kind >= 2 && b.kind <= 3 && c.draughtTier() < b.kind - 1;   // in order
+        std::string cost;
+        bool afford = true;
+        for (int k = 0; k < kSteppeHerbKinds; k++) {
+            int n = brewCost(c, b, k);
+            if (!n) continue;
+            if (!cost.empty()) cost += ", ";
+            std::string nm = herbName((HerbKind) k);
+            cost += std::to_string(n) + " " + nm + " (" + std::to_string(c.herbCount(k)) + ")";
+            if (c.herbCount(k) < n) afford = false;
+        }
+        if (b.kind == 7 || b.kind == 8) cost = std::to_string(c.tonics(b.kind - 7)) + " held";
+        if (locked) cost = "Brew the one before first";
+        int state = done ? 2 : (afford && !locked) ? 0 : 1;
+        rows.push_back(std::string(b.id) + "|" + b.name + "|" + std::to_string(state) + "|" + cost + "|" + b.about);
+    }
+    return rows;
+}
+
+std::string Renderer::brewDo(const std::string& id) {
+    if (!player_) return "No character.";
+    Character& c = *player_;
+    for (const auto& b : kBrews) {
+        if (id != b.id) continue;
+        if (b.kind == 7 || b.kind == 8) {
+            if (!c.drinkTonic(b.kind - 7)) return "Nothing to drink, or it's already working.";
+            playSfx(SFX_SPELL);
+            requestAutosave();
+            return std::string("You drink the ") + (b.kind == 7 ? "Bark" : "Quickfoot") + " tonic. It lasts until your next fight ends.";
+        }
+        if ((b.kind >= 1 && b.kind <= 3 && c.draughtTier() >= b.kind) || (b.kind == 4 && c.denFlask())) return "Already brewed.";
+        if (b.kind >= 2 && b.kind <= 3 && c.draughtTier() < b.kind - 1) return "Brew the one before first.";
+        for (int k = 0; k < kSteppeHerbKinds; k++)
+            if (c.herbCount(k) < brewCost(c, b, k)) return std::string("Not enough ") + herbName((HerbKind) k) + ".";
+        for (int k = 0; k < kSteppeHerbKinds; k++) c.addHerb(k, -brewCost(c, b, k));
+        if (b.kind >= 1 && b.kind <= 3) c.setDraughtTier(b.kind);
+        else if (b.kind == 4) c.setDenFlask(true);
+        else c.addTonic(b.kind - 5, 1);
+        c.practise(UtilityPerks::HERBALISM, 40.0f);
+        c.addOverallExperience(b.kind <= 4 ? 60.0f : 10.0f);
+        playSfx(SFX_SPELL);
+        requestAutosave();
+        aout << "BREW: " << b.name << std::endl;
+        return std::string("Brewed: ") + b.name + ".";
+    }
+    return "Unknown brew.";
 }
 
 std::vector<std::string> Renderer::gemShopRows() {
@@ -8495,9 +8601,38 @@ void Renderer::drawVeins(const float* viewProj) {
     }
 }
 
+// Herb patches [placeholder look]: a small tinted bush (the reeds for windwhistle); gathered, a low stub till it
+// grows back. Heartglow moss glows faintly, so it can be found at dusk.
+void Renderer::drawHerbs(const float* viewProj) {
+    const auto& hs = StoryData::herbs(herbsZone_);
+    if (hs.size() != herbs_.size()) return;
+    static const Vector4 kTint[] = {{0.72f, 0.86f, 0.70f, 1}, {0.95f, 0.45f, 0.40f, 1}, {0.80f, 0.62f, 0.38f, 1},
+                                    {0.88f, 0.86f, 0.62f, 1}, {0.55f, 1.05f, 0.95f, 1},
+                                    // Earth (the prologue): kawakawa, manuka, horopito, yarrow, thyme
+                                    {0.60f, 0.95f, 0.55f, 1}, {0.95f, 0.92f, 0.80f, 1}, {0.95f, 0.55f, 0.50f, 1},
+                                    {0.98f, 0.96f, 0.85f, 1}, {0.75f, 0.70f, 0.95f, 1}};
+    for (int i = 0; i < (int) hs.size(); i++) {
+        const HerbPatch& p = hs[i];
+        float dx = playerPos_.x - p.x, dz = playerPos_.z - p.z;
+        if (dx * dx + dz * dz > 30.0f * 30.0f) continue;
+        bool reed = p.kind == HerbKind::WINDWHISTLE;
+        const Model* m = herbModels_[reed ? 1 : 0] ? herbModels_[reed ? 1 : 0].get() : herbModels_[0].get();
+        if (!m) continue;
+        bool ready = herbs_[i].ready;
+        float s = (ready ? 0.55f : 0.22f) * (reed ? 1.2f : 1.0f);
+        Vector4 t = kTint[(int) p.kind];
+        if (!ready) t = {t.x * 0.55f, t.y * 0.55f, t.z * 0.5f, 1};
+        float y = groundHeight(p.x, p.z) - 0.04f;
+        renderModel(*m, viewProj, {p.x, y, p.z}, {0, (float) ((i * 97) % 360)}, {s, s, s}, t);
+        if (ready && p.kind == HerbKind::HEARTGLOW)
+            spellFx_.castGlow(Element::EARTH, 0, {p.x, y + 0.5f, p.z}, {p.x, y, p.z}, frameDeltaTime_);
+    }
+}
+
 void Renderer::drawStory(const float* viewProj) {
     if (!player_ || !story_.bound()) return;
     drawVeins(viewProj);
+    drawHerbs(viewProj);
     // Entrances the quests are waiting on: a beacon of light at the clearing (not in a cutscene's
     // shot: one at your feet filled the close-ups).
     if (cineBlend_ <= 0.0f)
@@ -9811,6 +9946,20 @@ std::string Renderer::debugLive(const std::string& cmd) {
         return "Body index " + std::to_string(playerBodyIndex()) + ", tattoo " + std::to_string(look.tattoo);
     }
     if (cmd == "shards") { if (player_) player_->addShards(10, "debug"); return "+10 Creation Shards"; }
+    if (cmd.rfind("herbs", 0) == 0 && player_) {   // "herbs N": N of every herb (test kit); "herbs" alone: what's held
+        int n = cmd.size() > 6 ? atoi(cmd.c_str() + 6) : 0;
+        std::string out = "Herbs:";
+        for (int k = 0; k < Character::kHerbKinds; k++) { player_->addHerb(k, n); out += " " + std::to_string(player_->herbCount(k)); }
+        return out + " | draught " + std::to_string(player_->draughtTier()) + " denflask " + (player_->denFlask() ? "1" : "0")
+             + " tonics " + std::to_string(player_->tonics(0)) + "," + std::to_string(player_->tonics(1)) + " active " + std::to_string(player_->tonicsActive())
+             + " | flasks most " + std::to_string(flaskMost()) + " heal " + std::to_string((int) (flaskHeals() * 100)) + "% | Herbalism " + std::to_string(player_->herbalismLevel());
+    }
+    if (cmd.rfind("brew ", 0) == 0) return brewDo(cmd.substr(5));
+    if (cmd == "cauldronrows") { std::string o; for (const auto& r : cauldronRows()) o += (o.empty() ? "" : ";") + r; return o; }
+    if (cmd.rfind("cauldron ", 0) == 0) return cauldronBrew(cmd.substr(9));
+    if (cmd == "title") return player_ ? "Title: " + player_->cycleTitle() : "";
+    if (cmd == "titlename") return player_ ? player_->getCurrentTitleName() : "";
+    if (cmd == "brewrows") { std::string o; for (const auto& r : brewRows()) o += (o.empty() ? "" : ";") + r; return o; }
     if (cmd == "terraincull off" || cmd == "terraincull on") { debugTerrainAll_.store(cmd == "terraincull off"); return cmd; }
     if (cmd.rfind("goto ", 0) == 0) {   // "goto <x> <z>": stand there
         float x = 0, z = 0;
@@ -10860,6 +11009,101 @@ void Renderer::drawLamps(const float* viewProj, float timeSeconds) {
 
 long Renderer::today() const { return Interactables::dayNumber((long long) time(nullptr)); }
 
+bool Renderer::cauldronNear() const {
+    if (!player_ || !storyBoundTo_ || inHall_ || story_.zone() != StoryData::kSiloLine) return false;
+    float dx = playerPos_.x - kCauldronX, dz = playerPos_.z - kCauldronZ;
+    return dx * dx + dz * dz < 2.6f * 2.6f;
+}
+
+std::vector<std::string> Renderer::cauldronRows() {
+    std::vector<std::string> rows;
+    if (!player_) return rows;
+    int used = 0;
+    for (int t = 1; t <= 3; t++) if (story_.hasFlag("cauldron_try_" + std::to_string(t))) used = t;
+    rows.push_back("@" + std::to_string(3 - used) + "|" + (story_.hasFlag("cauldron_done") ? "1" : "0") + "|" + (story_.hasFlag("gran_recipe") ? "1" : "0"));
+    for (int k = kSteppeHerbKinds; k < (int) HerbKind::COUNT; k++) {
+        std::string nm = herbName((HerbKind) k); nm[0] = (char) toupper(nm[0]);
+        rows.push_back(std::to_string(k) + "|" + nm + "|" + std::to_string(player_->herbCount(k)));
+    }
+    return rows;
+}
+
+// "5,6,7": the herbs put in. Gran's cure [placeholder recipe] is kawakawa, manuka and horopito; yarrow or thyme spoils it.
+std::string Renderer::cauldronBrew(const std::string& kinds) {
+    if (!player_) return "No character.";
+    if (story_.hasFlag("cauldron_done")) return "The cure's brewed. The old pot has nothing more to give.";
+    int used = 0;
+    for (int t = 1; t <= 3; t++) if (story_.hasFlag("cauldron_try_" + std::to_string(t))) used = t;
+    if (used >= 3) return "The old pot's cracked through. Whatever Gran knew, it's gone with it.";
+    std::set<int> in;
+    std::string p;
+    for (char c : kinds + ",") { if (c == ',') { if (!p.empty()) in.insert(atoi(p.c_str())); p.clear(); } else p += c; }
+    if (in.size() != 3) return "Gran's pot takes three herbs, no more, no fewer.";
+    for (int k : in) {
+        if (k < kSteppeHerbKinds || k >= (int) HerbKind::COUNT) return "That doesn't belong in this pot.";
+        if (player_->herbCount(k) < 1) return std::string("You've no ") + herbName((HerbKind) k) + " left.";
+    }
+    for (int k : in) player_->addHerb(k, -1);
+    playSfx(SFX_SPELL);
+    const std::set<int> cure = {(int) HerbKind::KAWAKAWA, (int) HerbKind::MANUKA, (int) HerbKind::HOROPITO};
+    if (in == cure) {
+        story_.setFlag("cauldron_done");
+        player_->earnTitle("first_brew");
+        player_->wearTitleId("first_brew");
+        player_->addOverallExperience(120.0f, "cauldron");
+        requestAutosave();
+        aout << "CAULDRON: Gran's cure brewed" << std::endl;
+        return "It comes up clear and green, and smells like Gran's kitchen. You've earned a title: Hedge Brewer (+5% XP). "
+               "It's worn now; change it on the Character screen.";
+    }
+    story_.setFlag("cauldron_try_" + std::to_string(used + 1));
+    requestAutosave();
+    int left = 2 - used;
+    bool spoiled = in.count((int) HerbKind::YARROW) || in.count((int) HerbKind::THYME);
+    aout << "CAULDRON: wrong (" << kinds << "), " << left << " tries left" << std::endl;
+    std::string why = spoiled ? "It curdles and stinks: something in there fights the rest." : "It boils grey and thin. Not that.";
+    return why + (left > 0 ? " The pot will stand " + std::to_string(left) + (left == 1 ? " more try." : " more tries.")
+                           : " The old pot cracks clean through.");
+}
+
+bool Renderer::objectNeedsMet(const Interactables::Object& o) const {
+    if (o.needs.empty()) return true;
+    std::string f;
+    for (char c : o.needs + ",") { if (c == ',') { if (!f.empty() && !story_.hasFlag(f)) return false; f.clear(); } else f += c; }
+    return true;
+}
+
+// The secrets' rewards past gold and stones (claude/gathering-brewing.md): the Wanderer's pieces (and the secret quest
+// line they start), a better stone, tonics; and each set of notes, read through, says what it adds up to.
+std::string Renderer::secretReward(const Interactables::Object& o) {
+    std::string out;
+    auto pieceFound = [&](const char* piece) {
+        if (auto it = LegendaryItems::wanderer(piece, player_->getLevel())) {
+            player_->addItemToInventory(it);
+            out += "\n\n(" + it->getName() + ", legendary)";
+        }
+        if (story_.startQuest("secret_wanderer")) out += "\n\nA new road opens in your journal: The Wanderer's Road.";
+        story_.onGather(kWandererQuestKind, 1);
+    };
+    if (o.id == "secret_chest_silo") pieceFound("Boots");
+    else if (o.id == "esc_cache") {
+        pieceFound("Cloak");
+        player_->addTonic(0, 1); player_->addTonic(1, 1);
+        out += "\n\n(a Bark tonic and a Quickfoot tonic, wrapped in grass)";
+    }
+    else if (o.id == "secret_chest_steppe") { player_->grantManaStone(ManaStoneRank::RARE, 1); out += "\n\n(and a rare mana stone)"; }
+    auto allRead = [&](std::initializer_list<const char*> ids) { for (const char* id : ids) if (!story_.hasFlag(std::string("obj:") + id) && o.id != id) return false; return true; };
+    if (o.id.rfind("gran_note", 0) == 0 && allRead({"gran_note_1", "gran_note_2", "gran_note_3"}) && !story_.hasFlag("gran_recipe")) {
+        story_.setFlag("gran_recipe");
+        out += "\n\nThree pages: the whole cure. Kawakawa, manuka, horopito, boiled at the old camp in the western trees.";
+    }
+    if (o.id.rfind("esc_note", 0) == 0 && allRead({"esc_note_1", "esc_note_2", "esc_note_3"}) && !story_.hasFlag("esc_notes")) {
+        story_.setFlag("esc_notes");
+        out += "\n\nThree scraps. The far south-east corner of the steppe, under a flat stone.";
+    }
+    return out;
+}
+
 bool Renderer::objectUsed(const Interactables::Object& o) const {
     if (o.respawn == Interactables::Respawn::ALWAYS) return false;
     return story_.hasFlag(Interactables::stateFlag(o, today()));
@@ -10935,6 +11179,7 @@ std::vector<std::string> Renderer::useObject(int index) {
         playSfx(SFX_PICKUP);
     }
     if (o.xp) player_->addOverallExperience((float) o.xp, "object");
+    if (Interactables::isSecret(o.id)) line += secretReward(o);
     if (!o.lore.empty() && !story_.hasFlag("lore:" + o.id)) {
         story_.setFlag("lore:" + o.id);
         line += "\n\nAdded to Mary's ledger: " + o.lore + ".";
@@ -11005,12 +11250,31 @@ void Renderer::updateInteract(float deltaTime) {
         const auto& vs = StoryData::veins(veinsZone_);
         for (int i = 0; i < (int) vs.size() && i < (int) veins_.size(); i++)
             if (veins_[i].hits > 0 && nearVein_.load() >= 0) interactCands_.push_back({Kind::MINE, Source::VEIN, i, vs[i].x, vs[i].z, 2.6f, false, "Ore vein"});
+        // Gran's cauldron, at the old swaggers' camp (the prologue's secret).
+        if (cauldronNear() && !story_.hasFlag("cauldron_done"))
+            interactCands_.push_back({Kind::USE, Source::CAULDRON, 0, kCauldronX, kCauldronZ, 2.6f, false, "Old cauldron"});
+        // The Den's brewing pot, by the fire (claude/gathering-brewing.md).
+        if (brewPotNear()) {
+            const auto& hub = Terrain::world().hub;
+            interactCands_.push_back({Kind::USE, Source::BREW, 0, hub.x + 1.6f, hub.z, 3.0f, false, "Brewing pot"});
+        }
+        // A herb patch that's ready, when gathering would work (Simulation::updateHerbs through nearHerb_).
+        {
+            const auto& hs = StoryData::herbs(herbsZone_);
+            int nh = nearHerb_.load();
+            if (nh >= 0 && nh < (int) hs.size() && nh < (int) herbs_.size() && herbs_[nh].ready) {
+                std::string nm = herbName(hs[nh].kind);
+                nm[0] = (char) toupper(nm[0]);
+                interactCands_.push_back({Kind::HARVEST, Source::HERB, nh, hs[nh].x, hs[nh].z, 2.2f, false, nm});
+            }
+        }
         // Things to use: chests, sacks, doors, the gate, notices (Interactables.h).
         if (storyBoundTo_ && !inHall_) {
             const auto& objs = Interactables::forZone(story_.zone());
             for (int i = 0; i < (int) objs.size(); i++) {
                 const auto& o = objs[i];
                 if (objectUsed(o) && o.usedText.empty() && o.respawn != Interactables::Respawn::TOGGLE) continue;
+                if (!objectNeedsMet(o)) continue;   // a secret's cache waits on its notes
                 interactCands_.push_back({o.kind, Source::OBJECT, i, o.x, o.z, o.reach, false, o.name});
             }
         }

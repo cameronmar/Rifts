@@ -261,7 +261,7 @@ public:
     }
     std::vector<std::string> onGather(int kind, int count) {
         if (count <= 0) return {};
-        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && (o.value == kind || o.value < 0); }, count);
+        return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::GATHER && (o.value == kind || (o.value < 0 && kind < 100)); }, count);   // (< 0: any ore; herbs are 100+)
     }
     std::vector<std::string> onVisitZone(int zone) {
         return advance([&](const QuestObjective& o) { return o.type == ObjectiveType::VISIT_ZONE && o.value == zone; }, 1);

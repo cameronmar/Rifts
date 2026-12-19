@@ -153,6 +153,21 @@ public:
     // The gem shop, offline (claude/placeholder-designs.md section 9) [placeholder]: gems are the account's
     // Creation Shards, earned in play only (a boss's first clear) until there's a store. Rows "id|name|price|state|about"
     // (state 0 buy, 1 owned, 2 worn, 3 comes later); a buy or a choice returns the line for the screen.
+    // Brewing at the Den's pot (claude/gathering-brewing.md): rows "id|name|state|cost|about" (state 0 can, 1 short
+    // of herbs, 2 done), the first row "@herbs|<count per HerbKind, comma-separated>"; brewDo makes or drinks it.
+    bool objectNeedsMet(const Interactables::Object& o) const;
+    // The character sheet's TITLE: the next earned title, then none; returns the worn one's name ("" none).
+    std::string cycleTitleName() { if (!player_) return ""; return player_->cycleTitle().empty() ? "" : player_->getCurrentTitleName(); }
+    // Gran's cauldron at the old swaggers' camp (the prologue's secret; claude/gathering-brewing.md): pick three of the
+    // Earth herbs; three tries. cauldronRows: "@<tries left>|<done 0/1>|<recipe known 0/1>" then "kind|name|held".
+    static constexpr float kCauldronX = -44.0f, kCauldronZ = 18.0f;
+    bool cauldronNear() const;
+    std::vector<std::string> cauldronRows();
+    std::string cauldronBrew(const std::string& kinds);
+    std::string secretReward(const Interactables::Object& o);
+    std::vector<std::string> brewRows();
+    std::string brewDo(const std::string& id);
+    bool brewPotNear() const;
     std::vector<std::string> gemShopRows();
     std::string gemShopBuy(const std::string& id);
     Vector4 dyed(Vector4 tint) const;   // the worn armour's dye
@@ -1059,6 +1074,8 @@ private:
     // veins (StoryData::veins; tools/props/ore_veins.py): iron, steel, mana, and a spent one.
     std::shared_ptr<Model> pickaxeModel_, veinModels_[4];
     void drawVeins(const float* viewProj);
+    std::shared_ptr<Model> herbModels_[2];   // [placeholder] the bush and the reeds props, tinted by herb
+    void drawHerbs(const float* viewProj);
     const Model* axMhModel() const;   // the axe or mace in hand
     // The fist weapons, skinned to the hands like gloves: [female][focus][left].
     std::shared_ptr<SkeletalModel> fistModels_[2][2][2];

@@ -299,6 +299,9 @@ public:
     int nearbyVein() const { return nearVein_.load(); }   // for the HUD's MINE button; -1 none
     void requestMine() { mineRequest_.store(true); }       // UI thread
     std::string mineNotice() const { std::lock_guard<std::mutex> l(mineNoticeMutex_); return mineNotice_; }
+    // --- Herbs (StoryData::herbs; claude/gathering-brewing.md): HARVEST by a patch gathers it ---
+    int nearbyHerb() const { return nearHerb_.load(); }   // -1 none
+    void requestGather(int patch) { gatherRequest_.store(patch); }   // UI thread
 
 protected:
     struct VeinState { int hits = 0; float regrow = 0.0f; };
@@ -315,6 +318,13 @@ protected:
     std::string mineNotice_;       // hudFlash_ 6's line
     mutable std::mutex mineNoticeMutex_;
     void updateMining(float deltaTime);
+    struct HerbState { bool ready = true; float regrow = 0.0f; };
+    static constexpr float kHerbRegrow = 150.0f;   // seconds till a gathered patch is back [placeholder]
+    std::vector<HerbState> herbs_;
+    int herbsZone_ = -2;
+    std::atomic<int> nearHerb_{-1}, gatherRequest_{-1};
+    void updateHerbs(float deltaTime);
+    void gatherHerb(int patch);
     void startMining(int vein);
     void mineStrike();
     void flashNotice(const std::string& line);
@@ -1073,6 +1083,7 @@ protected:
     float drinkWait_ = 0.0f, drinkT_ = -1.0f, drinkFrom_ = 0.0f, healOver_ = 0.0f;   // asked for; into a drink (-1: not); health at its start; still healing
     void updateFlasks(float dt);
     int flaskMost() const;
+    float flaskHeals() const;
     static inline std::atomic<int> debugAutoHeal_{0};
     std::atomic<bool> switchTargetRequested_{false}, unlockTargetRequested_{false}, lockShown_{false};
     bool lockOn_ = false;       // locked on, by choice: the view, the body and every blow stay on the target till it's let go

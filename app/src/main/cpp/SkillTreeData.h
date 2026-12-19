@@ -347,6 +347,16 @@ namespace SkillTreeData {
         {"Grand Master Miner",        Branch::OFFENSIVE, 4, "Master Miner", true},
         {"Legendary Miner",           Branch::OFFENSIVE, 5, "Grand Master Miner", true},
     }};
+    // Herbalism (herb patches, Simulation::gatherHerb; claude/gathering-brewing.md): gathering trains it; counted as
+    // Mining is, it opens the rarer herbs and brings more from each patch.
+    constexpr std::array<SkillNode, 6> kHerbalismTree = {{
+        {"Novice Herbalist",          Branch::OFFENSIVE, 0, "", true},
+        {"Apprentice Herbalist",      Branch::OFFENSIVE, 1, "Novice Herbalist", true},
+        {"Journeyman Herbalist",      Branch::OFFENSIVE, 2, "Apprentice Herbalist", true},
+        {"Master Herbalist",          Branch::OFFENSIVE, 3, "Journeyman Herbalist", true},
+        {"Grand Master Herbalist",    Branch::OFFENSIVE, 4, "Master Herbalist", true},
+        {"Legendary Herbalist",       Branch::OFFENSIVE, 5, "Grand Master Herbalist", true},
+    }};
     constexpr std::array<SkillNode, 6> kLockpickingTree = {{
         {"Novice Locksmith",          Branch::OFFENSIVE, 0, "", true},
         {"Apprentice Locksmith",      Branch::OFFENSIVE, 1, "Novice Locksmith", true},
@@ -467,6 +477,7 @@ namespace SkillTreeData {
         for (const auto& node : kSmithingTree) if (skillName == node.name) return &node;
         for (const auto& node : kMiningTree) if (skillName == node.name) return &node;
         for (const auto& node : kLockpickingTree) if (skillName == node.name) return &node;
+        for (const auto& node : kHerbalismTree) if (skillName == node.name) return &node;
         for (const auto& node : kSneakTree) if (skillName == node.name) return &node;
         for (const auto& node : kCartographerTree) if (skillName == node.name) return &node;
         for (const auto& node : kAppraisalTree) if (skillName == node.name) return &node;

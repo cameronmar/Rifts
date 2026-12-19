@@ -2,6 +2,7 @@
 #include "MagicSystem.h"
 #include "SmithingSystem.h"
 #include "ShopSystem.h"
+#include "LegendaryItems.h"
 #include <algorithm>
 #include <cctype>
 
@@ -344,7 +345,7 @@ void Character::initSkillTrees() {
     addTree(kFireTree); addTree(kWaterTree); addTree(kWindTree); addTree(kEarthTree);
     for (const auto& c : HiddenMagic::combos()) addTree(HiddenMagic::nodes(c.element));   // shut until woken (investPoint)
     addTree(kOneHandedTree); addTree(kTwoHandedTree); addTree(kRangedTree); addTree(kShieldTree);
-    addTree(kSmithingTree); addTree(kMiningTree); addTree(kLockpickingTree); addTree(kSneakTree);
+    addTree(kSmithingTree); addTree(kMiningTree); addTree(kLockpickingTree); addTree(kSneakTree); addTree(kHerbalismTree);
     addTree(kCartographerTree); addTree(kAppraisalTree); addTree(kAthleticismTree);
     addTree(kTransfigurationTree); addTree(kSupportTree); addTree(kSummoningTree);
     addTree(kEnchantingTree); addTree(kAlterationTree);
@@ -436,6 +437,13 @@ void Character::recalculateStats() {
         if (item->getArmorClass() == ArmorClass::HEAVY) heavyPieces_++;
         else if (item->getArmorClass() == ArmorClass::LIGHT) lightPieces_++;
         else mediumPieces_++;
+    }
+    // The Wanderer's set (LegendaryItems::wanderer) [placeholder bonus]: all six pieces worn.
+    {
+        int wanderer = 0;
+        for (auto const& [slot, item] : equipment_) if (item && LegendaryItems::isWanderer(*item)) wanderer++;
+        wandererSet_ = wanderer >= LegendaryItems::kWandererPieces;
+        if (wandererSet_) { totalAttack_ *= 1.10f; damageReduction_ += 0.10f; }
     }
     // Heavy armour needs Constitution; short of it, stamina suffers.
     int needCon = heavyPieces_ * ArmorSystem::kHeavyConPerPiece;
@@ -567,6 +575,7 @@ SkillTreeData::RankAt Character::utilityRank(UtilityPerks::Skill s) const {
         case UtilityPerks::ENCHANTING:      return rankAt(kEnchantingTree, lv);
         case UtilityPerks::ALTERATION:      return rankAt(kAlterationTree, lv);
         case UtilityPerks::TRANSFIGURATION: return rankAt(kTransfigurationTree, lv);
+        case UtilityPerks::HERBALISM:       return rankAt(kHerbalismTree, lv);
         default:                            return {};
     }
 }
@@ -583,7 +592,7 @@ void Character::refreshPerks() {
 
 void Character::setInFight(bool f) {
     if (f && !inFight_) { secondWindUsed_ = aegisUsed_ = reviveUsed_ = vanishUsed_ = false; shield_ = 0.0f; }
-    if (!f && inFight_) shield_ = 0.0f;
+    if (!f && inFight_) { shield_ = 0.0f; endTonics(); }   // a brewed tonic lasts one fight (claude/gathering-brewing.md)
     inFight_ = f;
 }
 
@@ -591,6 +600,7 @@ void Character::takeDamage(float amount) {
     if (amount <= 0.0f) return;
     using namespace UtilityPerks;
     amount *= perks_.hurtMult(lowHealth());                                  // Stoneskin, Beast Aspect
+    amount *= tonicDamageTaken();                                            // the Bark tonic
     if (inFight_) {
         practise(UtilityPerks::ALTERATION, 0.5f);                            // blows taken change you
         if (lowHealth()) practise(UtilityPerks::TRANSFIGURATION, 0.5f);      // and the beast wakes near the end

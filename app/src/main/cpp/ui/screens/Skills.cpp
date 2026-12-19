@@ -266,7 +266,7 @@ struct Tree {
 
 const std::pair<const char*, uint32_t> kElements[] = {{"Fire", 0xFFE8572A}, {"Water", 0xFF3A8EE6}, {"Wind", 0xFF7FD1B9}, {"Earth", 0xFFB08A5A}};
 const char* kWeapons[] = {"One-Handed", "Two-Handed", "Ranged", "Shield"};
-const char* kUtility[] = {"Smithing", "Mining", "Lock picking", "Sneak", "Cartographer", "Appraisal", "Athleticism", "Transfiguration",
+const char* kUtility[] = {"Smithing", "Mining", "Herbalism", "Lock picking", "Sneak", "Cartographer", "Appraisal", "Athleticism", "Transfiguration",
                           "Support", "Summoning", "Enchanting", "Alteration"};
 const char* kBranchNames[] = {"Offensive", "Defensive", "Passive"};
 const char* kGroups[] = {"Magic", "Weapons", "Utility"};

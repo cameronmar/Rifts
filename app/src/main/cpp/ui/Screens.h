@@ -29,6 +29,8 @@ void drawMiniMap(Ui& ui, Shell& sh, Rect frame);        // MiniMapView.kt, docke
 void rotatedSprite(Ui& ui, const Texture& t, float cx, float cy, float size, float deg, Color tint);
 std::unique_ptr<Screen> makeLoot();                     // LootWindow.kt
 std::unique_ptr<Screen> makeEnemyCards(int level, int enemyClass);   // EnemyCardsScreen.kt
+std::unique_ptr<Screen> makeBrew();
+std::unique_ptr<Screen> makeCauldron();                  // Gran's cauldron (Renderer::cauldronRows)                      // brewing at the Den's pot (Renderer::brewRows)
 std::unique_ptr<Screen> makeGemShop();                   // the gem shop, offline placeholder (Renderer::gemShopRows)
 std::unique_ptr<Screen> makeShop(int kind);             // MainActivity.showShop (shop_ui.xml)
 

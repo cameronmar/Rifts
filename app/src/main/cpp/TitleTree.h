@@ -90,6 +90,7 @@ inline const std::vector<Track>& tracks() {
         v.push_back({"Shield", "Shield", chain(kShieldTree)});
         v.push_back({"Smithing", "Smithing", chain(kSmithingTree)});
         v.push_back({"Mining", "Mining", chain(kMiningTree)});
+        v.push_back({"Herbalism", "Herbalism", chain(kHerbalismTree)});
         v.push_back({"Lock picking", "Lock picking", chain(kLockpickingTree)});
         v.push_back({"Sneak", "Sneak", chain(kSneakTree)});
         v.push_back({"Cartographer", "Cartography", chain(kCartographerTree)});

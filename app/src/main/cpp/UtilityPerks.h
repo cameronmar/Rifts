@@ -18,13 +18,13 @@ namespace UtilityPerks {
 
 enum Skill {
     MINING, APPRAISAL, ATHLETICISM, CARTOGRAPHER, SNEAK, LOCKPICKING,
-    SUPPORT, SUMMONING, ENCHANTING, ALTERATION, TRANSFIGURATION,
+    SUPPORT, SUMMONING, ENCHANTING, ALTERATION, TRANSFIGURATION, HERBALISM,
     kSkillCount
 };
 
 inline const char* skillName(Skill s) {
     static const char* k[kSkillCount] = {"Mining", "Appraisal", "Athleticism", "Cartographer", "Sneak", "Lock picking",
-                                         "Support", "Summoning", "Enchanting", "Alteration", "Transfiguration"};
+                                         "Support", "Summoning", "Enchanting", "Alteration", "Transfiguration", "Herbalism"};
     return k[s];
 }
 
@@ -54,6 +54,9 @@ enum Effect {
     ALT_STONESKIN, ALT_SKIN_MORE, ALT_FEATHERWEIGHT, ALT_HASTE, ALT_HASTE_MORE, ALT_IRONBLOOD, ALT_TIMESLIP,
     // Transfiguration
     TRF_BEAST_SENSE, TRF_CLAWS, TRF_HIDE, TRF_WOLF_RUN, TRF_FERAL, TRF_REGEN, TRF_ASPECT,
+    // Herbalism (claude/gathering-brewing.md) [placeholder]
+    HRB_GREEN_THUMB, HRB_QUICK_ROOTS, HRB_HERB_SENSE, HRB_RARE_FIND, HRB_THRIFTY_BREW, HRB_EVERGREEN,
+    MAP_HERBS, MAP_LORE, MAP_PRIZES,
     kEffectCount
 };
 
@@ -143,13 +146,14 @@ inline const std::vector<Def>& all() {
         {CARTOGRAPHER, 1, 5,  MAP_SIGHT,     "Long Sight II",   "Another 5% further"},
         {CARTOGRAPHER, 1, 10, MAP_SIGHT,     "Long Sight III",  "Another 5% further"},
         {CARTOGRAPHER, 2, 1,  MAP_VEINS,     "Seam Charts",     "Ore veins show on the map"},
-        {CARTOGRAPHER, 2, 10, MAP_SIGHT,     "Long Sight IV",   "Another 5% further"},
+        {CARTOGRAPHER, 2, 10, MAP_HERBS,     "Herb Charts",     "Herb patches show on the map"},
         {CARTOGRAPHER, 3, 1,  MAP_CAMPS,     "War Charts",      "Enemies show on the map before you see them"},
-        {CARTOGRAPHER, 3, 10, MAP_SIGHT,     "Long Sight V",    "Another 5% further"},
+        {CARTOGRAPHER, 3, 10, MAP_LORE,      "Storied Charts",  "Unread notes and places of interest are marked [placeholder]"},
         {CARTOGRAPHER, 4, 1,  MAP_ROADS,     "Old Roads",       "Walk and run another 4% faster"},
         {CARTOGRAPHER, 4, 15, MAP_SIGHT,     "Long Sight VI",   "Another 5% further"},
         {CARTOGRAPHER, 5, 1,  MAP_EXPLORER,  "Born Explorer",   "Each place you go is fully drawn when you arrive"},
-        {CARTOGRAPHER, 5, 10, MAP_SECRETS,   "Secret Ways",     "Chests and caches with something in them are marked"},
+        {CARTOGRAPHER, 5, 5,  MAP_SECRETS,   "Secret Ways",     "Chests and caches with something in them are marked"},
+        {CARTOGRAPHER, 5, 10, MAP_PRIZES,    "Treasure Hunter", "Hidden caches and the Wanderer's gear are marked, clues or not [placeholder]"},
 
         // --- Sneak ---
         {SNEAK, 0, 1,  SNK_SOFT_STEP,  "Soft Step",        "Enemies notice you 15% closer"},
@@ -245,6 +249,16 @@ inline const std::vector<Def>& all() {
         {TRANSFIGURATION, 4, 1,  TRF_REGEN,       "Regrowth",      "Heal 1% of your health a second, in a fight or not"},
         {TRANSFIGURATION, 4, 15, TRF_HIDE,        "Thick Hide III","Another 8%"},
         {TRANSFIGURATION, 5, 1,  TRF_ASPECT,      "Beast Aspect",  "Below half health: 15% lighter blows on you and 10% faster swings"},
+        // Herbalism [placeholder]: a rank opens its herbs (StoryData::herbNeeded), something every 5 levels.
+        {HERBALISM, 0, 5,  HRB_GREEN_THUMB,  "Green Thumb",    "+1 herb from every patch"},
+        {HERBALISM, 1, 5,  HRB_QUICK_ROOTS,  "Quick Roots",    "Patches grow back a third sooner"},
+        {HERBALISM, 1, 10, HRB_GREEN_THUMB,  "Green Thumb II", "+1 more herb from every patch"},
+        {HERBALISM, 2, 5,  HRB_HERB_SENSE,   "Herb Sense",     "Herb patches show on the map"},
+        {HERBALISM, 2, 10, HRB_RARE_FIND,    "Rare Find",      "1 in 8 patches gives a herb of the next kind up"},
+        {HERBALISM, 3, 5,  HRB_THRIFTY_BREW, "Thrifty Brewer", "Brews cost a quarter fewer herbs"},
+        {HERBALISM, 3, 15, HRB_GREEN_THUMB,  "Green Thumb III","+1 more herb from every patch"},
+        {HERBALISM, 4, 10, HRB_QUICK_ROOTS,  "Quick Roots II", "Patches grow back faster still"},
+        {HERBALISM, 5, 1,  HRB_EVERGREEN,    "Evergreen",      "Patches never run out for you"},
     };
     return k;
 }
@@ -259,6 +273,8 @@ struct Set {
     float mineForeman() const { return 1.0f + (n[MINE_FOREMAN] >= 1 ? 0.2f : 0.0f) + (n[MINE_FOREMAN] >= 2 ? 0.3f : 0.0f); }
     int mineExtraOre() const { return 3 * n[MINE_RICH_SEAM] + n[MINE_PURE_ORE]; }
     float mineRegrow() const { return has(MINE_ENDLESS) ? 0.25f : has(MINE_TIRELESS) ? 0.5f : 1.0f; }
+    int herbExtra() const { return n[HRB_GREEN_THUMB]; }
+    float herbRegrow() const { return has(HRB_EVERGREEN) ? 0.05f : n[HRB_QUICK_ROOTS] >= 2 ? 0.45f : has(HRB_QUICK_ROOTS) ? 0.67f : 1.0f; }
     // Appraisal
     float goldMult() const { return 1.0f + 0.05f * n[APP_GOLD]; }
     float gearChanceAdd() const { return has(APP_KEEN_EYE) ? 0.03f : 0.0f; }

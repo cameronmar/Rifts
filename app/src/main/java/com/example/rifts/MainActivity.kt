@@ -213,7 +213,8 @@ class MainActivity : GameActivity() {
             openSkills = { switchUI(UIState.SKILL_CATEGORIES) },
             openInventory = { updateInventoryUI(); switchUI(UIState.INVENTORY) },
             openQuests = { openJournal(UIState.CHARACTER) },
-            close = { switchUI(UIState.HUD) })
+            close = { switchUI(UIState.HUD) },
+            cycleTitle = { debugLive("title").removePrefix("Title: ").let { id -> if (id.isEmpty()) "" else debugLive("titlename") } })
         characterView = characterScreen.view
         root.addView(characterView)
 
@@ -1043,7 +1044,7 @@ class MainActivity : GameActivity() {
 
     private val weaponSkills = listOf("One-Handed" to "One-Handed", "Two-Handed" to "Two-Handed", "Ranged" to "Ranged", "Shield" to "Shield")
     private val utilitySkills = listOf(
-        "Smithing" to "Smithing", "Mining" to "Mining", "Lock picking" to "Lock picking", "Sneak" to "Sneak",
+        "Smithing" to "Smithing", "Mining" to "Mining", "Herbalism" to "Herbalism", "Lock picking" to "Lock picking", "Sneak" to "Sneak",
         "Cartographer" to "Cartographer", "Appraisal" to "Appraisal", "Athleticism" to "Athleticism",
         "Transfiguration" to "Transfiguration", "Support" to "Support", "Summoning" to "Summoning",
         "Enchanting" to "Enchanting", "Alteration" to "Alteration"
@@ -2493,6 +2494,9 @@ class MainActivity : GameActivity() {
             3 -> useNearbyTownPlot()
             4 -> campDialogue.openNpc(200 + id)   // Renderer::kObjectBase: the panel runs it
             5 -> if (openLoot(id)) lootWindow.show()   // what someone left (docs/LOOT.md)
+            6 -> gatherHerb(id)   // a herb patch (claude/gathering-brewing.md)
+            7 -> showBrew()       // the Den's brewing pot
+            8 -> showCauldron()   // Gran's cauldron (the prologue's secret)
         }
     }
 
@@ -2814,6 +2818,7 @@ class MainActivity : GameActivity() {
     private external fun testReady(): Boolean
     private external fun campNearbyNpc(): Int
     private external fun interactTarget(): String
+    private external fun gatherHerb(patch: Int)
     private external fun openLoot(serial: Int): Boolean
     private external fun lootRows(): Array<String>
     private external fun takeLoot(kind: Int, key: Int)
@@ -3012,6 +3017,49 @@ class MainActivity : GameActivity() {
 
     // The gem shop, offline placeholder (Renderer::gemShopRows, through debugLive "gemshop" / "gembuy <id>"): dyes for
     // the armour, gold at a poor rate, the season pass and competitions greyed. Rows "id|name|price|state|about".
+    // Brewing at the Den's pot (claude/gathering-brewing.md; Renderer::brewRows): herbs held in the title, a row a
+    // brew; a tap brews it (or drinks a tonic held).
+    private fun showBrew() {
+        val all = debugLive("brewrows").split(";")
+        val herbs = all.firstOrNull { it.startsWith("@herbs|") }?.removePrefix("@herbs|")?.split(",") ?: emptyList()
+        val names = listOf("Sage", "Bloodroot", "Ironbark", "Windwhistle", "Heartglow")
+        val held = names.indices.joinToString("  ") { names[it] + " " + (herbs.getOrNull(it) ?: "0") }
+        val rows = all.filter { !it.startsWith("@") }.map { it.split("|") }.filter { it.size >= 5 }
+        val labels = rows.map { f ->
+            val state = f[2].toIntOrNull() ?: 0
+            f[1] + "  -  " + when (state) { 2 -> if (f[0].startsWith("drink")) "working" else "done"; 1 -> "need more"; else -> if (f[0].startsWith("drink")) "tap to drink" else "tap to brew" } +
+                "\n" + f[4] + "\n" + f[3]
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("The brewing pot  ($held)")
+            .kitItems(labels.toTypedArray()) { _, which -> UiKit.toast(this, debugLive("brew " + rows[which][0]), true) }
+            .show()
+    }
+
+    // Gran's cauldron (the prologue's secret; Renderer::cauldronRows): tick three herbs, then Brew. Three tries.
+    private fun showCauldron() {
+        val all = debugLive("cauldronrows").split(";")
+        val head = all.firstOrNull { it.startsWith("@") }?.removePrefix("@")?.split("|") ?: listOf("0", "0", "0")
+        val tries = head.getOrNull(0)?.toIntOrNull() ?: 0
+        val done = head.getOrNull(1) == "1"
+        if (done || tries <= 0) {
+            UiKit.toast(this, if (done) "Gran's cure is brewed. The pot has nothing more to give." else "The old pot is cracked through.", true)
+            return
+        }
+        val rows = all.filter { !it.startsWith("@") }.map { it.split("|") }.filter { it.size >= 3 }
+        val labels = rows.map { "${it[1]}  (${it[2]})" }.toTypedArray()
+        val picked = BooleanArray(rows.size)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("An old cauldron: put in three herbs  ($tries ${if (tries == 1) "try" else "tries"} left)")
+            .setMultiChoiceItems(labels, picked) { _, which, on -> picked[which] = on }
+            .setPositiveButton("Brew") { _, _ ->
+                val ks = rows.indices.filter { picked[it] }.joinToString(",") { rows[it][0] }
+                UiKit.toast(this, debugLive("cauldron $ks"), true)
+            }
+            .setNegativeButton("Leave it", null)
+            .show()
+    }
+
     private fun showGemShop() {
         val rows = debugLive("gemshop").split(";").map { it.split("|") }.filter { it.size >= 5 }
         val labels = rows.map { f ->

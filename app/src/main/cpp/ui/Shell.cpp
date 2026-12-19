@@ -519,6 +519,9 @@ void Shell::interact() {
         case 3: { int plot = r.nearbyTownPlot(); if (plot >= 0) push(makeBuilding(plot)); break; }
         case 4: openTalk(200 + id); break;   // Renderer::kObjectBase: the panel runs it
         case 5: if (r.openLoot(id)) push(makeLoot()); break;
+        case 6: r.requestGather(id); break;   // a herb patch
+        case 7: push(makeBrew()); break;      // the Den's brewing pot
+        case 8: push(makeCauldron()); break;  // Gran's cauldron (the prologue's secret)
         default: break;
     }
 }

@@ -10,6 +10,7 @@
 #include "Renderer.h"
 
 #include <algorithm>
+#include <set>
 #include <cmath>
 
 namespace ui {
@@ -231,5 +232,121 @@ private:
 }  // namespace
 
 std::unique_ptr<Screen> makeGemShop() { return std::make_unique<GemShop>(); }
+
+// Brewing at the Den's pot (claude/gathering-brewing.md): herbs held along the top, then a row a brew; its button
+// brews it (or drinks a tonic held). Engine: Renderer::brewRows / brewDo.
+namespace {
+class Brew : public Screen {
+public:
+    const char* name() const override { return "brew"; }
+    void draw(Ui& ui, Shell& sh) override {
+        float W = (float) ui.width(), H = (float) ui.height(), dp = ui.s;
+        if (sh.time - queriedAt_ > 0.5) { rows_ = sh.r.brewRows(); queriedAt_ = sh.time; }
+        ui.backdrop();
+        Rect page{W * 0.5f - 320 * dp, 16 * dp, 640 * dp, H - 32 * dp};
+        Rect head{page.x, page.y, page.w, 52 * dp};
+        ui.panel(head, "ui_title_plaque");
+        ui.text("THE BREWING POT", head.x + 28 * dp, head.cy() - ui.lineH(16) * 0.5f, 16, col::gold);
+        Rect bar{head.x, head.y, head.w - 20 * dp, head.h};
+        if (ui.backButton(bar)) { sh.pop(); return; }
+        static const char* kHerb[] = {"Sage", "Bloodroot", "Ironbark", "Windwhistle", "Heartglow"};
+        std::string herbs;
+        size_t first = 0;
+        if (!rows_.empty() && rows_[0].rfind("@herbs|", 0) == 0) {
+            std::string v = rows_[0].substr(7), p; int k = 0;
+            for (char c : v + ",") { if (c == ',') { if (k < 5) herbs += (herbs.empty() ? "" : "    ") + std::string(kHerb[k]) + " " + p; p.clear(); k++; } else p += c; }
+            first = 1;
+        }
+        ui.text(herbs, page.cx(), head.bottom() + 8 * dp, 11, col::goldLight, Align::CENTER);
+        float y = head.bottom() + 32 * dp;
+        size_t n = rows_.size() > first ? rows_.size() - first : 1;
+        float rh = std::min(58 * dp, (page.bottom() - y) / (float) n);
+        for (size_t i = first; i < rows_.size(); i++) {
+            std::vector<std::string> f; { std::string p; for (char c : rows_[i] + "|") { if (c == '|') { f.push_back(p); p.clear(); } else p += c; } }
+            if (f.size() < 5) continue;
+            const int state = atoi(f[2].c_str());
+            Rect r{page.x, y, page.w, rh - 6 * dp};
+            ui.panel(r, "ui_panel_small");
+            ui.text(f[1], r.x + 14 * dp, r.y + 5 * dp, 13, state == 2 ? col::textDim : col::goldLight);
+            ui.text(f[4], r.x + 14 * dp, r.y + 22 * dp, 9, col::textDim);
+            ui.text(f[3], r.x + 14 * dp, r.y + 36 * dp, 9, state == 1 ? col::textDim : col::text);
+            bool drink = f[0].rfind("drink", 0) == 0;
+            Rect b{r.right() - 110 * dp, r.y + 8 * dp, 98 * dp, r.h - 16 * dp};
+            if (state == 2) ui.text(drink ? "WORKING" : "DONE", b.cx(), b.cy() - ui.lineH(11) * 0.5f, 11, col::textDim, Align::CENTER);
+            else if (state == 1) ui.text("NEED MORE", b.cx(), b.cy() - ui.lineH(10) * 0.5f, 10, col::textDim, Align::CENTER);
+            else if (ui.button(b, drink ? "DRINK" : "BREW")) { sh.toast(sh.r.brewDo(f[0])); queriedAt_ = -10; }
+            y += rh;
+        }
+    }
+private:
+    std::vector<std::string> rows_;
+    double queriedAt_ = -10;
+};
+}  // namespace
+
+std::unique_ptr<Screen> makeBrew() { return std::make_unique<Brew>(); }
+
+// Gran's cauldron (the prologue's secret): tick three herbs, then BREW. Three tries. Engine: Renderer::cauldronRows /
+// cauldronBrew.
+namespace {
+class Cauldron : public Screen {
+public:
+    const char* name() const override { return "cauldron"; }
+    void draw(Ui& ui, Shell& sh) override {
+        float W = (float) ui.width(), H = (float) ui.height(), dp = ui.s;
+        if (sh.time - queriedAt_ > 0.5) { rows_ = sh.r.cauldronRows(); queriedAt_ = sh.time; }
+        ui.backdrop();
+        Rect page{W * 0.5f - 280 * dp, 40 * dp, 560 * dp, H - 80 * dp};
+        Rect head{page.x, page.y, page.w, 52 * dp};
+        ui.panel(head, "ui_title_plaque");
+        ui.text("AN OLD CAULDRON", head.x + 28 * dp, head.cy() - ui.lineH(16) * 0.5f, 16, col::gold);
+        Rect bar{head.x, head.y, head.w - 20 * dp, head.h};
+        if (ui.backButton(bar)) { sh.pop(); return; }
+        int tries = 0; bool done = false, known = false;
+        if (!rows_.empty() && rows_[0][0] == '@') {
+            auto f = split(rows_[0].substr(1));
+            if (f.size() >= 3) { tries = atoi(f[0].c_str()); done = f[1] == "1"; known = f[2] == "1"; }
+        }
+        std::string about = done ? "Gran's cure is brewed. The pot has nothing more to give."
+                          : tries <= 0 ? "The pot is cracked through."
+                          : std::string("A blackened pot on an old fire. Put in three herbs. ") + (known ? "Gran's pages said which." : "Which three?")
+                            + "  (" + std::to_string(tries) + (tries == 1 ? " try left)" : " tries left)");
+        ui.textBox(about, {page.x + 10 * dp, head.bottom() + 10 * dp, page.w - 20 * dp, 0}, 11, col::textDim, Align::CENTER);
+        float y = head.bottom() + 54 * dp;
+        for (size_t i = 1; i < rows_.size(); i++) {
+            auto f = split(rows_[i]);
+            if (f.size() < 3) continue;
+            int k = atoi(f[0].c_str()), held = atoi(f[2].c_str());
+            bool on = picked_.count(k) > 0;
+            Rect r{page.x, y, page.w, 40 * dp};
+            ui.panel(r, on ? "ui_tab_gold" : "ui_panel_small");
+            ui.text(f[1] + "  (" + std::to_string(held) + ")", r.x + 16 * dp, r.cy() - ui.lineH(13) * 0.5f, 13, held > 0 ? col::goldLight : col::textDim);
+            Rect b{r.right() - 110 * dp, r.y + 5 * dp, 98 * dp, r.h - 10 * dp};
+            if (!done && tries > 0 && held > 0 && ui.button(b, on ? "TAKE OUT" : "PUT IN")) {
+                if (on) picked_.erase(k); else if (picked_.size() < 3) picked_.insert(k);
+            }
+            y += 46 * dp;
+        }
+        if (!done && tries > 0) {
+            Rect b{page.cx() - 90 * dp, y + 10 * dp, 180 * dp, 40 * dp};
+            if (picked_.size() == 3 && ui.button(b, "BREW")) {
+                std::string ks; for (int k : picked_) ks += (ks.empty() ? "" : ",") + std::to_string(k);
+                sh.toast(sh.r.cauldronBrew(ks)); picked_.clear(); queriedAt_ = -10;
+            } else if (picked_.size() != 3) ui.text("Put in three herbs", b.cx(), b.cy() - ui.lineH(11) * 0.5f, 11, col::textDim, Align::CENTER);
+        }
+    }
+private:
+    static std::vector<std::string> split(const std::string& s) {
+        std::vector<std::string> f; std::string p;
+        for (char c : s + "|") { if (c == '|') { f.push_back(p); p.clear(); } else p += c; }
+        return f;
+    }
+    std::vector<std::string> rows_;
+    std::set<int> picked_;
+    double queriedAt_ = -10;
+};
+}  // namespace
+
+std::unique_ptr<Screen> makeCauldron() { return std::make_unique<Cauldron>(); }
 
 }  // namespace ui
