@@ -473,6 +473,7 @@ void Simulation::rollTemper(EnemyFighter& e) {
     EnemyBrain& b = e.brain;
     b.rolled = true;
     if (e.monster.getName() == "Old Grey") { e.monster.debugToughen(0.8f); e.monster.scaleDamage(0.85f); }   // a captain, eased: the lunge is what's meant to hurt (tested: masher loses, parry-and-roll wins)
+    if (isCollarMaster(e.monster)) e.monster.debugToughen(1.15f);   // the masher came within 2 HP of him (19 Dec); the parrier won with 88% left
     const bool first = e.monster.getName() == "Proctor Dunmore" || e.monster.getName() == "Old Grey";   // (the first bosses are tuned as they are: no skill; Old Grey has his lunge)
     b.iq = first ? 0.1f : EnemySkills::iq(e.monster, harder());
     b.skill = !first && aiRand() < (debugSkills_.load() ? 1.0f : EnemySkills::knows(e.monster)) ? EnemySkills::forRace(e.monster.getRace()) : 0;
