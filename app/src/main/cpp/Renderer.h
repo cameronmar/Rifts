@@ -789,6 +789,7 @@ private:
     static constexpr int kBodyTypeBase = 2;
     struct BodyType {
         std::shared_ptr<SkeletalModel> model;
+        std::shared_ptr<SkeletalModel> shadow;     // its _lod, drawn into the shadow map in its place
         std::shared_ptr<TextureAsset> regions;     // skin / hair / eyes recolour map
         std::shared_ptr<TextureAsset> tattoos;     // a design per channel (tools/warden/tattoo_bake.py)
         float luma[3] = {0.7f, 0.4f, 0.35f};       // the regions' mean luminance (<name>_look.json)

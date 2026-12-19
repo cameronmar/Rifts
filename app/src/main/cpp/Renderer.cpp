@@ -2499,7 +2499,7 @@ void Renderer::loadGear(AAssetManager* assetManager, const std::string& manifest
         if (g.slot == Slot::CLOAK) {
             g.cloth = std::make_shared<ClothSim>();
             g.cloth->init(*g.model);
-        }
+        } else if (g.lod) gpuSkinner_.setShadowStandIn(*g.model, g.lod.get());   // (not a cloak: its shadow follows the cloth)
         playerGear_.push_back(g);
     }
     aout << "Gear: " << playerGear_.size() - before << " pieces from " << manifestPath << std::endl;
@@ -6320,6 +6320,7 @@ void Renderer::loadHeads(AAssetManager* assetManager) {
                 if (!p.model && !playerHeads_[g].empty()) continue;
                 if (p.model) {
                     p.lod = loadLod(assetManager, modelFile(assetManager, h.value("file", std::string())), *p.model);
+                    if (p.lod) gpuSkinner_.setShadowStandIn(*p.model, p.lod.get());
                     p.regionMap = TextureAsset::loadAsset(assetManager, modelFile(assetManager, h.value("mask", std::string())));
                 } else {
                     p.file.clear(); p.mask.clear();   // no file: the body's own head
@@ -7068,6 +7069,8 @@ void Renderer::createModels() {
     playerSkeletalFemale_ = loadPlayerBody(assetManager, "warden_f", false);
     if (playerSkeletalMale_) allyBodyMale_ = loadLod(assetManager, modelFile(assetManager, "warden.glb"), *playerSkeletalMale_);
     if (playerSkeletalFemale_) allyBodyFemale_ = loadLod(assetManager, modelFile(assetManager, "warden_f.glb"), *playerSkeletalFemale_);
+    if (playerSkeletalMale_ && allyBodyMale_) gpuSkinner_.setShadowStandIn(*playerSkeletalMale_, allyBodyMale_.get());
+    if (playerSkeletalFemale_ && allyBodyFemale_) gpuSkinner_.setShadowStandIn(*playerSkeletalFemale_, allyBodyFemale_.get());
     loadHeads(assetManager);
     // The live systems' numbers (GameConfig.h), and the authority's log to logcat.
     localAuthority().log = [](const std::string& line) { aout << line << std::endl; };
@@ -7401,7 +7404,10 @@ void Renderer::createModels() {
     // (The wolf has no LOD: it is light already, about 9k triangles.)
     for (const auto& [model, file] : lods)
         if (*model)
-            if (auto lod = loadLod(assetManager, modelFile(assetManager, file), **model)) enemyLods_[model->get()] = lod;
+            if (auto lod = loadLod(assetManager, modelFile(assetManager, file), **model)) {
+                enemyLods_[model->get()] = lod;
+                gpuSkinner_.setShadowStandIn(**model, lod.get());   // close up too, its shadow is the light body (19 Dec perf)
+            }
 }
 
 // Beyond a few metres from the eye an enemy is drawn (and casts its shadow)
@@ -7582,6 +7588,8 @@ void Renderer::loadBodyType(AAssetManager* assetManager, int g, int t) {
             BodyType& b = bodyTypes_[g][t];
             b.model = loadPlayerBody(assetManager, name, false);
             if (!b.model) return;
+            b.shadow = loadLod(assetManager, modelFile(assetManager, name + ".glb"), *b.model);   // its shadow only
+            if (b.shadow) gpuSkinner_.setShadowStandIn(*b.model, b.shadow.get());
             b.height = g ? 1.70f : 1.80f;
             std::string regions = modelFile(assetManager, name + "_regions.png");
             if (AAsset* probe = AAssetManager_open(assetManager, regions.c_str(), AASSET_MODE_UNKNOWN)) {
