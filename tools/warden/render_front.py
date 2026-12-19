@@ -2,7 +2,7 @@
 for concept images (image-to-image from the body as the game has it) and before/after sheets.
 
 Usage: blender -b -P render_front.py -- <out.png> <a.glb> [b.glb ...] [--views front,side,back,three]
-           [--size 1024] [--hide-covered] [--zoom Head]
+           [--size 1024] [--hide-covered] [--zoom Head|top]
   Every glb is imported in its rest pose (armatures set to REST). With --hide-covered, faces of the
   first file (the body) whose vertices are all covered by a later piece (gear_fit.py's COLOR_0 blue /
   COLOR_1 bits are not read: just anything within 6 mm inside a later piece) are hidden.
@@ -53,7 +53,9 @@ for o in meshes:
     dg.to_mesh_clear()
 lo = Vector([min(p[k] for p in pts) for k in range(3)]); hi = Vector([max(p[k] for p in pts) for k in range(3)])
 centre, height = (lo + hi) / 2, hi.z - lo.z
-if zoom:
+if zoom == "top":   # the head, by the mesh alone (rigs whose bones sit in another space)
+    centre = Vector((centre.x, centre.y, hi.z - 0.09 * height)); height = 0.22 * height
+elif zoom:
     arm = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]
     b = arm.data.bones[zoom]
     centre = arm.matrix_world @ ((b.head_local + b.tail_local) / 2); height = 0.45

@@ -207,6 +207,8 @@ public:
     inline static std::atomic<bool> debugSpendPending_{false};
     // Device timing only: graphics turned off by bit (1 shadows, 2 fire light, 4 fog).
     inline static std::atomic<int> debugGfxOff_{0};
+    // Recording (the PC script's "rec"): every frame steps the world this many seconds, whatever the wall clock.
+    inline static std::atomic<float> debugFixedDt_{0.0f};
     // The graphics quality preset (Settings > Graphics > Quality; GAMEPLAY_UPGRADE_1 step 5):
     // 0 Low, 1 Medium (the default), 2 High, 3 Ultra. The heavier features scale with it.
     inline static std::atomic<int> settingQuality_{1};

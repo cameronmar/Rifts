@@ -162,6 +162,7 @@ struct App {
     struct Step { double at; std::string what; bool done = false; };
     std::vector<Step> script;
     std::string pendingShot;
+    int recLeft = 0, recIdx = 0; std::string recDir;   // "rec SECONDS DIR": every frame saved, the world at 30 fps
 
     double now() const { return SDL_GetTicks() / 1000.0; }
     bool world() const { return shell && shell->worldInput(); }
@@ -239,6 +240,7 @@ struct App {
             else if (verb == "view" && w.size() > 1) Renderer::cameraView_.store(std::clamp(atoi(w[1].c_str()), 0, 2));
             else if (verb == "live") aout << "TEST: live -> " << renderer->debugLive(s.what.substr(5)) << std::endl;
             else if (verb == "shot" && w.size() > 1) pendingShot = w[1];
+            else if (verb == "rec" && w.size() > 2) { recLeft = (int) (atof(w[1].c_str()) * 30); recIdx = 0; recDir = w[2]; Renderer::debugFixedDt_.store(1.0f / 30.0f); aout << "PC: recording " << recLeft << " frames to " << recDir << std::endl; }
             else if (verb == "choose" && w.size() > 1) shell->choose(atoi(w[1].c_str()) - 1);
             else if (verb == "talk") {   // "talk a|b|c": from now on the talking goes by itself, with those answers where they're offered, a picture of each line and one every 4 s
                 talkWith = split(s.what.substr(4) + "|", '|'); talkNext = shell->time + 1.3;
@@ -799,6 +801,11 @@ int main(int argc, char** argv) {
             else if (app.pendingShot.empty()) running = false;
         }
         app.runScript();
+        if (app.recLeft > 0 && app.pendingShot.empty()) {   // the next frame of a recording
+            char nm[64]; snprintf(nm, sizeof nm, "/f%05d.bmp", app.recIdx++);
+            app.pendingShot = app.recDir + nm;
+            if (--app.recLeft == 0) { Renderer::debugFixedDt_.store(0.0f); aout << "PC: recording done, " << app.recIdx << " frames" << std::endl; }
+        }
         app.padTriggerStep();
         app.heavyStep();
         app.updateMove();

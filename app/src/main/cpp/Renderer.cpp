@@ -204,6 +204,7 @@ void Renderer::render() {
     float deltaTime = hasLastFrame ? std::chrono::duration<float>(frameStart - lastFrameStart).count() : 0.016f;
     // Clamp so a long stall (app resumed, GC pause) can't teleport anything.
     deltaTime = std::min(deltaTime, 0.1f);
+    if (float fixed = debugFixedDt_.load(); fixed > 0.0f) deltaTime = fixed;   // recording: an even step a frame
     const float wallDt = deltaTime;   // runs while the story holds the world (cutscene cameras, fades)
     if (worldPaused_.load()) deltaTime = 0.0f;
     if (story_.paused() && !creatorMode_) deltaTime = 0.0f;   // the world holds while the story is read
