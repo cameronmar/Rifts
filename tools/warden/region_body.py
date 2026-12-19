@@ -104,6 +104,11 @@ def main():
     skin = np.maximum(skin, body_skin)
     on_belly = ramp(belly_img, 0.35, 0.7) * (1 - on_bare)
     skin = np.maximum(skin, warm * (1 - hairish) * on_belly)
+    # Pale pinkish highlights on the face and the midriff (19 Dec: the Warrior's forehead, cheek and belly stayed
+    # pale on a dark swatch): bright, a little saturated, red to orange or pink. Not the whites of the eyes
+    # (barely saturated) and not brown or blonde hair (hue past 19).
+    pale = ((hue < 19) & (hue > -60)) * (v > 0.40) * (s > 0.08) * (s < 0.45)
+    skin = np.maximum(skin, pale * np.maximum(on_head * (1 - np.clip(hair, 0, 1)), on_belly))
     luma = 0.299 * r + 0.587 * gg + 0.114 * bb
     means = [round(float((w * luma).sum() / max(w.sum(), 1e-6)), 3) for w in (skin, hair)] + [0.35]
     # Seams: Meshy's texture has thin light or dark lines along its seams and the island edges blur into

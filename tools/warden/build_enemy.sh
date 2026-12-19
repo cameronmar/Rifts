@@ -50,7 +50,7 @@ python "$HERE/order_check.py" "$W/final_hero.glb" "$W/final_game.glb" "$W/final_
 
 if [ "$INSTALL" = "--install" ]; then
   log "install"
-  cp "$W/final_game.glb" "$A/game/$NAME.glb"; cp "$W/final_lod.glb" "$A/game/${NAME}_lod.glb"; cp "$W/final_hero.glb" "$A/hero/$NAME.glb"
+  cp "$W/final_game.glb" "$A/game/$NAME.glb"; cp "$W/final_lod.glb" "$A/game/${NAME}_lod.glb"   # (no hero copy: the game only loads close-ups for the player, 19 Dec)
   if [ "$ARMED" = "1" ]; then cp "$W/${NAME}_sockets.json" "$A/game/${NAME}_sockets.json"; fi
 fi
 log "done"

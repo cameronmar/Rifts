@@ -1400,7 +1400,7 @@ Java_com_example_rifts_MainActivity_creatorUpdate(JNIEnv *env, jobject thiz, jin
     // hairStyle's (the same call, so no Kotlin/JNI signature change).
     a.face = 0;
     a.hairStyle = 0;
-    a.bodyType = std::clamp((int) face, 0, 3);
+    a.bodyType = std::clamp((int) face, -1, 3);   // -1: the Warden (the test modes, as on PC)
     a.tattoo = std::max(0, (int) hairStyle);
     a.height = std::clamp((float) height, 0.85f, 1.15f);
     a.build = std::clamp((float) build, 0.85f, 1.15f);

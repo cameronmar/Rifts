@@ -2162,7 +2162,7 @@ class MainActivity : GameActivity() {
         creatorBegin()
         // Debuggable builds: `am start ... --ei test_gender 1` makes the test character female.
         val gender = if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) intent.getIntExtra("test_gender", 0) else 0
-        creatorUpdate(1, 0, gender, 0, 0, 0, 0, 0, 1.0f, 1.0f, 0f, false, true)
+        creatorUpdate(1, 0, gender, 0, 0, 0, -1, 0, 1.0f, 1.0f, 0f, false, true)   // body -1: the Warden, as the PC test modes
         creatorFinish("Tester", 0, IntArray(6), emptyArray(), IntArray(0))
         val h = mapUpdateHandler
         val began = android.os.SystemClock.uptimeMillis()
